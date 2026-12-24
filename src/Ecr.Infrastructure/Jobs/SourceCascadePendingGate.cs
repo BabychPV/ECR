@@ -275,16 +275,26 @@ public sealed partial class SourceCascadePendingGate(
         """;
 
     // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
-    // the template of the project is. Both indexes hold the key of the document, so none is opened; joined by hash, each is read once.
+    // the template of the project is. Both indexes hold the key of the document, so none is opened. The index of the templates holds the documents
+    // of all projects: it is sought by template and only between the first and the last document of the project. The order of the joins is
+    // named: the index of the project is read once, not once per document.
     // @also - sources a test names itself; they may be in another project.
     private const string SourceRangeSql = """
         DECLARE @firstSource bigint = NULL, @lastSource bigint = NULL;
+        DECLARE @firstOwn bigint = NULL, @lastOwn bigint = NULL, @mainIsSource bit = 0;
+        SELECT @firstOwn = MIN(d.Id), @lastOwn = MAX(d.Id) FROM doc.Document AS d WITH (INDEX(UQ_Document), FORCESEEK) WHERE d.ProjectId = @project;
+        IF @main IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s) SET @mainIsSource = 1;
         SELECT @firstSource = MIN(own.Id), @lastSource = MAX(own.Id)
-          FROM doc.Document AS own WITH (INDEX(UQ_Document))
-          JOIN doc.Document AS templated WITH (INDEX(IX_Document_Template)) ON templated.Id = own.Id
-         WHERE own.ProjectId = @project
-           AND ISNULL(templated.TemplateId, @main) IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s)
-        OPTION (HASH JOIN);
+          FROM (SELECT t.Id
+                  FROM OPENJSON(@sourceTemplates) AS s
+                 INNER LOOP JOIN doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId))) ON t.TemplateId = CAST(s.[value] AS int)
+                 WHERE t.Id BETWEEN @firstOwn AND @lastOwn
+                UNION ALL
+                SELECT t.Id
+                  FROM doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId)))
+                 WHERE @mainIsSource = 1 AND t.TemplateId IS NULL AND t.Id BETWEEN @firstOwn AND @lastOwn) AS templated
+         INNER HASH JOIN doc.Document AS own WITH (INDEX(UQ_Document), FORCESEEK) ON own.Id = templated.Id
+         WHERE own.ProjectId = @project;
         IF @also <> N'[]'
             SELECT @firstSource = MIN(x.Id), @lastSource = MAX(x.Id)
               FROM (SELECT @firstSource AS Id UNION ALL SELECT @lastSource UNION ALL SELECT CAST(a.[value] AS bigint) FROM OPENJSON(@also) AS a) AS x
