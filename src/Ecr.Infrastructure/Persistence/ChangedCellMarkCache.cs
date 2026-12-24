@@ -13,7 +13,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// ⛔ The key holds the months with their submissions, the columns the reader sees (rights are applied BEFORE the read), how many records of
 /// the journal came since and the present runs (<c>AuditReader.ChangedCellMarks</c>). Whatever changes a number changes the key, so nobody
-/// invalidates an entry; the time limit is for what isn't in the key (a binding of a methodology). An answer that depends on
+/// invalidates an entry; the active bindings of the sheet are in the key too. An answer that depends on
 /// a rule is given only while the document has the same number of records in the whole year: a rule may ask for a column that a year sheet
 /// keeps in another month. The other answers don't care about entries in months that aren't submitted.
 /// Of those who ask at the same moment one reads, the others wait for that answer (<see cref="GetOrReadAsync"/>).
@@ -37,7 +37,7 @@ public sealed class ChangedCellMarkCache : IDisposable
 
     /// <summary>The kept answer; or that of the one who is reading it now; or the caller reads it for everybody.</summary>
     /// <param name="key">What the answer depends on, asked by this caller just now.</param>
-    /// <param name="yearRecords">Journal records of the document in the year, asked just now too.</param>
+    /// <param name="yearRecords">Journal records of the document in the year, asked just now too; 0 for a sheet without rules.</param>
     /// <param name="read">The read.</param>
     /// <param name="ct">Cancellation of this caller.</param>
     /// <remarks>

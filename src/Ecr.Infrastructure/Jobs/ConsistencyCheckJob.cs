@@ -955,18 +955,10 @@ public sealed class ConsistencyCheckJob(
     private IQueryable<long> SettledNonCurrentRuns(DateTime cutoff)
     {
         var failedBefore = cutoff - Persistence.SupersededPurgeOptions.FailedRunGrace;
+        var kept = db.Database.SqlQueryRaw<long>(Persistence.SupersededResultsPurger.KeptRunsSql);
         return from run in db.CalculationRuns.AsNoTracking()
-               // The run of a submission that waits for its decision is kept on purpose (SupersededResultsPurger.OfSubmissionSql).
-               where ((run.Status == CalculationRun.SupersededStatus
-                       && !db.ApprovalStates.Any(state =>
-                           (run.DocumentId == null || state.DocumentId == run.DocumentId) && state.PeriodKey == run.PeriodKey
-                           && db.Documents.Any(document => document.Id == state.DocumentId && document.ProjectId == run.ProjectId)
-                           && state.Status == Domain.Enums.DocumentStatus.Submitted && run.FinishedAt <= state.SubmittedAt
-                           && !db.CalculationRuns.Any(next =>
-                               next.ProjectId == run.ProjectId && next.PeriodKey == run.PeriodKey
-                               && (next.DocumentId == state.DocumentId || next.DocumentId == null)
-                               && next.Id > run.Id && next.FinishedAt <= state.SubmittedAt
-                               && (next.Status == CalculationRun.CurrentStatus || next.Status == CalculationRun.SupersededStatus))))
+               // The run of a submission that waits for its decision is kept on purpose: the set of the purge itself.
+               where ((run.Status == CalculationRun.SupersededStatus && !kept.Contains(run.Id))
                       || (run.Status == "Failed"
                           && run.StartedAt < failedBefore
                           && db.CalculationRuns.Any(current =>

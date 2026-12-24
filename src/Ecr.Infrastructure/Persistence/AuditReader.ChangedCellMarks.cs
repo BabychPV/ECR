@@ -25,6 +25,11 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     /// Stored cells. The window is the newest records of all the months; when it holds everything, nothing else of the journal is
     /// read; otherwise one seek per cell and month for the submitted value, as in the list of the approval.
     /// </summary>
+    /// <remarks>
+    /// ⛔ The newest records are taken from the index by document and month first. Left to itself the server walked the journal of all
+    /// documents back to the submission whenever the sheet had fewer changes than the window: 271,000 pages on a journal of 5.9 million.
+    /// The index has no column, so the records of the other sheets are looked at too, up to <see cref="RecordsLookedAt"/>.
+    /// </remarks>
     private static readonly string ChangedStoredSql = $"""
         SET NOCOUNT ON;
         DECLARE @scope TABLE (PeriodKey int NOT NULL, ColumnDefId int NOT NULL, Since datetime2(3) NOT NULL, PRIMARY KEY (PeriodKey, ColumnDefId));
@@ -36,15 +41,24 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         DECLARE @w TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
                           ColumnDefId int NOT NULL, Since datetime2(3) NOT NULL, OldValue nvarchar(max) NULL, NewValue nvarchar(max) NULL,
                           Source nvarchar(1000) NULL, PRIMARY KEY (ChangedAt, Id));
-        INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, Since, OldValue, NewValue, Source)
-        SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, s.Since, c.OldValue, c.NewValue,
-               CASE WHEN c.Origin = N'{CellChangeOrigins.Integration}' THEN c.Reason END
-          FROM aud.CellChange AS c
-          JOIN @scope AS s ON s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId
-         WHERE {OfTheSheet("c")}
-           AND c.PeriodKey IN (SELECT PeriodKey FROM @scope) AND c.ChangedAt > s.Since
+        DECLARE @near TABLE (ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL, Since datetime2(3) NOT NULL, PRIMARY KEY (ChangedAt, Id));
+        INSERT INTO @near (ChangedAt, Id, Since)
+        SELECT TOP (@look) c.ChangedAt, c.Id, m.Since
+          FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
+         INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+            ON c.DocumentId = @documentId AND c.PeriodKey = m.PeriodKey AND c.ChangedAt > m.Since AND c.ChangedAt > @since
+         WHERE c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
          ORDER BY c.ChangedAt DESC, c.Id DESC;
-        DECLARE @full bit = CASE WHEN @@ROWCOUNT = @window THEN 1 ELSE 0 END;
+        DECLARE @full bit = CASE WHEN @@ROWCOUNT = @look THEN 1 ELSE 0 END;
+        INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, Since, OldValue, NewValue, Source)
+        SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, n.Since, c.OldValue, c.NewValue,
+               CASE WHEN c.Origin = N'{CellChangeOrigins.Integration}' THEN c.Reason END
+          FROM @near AS n
+         INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = n.ChangedAt AND c.Id = n.Id
+         INNER LOOP JOIN @scope AS s ON s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId
+         WHERE {OfTheSheet("c")}
+         ORDER BY n.ChangedAt DESC, n.Id DESC;
+        IF @@ROWCOUNT = @window SET @full = 1;
 
         DECLARE @cell TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Since datetime2(3) NOT NULL,
                              ChangedAt datetime2(3) NOT NULL, NewValue nvarchar(max) NULL, Source nvarchar(1000) NULL,
@@ -122,9 +136,9 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     /// with months in columns, by the code of the month column, as in the overlays of the grid.
     /// </summary>
     private static readonly string ChangedResultsOfSheetSql = $"""
-        DECLARE @runs TABLE (PeriodKey int NOT NULL PRIMARY KEY, CurrentId bigint NOT NULL, FinishedAt datetime2(3) NOT NULL, SubmittedId bigint NULL);
-        INSERT INTO @runs (PeriodKey, CurrentId, FinishedAt, SubmittedId)
-        SELECT m.PeriodKey, cu.Id, cu.FinishedAt, su.Id
+        DECLARE @runs TABLE (PeriodKey int NOT NULL PRIMARY KEY, Since datetime2(3) NOT NULL, CurrentId bigint NOT NULL, FinishedAt datetime2(3) NOT NULL, SubmittedId bigint NULL);
+        INSERT INTO @runs (PeriodKey, Since, CurrentId, FinishedAt)
+        SELECT m.PeriodKey, m.Since, cu.Id, cu.FinishedAt
           FROM (SELECT DISTINCT PeriodKey, Since FROM @scope) AS m
           JOIN doc.Document AS d ON d.Id = @documentId
          CROSS APPLY (SELECT TOP (1) r.Id, r.FinishedAt
@@ -132,13 +146,18 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                        WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = m.PeriodKey AND r.Status = N'{CalculationRun.CurrentStatus}'
                          AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)
                        ORDER BY r.DocumentId DESC) AS cu
-         OUTER APPLY (SELECT TOP (1) r.Id
-                        FROM calc.CalculationRun AS r
-                       WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = m.PeriodKey AND r.FinishedAt <= m.Since
-                         AND r.Status IN (N'{CalculationRun.CurrentStatus}', N'{CalculationRun.SupersededStatus}')
-                         AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)
-                       ORDER BY r.Id DESC) AS su
          WHERE cu.FinishedAt > m.Since;
+        -- No index leads to the replaced runs of a document: one pass over the runs for all the months, not one per month.
+        IF @@ROWCOUNT > 0
+            UPDATE x SET SubmittedId = su.Id
+              FROM @runs AS x
+             INNER HASH JOIN (SELECT r.PeriodKey, MAX(r.Id) AS Id
+                                FROM calc.CalculationRun AS r
+                               INNER HASH JOIN @runs AS m ON m.PeriodKey = r.PeriodKey AND r.FinishedAt <= m.Since
+                               WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)
+                                 AND r.Status IN (N'{CalculationRun.CurrentStatus}', N'{CalculationRun.SupersededStatus}')
+                                 AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)
+                               GROUP BY r.PeriodKey) AS su ON su.PeriodKey = x.PeriodKey;
 
         DECLARE @instance TABLE (Id bigint NOT NULL PRIMARY KEY, TableDefId int NOT NULL);
         INSERT INTO @instance (Id, TableDefId)
@@ -260,6 +279,12 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         SELECT @full, COUNT(*) FROM (SELECT DISTINCT TableInstanceId, TableRowId, ColumnDefId FROM @unknown WHERE ForEveryRow = 1) AS x;
         """;
 
+    /// <summary>
+    /// How many of the newest records of the document in the submitted months are looked at, those of other sheets among them; one costs
+    /// about five pages. A month of the largest document measured has 8,100 records in all.
+    /// </summary>
+    private const int RecordsLookedAt = 10_000;
+
     private const int KindNone = 0;
     private const int KindNumber = 1;
     private const int KindUnclear = 2;
@@ -285,29 +310,48 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     }
 
     /// <summary>
-    /// Whether anything can have changed: records of the journal and the present run, per month. Both only grow, so the same numbers mean
-    /// the same answer. An index is read, no record.
+    /// Whether anything can have changed: records of the journal and the present run, per month; both only grow, so the same numbers mean
+    /// the same answer. And the active bindings of the sheet's tables with their rules. Indexes are read, no record.
     /// </summary>
+    /// <remarks>
+    /// The bindings themselves are read, not their history: a published script writes bindings too and leaves no record of its own there.
+    /// The revision of the dependency graph (<c>MethodologyRegistryEdges</c>) wouldn't do: it is one for all templates and doesn't see a
+    /// changed rule. The sum of the digests doesn't depend on the order.
+    /// </remarks>
     private const string ChangedMarkSql = """
-        SELECT k.PeriodKey, k.Records, k.RunId
-          FROM (SELECT m.p AS PeriodKey,
-                       (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
-                         WHERE c.DocumentId = @documentId AND c.PeriodKey = m.p AND c.ChangedAt > @since AND c.ChangedAt > m.s) AS Records,
-                       (SELECT MAX(r.Id) FROM calc.CalculationRun AS r
-                         WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)
-                           AND r.PeriodKey = m.p AND r.Status = N'Current' AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)) AS RunId
-                  FROM OPENJSON(@months) WITH (p int, s datetime2(3)) AS m
-                UNION ALL
-                -- A rule may ask for a column that a year sheet keeps in another month, one the reader doesn't see or that isn't submitted:
-                -- the records of the whole year. Only an answer that depends on a rule asks for this number.
-                SELECT 0,
-                       (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
-                         WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
-                           AND c.PeriodKey IN (SELECT m.p / 100 * 100 + n.v
-                                                 FROM OPENJSON(@months) WITH (p int) AS m
-                                                CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS n (v))),
-                       CAST(NULL AS bigint)) AS k
-         ORDER BY k.PeriodKey;
+        -- All the columns are of one sheet. By a variable: as a part of the query below it scanned all columns, 595 pages instead of 5.
+        DECLARE @column int = (SELECT TOP (1) CAST(x.[value] AS int)
+                                 FROM OPENJSON(@months) WITH (c nvarchar(max) AS JSON) AS m
+                                CROSS APPLY OPENJSON(m.c) AS x);
+        DECLARE @sheet int = (SELECT o.SheetDefId FROM cfg.ColumnDef AS c JOIN cfg.TableDef AS o ON o.Id = c.TableDefId WHERE c.Id = @column);
+        DECLARE @bindings bigint, @digest decimal(38,0), @ruled int, @year bigint = 0;
+        SELECT @bindings = COUNT_BIG(*), @ruled = MAX(CASE WHEN b.MatchJson <> N'{}' THEN 1 ELSE 0 END),
+               @digest = SUM(CAST(CAST(HASHBYTES('SHA2_256', CONCAT(b.Id, N':', b.MatchJson)) AS bigint) AS decimal(38,0)))
+          FROM cfg.TableDef AS t
+         INNER LOOP JOIN cfg.CalculationBinding AS b WITH (FORCESEEK (IX_CalculationBinding_Table (TableDefId)))
+            ON b.TableDefId = t.Id AND b.IsActive = 1
+         WHERE t.SheetDefId = @sheet;
+
+        -- A rule may ask for a column that a year sheet keeps in another month, one the reader doesn't see or that isn't submitted:
+        -- the records of the whole year. A sheet without rules doesn't pay for it.
+        IF @ruled = 1
+            SELECT @year = COUNT_BIG(*)
+              FROM aud.CellChange AS c
+             WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
+               AND c.PeriodKey IN (SELECT m.p / 100 * 100 + n.v
+                                     FROM OPENJSON(@months) WITH (p int) AS m
+                                    CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS n (v));
+
+        SELECT m.p,
+               (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
+                 WHERE c.DocumentId = @documentId AND c.PeriodKey = m.p AND c.ChangedAt > @since AND c.ChangedAt > m.s),
+               (SELECT MAX(r.Id) FROM calc.CalculationRun AS r
+                 WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)
+                   AND r.PeriodKey = m.p AND r.Status = N'Current' AND (r.DocumentId = @documentId OR r.DocumentId IS NULL))
+          FROM OPENJSON(@months) WITH (p int, s datetime2(3)) AS m
+         ORDER BY m.p;
+
+        SELECT @bindings, ISNULL(@digest, 0), @year;
         """;
 
     /// <inheritdoc />
@@ -325,6 +369,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         command.Parameters.Add("@documentId", SqlDbType.BigInt).Value = documentId;
         command.Parameters.Add("@copy", SqlDbType.BigInt).Value = (object?)sheetCopyId ?? DBNull.Value;
         command.Parameters.Add("@window", SqlDbType.Int).Value = window;
+        command.Parameters.Add("@look", SqlDbType.Int).Value = RecordsLookedAt;
         AddMoment(command, "@since", months.Min(m => m.SubmittedAt));
         var scope = JsonSerializer.Serialize(months.Select(m => new
         {
@@ -359,19 +404,15 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         command.CommandText = ChangedMarkSql;
         var mark = new StringBuilder(scope);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        var yearRecords = 0L;
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            if (reader.GetInt32(0) == 0)
-            {
-                yearRecords = reader.GetInt64(1);
-                continue;
-            }
-
             mark.Append(CultureInfo.InvariantCulture, $"|{reader.GetInt32(0)}:{reader.GetInt64(1)}:{(reader.IsDBNull(2) ? 0L : reader.GetInt64(2))}");
         }
 
-        return (Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mark.ToString()))), yearRecords);
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        mark.Append(CultureInfo.InvariantCulture, $"|b{reader.GetInt64(0)}:{reader.GetDecimal(1)}");
+        return (Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mark.ToString()))), reader.GetInt64(2));
     }
 
     /// <summary>

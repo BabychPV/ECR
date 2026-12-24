@@ -76,7 +76,7 @@ internal sealed partial class SupersededResultsPurger(
     /// <param name="alias">Псевдонім <c>calc.CalculationRun</c> у запиті.</param>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>✎ 24.12 (owner): the run of a submission that waits for its decision stays (<see cref="OfSubmissionSql"/>).</item>
+    /// <item>✎ 24.12 (owner): the run of a submission that waits for its decision stays (<see cref="OfSubmissionSql(string)"/>).</item>
     /// <item><c>Superseded</c> — завжди: стан кінцевий (назад у <c>Current</c> не повертається) і за побудовою старіший
     /// за актуальний — його витіснив новіший прогін або новіший уже був актуальним (відмова «старіший за актуальний»).</item>
     /// <item><c>Failed</c> — лише коли (а) для того самого «документ × період» є НОВІШИЙ <c>Current</c> за будь-якою
@@ -92,8 +92,11 @@ internal sealed partial class SupersededResultsPurger(
     /// </list>
     /// </remarks>
     internal static string EligibleSql(string alias) => $"""
-        (({alias}.Status = N'Superseded' AND NOT {OfSubmissionSql(alias)})
-         OR ({alias}.Status = N'Failed'
+        (({alias}.Status = N'Superseded' AND NOT {OfSubmissionSql(alias)}) OR {FailedSql(alias)})
+        """;
+
+    private static string FailedSql(string alias) => $"""
+        ({alias}.Status = N'Failed'
              AND {alias}.StartedAt < {FailedBeforeParameter}
              AND (EXISTS (SELECT 1 FROM calc.CalculationRun AS cu
                            WHERE cu.Status = N'Current'
@@ -105,7 +108,7 @@ internal sealed partial class SupersededResultsPurger(
                               WHERE cs.Status = N'Current'
                                 AND cs.CalcSubjectId = {alias}.CalcSubjectId
                                 AND cs.PeriodKey = {alias}.PeriodKey
-                                AND cs.Id > {alias}.Id))))
+                                AND cs.Id > {alias}.Id)))
         """;
 
     /// <summary>
@@ -120,15 +123,46 @@ internal sealed partial class SupersededResultsPurger(
     /// the next pass. A run of the whole project stays whole while any sheet submitted on it waits; recalculation makes no such runs any
     /// more (a project is handed out to its documents), only old ones can be met.
     /// </remarks>
-    internal static string OfSubmissionSql(string alias) => $"""
+    internal static string OfSubmissionSql(string alias)
+        => $"({OfSubmissionSql(alias, $"sa.DocumentId = {alias}.DocumentId")} OR {OfSubmissionSql(alias, $"{alias}.DocumentId IS NULL")})";
+
+    /// <summary>One axis at a time, or a run of a document has no seek for its sheets; newer runs are the end of the key.</summary>
+    private static string OfSubmissionSql(string alias, string axis) => $"""
         EXISTS (SELECT 1 FROM wf.ApprovalState AS sa
                   JOIN doc.Document AS sd ON sd.Id = sa.DocumentId AND sd.ProjectId = {alias}.ProjectId
-                 WHERE (sa.DocumentId = {alias}.DocumentId OR {alias}.DocumentId IS NULL) AND sa.PeriodKey = {alias}.PeriodKey
+                 WHERE {axis} AND sa.PeriodKey = {alias}.PeriodKey
                    AND sa.Status = {(int)Domain.Enums.DocumentStatus.Submitted} AND {alias}.FinishedAt <= sa.SubmittedAt
-                   AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
+                   AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx WITH (FORCESEEK (PK_CalculationRun (Id)))
                                     WHERE nx.ProjectId = {alias}.ProjectId AND (nx.DocumentId = sa.DocumentId OR nx.DocumentId IS NULL)
                                       AND nx.PeriodKey = {alias}.PeriodKey AND nx.Id > {alias}.Id
                                       AND nx.Status IN (N'Current', N'Superseded') AND nx.FinishedAt <= sa.SubmittedAt))
+        """;
+
+    /// <summary>
+    /// All the runs <see cref="OfSubmissionSql(string)"/> keeps, as one set (column <c>Value</c>): the newest one finished by each
+    /// submission that waits. For a question about all runs: asked run by run it grew with runs x submissions.
+    /// </summary>
+    internal static readonly string KeptRunsSql = $"""
+        SELECT MAX(k.RunId) AS [Value]
+          FROM ({RunsBySubmissionSql("r.DocumentId = sa.DocumentId")}
+                UNION ALL
+                {RunsBySubmissionSql("r.DocumentId IS NULL")}) AS k
+         GROUP BY k.StateId
+        """;
+
+    private static string RunsBySubmissionSql(string axis) => $"""
+        SELECT sa.Id AS StateId, r.Id AS RunId
+          FROM wf.ApprovalState AS sa
+          JOIN doc.Document AS sd ON sd.Id = sa.DocumentId
+          JOIN calc.CalculationRun AS r ON r.ProjectId = sd.ProjectId AND r.PeriodKey = sa.PeriodKey AND {axis}
+         WHERE sa.Status = {(int)Domain.Enums.DocumentStatus.Submitted} AND r.Status IN (N'Current', N'Superseded')
+           AND r.FinishedAt <= sa.SubmittedAt
+        """;
+
+    /// <summary><see cref="EligibleSql"/> for a question about all runs (alias <c>ru</c>). A failed run is never among the kept ones.</summary>
+    private static string EligibleOfAllSql => $"""
+        (ru.Status = N'Superseded' OR {FailedSql("ru")})
+         AND NOT EXISTS (SELECT 1 FROM ({KeptRunsSql}) AS kept WHERE kept.[Value] = ru.Id)
         """;
 
     /// <summary>Таблиці, які зачіпає правило, з урахуванням <see cref="SupersededPurgeOptions.IncludeTrace"/>.</summary>
@@ -204,7 +238,7 @@ internal sealed partial class SupersededResultsPurger(
     {
         await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
         await using var command = CreateCommand(
-            $"SELECT ru.Id, ISNULL(ru.PeriodKey, 0), ru.Status FROM calc.CalculationRun AS ru WHERE {EligibleSql("ru")} ORDER BY ru.Id;",
+            $"SELECT ru.Id, ISNULL(ru.PeriodKey, 0), ru.Status FROM calc.CalculationRun AS ru WHERE {EligibleOfAllSql} ORDER BY ru.Id;",
             [FailedBefore()]);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var runs = new List<EligibleRun>();
@@ -223,7 +257,7 @@ internal sealed partial class SupersededResultsPurger(
         await using var command = CreateCommand(
             $"""
             SELECT COUNT_BIG(*) FROM {table} AS t WITH (FORCESEEK)
-             WHERE t.CalculationRunId IN (SELECT ru.Id FROM calc.CalculationRun AS ru WHERE {EligibleSql("ru")});
+             WHERE t.CalculationRunId IN (SELECT ru.Id FROM calc.CalculationRun AS ru WHERE {EligibleOfAllSql});
             """,
             [FailedBefore()]);
         return Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);

@@ -47,7 +47,7 @@ public sealed class CellsChangedSinceSubmission(
     /// How many records of the journal one read looks at. Measured on a month with 6,700 records after the submission: 2,000 records
     /// cost 0.17 s of processor time and 30,000 pages; a month with a few changes and 576 results cost 0.05 s. It is paid again after a
     /// change in the document and month, on any sheet, once for all who ask at the same moment; every other opening costs the mark, about
-    /// 110 pages for a month and 240 for eleven. Not limited to the opened table: the screen counts the cells of the sheet and goes
+    /// 40 pages for a month and 170 for eleven, and 86 more on a sheet with a rule in a binding. Not limited to the opened table: the screen counts the cells of the sheet and goes
     /// through them. The index of the journal by month doesn't have the column, so another sheet's change can't be told apart cheaply.
     /// </summary>
     public const int RecordsPerRead = 2000;
