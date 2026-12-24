@@ -22,6 +22,10 @@ namespace Ecr.Infrastructure.Jobs;
 /// one condition with <c>OR</c> all columns of a table without months were read for every change and every month (160,000 pages for 66
 /// changes). The rows go as one JSON parameter: the text, and so the plan, is the same for any number of them.
 /// </para>
+/// <para>
+/// ⚠ Every table is asked by a seek and the journals by the index of the document. The server took a small table, or one that had grown since
+/// its last statistics, for cheaper to read whole, and then did so for each asked month: the price followed the records of other documents.
+/// </para>
 /// </remarks>
 internal static class SourceMonthChangeSql
 {
@@ -44,34 +48,34 @@ internal static class SourceMonthChangeSql
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
               JOIN doc.Document AS sd ON sd.Id = m.D
              WHERE m.K NOT IN (0, -1, -2)
-               AND EXISTS (SELECT 1 FROM aud.CellChange AS c
+               AND EXISTS (SELECT 1 FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                             WHERE c.DocumentId = m.D AND c.PeriodKey = m.K AND c.ChangedAt >= m.Since AND c.Origin NOT IN ({0}, {1}, {2})
                            UNION ALL
-                           SELECT 1 FROM calc.CalculationRun AS r
+                           SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                             WHERE r.ProjectId = sd.ProjectId AND r.PeriodKey = m.K AND r.DocumentId = m.D
                               AND r.Status = N'Current' AND COALESCE(r.FinishedAt, r.StartedAt) >= m.Since
                            UNION ALL
-                           SELECT 1 FROM wf.ApprovalEvent AS e
+                           SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK)
                             WHERE e.DocumentId = m.D AND e.PeriodKey = m.K AND e.At >= m.Since)
             UNION
             SELECT m.P
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
               JOIN doc.Document AS sd ON sd.Id = m.D
              WHERE m.K = -1
-               AND EXISTS (SELECT 1 FROM aud.CellChange AS c
+               AND EXISTS (SELECT 1 FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId)))
                             WHERE c.DocumentId = m.D AND c.ChangedAt >= m.Since AND c.Origin NOT IN ({0}, {1}, {2})
                            UNION ALL
-                           SELECT 1 FROM calc.CalculationRun AS r
+                           SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId)))
                             WHERE r.ProjectId = sd.ProjectId AND r.DocumentId = m.D
                               AND r.Status = N'Current' AND COALESCE(r.FinishedAt, r.StartedAt) >= m.Since
                            UNION ALL
-                           SELECT 1 FROM wf.ApprovalEvent AS e WHERE e.DocumentId = m.D AND e.At >= m.Since)
+                           SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK) WHERE e.DocumentId = m.D AND e.At >= m.Since)
             UNION
             SELECT m.P
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
               JOIN doc.Document AS sd ON sd.Id = m.D
              WHERE m.K IN (0, -2)
-               AND EXISTS (SELECT 1 FROM aud.RowChange AS rc WHERE rc.DocumentId = m.D AND rc.ChangedAt >= m.Since)
+               AND EXISTS (SELECT 1 FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId))) WHERE rc.DocumentId = m.D AND rc.ChangedAt >= m.Since)
             UNION
             SELECT m.P
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
@@ -83,14 +87,14 @@ internal static class SourceMonthChangeSql
                              GROUP BY v.D, v.K, v.A) AS g
                      CROSS APPLY (SELECT cd.TableDefId, MAX(c.LastAt) AS LastAt
                                     FROM (SELECT a.ColumnDefId, MAX(a.ChangedAt) AS LastAt
-                                            FROM aud.CellChange AS a
+                                            FROM aud.CellChange AS a WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                                            WHERE a.DocumentId = g.D AND a.PeriodKey = g.A AND a.ChangedAt >= g.Since
                                              AND a.Origin NOT IN ({1}, {2}) AND (g.K = -2 OR a.Origin <> {0})
                                            GROUP BY a.ColumnDefId) AS c
-                                    JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                                    JOIN cfg.ColumnDef AS cd WITH (FORCESEEK) ON cd.Id = c.ColumnDefId
                                    WHERE cd.IsMonthColumn = 0
                                    GROUP BY cd.TableDefId) AS t
-                     WHERE EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc
+                     WHERE EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WITH (FORCESEEK)
                                     WHERE mc.TableDefId = t.TableDefId AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0)) AS x
                 ON x.D = m.D AND x.K = m.K AND x.A = m.A AND x.LastAt >= m.Since
             """;
