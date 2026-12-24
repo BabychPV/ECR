@@ -273,7 +273,7 @@ public sealed partial class ReportViewYearComputedTests
             string Of(string attribute) => Regex.Match(plan, $" {attribute}=\"([^\"]+)\"").Groups[1].Value;
             var pages = Regex.Matches(plan, "ActualLogicalReads=\"([0-9]+)\"").Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             report.AppendLine(CultureInfo.InvariantCulture,
-                $"{name}: {last} ms, {rows} rows, {(expected is null ? -1 : wrong)} wrong cells; compile {Of("CompileTime")} ms / {Of("CompileMemory")} KB, plan {Of("CachedPlanSize")} KB, grant {Of("GrantedMemory")} KB, {pages} pages, {Regex.Matches(plan, "<RelOp ").Count} operators, stop {Of("StatementOptmEarlyAbortReason")}");
+                $"{name}: {last} ms, {rows} rows, {(expected is null ? -1 : wrong)} wrong cells; compile {Of("CompileTime")} ms / {Of("CompileMemory")} KB, plan {Of("CachedPlanSize")} KB, grant {Of("GrantedMemory")} KB, {pages} pages, {Regex.Count(plan, "<RelOp ")} operators, stop {Of("StatementOptmEarlyAbortReason")}");
         }
         catch (SqlException ex)
         {
