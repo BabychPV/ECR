@@ -326,8 +326,10 @@ public sealed class CreateRowHandler(
                 });
         }
 
-        // R4: the row would be later than the approval of the month on the screen, so the user would not see it there.
-        if (statuses[instance.PeriodKey] == DocumentStatus.Approved)
+        // R4: the row would be later than the approval of the month on the screen, so the user would not see it there. The page of a
+        // yearly version always stands on the first month and shows the rows of the whole year: there one open month is enough (above).
+        if (statuses[instance.PeriodKey] == DocumentStatus.Approved
+            && monthRouter?.RoutesComputedVersion(instance.TemplateVersionId) != true)
         {
             var month = string.Create(
                 System.Globalization.CultureInfo.InvariantCulture, $"{instance.PeriodKey % 100:00}.{instance.PeriodKey / 100}");

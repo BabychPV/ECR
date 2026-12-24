@@ -1988,7 +1988,7 @@ public sealed partial class PatchCellsHandler(
     /// Рішення про права на батч — однакове для поштучного й книжкового шляху;
     /// відсутнє рішення — відмова.
     /// </summary>
-    private static void CheckAccess(
+    private void CheckAccess(
         PatchCellsRequest request,
         RequestContext context,
         List<CellAddress> addresses,
@@ -2076,6 +2076,8 @@ public sealed partial class PatchCellsHandler(
         {
             newRows ??= new Dictionary<string, NewRowAccess>();
             var ownMonthApproved = 0;
+            var yearly = IsYearly(context);
+            (SortedSet<int> Months, List<string> RowKeys) approvedValues = ([], []);
 
             foreach (var row in context.Creations)
             {
@@ -2133,12 +2135,19 @@ public sealed partial class PatchCellsHandler(
                     {
                         denied.Add(decision);
 
-                        // R4: a value of the month on the screen in a new row of a year table.
+                        // R4: a value of an approved month in a new row of a year table: of the month on the screen, and in a
+                        // yearly version, whose page shows all the months, of any.
                         if (decision is { Reason: EditDenyReason.DocumentApproved, AnnualPeriods: null }
-                            && (decision.ColumnPeriod ?? context.PeriodKey.Value) == context.PeriodKey.Value
-                            && allowed.Row.AnnualPeriods is { Count: > 0 })
+                            && allowed.Row.AnnualPeriods is { Count: > 0 }
+                            && (decision.ColumnPeriod ?? context.PeriodKey.Value) is var month
+                            && (yearly || month == context.PeriodKey.Value))
                         {
                             ownMonthApproved++;
+                            approvedValues.Months.Add(month);
+                            if (approvedValues.RowKeys.Count == 0 || approvedValues.RowKeys[^1] != row.RowKey)
+                            {
+                                approvedValues.RowKeys.Add(row.RowKey);
+                            }
                         }
                     }
                     else if (decision.RequiresConfirmation)
@@ -2168,7 +2177,7 @@ public sealed partial class PatchCellsHandler(
 
             if (ownMonthApproved > 0 && ownMonthApproved == denied.Count)
             {
-                throw NewRowsOfApprovedMonth(context);
+                throw yearly ? NewRowValuesOfApprovedMonths(context, approvedValues) : NewRowsOfApprovedMonth(context);
             }
         }
 
