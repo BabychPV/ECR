@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-/** The most a status row gives up: 1 - the author's name, 2 - dates and explanations, 3 - words become icons with a hint, 4 - the sheet
- * and the month (the tab and the month picker name them), 5 - «Recalculate» (F9 and the mark stay). */
-const MaxFit = 5;
+/** The most a status row gives up: 1 - the author's name, 2 - dates and explanations, 3 - the word of Issues, 4 - the other words
+ * become icons with a hint, 5 - «Recalculate» (F9 and the mark stay), 6 - the name of the sheet (its tab names it). The month always stays. */
+const MaxFit = 6;
 
 /**
  * ✎ fx-doc-discussion-history-placement: what the status row drops when there is no room (`data-fit`, `docHead.css`).
@@ -22,8 +22,8 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
     const measure = (): void => {
       for (let level = 0; level <= MaxFit; level += 1) {
         part.dataset['fit'] = String(level);
-        // The sheet's name gives way (with an ellipsis) only after the author and the dates, but before words become icons.
-        const name = level < 2 ? texts.querySelector('.ecr-head-sheet') : null;
+        // The sheet's name gives way (with an ellipsis) only after the author, the dates and the word of Issues, but before the other words become icons.
+        const name = level < 3 ? texts.querySelector('.ecr-head-sheet') : null;
         const nameCut = name !== null && name.scrollWidth > name.clientWidth + 1;
         if (!nameCut && texts.scrollWidth <= texts.clientWidth) return;
       }
