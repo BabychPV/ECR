@@ -230,7 +230,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         }
         finally
         {
-            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
+            await ServerRowCounts.RestoreAsync(sql.ConnectionString, "doc.CellValue");
         }
     }
 

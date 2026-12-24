@@ -137,21 +137,27 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>The newest current run of each document, its own or of the whole project.</summary>
+    /// <remarks>
+    /// ⛔ Every document looks its runs up by the whole key (project, month, document). Left to itself the server sought by a part of the key
+    /// and compared the document row by row when it expected one run in the month (a project newer than the statistics): documents × runs.
+    /// The index is filtered to current runs. The document is read once.
+    /// </remarks>
     private static string NewestRuns(string documents, string period) => $"""
-        (SELECT fr.DocumentId AS DocumentId, MAX(fr.RunId) AS RunId
-                  FROM (SELECT dd.Id AS DocumentId, r1.Id AS RunId
-                          FROM {documents}
-                          JOIN calc.CalculationRun AS r1
-                            ON r1.DocumentId = dd.Id AND r1.ProjectId = dd.ProjectId
-                           AND r1.PeriodKey = {period} AND r1.Status = N'Current'
-                        UNION ALL
-                        SELECT dd.Id AS DocumentId, r1.Id AS RunId
-                          FROM {documents}
-                          JOIN calc.CalculationRun AS r1
-                            ON r1.DocumentId IS NULL AND r1.ProjectId = dd.ProjectId
-                           AND r1.PeriodKey = {period} AND r1.Status = N'Current') AS fr
-                 GROUP BY fr.DocumentId)
+        (SELECT dd.Id AS DocumentId, MAX(r1.Id) AS RunId
+                  FROM {documents}
+                 CROSS APPLY (SELECT own.Id AS Id
+                                FROM calc.CalculationRun AS own {RunSeek}
+                               WHERE own.ProjectId = dd.ProjectId AND own.PeriodKey = {period} AND own.DocumentId = dd.Id
+                                 AND own.Status = N'Current'
+                              UNION ALL
+                              SELECT whole.Id AS Id
+                                FROM calc.CalculationRun AS whole {RunSeek}
+                               WHERE whole.ProjectId = dd.ProjectId AND whole.PeriodKey = {period} AND whole.DocumentId IS NULL
+                                 AND whole.Status = N'Current') AS r1
+                 GROUP BY dd.Id)
         """;
+
+    private const string RunSeek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
 
     private const string TableReads = """
         (SELECT DISTINCT f.TableDefId AS TableDefId, u.RegistryDefId AS RegistryDefId
