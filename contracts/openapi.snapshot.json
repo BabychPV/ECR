@@ -26818,6 +26818,13 @@
               "integer"
             ]
           },
+          "furtherFields": {
+            "description": "Header fields without a role in the published version, which a new permit is filled with; none has a value.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderFieldDto"
+            },
+            "type": "array"
+          },
           "hasUnpublishedChanges": {
             "description": "Чи показане визначення — чернетка.",
             "type": "boolean"
@@ -26901,7 +26908,8 @@
           "rules",
           "publishedAt",
           "updatedAt",
-          "headerRoles"
+          "headerRoles",
+          "furtherFields"
         ],
         "type": "object"
       },

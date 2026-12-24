@@ -53722,6 +53722,8 @@ export interface components {
              * @description Версія, під якою вийде чернетка; `null`, якщо чернетки немає.
              */
             draftVersion: null | number;
+            /** @description Header fields without a role in the published version, which a new permit is filled with; none has a value. */
+            furtherFields: components["schemas"]["PermitHeaderFieldDto"][];
             /** @description Чи показане визначення — чернетка. */
             hasUnpublishedChanges: boolean;
             /** @description Fields of the permit header with their roles. */

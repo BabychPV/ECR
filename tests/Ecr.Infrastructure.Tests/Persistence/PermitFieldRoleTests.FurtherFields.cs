@@ -101,6 +101,8 @@ public sealed partial class PermitFieldRoleTests
         await activate.ActivatePermit.HandleAsync(permit.Id, default);
 
         var draft = await DraftWithAsync(h, HeaderField("Decision", "String") with { Required = true });
+        // The type shows its draft in the editor, and what a new permit is filled with is still the published version.
+        Assert.Equal(FurtherCodes, draft.FurtherFields.Select(f => f.Code));
         await using var before = await h.NextRequestAsync();
         Assert.Equal(FurtherCodes, (await before.GetPermit.HandleAsync(permit.Id, null, default)).Fields.Select(f => f.Code));
         await using var publish = await h.NextRequestAsync();

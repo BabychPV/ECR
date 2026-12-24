@@ -109,6 +109,7 @@ public sealed record PermitTypeListItemDto(
 /// <param name="PublishedAt">Момент останньої публікації, UTC.</param>
 /// <param name="UpdatedAt">Остання зміна чернетки чи публікація, UTC.</param>
 /// <param name="HeaderRoles">What the application and the reports look for in the header, and the field that holds each role in the published version.</param>
+/// <param name="FurtherFields">Header fields without a role in the published version, which a new permit is filled with; none has a value.</param>
 public sealed record PermitTypeDto(
     string Code,
     Dictionary<string, string> NameL10n,
@@ -123,7 +124,8 @@ public sealed record PermitTypeDto(
     IReadOnlyList<PermitTypeRuleDto> Rules,
     DateTime? PublishedAt,
     DateTime? UpdatedAt,
-    IReadOnlyList<PermitHeaderRoleDto> HeaderRoles);
+    IReadOnlyList<PermitHeaderRoleDto> HeaderRoles,
+    IReadOnlyList<PermitHeaderFieldDto> FurtherFields);
 
 /// <summary>A role the application or the reports look for in the header of a permit type.</summary>
 /// <param name="Code">Role as it stands in <c>systemRole</c> of a header field.</param>
