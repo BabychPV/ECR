@@ -3,7 +3,7 @@ import { Alert, Anchor, Button, Collapse, Group, Stack, Text } from '@mantine/co
 import type { DocumentTableDto } from '@/api/types';
 import type { FormulaErrorIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
-import { calcErrorCause, calcErrorSourceText } from '@/features/grid/calcError';
+import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -102,7 +102,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
     const key =
       error.kind === 'Error'
         ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error)].join('\u0001')
-        : ['B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
+        : [isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
             .map((part) => part ?? '')
             .join('\u0001');
     const list = lines.get(key) ?? [];
@@ -123,7 +123,13 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
 /** Description of one cell's error in words: cause (or source for "not updated"), formula, inputs, since when. */
 function describe(error: FormulaErrorIssue): string {
   const parts: string[] = [];
-  if (error.kind === 'Blocked') {
+  if (isApprovedNumber(error)) {
+    parts.push(
+      error.source === null || error.source === undefined
+        ? t('document.formulaErrors.approvedHidden')
+        : t('document.formulaErrors.approvedBy', { source: changedCellText(error.source) }),
+    );
+  } else if (error.kind === 'Blocked') {
     parts.push(
       error.source === null || error.source === undefined
         ? t('document.formulaErrors.blockedHidden')
@@ -220,9 +226,13 @@ export function FormulaErrorsBanner({
     writeCollapsed(storageKey, next);
   };
   const bodyId = 'document-formula-errors-body';
+  // Marks of approved numbers alone are a warning: not "formula errors", and nothing is blocked.
+  const marksOnly = errors.every(isApprovedNumber);
+  const title = marksOnly ? t('document.formulaErrors.approvedTitle') : t('document.formulaErrors.title');
+  const count = String(Math.max(total ?? 0, errors.length));
 
   const list = (
-    <Stack role="list" gap="xs" mt="xs" aria-label={t('document.formulaErrors.title')}>
+    <Stack role="list" gap="xs" mt="xs" aria-label={title}>
       {groups.map((group) => (
         <div role="listitem" key={group.key} data-testid="document-formula-errors-group">
           <Text size="sm" fw={500}>
@@ -273,7 +283,7 @@ export function FormulaErrorsBanner({
     return (
       <div data-testid="document-formula-errors">
         <Text size="sm" fw={600}>
-          {t('document.formulaErrors.title')}
+          {title}
         </Text>
         {list}
       </div>
@@ -281,15 +291,15 @@ export function FormulaErrorsBanner({
   }
 
   return (
-    <Alert color="statusError" variant="light" py="xs" data-testid="document-formula-errors">
+    <Alert color={marksOnly ? 'brand' : 'statusError'} variant="light" py="xs" data-testid="document-formula-errors">
       <Group justify="space-between" wrap="nowrap" gap="sm" align="center" preventGrowOverflow={false}>
         <Text size="sm" flex={1} miw={0}>
           <Text span size="sm" fw={600}>
-            {t('document.formulaErrors.title')}
+            {title}
           </Text>
           {' · '}
           <Text span size="sm" role="status" data-testid="document-formula-errors-summary">
-            {t('document.formulaErrors.summary', { count: String(Math.max(total ?? 0, errors.length)) })}
+            {marksOnly ? t('document.formulaErrors.approvedSummary', { count }) : t('document.formulaErrors.summary', { count })}
           </Text>
         </Text>
         <Button

@@ -3,6 +3,7 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 import { isOpaqueRowKey } from './rowKeyText';
 import { formatDateTime } from '@/shared/format/datetime';
+import { formatPeriodKey } from '@/shared/format/periodKey';
 
 /**
  * ✎ C-1 (D-475): cell formula error state (server: `slice.calcErrors`, key `"{rowKey}:{columnCode}"`).
@@ -11,6 +12,17 @@ import { formatDateTime } from '@/shared/format/datetime';
  * updated: its own error (`Error`) or "not updated because of an error in …" (`Blocked`). The reason and time are in words.
  */
 export type CellCalcError = components['schemas']['CellCalcErrorDto'];
+
+/**
+ * fx-approved-month-mark: the code of a mark, not of an error — the month is approved, its number stays, but calculated today it would be another
+ * one (server: `FormulaError.ApprovedCode`). A warning: it blocks nothing.
+ */
+export const ApprovedNumberCode = '#APPROVED';
+
+/** Whether an entry is the mark of an approved number. */
+export function isApprovedNumber(error: { readonly errorCode: string }): boolean {
+  return error.errorCode === ApprovedNumberCode;
+}
 
 /** Cell error state; `null` — no error. */
 export function calcErrorOf(
@@ -51,9 +63,21 @@ export function calcErrorSourceText(source: components['schemas']['FormulaErrorS
     : `${source.tableCode} · ${source.columnCode} (${source.rowKey})`;
 }
 
+/** Changed cell of a mark: usually in another month, so the month is named. */
+export function changedCellText(source: components['schemas']['FormulaErrorSourceDto']): string {
+  const cell = calcErrorSourceText(source);
+  return source.periodKey === null || source.periodKey === undefined ? cell : `${cell} · ${formatPeriodKey(source.periodKey)}`;
+}
+
 /** Hint text (`title`): the state — in words, not only a line. */
 export function calcErrorHint(error: CellCalcError): string {
   const when = formatDateTime(error.since);
+  if (isApprovedNumber(error)) {
+    return error.source === null || error.source === undefined
+      ? t('grid.calcError.approvedHidden', { when })
+      : t('grid.calcError.approved', { source: changedCellText(error.source), when });
+  }
+
   if (error.kind === 'Blocked') {
     const source = error.source;
     return source === null || source === undefined
