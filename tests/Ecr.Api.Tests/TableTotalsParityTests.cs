@@ -100,7 +100,7 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
         {
             await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
             var content = await new ApprovedContentStore(db).CaptureAsync(s.Doc.SheetDefId, CancellationToken.None).ConfigureAwait(true);
-            var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, new PeriodKey(Mar));
+            var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, Mar);
             state.Submit(1, Now);
             state.Approve(1, Now);
             state.HoldApprovedContent(content.BindingSetId, content.RowMark);
