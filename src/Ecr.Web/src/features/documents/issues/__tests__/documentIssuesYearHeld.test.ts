@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentTableDto } from '@/api/types';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 import { countByTable } from '@/features/calculationIssues/calculationIssuesModel';
+import { readSeedEnCatalog } from '@/test/seedSql';
 import { heldMonthsOf } from '../../unmatchedRowsModel';
 import type { UnmatchedRows } from '../../useUnmatchedRows';
 import { buildDocumentIssues, issueTotals, type IssueSources } from '../documentIssuesModel';
@@ -74,8 +75,8 @@ describe('a value of the whole year kept by an approved month', () => {
   it('says when a new number comes once every month is returned', () => {
     const [item] = buildDocumentIssues(sources([held('Z1', '000000000000')])).items;
 
-    expect(item?.why).toContain('first month');
-    expect(item?.why).not.toContain('Approved:');
+    expect(item?.why).toContain('yearHeld.whyReleased');
+    expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyReleased', N'en', N'[^']*first month/);
   });
 
   it('says that the kept value comes from the earlier methodology when the column has another one now', () => {
@@ -86,10 +87,10 @@ describe('a value of the whole year kept by an approved month', () => {
     expect(changed).toMatchObject({ severity: 'warning', count: 1, periods: [] });
     expect(changed?.problem).toContain('Name of Z1');
     expect(changed?.problem).not.toContain('Name of Z2');
-    expect(changed?.why).toContain('methodology');
+    expect(changed?.why).toContain('yearHeld.whyMethodology');
     expect(changed?.why).toContain('March');
-    expect(changed?.why).toContain('rows added after the approval');
-    expect(items.find((item) => item.causeKind === 'yearHeld')?.why).not.toContain('methodology');
+    expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyMethodology', N'en', N'[^']*rows added after the approval/);
+    expect(items.find((item) => item.causeKind === 'yearHeld')?.why).not.toContain('whyMethodology');
   });
 
   it('is not counted as a row without a rule at the table', () => {

@@ -142,8 +142,9 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 10m);
         await RecalculateAsync(app, writer, w);
 
+        await PatchMayAsync(app, writer, w, 30m);
         armed = true;
-        var edit = PatchMayAsync(app, writer, w, 30m);
+        var run = RunYearAsync(app, w);
         await marchTaken.Task.WaitAsync(TimeSpan.FromMinutes(2));
 
         // Long enough for the switch to reach its locks; it then either waits for March or was refused and comes again.
@@ -158,8 +159,7 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         await submissionOfMarch.RollbackAsync();
-        await edit;
-        await RecalculateAsync(app, writer, w);
+        await run;
         Assert.Null(january);
         Assert.Equal(60m, await ShownAsync(writer, w, 3));
     }
