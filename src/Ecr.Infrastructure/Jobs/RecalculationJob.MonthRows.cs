@@ -24,7 +24,7 @@ public sealed partial class RecalculationJob
     /// <returns>First months of their years.</returns>
     /// <remarks>One reading of approvals a year, and only when a first month is approved and the version has such a table.</remarks>
     private async Task<List<int>> AnchorsWithOpenRowsAsync(
-        RecalculationRequest request, IReadOnlyCollection<int> approved, CancellationToken ct)
+        RecalculationRequest request, HashSet<int> approved, CancellationToken ct)
     {
         var open = new List<int>();
         if (approved.Count == 0 || monthRouter is null || metadataCache is null || request.DocumentId <= 0)
