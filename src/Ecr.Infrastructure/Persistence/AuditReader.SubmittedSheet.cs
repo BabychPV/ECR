@@ -178,6 +178,33 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
             OPTION (LOOP JOIN, MAXDOP 1, NO_PERFORMANCE_SPOOL);
         """;
 
+    /// <summary>
+    /// How many records of rows (<c>aud.RowChange</c>) the sheet has since the submission, into <c>@rowRecords</c>. The tables of the sheet are
+    /// found once, and the order of the joins is fixed: the plan is kept, and one made for a sheet without such records looked for the tables
+    /// again for every record. A record of another sheet costs only its entry in the index; one of this sheet is looked up once, for its
+    /// instance. Read before the rest of the mark: a record written in between makes the mark older than the sheet, never newer.
+    /// </summary>
+    private const string RowRecordsOfTheSheet = """
+        DECLARE @tables TABLE (PeriodKey int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (PeriodKey, TableDefId));
+        INSERT INTO @tables (PeriodKey, TableDefId)
+        SELECT DISTINCT o.p, d.TableDefId FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c;
+
+        DECLARE @rowRecords bigint;
+        SELECT @rowRecords = ISNULL(SUM(g.N), 0)
+          FROM (SELECT r.PeriodKey, r.TableInstanceId, COUNT_BIG(*) AS N
+                  FROM @tables AS t
+                 INNER HASH JOIN ((SELECT DISTINCT PeriodKey FROM @tables) AS m
+                                  INNER LOOP JOIN aud.RowChange AS e WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                     ON e.DocumentId = @documentId AND e.PeriodKey = m.PeriodKey AND e.ChangedAt > @since)
+                    ON t.PeriodKey = e.PeriodKey AND t.TableDefId = e.TableDefId
+                 INNER LOOP JOIN aud.RowChange AS r WITH (FORCESEEK (PK_RowChange (ChangedAt, Id))) ON r.ChangedAt = e.ChangedAt AND r.Id = e.Id
+                 GROUP BY r.PeriodKey, r.TableInstanceId) AS g
+         INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = g.PeriodKey AND i.Id = g.TableInstanceId
+         WHERE i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)
+        OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
+
+        """;
+
     /// <inheritdoc />
     public async Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct)
     {
@@ -192,7 +219,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.Parameters.Add("@known", SqlDbType.BigInt).Value = knownResultNote;
         command.Parameters.Add("@action", SqlDbType.TinyInt).Value = (byte)ApprovalAction.SourceRefreshed;
         command.Parameters.Add("@periods", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(PeriodsOf(scope));
-        command.CommandText = $"""
+        command.CommandText = RowRecordsOfTheSheet + $"""
             SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
                      WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
                        AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
@@ -200,12 +227,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
                    ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0),
-                   (SELECT COUNT_BIG(*)
-                      FROM (SELECT DISTINCT o.p AS PeriodKey, d.TableDefId
-                              FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c) AS t
-                      JOIN aud.RowChange AS r ON r.DocumentId = @documentId AND r.PeriodKey = t.PeriodKey AND r.TableDefId = t.TableDefId
-                      JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                     WHERE r.ChangedAt > @since AND (i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)))
+                   @rowRecords
               FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
                            TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
                       FROM wf.ApprovalEvent AS e
