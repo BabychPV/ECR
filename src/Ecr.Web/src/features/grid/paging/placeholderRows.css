@@ -1,0 +1,9 @@
+/*
+ * Paging (DESIGN-doc-server-paging §1, owner decision 21.12): a row of a large table that is not loaded yet is a grey
+ * placeholder until its page lands (≤ 0.2 s). Not editable (`decide`), but not forbidden either: no lock, no hatching -
+ * the «loading» cursor and the read-only surface colour say «on its way».
+ */
+.ecr-cell-placeholder {
+  background: var(--ecr-cell-read-only-bg);
+  cursor: progress;
+}

@@ -27,7 +27,7 @@ import type { MonthOfColumn } from './monthColumnStatus';
  * the server does not return it in the slice. The formula bar says this in words instead of showing
  * an empty space that reads as "there is no formula".
  */
-interface GridFormulaBarProps {
+export interface GridFormulaBarProps {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly slice: TableSliceDto;

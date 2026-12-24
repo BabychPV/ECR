@@ -66,6 +66,10 @@ export type RowDto = Schemas['RowDto'];
 export type TableSliceDto = Schemas['TableSliceDto'];
 /** ✎ perf-doc93: компактний зріз (`GET …/tables/{id}/compact`); розгортає `features/grid/sliceFetch.ts`. */
 export type CompactTableSliceDto = Schemas['CompactTableSliceDto'];
+/** doc-server-paging PR 1: a page of rows (`GET …/rows?from&count&rowset`, `POST …/rows/by-keys`). */
+export type CompactRowsPageDto = Schemas['CompactRowsPageDto'];
+export type LostReferenceRowsDto = Schemas['LostReferenceRowsDto'];
+export type TablePagingDto = Schemas['TablePagingDto'];
 
 /**
  * Зміна однієї комірки. Три різні операції (R-B4): значення — записати;

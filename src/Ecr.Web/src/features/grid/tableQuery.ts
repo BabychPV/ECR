@@ -86,6 +86,32 @@ export function operatorsFor(kind: FilterKind): readonly FilterOp[] {
   }
 }
 
+/**
+ * Kind a condition is compared as. The kind of a Formula column is only guessed from the rows at hand, and the server has others; its
+ * operator is not a guess, so for such a column the operator decides (server: `TableQueryEngine.KindForOp`).
+ */
+function kindForOp(column: ColumnDto, op: FilterOp, kind: FilterKind): FilterKind {
+  if (column.dataType !== 'Formula' || op === 'empty' || op === 'notEmpty') return kind;
+
+  return NumberOps.includes(op) ? 'number' : TextOps.includes(op) ? 'text' : kind;
+}
+
+/**
+ * Operators to offer for a column. A Formula column: by the first loaded values it has, wherever they are; no value yet, or `current`
+ * is of the other kind (a value of that kind came later) - those of numbers and of texts, the server takes both.
+ */
+export function operatorsOffered(column: ColumnDto, rows: readonly RowDto[], current?: FilterOp): readonly FilterOp[] {
+  if (column.dataType !== 'Formula') return operatorsFor(filterKindOf(column));
+  const sample: unknown[] = [];
+  for (const row of rows) {
+    const value = row.cells[column.code];
+    if (!isBlank(value) && sample.push(value) === 50) break;
+  }
+  const ops = operatorsFor(filterKindOf(column, sample));
+
+  return sample.length > 0 && (current === undefined || ops.includes(current)) ? ops : [...NumberOps.filter((op) => !TextOps.includes(op)), ...TextOps];
+}
+
 function isBlank(value: unknown): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 }
@@ -125,9 +151,10 @@ function textOf(value: unknown): string {
 type Predicate = (value: unknown) => boolean;
 
 /** Builds the condition predicate. A condition with an empty operand does not restrict (`null`). */
-export function compileFilter(filter: QueryFilter, column: ColumnDto, kind: FilterKind): Predicate | null {
+export function compileFilter(filter: QueryFilter, column: ColumnDto, guessed: FilterKind): Predicate | null {
   if (filter.op === 'empty') return isBlank_;
   if (filter.op === 'notEmpty') return (value) => !isBlank_(value);
+  const kind = kindForOp(column, filter.op, guessed);
 
   if (kind === 'number') {
     const a = parseNumber(filter.v);

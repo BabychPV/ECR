@@ -128,7 +128,8 @@ describe('DocumentGrid: показ прихованої сітки (X2-05)', () 
     act(() => {
       applyPatchLocally(client, OwnRequest, OwnResponse);
     });
-    expect(client.getQueryState(['table-slice', Table, Period])?.isInvalidated).toBe(true);
+    // ✎ Paging: the table's read state is its `'frame'` query.
+    expect(client.getQueryState(['table-slice', Table, Period, 'frame'])?.isInvalidated).toBe(true);
 
     act(show);
     await act(async () => {

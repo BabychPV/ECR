@@ -59,6 +59,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] =
             "moves misplaced marks of originals only, to the original of the owner's month (SheetCopyId IS NULL on both sides); the "
             + "marks of a copy were never misplaced",
+        ["src/Ecr.Infrastructure/Persistence/TableQueryCellReader.cs"] =
+            "filter and sort of one table: everything by the id of the instance, and a sheet copy has its own instance",
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] =
             "B75: наявні рядки блокування — екземпляр САМЕ своєї копії (SheetCopyId = запиту; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] =

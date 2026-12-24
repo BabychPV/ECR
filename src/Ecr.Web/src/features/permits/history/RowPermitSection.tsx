@@ -1,8 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/api/queryKeys';
-import type { TableSliceDto } from '@/api/types';
+import { loadedSliceOf } from '@/features/grid/paging/pagedRows';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isPermitTarget, useLookupTargetsSource } from '@/features/registries/lookupTargets';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -51,7 +50,8 @@ function shown(value: unknown): string {
  */
 export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyId, cell }: RowPermitSectionProps): JSX.Element | null {
   const queryClient = useQueryClient();
-  const slice = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(cell.tableInstanceId, periodKey));
+  // ✎ Paging (DESIGN §6 R2): column type from the frame, the row (name) from what is loaded.
+  const slice = loadedSliceOf(queryClient, { tableInstanceId: cell.tableInstanceId, periodKey });
   const column = slice?.columns.find((candidate) => candidate.code === cell.columnCode);
   const isLookup = column?.dataType === 'Lookup' && column.lookupRegistryDefId !== null;
   const targets = useQuery({ ...useLookupTargetsSource(documentId).query, enabled: isLookup });

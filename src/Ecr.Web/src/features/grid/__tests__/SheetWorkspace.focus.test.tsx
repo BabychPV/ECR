@@ -120,12 +120,12 @@ describe('панель таблиць: згортання', () => {
     expect(screen.getByTestId('table-navigator-rail-btn').getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('кілька таблиць — розгорнуто, у шапці є «Сховати»', () => {
+  it('кілька таблиць — розгорнуто, у шапці є «Сховати»', async () => {
     show(Three);
 
     expect(screen.getByTestId('table-navigator').hidden).toBe(false);
     expect(screen.queryByTestId('table-navigator-rail')).toBeNull();
-    expect(screen.getByTestId('table-navigator-hide')).toBeTruthy();
+    expect(await screen.findByTestId('table-navigator-hide')).toBeTruthy();
   });
 
   it('явний вибір сильніший за дефолт «одна таблиця»', () => {

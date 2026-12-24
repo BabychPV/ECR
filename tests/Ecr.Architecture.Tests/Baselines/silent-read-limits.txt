@@ -178,6 +178,7 @@ bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fix
 bounded|src/Ecr.Application/Consistency/RunConsistencyCheckHandler.cs|ListRecentAsync(ListJobsHandler.MaxLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Documents/Discussions/TableDiscussionAccess.cs|Take(MaxMentions)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|loop<4|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Documents/TableQuery/TableQueryEngine.cs|Take(FormulaSampleRows)|1|a sample in memory that only chooses the kind of the filter (the rule of the client); no row leaves the answer
 bounded|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListRecentAsync(ActiveJobScanLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListUsersWithGrantsAsync(MaxInvalidatedUsers)|1|more users than an installation has
 bounded|src/Ecr.Application/Integration/DataSourceHandlers.cs|loop<16|1|guard against a cycle, far above the deepest tree

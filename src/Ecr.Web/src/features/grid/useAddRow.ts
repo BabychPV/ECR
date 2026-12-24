@@ -78,7 +78,7 @@ export function addRowRetryDelayMs(failureCount: number, error: unknown): number
 export function useAddRow(
   documentId: number,
   tableInstanceId: number,
-  onAdded: () => void,
+  onAdded: (rowKey: string) => void,
   periodKey: number,
 ) {
   const queryClient = useQueryClient();
@@ -97,7 +97,7 @@ export function useAddRow(
       if (typeof jobId === 'string' && jobId.length > 0) {
         followRecalculation(queryClient, jobId, documentId, periodKey);
       }
-      onAdded();
+      onAdded(response.rowKey);
     },
     retry: shouldRetryAddRow,
     retryDelay: addRowRetryDelayMs,

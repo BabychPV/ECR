@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { CalculationRunStatusDto } from '@/api/types';
 import { apiFetch } from '@/api/client';
@@ -120,25 +120,6 @@ export interface MonthUnmatchedRows {
   readonly rows: UnmatchedRows;
 }
 
-/** How many cells the "Formula errors" group entries cover (own — 1 + dependents; "not updated" — dependents, ≥ 1). */
-export function representedFormulaCells(errors: readonly FormulaErrorIssue[]): number {
-  return errors.reduce(
-    (sum, error) => sum + (error.kind === 'Error' ? 1 + error.dependentCount : Math.max(1, error.dependentCount)),
-    0,
-  );
-}
-
-/**
- * ✎ Review M4 (2): the first month (`yyyyMM`) whose "Formula errors" entries may have been cut off by the year response ceiling;
- * `null` — the response is complete. The server takes month entries IN ORDER up to the ceiling, so the cut is in the last month with entries.
- */
-function truncatedFrom(response: CalculationIssues | undefined, monthOf: (m: number | null | undefined) => number): number | null {
-  const errors = response?.formulaErrors ?? [];
-  if ((response?.formulaErrorTotal ?? 0) <= representedFormulaCells(errors)) return null;
-
-  return errors.length === 0 ? null : Math.max(...errors.map((error) => monthOf(error.monthNumber)));
-}
-
 /** Whether the month has anything to show in the panel. */
 export function hasCalculationIssues(rows: UnmatchedRows): boolean {
   return rows.formulaErrors.length > 0 || rows.issues.length > 0 || (rows.sourceIssues?.length ?? 0) > 0;
@@ -154,86 +135,6 @@ export function hasCalculationProblems(rows: UnmatchedRows): boolean {
     rows.formulaErrors.length > 0 ||
     (rows.sourceIssues?.length ?? 0) > 0 ||
     rows.issues.some((issue) => issue.kind !== 'RowInactive')
-  );
-}
-
-/**
- * ✎ W15z M4: split the `year=true` response (each row with the run's `monthNumber`) by months of the anchor year; only
- * months with problems, in ascending order. A row without `monthNumber` (should not be in a "year") goes to the anchor. The run time is known
- * only to the anchor (the anchor's `calculation-run`) — other months are without it, so as not to show someone else's time.
- */
-export function splitIssuesByMonth(
-  anchorPeriodKey: number,
-  originals: CalculationIssues | undefined,
-  copy: CalculationIssues | undefined,
-  activeCopyId: number | null,
-  anchorFinishedAt: string | null,
-  tail: ReadonlyMap<number, CalculationIssues> = new Map(),
-): MonthUnmatchedRows[] {
-  const year = Math.floor(anchorPeriodKey / 100);
-  const monthOf = (monthNumber: number | null | undefined): number =>
-    monthNumber === null || monthNumber === undefined ? anchorPeriodKey : year * 100 + monthNumber;
-  const own = <T extends { readonly sheetCopyId?: number | null }>(list: readonly T[] | null | undefined, copyList: readonly T[] | null | undefined): T[] => [
-    ...(list ?? []).filter((item) => (item.sheetCopyId ?? null) === null),
-    ...(activeCopyId === null ? [] : (copyList ?? []).filter((item) => item.sheetCopyId === activeCopyId)),
-  ];
-
-  const months = new Map<number, { issues: CalculationIssue[]; formulaErrors: FormulaErrorIssue[]; sourceIssues: SourceIssue[] }>();
-  const bucket = (periodKey: number) => {
-    let found = months.get(periodKey);
-    if (found === undefined) {
-      found = { issues: [], formulaErrors: [], sourceIssues: [] };
-      months.set(periodKey, found);
-    }
-    return found;
-  };
-  for (const issue of own(originals?.items, copy?.items)) bucket(monthOf(issue.monthNumber)).issues.push(issue);
-  for (const error of own(originals?.formulaErrors, copy?.formulaErrors)) bucket(monthOf(error.monthNumber)).formulaErrors.push(error);
-  // ✎ B80 N4: source problems are document-month level, only from the originals query.
-  for (const source of originals?.sourceIssues ?? []) bucket(monthOf(source.monthNumber)).sourceIssues.push(source);
-
-  const hints = own(originals?.tables, copy?.tables);
-  // ✎ Review M4 (2): the cut month and later — counters are a lower bound ("N+"); earlier ones are complete.
-  const cuts = [truncatedFrom(originals, monthOf), activeCopyId === null ? null : truncatedFrom(copy, monthOf)].filter(
-    (cut): cut is number => cut !== null,
-  );
-  const cutFrom = cuts.length === 0 ? null : Math.min(...cuts);
-
-  // ✎ Review b11 (G): the cut month and later — the month's own query (`tail`, its own ceiling and its own total): a month whose
-  // entries the year ceiling cut off ENTIRELY also gets a panel. This month's original entries are taken from it.
-  const fromTail = new Map<number, { errors: FormulaErrorIssue[]; truncated: boolean }>();
-  for (const [periodKey, response] of tail) {
-    const errors = (response.formulaErrors ?? []).filter((error) => (error.sheetCopyId ?? null) === null);
-    fromTail.set(periodKey, { errors, truncated: (response.formulaErrorTotal ?? 0) > representedFormulaCells(errors) });
-    const month = bucket(periodKey);
-    month.formulaErrors = [...errors, ...month.formulaErrors.filter((error) => (error.sheetCopyId ?? null) !== null)];
-  }
-
-  return [...months.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([periodKey, month]) => ({
-      periodKey,
-      rows: {
-        issues: month.issues,
-        hints,
-        finishedAt: periodKey === anchorPeriodKey ? anchorFinishedAt : null,
-        formulaErrors: month.formulaErrors,
-        formulaErrorTotal: month.formulaErrors.length,
-        sourceIssues: month.sourceIssues,
-        truncatedFormulaErrors: fromTail.has(periodKey)
-          ? fromTail.get(periodKey)!.truncated
-          : cutFrom !== null && periodKey >= cutFrom,
-      },
-    }))
-    .filter((month) => hasCalculationIssues(month.rows));
-}
-
-/** ✎ Review b11 (G): the month (`yyyyMM`) from which the year response's "Formula errors" entries are truncated; `null` — complete. */
-export function yearTruncatedFrom(anchorPeriodKey: number, response: CalculationIssues | undefined): number | null {
-  const year = Math.floor(anchorPeriodKey / 100);
-
-  return truncatedFrom(response, (monthNumber) =>
-    monthNumber === null || monthNumber === undefined ? anchorPeriodKey : year * 100 + monthNumber,
   );
 }
 
@@ -258,10 +159,15 @@ export function useYearUnmatchedRows(
   fetchNow: boolean = true,
 ): YearUnmatchedRows {
   const now = enabled && fetchNow;
+  const [byMonth, setByMonth] = useState<ByMonth | 'failed' | null>(null);
+  useEffect(() => {
+    if (enabled) void import('./yearIssuesByMonth').then(setByMonth, () => setByMonth('failed'));
+  }, [enabled]);
+  const model = byMonth === 'failed' ? null : byMonth;
   const originals = useYearCalculationIssues(documentId, anchorPeriodKey, null, now);
   const copy = useYearCalculationIssues(documentId, anchorPeriodKey, activeCopyId, now);
   // ✎ Review b11 (G): the year entries ceiling — the cut month and later (from the year calendar) are each read separately.
-  const cutFrom = enabled ? yearTruncatedFrom(anchorPeriodKey, originals.data) : null;
+  const cutFrom = enabled && model !== null ? model.yearTruncatedFrom(anchorPeriodKey, originals.data) : null;
   const tailMonths = cutFrom === null ? [] : yearMonths.filter((periodKey) => periodKey >= cutFrom);
   const tailData = useQueries({
     queries: tailMonths.map((periodKey) => ({
@@ -283,8 +189,8 @@ export function useYearUnmatchedRows(
     // `tailMonths` is derived from `cutFrom` and `yearMonths`; `tailData` is structurally shared (`combine`).
   }, [tailData, cutFrom, yearMonths]);
   const months = useMemo(
-    () => (enabled ? splitIssuesByMonth(anchorPeriodKey, originals.data, copy.data, activeCopyId, anchorFinishedAt, tail) : []),
-    [enabled, anchorPeriodKey, originals.data, copy.data, activeCopyId, anchorFinishedAt, tail],
+    () => (enabled && model !== null ? model.splitIssuesByMonth(anchorPeriodKey, originals.data, copy.data, activeCopyId, anchorFinishedAt, tail) : []),
+    [enabled, model, anchorPeriodKey, originals.data, copy.data, activeCopyId, anchorFinishedAt, tail],
   );
 
   // ✎ Review M4 (1): the year query failed — the page falls back to the single-period panel (does not hide problems).
@@ -292,10 +198,13 @@ export function useYearUnmatchedRows(
   const failedQuery = (query: typeof originals): boolean => query.isError && query.data === undefined;
   return {
     months,
-    failed: enabled && (failedQuery(originals) || (activeCopyId !== null && failedQuery(copy))),
-    pending: enabled && originals.data === undefined && !originals.isError,
+    failed: enabled && (byMonth === 'failed' || failedQuery(originals) || (activeCopyId !== null && failedQuery(copy))),
+    // The response is here but not split yet: an empty list is not "no problems".
+    pending: enabled && !originals.isError && (originals.data === undefined || byMonth === null),
   };
 }
+
+type ByMonth = typeof import('./yearIssuesByMonth');
 
 /** Data of the month queries beyond the year ceiling (`useQueries.combine`): a module-level function — a stable reference. */
 function dataOfResults(results: readonly { readonly data?: CalculationIssues | undefined }[]): (CalculationIssues | null)[] {

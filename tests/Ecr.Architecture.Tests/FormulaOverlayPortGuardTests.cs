@@ -91,8 +91,11 @@ public sealed partial class FormulaOverlayPortGuardTests
     private static readonly Dictionary<string, string> AllowedReaders = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] =
-            "input owner cells (IsCalculated = 0: entered values, never formulas) by OwnerCellsQuery; computed owner cells go "
+            "input owner cells (IsCalculated = 0: entered values, never formulas) by OwnerCellsOfDocumentAsync and OwnedCellsOfDocumentAsync; computed owner cells go "
             + "through OverlayComputedAsync, which applies the formula layer (asserted below)",
+        ["src/Ecr.Infrastructure/Persistence/PageCellReader.cs"] =
+            "cells of the rows of one page (ICellStore.ReadSliceOfRowsAsync); its only caller is the table slice of the screen "
+            + "(GetTableSliceHandler), never a recalculation step",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "the archive half of NormalizedCellStore slice reads - its result passes FormulaOverlay.Apply there; archived "
             + "periods are not recalculated (B69), so they have no unwritten formulas",
