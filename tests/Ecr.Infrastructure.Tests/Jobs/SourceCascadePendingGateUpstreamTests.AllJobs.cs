@@ -197,6 +197,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                 if (done == 1)
                 {
                     var among = await PriceAsync(w.Source with { DocumentId = ids[0] });
+                    await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
+                    var fresh = await PriceAsync(w.Source with { DocumentId = ids[0] });
+                    Assert.Fail($"alone {alone}, among {among}, with fresh statistics {fresh}");
                     Assert.True(
                         alone.Commands == among.Commands && among.Pages <= alone.Pages + 60,
                         $"nobody waits {alone}, 199 documents of the project wait {among}");
