@@ -1,4 +1,5 @@
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
