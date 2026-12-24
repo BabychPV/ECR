@@ -10,7 +10,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 {
     /// <summary>
     /// The price of the question for one document does not depend on how many other documents of its project wait, whatever the server
-    /// knows about the queue: with statistics from before the jobs were queued and with fresh ones.
+    /// knows about the queue: with statistics from before the jobs were queued and with fresh ones. When the waiting documents have the
+    /// template of a source, but the chosen source is another document and has no job, the first of them costs a second reading, the rest nothing.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -22,7 +23,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     {
         var w = await ArrangeAsync();
         var (project, period) = (w.Source.ProjectId, w.Source.PeriodKey.Value);
-        var sourceTemplate = waitingAreSources ? w.Source.TemplateId : (int?)null;
+        var chosen = waitingAreSources ? (w.Source.TemplateId, w.Consumer.DocumentId) : ((int, long)?)null;
         await using var db = Context();
         db.Documents.AddRange(Enumerable.Range(1, 1000).Select(i => new Document(project, $"WAIT{project}_{i}", 1, DateTime.UtcNow)));
         await db.SaveChangesAsync();
@@ -59,7 +60,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
         async Task MeasureAsync(int waiting, bool fresh)
         {
-            var (commands, pages) = await PriceAsync(w.Source, sourceTemplate);
+            var (commands, pages) = await PriceAsync(w.Source, chosen);
             measured.Add((waiting, fresh, commands, pages));
         }
 

@@ -220,9 +220,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
-    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, int? sourceTemplate = null)
+    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null)
     {
-        var source = sourceTemplate ?? document.TemplateId + 7_000_000;
+        var source = chosen?.Template ?? document.TemplateId + 7_000_000;
         var counter = new CommandCounter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
@@ -237,6 +237,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph, scheduler: scheduler)
         {
             AutoBindingsProbe = _ => Task.FromResult<IReadOnlyCollection<int>>([-source]),
+            ChosenSourcesProbe = chosen is not { } c ? null : (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
+                new Dictionary<(int Binding, int Year), long> { [(-source, document.PeriodKey.Value / 100)] = c.Document }),
         };
         var (pages, commands) = (long.MaxValue, 0);
         for (var i = 0; i < 3; i++)
