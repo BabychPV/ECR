@@ -1464,6 +1464,10 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         db.FormulaDependencies.RemoveRange(stale);
         await db.FormulaDependencies.AddRangeAsync(kept, ct).ConfigureAwait(false);
 
+        // Written now, while the version is a draft: saved together with its new state, the order of the two is EF's choice, and
+        // TR_FormulaDependency_Immutable refuses the edges of a version that is published already. The publication's transaction holds both.
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
         return kept.Count;
     }
 

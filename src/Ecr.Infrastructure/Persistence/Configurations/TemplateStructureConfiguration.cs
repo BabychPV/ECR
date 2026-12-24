@@ -60,7 +60,7 @@ public sealed class SheetDefConfiguration : IEntityTypeConfiguration<SheetDef>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("SheetDef", "cfg");
+        builder.ToTable("SheetDef", "cfg", t => t.HasTrigger("TR_SheetDef_Immutable"));
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(64).IsRequired();
         builder.Property(x => x.SheetGroup).HasMaxLength(64);
@@ -93,7 +93,8 @@ public sealed class TableDefConfiguration : IEntityTypeConfiguration<TableDef>
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("TableDef", "cfg", t => t.HasCheckConstraint(
+        builder.ToTable("TableDef", "cfg", t => t.HasTrigger("TR_TableDef_Immutable"));
+        builder.ToTable(t => t.HasCheckConstraint(
             "CK_TableDef_MaxRows",
             "RowMode = 0 OR MaxDynamicRows IS NULL OR MaxDynamicRows > 0"));
         builder.HasKey(x => x.Id);

@@ -140,6 +140,9 @@ BEGIN
             OR ISNULL(i.LookupRegistryDefId,-1) <> ISNULL(d.LookupRegistryDefId,-1)
             OR ISNULL(i.UnitId,-1)      <> ISNULL(d.UnitId,-1)
             OR i.IsBusinessKey          <> d.IsBusinessKey
+            -- The month a column's number belongs to. CAST for the same reason as above (MonthNumber is tinyint).
+            OR i.IsMonthColumn          <> d.IsMonthColumn
+            OR ISNULL(CAST(i.MonthNumber AS int),-1) <> ISNULL(CAST(d.MonthNumber AS int),-1)
             OR i.TableDefId             <> d.TableDefId)
     )
     BEGIN
@@ -337,6 +340,153 @@ BEGIN
     )
     BEGIN
         THROW 50003, N'Зміна або видалення правила умовного форматування в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-2.7).', 1;
+    END
+END;
+GO
+
+-- fx-published-template-structure-trigger: the tables and sheets of a frozen version and what its formulas read. Documents of the version
+-- are calculated by them, and several readers keep them per version, so a change by hand silently gave other numbers.
+--   50006 table: SheetDefId, Code, IsDeleted     50007 sheet: TemplateVersionId, Code, IsDeleted
+--   50008 a dependency of a formula (cfg.FormulaDependency)
+-- Free in every state: names, order, style, visibility, MaxDynamicRows.
+
+CREATE OR ALTER TRIGGER cfg.TR_TableDef_Immutable
+ON cfg.TableDef
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- One pass: nothing to check when no row belongs (or belonged) to a frozen version.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM (SELECT SheetDefId FROM inserted UNION SELECT SheetDefId FROM deleted) x
+        JOIN cfg.SheetDef s ON s.Id = x.SheetDefId
+        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+        WHERE v.Status IN (1, 2)
+    )
+        RETURN;
+
+    SELECT * INTO #TRTD_i FROM inserted;
+    SELECT * INTO #TRTD_d FROM deleted;
+    CREATE UNIQUE CLUSTERED INDEX UX_TRTD_i ON #TRTD_i (Id);
+    CREATE UNIQUE CLUSTERED INDEX UX_TRTD_d ON #TRTD_d (Id);
+
+    -- The parent counts both as it was and as it becomes: a move out of a frozen version and into one.
+    IF EXISTS (
+        SELECT 1
+        FROM #TRTD_i i
+        JOIN #TRTD_d d ON d.Id = i.Id
+        JOIN cfg.SheetDef s ON s.Id IN (d.SheetDefId, i.SheetDefId)
+        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+        WHERE v.Status IN (1, 2)
+          AND (i.SheetDefId <> d.SheetDefId OR i.Code <> d.Code OR i.IsDeleted <> d.IsDeleted)
+    )
+    BEGIN
+        THROW 50006, N'A table of a published or withdrawn template version cannot be moved, renamed (Code) or removed [ECR-TMPL-0409 structurallyFrozen]. Create a draft from this version (CloneFrom), change the draft and publish it.', 1;
+    END
+END;
+GO
+
+CREATE OR ALTER TRIGGER cfg.TR_SheetDef_Immutable
+ON cfg.SheetDef
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- One pass: nothing to check when no row belongs (or belonged) to a frozen version.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM (SELECT TemplateVersionId FROM inserted UNION SELECT TemplateVersionId FROM deleted) x
+        JOIN cfg.TemplateVersion v ON v.Id = x.TemplateVersionId
+        WHERE v.Status IN (1, 2)
+    )
+        RETURN;
+
+    SELECT * INTO #TRSD_i FROM inserted;
+    SELECT * INTO #TRSD_d FROM deleted;
+    CREATE UNIQUE CLUSTERED INDEX UX_TRSD_i ON #TRSD_i (Id);
+    CREATE UNIQUE CLUSTERED INDEX UX_TRSD_d ON #TRSD_d (Id);
+
+    -- The parent counts both as it was and as it becomes: a move out of a frozen version and into one.
+    IF EXISTS (
+        SELECT 1
+        FROM #TRSD_i i
+        JOIN #TRSD_d d ON d.Id = i.Id
+        JOIN cfg.TemplateVersion v ON v.Id IN (d.TemplateVersionId, i.TemplateVersionId)
+        WHERE v.Status IN (1, 2)
+          AND (i.TemplateVersionId <> d.TemplateVersionId OR i.Code <> d.Code OR i.IsDeleted <> d.IsDeleted)
+    )
+    BEGIN
+        THROW 50007, N'A sheet of a published or withdrawn template version cannot be moved, renamed (Code) or removed [ECR-TMPL-0409 structurallyFrozen]. Create a draft from this version (CloneFrom), change the draft and publish it.', 1;
+    END
+END;
+GO
+
+-- Only the edges of template formulas (SourceKind = 0): the edges of methodologies follow the state of their own version.
+-- The publication writes them while the version is still a draft. The start-up repair (SourceReadEdgesBackfill) goes on: it describes a
+-- DOCVALUE edge that has no description yet, and adds further described edges to a source template which the formula reads already.
+CREATE OR ALTER TRIGGER cfg.TR_FormulaDependency_Immutable
+ON cfg.FormulaDependency
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM (SELECT FormulaDefId FROM inserted UNION SELECT FormulaDefId FROM deleted) x
+        JOIN cfg.FormulaDef f ON f.Id = x.FormulaDefId
+        JOIN cfg.TableDef t ON t.Id = f.TableDefId
+        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+        WHERE v.Status IN (1, 2)
+    )
+        RETURN;
+
+    SELECT * INTO #TRFX_i FROM inserted;
+    SELECT * INTO #TRFX_d FROM deleted;
+    CREATE UNIQUE CLUSTERED INDEX UX_TRFX_i ON #TRFX_i (Id);
+    CREATE UNIQUE CLUSTERED INDEX UX_TRFX_d ON #TRFX_d (Id);
+
+    IF EXISTS (
+        SELECT 1
+        FROM (
+            -- Removed.
+            SELECT d.FormulaDefId FROM #TRFX_d d WHERE NOT EXISTS (SELECT 1 FROM #TRFX_i i WHERE i.Id = d.Id)
+            UNION ALL
+            -- Added, except by the repair.
+            SELECT i.FormulaDefId FROM #TRFX_i i
+             WHERE NOT EXISTS (SELECT 1 FROM #TRFX_d d WHERE d.Id = i.Id)
+               AND NOT (i.DependsOnKind = 6 AND i.SourceTableKind IS NOT NULL
+                        AND EXISTS (SELECT 1 FROM cfg.FormulaDependency e
+                                     WHERE e.FormulaDefId = i.FormulaDefId AND e.DependsOnKind = 6 AND e.SourceTemplateId = i.SourceTemplateId
+                                       AND NOT EXISTS (SELECT 1 FROM #TRFX_i n WHERE n.Id = e.Id)))
+            UNION ALL
+            -- Changed (the formula as it was and as it becomes); a missing description may be filled in once.
+            SELECT f.FormulaDefId
+              FROM #TRFX_i i
+              JOIN #TRFX_d d ON d.Id = i.Id
+             CROSS APPLY (VALUES (i.FormulaDefId), (d.FormulaDefId)) AS f (FormulaDefId)
+             WHERE EXISTS (SELECT i.SourceKind, i.FormulaDefId, i.BindingId, i.MethodologyVersionId, i.DependsOnKind, i.SourceTemplateId,
+                                  i.TableDefId, i.RowKey, i.ColumnDefId, i.FilterJson, i.PeriodOffset, i.SortOrder
+                           EXCEPT
+                           SELECT d.SourceKind, d.FormulaDefId, d.BindingId, d.MethodologyVersionId, d.DependsOnKind, d.SourceTemplateId,
+                                  d.TableDefId, d.RowKey, d.ColumnDefId, d.FilterJson, d.PeriodOffset, d.SortOrder)
+                OR (d.SourceTableKind IS NOT NULL
+                    AND EXISTS (SELECT i.SourceTableKind, i.SourceTableDefId, i.SourceRegistryDefId, i.SourceRegistryField
+                                EXCEPT
+                                SELECT d.SourceTableKind, d.SourceTableDefId, d.SourceRegistryDefId, d.SourceRegistryField))
+        ) x
+        JOIN cfg.FormulaDef f ON f.Id = x.FormulaDefId
+        JOIN cfg.TableDef t ON t.Id = f.TableDefId
+        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+        WHERE v.Status IN (1, 2)
+    )
+    BEGIN
+        THROW 50008, N'What a formula of a published or withdrawn template version reads (cfg.FormulaDependency) cannot be changed [ECR-TMPL-0409 structurallyFrozen]. Create a draft from this version (CloneFrom), change the draft and publish it.', 1;
     END
 END;
 GO
