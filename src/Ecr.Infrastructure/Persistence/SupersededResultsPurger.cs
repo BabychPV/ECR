@@ -366,7 +366,7 @@ internal sealed partial class SupersededResultsPurger(
     /// ⛔ A submission takes its moment and commits later. Until then nobody sees it (<see cref="OfSubmissionSql(string)"/>), and the run it was made
     /// on could lose its first batches; the condition of the next batch would then keep the rest as if it were whole. The submission holds
     /// the lock of its sheet from before that moment to its commit (<see cref="SheetEditGate.ResourceOf"/>); here the same locks are taken
-    /// shared, as an edit does, and released at once: every statement after that sees what was committed. A submission that begins later has
+    /// shared, as an edit does, one after the other, each released at once: every statement after that sees what was committed. A submission that begins later has
     /// a later moment than the end of the run that took over, so it is made on that one and not on this.
     /// <para>
     /// Sheets of the month of the run that have a table there: only on them can a result of the run be shown. The deletes go on in batches
@@ -392,14 +392,14 @@ internal sealed partial class SupersededResultsPurger(
                          WHERE ru.Id = @run AND ru.Status = N'Superseded') AS s
                  ORDER BY s.Resource;
                 DECLARE @n int = 1, @code int = 0, @resource nvarchar(255) = (SELECT Resource FROM @sheet WHERE N = 1);
-                BEGIN TRANSACTION;
                 WHILE @code >= 0 AND @resource IS NOT NULL
                 BEGIN
+                    BEGIN TRANSACTION;
                     EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = @wait;
+                    COMMIT TRANSACTION;
                     SET @n += 1;
                     SET @resource = (SELECT Resource FROM @sheet WHERE N = @n);
                 END;
-                COMMIT TRANSACTION;
                 SELECT CASE WHEN @code < 0 THEN 1 ELSE 0 END;
                 """,
                 () =>

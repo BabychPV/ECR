@@ -296,19 +296,25 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     }
 
     /// <summary>
-    /// A database upgraded without its script has no indexes of the runs, and the pass goes by months. A submission that isn't committed yet
-    /// keeps its run whole there too; the other runs of the month go.
+    /// A submission that isn't committed yet keeps its run whole, and the other runs go. In both forms of the pass: a database upgraded
+    /// without its script has no indexes of the runs, and the pass goes by months.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(202705, false)]
+    [InlineData(202707, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task Without_the_run_indexes_a_submission_going_on_keeps_its_run_whole_too()
+    public async Task A_submission_going_on_keeps_its_run_whole_and_the_other_runs_go(int period, bool byRun)
     {
-        var data = await ArrangeAsync(202705);
+        var data = await ArrangeAsync(period);
         var document = data.Stand.Document;
         await using var db = data.Stand.Builder.CreateContext();
-        await ExecuteAsync("DROP INDEX IX_CalculationStep_Run ON calc.CalculationStep;");
+        if (!byRun)
+        {
+            await ExecuteAsync("DROP INDEX IX_CalculationStep_Run ON calc.CalculationStep;");
+        }
+
         try
         {
             await using (var submission = data.Stand.Builder.CreateContext())
@@ -323,7 +329,7 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
                 await submission.SaveChangesAsync();
 
                 var during = await RunAsync(PurgeKit.On(batch: 1));
-                Assert.Equal((false, false, "submissionGoingOn"), (during.RunIndexes, during.Complete, during.StopReason));
+                Assert.Equal((byRun, false, SupersededSweepOutcome.SubmissionGoingOn), (during.RunIndexes, during.Complete, during.StopReason));
                 Assert.Equal((3, 2, 2), await PurgeKit.CountsAsync(db, data.Superseded));
                 Assert.Equal((0, 0, 0), await PurgeKit.CountsAsync(db, data.FailedOld));
 
@@ -343,10 +349,13 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         }
         finally
         {
-            await ExecuteAsync("""
-                CREATE NONCLUSTERED INDEX IX_CalculationStep_Run ON calc.CalculationStep (CalculationRunId)
-                    WITH (DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);
-                """);
+            if (!byRun)
+            {
+                await ExecuteAsync("""
+                    CREATE NONCLUSTERED INDEX IX_CalculationStep_Run ON calc.CalculationStep (CalculationRunId)
+                        WITH (DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);
+                    """);
+            }
         }
     }
 
