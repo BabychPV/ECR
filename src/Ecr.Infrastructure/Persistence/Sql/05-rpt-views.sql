@@ -515,7 +515,7 @@ BEGIN
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
             N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
             -- ✎ P5: джерела гарячої й архівної гілок.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
@@ -574,7 +574,7 @@ WITH g AS (
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprintOf')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''), N'|',
-            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''))), 2),
+            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         N';rn=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
                                                                       FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
@@ -718,6 +718,41 @@ BEGIN
 END;
 GO
 
+-- The names of month columns over the versions of a table (their ids, a JSON array): a name once published stays, a later version only adds.
+-- A report that took a name must not lose it because the next version links the columns to another name or gets a second value. Every
+-- version gives its own names (rpt.fn_MonthFamilies) to its columns, the oldest first; a name that already belongs to another column of
+-- the same month is not given again if one version has both columns: two values would be mixed. Born - the version that brought the name.
+CREATE OR ALTER FUNCTION rpt.fn_MonthNames (@TableDefIds nvarchar(max))
+RETURNS @r TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NOT NULL,
+                  Born int NOT NULL, PRIMARY KEY (Code, Name))
+AS
+BEGIN
+    DECLARE @f TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, Mo tinyint NOT NULL, RuleNo tinyint NULL, Name nvarchar(128) NULL,
+                      PRIMARY KEY (TableDefId, Code));
+    INSERT INTO @f (TableDefId, Code, Mo, RuleNo, Name)
+    SELECT t.Id, f.Code, f.MonthNumber, f.RuleNo, f.Family
+      FROM (SELECT DISTINCT TRY_CAST(j.[value] AS int) AS Id FROM OPENJSON(@TableDefIds) AS j) AS t
+     CROSS APPLY rpt.fn_MonthFamilies(t.Id) AS f;
+
+    DECLARE @id int = (SELECT MIN(TableDefId) FROM @f);
+    WHILE @id IS NOT NULL
+    BEGIN
+        INSERT INTO @r (Code, Name, MonthNumber, RuleNo, Born)
+        SELECT f.Code, f.Name, n.Mo, f.RuleNo, @id
+          FROM @f AS f
+         CROSS APPLY (SELECT TOP (1) x.Mo FROM @f AS x WHERE x.Code = f.Code ORDER BY x.TableDefId DESC) AS n   -- the newest month of the code
+         WHERE f.TableDefId = @id AND f.Name IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM @r AS r WHERE r.Code = f.Code AND r.Name = f.Name)
+           AND NOT EXISTS (SELECT 1 FROM @r AS r
+                             JOIN @f AS a ON a.Code = r.Code
+                             JOIN @f AS b ON b.TableDefId = a.TableDefId AND b.Code = f.Code
+                            WHERE r.Name = f.Name AND r.Code <> f.Code AND r.MonthNumber = n.Mo AND r.RuleNo > 0 AND f.RuleNo > 0);
+        SET @id = (SELECT MIN(TableDefId) FROM @f WHERE TableDefId > @id);
+    END;
+    RETURN;
+END;
+GO
+
 -- ══ D-573 (людина 23.11, «Додати вузькі поряд»): вʼюха «місяць - рядок» rpt.<широка>_m ПОРЯД із кожною широкою ═══════════════
 -- Широкі вʼюхи (стабільні v_<Шаблон>_<Аркуш>_<Таблиця> і версійні _vN) НЕ змінюються (D-53). Для кожної згенерованої широкої
 -- вʼюхи W ця процедура будує адитивну rpt.W_m (довше 128 - те саме правило: 115 символів + '_' + 12 знаків SHA-256):
@@ -764,11 +799,11 @@ BEGIN
         RETURN;
 
     DECLARE @yearly bit = COALESCE((SELECT MAX(j.y) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (y tinyint N'$.y') AS j), 0);
-    -- F - the value of a month column without the usual code (rpt.fn_MonthFamilies, rules 1-4), O - its order, the newest version last.
-    DECLARE @meta TABLE (Code nvarchar(128) NOT NULL PRIMARY KEY, Mo tinyint NOT NULL, F nvarchar(128) NULL, O int NOT NULL);
-    INSERT INTO @meta (Code, Mo, F, O)
-    SELECT j.c, MAX(j.m), MAX(j.f), COALESCE(MAX(j.o), 0)
-      FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (c nvarchar(128) N'$.c', m tinyint N'$.m', f nvarchar(128) N'$.f', o int N'$.o') AS j
+    -- The year versions, if the table has others too (a list of literals): the layout is that of the version of the ROW, never of the newest one.
+    DECLARE @yearVersions nvarchar(max) = (SELECT MAX(j.v) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (v nvarchar(max) N'$.v') AS j);
+    DECLARE @meta TABLE (Code nvarchar(128) NOT NULL PRIMARY KEY, Mo tinyint NOT NULL);
+    INSERT INTO @meta (Code, Mo)
+    SELECT j.c, MAX(j.m) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (c nvarchar(128) N'$.c', m tinyint N'$.m') AS j
      WHERE j.c IS NOT NULL GROUP BY j.c;
     DECLARE @col TABLE (ColId int NOT NULL PRIMARY KEY, Name nvarchar(128) NOT NULL, TypeKey nvarchar(300) NOT NULL,
                         Kind char(1) NOT NULL, Fam nvarchar(140) NULL, Mo tinyint NULL);
@@ -810,20 +845,26 @@ BEGIN
         RETURN;   -- Skipped: ім'я не розвести
 
     -- Month columns with any other code (@Full = 1). They stay as they are and are given once more by
-    -- month, in a column that comes last. A family of several types, or one that finds no free name, is left out, and so are all of
+    -- month, in a column that comes last. A name that is not free is left out, and so are all of
     -- them where the view would not hold them.
-    DECLARE @new TABLE (Name nvarchar(128) NOT NULL PRIMARY KEY, Fam nvarchar(140) NOT NULL, Mo tinyint NOT NULL, O int NOT NULL,
-                        ColId int NOT NULL, TypeKey nvarchar(300) NOT NULL);
+    -- A column stands under every name it has (rpt.fn_MonthNames), O - the version that brought the name.
+    DECLARE @new TABLE (Name nvarchar(128) NOT NULL, Fam nvarchar(140) NOT NULL, Mo tinyint NOT NULL, O int NOT NULL,
+                        ColId int NOT NULL, TypeKey nvarchar(300) NOT NULL, PRIMARY KEY (Fam, Name));
     INSERT INTO @new (Name, Fam, Mo, O, ColId, TypeKey)
-    SELECT c.Name, m.F, m.Mo, m.O, c.ColId, c.TypeKey
-      FROM @col AS c JOIN @meta AS m ON m.Code = c.Name
-     WHERE @Full = 1 AND c.Kind = 'A' AND m.F IS NOT NULL AND m.Mo BETWEEN 1 AND 12;
+    SELECT c.Name, x.n, x.m, x.o, c.ColId, c.TypeKey
+      FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (c nvarchar(128) N'$.c', f nvarchar(max) N'$.f' AS JSON) AS j
+     CROSS APPLY OPENJSON(j.f) WITH (n nvarchar(128) N'$.n', m tinyint N'$.m', o int N'$.o') AS x
+      JOIN @col AS c ON c.Name = j.c
+     WHERE @Full = 1 AND c.Kind = 'A';
     INSERT INTO @new (Name, Fam, Mo, O, ColId, TypeKey)
     SELECT c.Name, n.Fam + SUBSTRING(c.Name, LEN(n.Name) + 1, 10), n.Mo, n.O, c.ColId, c.TypeKey
       FROM @col AS c JOIN @new AS n ON c.Name = n.Name + N'_Text' OR c.Name = n.Name + N'_Id'
      WHERE c.Kind = 'A' AND NOT EXISTS (SELECT 1 FROM @meta AS m WHERE m.Code = c.Name);
-    DELETE FROM @new WHERE Fam IN (SELECT Fam FROM @new GROUP BY Fam HAVING COUNT(DISTINCT TypeKey) > 1);
-    UPDATE n SET Fam = n.Fam + N'_M' FROM @new AS n WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam);
+    -- One type under a name: that of the version that brought it.
+    DELETE n FROM @new AS n WHERE n.TypeKey <> (SELECT TOP (1) x.TypeKey FROM @new AS x WHERE x.Fam = n.Fam ORDER BY x.O, x.ColId);
+    UPDATE n SET Fam = n.Fam + N'_M'
+      FROM @new AS n
+     WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam) AND NOT EXISTS (SELECT 1 FROM @new AS x WHERE x.Fam = n.Fam + N'_M');
     DELETE n FROM @new AS n WHERE EXISTS (SELECT 1 FROM @out AS z WHERE z.Name = n.Fam);
     IF (SELECT COUNT(*) FROM @out) + (SELECT COUNT(DISTINCT Fam) FROM @new) > 1000
         DELETE FROM @new;
@@ -838,7 +879,7 @@ BEGIN
         RETURN;
     END;
     INSERT INTO @out (Ord, Name, Kind, Fam, Src)
-    SELECT 1000000 + MIN(n.ColId), n.Fam, 'N', n.Fam, (SELECT TOP (1) x.Name FROM @new AS x WHERE x.Fam = n.Fam ORDER BY x.ColId)
+    SELECT 1000000 + ROW_NUMBER() OVER (ORDER BY MIN(n.O), MIN(n.ColId), n.Fam), n.Fam, 'N', n.Fam, (SELECT TOP (1) x.Name FROM @new AS x WHERE x.Fam = n.Fam ORDER BY x.ColId)
       FROM @new AS n GROUP BY n.Fam;
 
     DECLARE @mo TABLE (Mo tinyint NOT NULL PRIMARY KEY);
@@ -855,10 +896,10 @@ BEGIN
              (CAST(' + CAST(k.Mo AS nvarchar(3)) + N' AS tinyint)'
                               + COALESCE((SELECT N', ' + CASE WHEN o.Kind = 'A' AND k.Mo = 0 THEN N'w.' + QUOTENAME(o.Src)
                                                               WHEN o.Kind = 'A' THEN N'CASE WHEN 1 = 0 THEN w.' + QUOTENAME(o.Src) + N' END'
-                                                              -- A version that named the column otherwise: the newest one that has a value.
+                                                              -- Columns of several versions under one name: a row has a value only in those of its own version.
                                                               WHEN o.Kind = 'N' AND EXISTS (SELECT 1 FROM @new AS n WHERE n.Fam = o.Fam AND n.Mo = k.Mo)
                                                               THEN N'COALESCE(' + STUFF((SELECT N', w.' + QUOTENAME(n.Name) FROM @new AS n
-                                                                                          WHERE n.Fam = o.Fam AND n.Mo = k.Mo ORDER BY n.O DESC
+                                                                                          WHERE n.Fam = o.Fam AND n.Mo = k.Mo ORDER BY n.O, n.ColId
                                                                                             FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'') + N', NULL)'
                                                               ELSE COALESCE((SELECT N'w.' + QUOTENAME(c.Name) FROM @col AS c
                                                                               WHERE c.Kind = 'M' AND c.Fam = o.Fam AND c.Mo = k.Mo),
@@ -874,7 +915,7 @@ SELECT', @list, N'
 FROM rpt.', QUOTENAME(@View), N' AS w
 CROSS APPLY (VALUES', @rows, N') AS mo ([_Month]', @names, N')', CASE WHEN @yearly = 1 THEN N'
 -- P-1130 AC-20: річна розкладка в місячному проєкті - кожен місяць лише у СВОЄМУ періоді (немісячне й місяць без періоду - у першому періоді року)
-WHERE w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
+WHERE ' + COALESCE(N'w.[_TemplateVersion] NOT IN (' + @yearVersions + N') OR ', N'') + N'w.[_PeriodKey] = CASE WHEN mo.[_Month] BETWEEN 1 AND 12
            AND EXISTS (SELECT 1 FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month])
       THEN w.[_PeriodKey] / 100 * 100 + mo.[_Month]
       ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END' ELSE N'' END, N';');
@@ -2411,7 +2452,7 @@ BEGIN
     -- Q-17.slotmap: як у rpt.usp_GenerateTemplateViews - агрегати за слотом і бажані рядки rpt.ViewSlot (усі Id коду й аліасів).
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit, @slotAgg nvarchar(max);
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
-    DECLARE @mf TABLE (ColId int NOT NULL PRIMARY KEY, Family nvarchar(128) NOT NULL);   -- rpt.fn_MonthFamilies of the versions
+    DECLARE @mf TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, Mo tinyint NOT NULL, Born int NOT NULL, PRIMARY KEY (Code, Name));   -- rpt.fn_MonthNames
     DECLARE @slot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL DEFAULT 0, PRIMARY KEY (ColumnDefId, Slot, Scope));
     -- B129: Id коду з аліасами по скоупах (0 - безумовно; s - надлишок понад 0, лише для проєктів скоупу s), шаблон предиката
     -- з маркером #c# (колонка Id: x./q.ColumnDefId), предикат рядків R-2 і вираз скоупу рядка для мапи слотів.
@@ -3169,15 +3210,21 @@ UNION ALL
         -- (@cols, як колонки широкої). Широка без змін - спершу питання, чи _m потрібен DDL.
         DELETE FROM @mf;
         IF EXISTS (SELECT 1 FROM @ci WHERE IsMonth = 1)
-            INSERT INTO @mf (ColId, Family)
-            SELECT f.ColumnDefId, f.Family FROM @gx AS x CROSS APPLY rpt.fn_MonthFamilies(x.TableDefId) AS f WHERE f.RuleNo > 0;
+        BEGIN
+            DECLARE @groupIds nvarchar(max) = N'[' + @tids + N']';
+            INSERT INTO @mf (Code, Name, Mo, Born)
+            SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
+        END
+        -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
+        DECLARE @yearVersions nvarchar(max), @yearAll bit;
+        SET @yearVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
+                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.LayoutKind = 0
+                                    ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.LayoutKind = 0)) THEN 0 ELSE 1 END;
         SET @mCodes = (SELECT cc.Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m,
-                              COALESCE((SELECT TOP (1) CAST(CASE WHEN g.Rc = 1 AND g.LayoutKind = 0 THEN 1 ELSE 0 END AS tinyint)
-                                          FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY g.TableDefId DESC), 0) AS y,
-                              mf.Family AS f, l.ColId AS o
-                         FROM @cols AS cc
-                         OUTER APPLY (SELECT TOP (1) i.ColId FROM @ci AS i WHERE i.Code = cc.Code ORDER BY i.Ord DESC) AS l
-                         LEFT JOIN @mf AS mf ON mf.ColId = l.ColId FOR JSON PATH);
+                              CAST(CASE WHEN @yearVersions IS NULL THEN 0 ELSE 1 END AS tinyint) AS y, CASE WHEN @yearAll = 0 THEN @yearVersions END AS v,
+                              (SELECT mf.Name AS n, mf.Mo AS m, mf.Born AS o FROM @mf AS mf WHERE mf.Code = cc.Code ORDER BY mf.Born, mf.Name FOR JSON PATH) AS f
+                         FROM @cols AS cc FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
         BEGIN

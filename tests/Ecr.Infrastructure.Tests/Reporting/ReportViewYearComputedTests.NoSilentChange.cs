@@ -71,60 +71,154 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <summary>January and February with a table each: 2 and 5 in the columns of their months, 4 and 0 shared.</summary>
+    /// <summary>
+    /// A later version may only add names. The first one gives January and February as "T" (the code of the table), the second would name them
+    /// otherwise: by a link, not at all beside a second value, or it no longer has them as months. "T" stays, for documents of both versions.
+    /// </summary>
+    [Theory]
+    [InlineData("link")]
+    [InlineData("second value")]
+    [InlineData("no months")]
+    [Trait("Requirement", "rpt-month-rows-by-field")]
+    public async Task A_name_once_published_stays_when_a_later_version_names_the_months_otherwise(string change)
+    {
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            var first = await AddMonthCodesVersionAsync(templateId, "1", [("January", 1), ("February", 2)], link: null);
+            var old = await MonthCodesDocumentAsync(first);
+            await GenerateAsync(first.VersionId, routing: false);
+            var view = Sanitize($"v_{tpl}_S_T") + "_mm";
+            Assert.Equal((2m, 5m), await JanuaryFebruaryAsync(view, old));
+
+            var second = await AddMonthCodesVersionAsync(
+                templateId,
+                "2",
+                change switch
+                {
+                    "second value" => [("January", 1), ("February", 2), ("January2", 1), ("February2", 2)],
+                    "no months" => [("January", null), ("February", null)],
+                    _ => [("January", 1), ("February", 2)],
+                },
+                change == "link" ? "Density" : null);
+            var current = await MonthCodesDocumentAsync(second);
+            await GenerateAsync(second.VersionId, routing: false);
+
+            Assert.Equal((2m, 5m), await JanuaryFebruaryAsync(view, old));
+            Assert.Equal((2m, 5m), await JanuaryFebruaryAsync(view, current));
+            if (change == "link")
+            {
+                Assert.Equal((2m, 5m), await JanuaryFebruaryAsync(view, old, "Density"));
+            }
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// "T" is January and February of the first version. The third one has only the second value, which alone would be "T" too: it is not,
+    /// because the second version has both, and one column would then show now the one, now the other.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-month-rows-by-field")]
+    public async Task A_name_is_not_given_to_a_second_value()
+    {
+        try
+        {
+            var (templateId, _) = await NewTemplateAsync();
+            var ids = new List<int>();
+            foreach (var (number, columns) in new (string, (string, byte?)[])[]
+                     {
+                         ("1", [("January", 1), ("February", 2)]),
+                         ("2", [("January", 1), ("February", 2), ("January2", 1), ("February2", 2)]),
+                         ("3", [("January2", 1), ("February2", 2)]),
+                     })
+            {
+                ids.Add((await AddMonthCodesVersionAsync(templateId, number, columns, link: null)).TableId);
+            }
+
+            var names = (await QueryAsync($"SELECT Code, Name FROM rpt.fn_MonthNames(N'[{string.Join(',', ids)}]') ORDER BY Code"))
+                .Select(r => $"{r[0]}={r[1]}");
+
+            Assert.Equal(["February=T", "January=T"], names);
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    private async Task<(decimal?, decimal?)> JanuaryFebruaryAsync(string view, long document, string column = "T")
+    {
+        var row = Assert.Single(await QueryAsync(
+            $"SELECT SUM(CASE WHEN _Month = 1 THEN [{column}] END), SUM(CASE WHEN _Month = 2 THEN [{column}] END) FROM rpt.[{view}] WHERE _DocumentId = {document}"));
+        return ((decimal?)row[0], (decimal?)row[1]);
+    }
+
+    /// <summary>2 of January and 5 of February, each in its month.</summary>
+    private async Task<long> MonthCodesDocumentAsync(Version version)
+    {
+        var doc = await NewDocumentAsync(version.VersionId, PeriodKind.Monthly);
+        await InstanceAsync(doc, 209901, version.TableId);
+        await InstanceAsync(doc, 209902, version.TableId);
+        await AddCellAsync(doc, version.TableId, 209901, version.Cols["January"], 2, calculated: false);
+        await AddCellAsync(doc, version.TableId, 209902, version.Cols["February"], 5, calculated: false);
+        return doc;
+    }
+
+    /// <summary>January and February: 2 and 5 in the columns of their months, 4 and 0 shared.</summary>
     private async Task<(string Template, long Document)> OtherCodesSheetAsync(int layout, bool usualCodesToo)
     {
         var (templateId, tpl) = await NewTemplateAsync();
-        var ids = new Dictionary<string, int>();
-        int versionId, tableId;
-        await using (var db = _sql.CreateContext())
+        (string, byte?)[] columns = [("January", 1), ("February", 2), ("ANN", null)];
+        var version = await AddMonthCodesVersionAsync(
+            templateId, "1", usualCodesToo ? [.. columns, ("QTY_M01", 1), ("QTY_M02", 2)] : columns, link: null);
+        await SetLayoutAsync(version.VersionId, layout);
+        var doc = await MonthCodesDocumentAsync(version);
+        await AddCellAsync(doc, version.TableId, 209901, version.Cols["ANN"], 4, calculated: false);
+        await AddCellAsync(doc, version.TableId, 209901, version.Cols["ANN"], 0, calculated: false, "R2");
+        await GenerateAsync(version.VersionId, routing: false);
+        return (tpl, doc);
+    }
+
+    private async Task<Version> AddMonthCodesVersionAsync(int templateId, string number, (string Code, byte? Month)[] codes, string? link)
+    {
+        await using var db = _sql.CreateContext();
+        var version = new TemplateVersion(templateId, number, 1, Now);
+        db.TemplateVersions.Add(version);
+        await db.SaveChangesAsync();
+        _versions.Add(version.Id);
+        var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var columns = new List<ColumnDef>();
+        foreach (var (code, month) in codes)
         {
-            var version = new TemplateVersion(templateId, "1", 1, Now);
-            db.TemplateVersions.Add(version);
-            await db.SaveChangesAsync();
-            _versions.Add(versionId = version.Id);
-            var sheet = new SheetDef(versionId, EcrCode.Create("S"), Name("S"), 1);
-            db.SheetDefs.Add(sheet);
-            await db.SaveChangesAsync();
-            var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
-            db.TableDefs.Add(table);
-            await db.SaveChangesAsync();
-            tableId = table.Id;
-            var columns = new List<ColumnDef>();
-            foreach (var (code, month) in new (string, byte?)[] { ("January", 1), ("February", 2), ("ANN", null), ("QTY_M01", 1), ("QTY_M02", 2) })
+            var column = new ColumnDef(table.Id, EcrCode.Create(code), Name(code), columns.Count + 1, CellDataType.Decimal);
+            if (month is not null)
             {
-                if (code.StartsWith("QTY", StringComparison.Ordinal) && !usualCodesToo)
-                {
-                    continue;
-                }
-
-                var column = new ColumnDef(tableId, EcrCode.Create(code), Name(code), columns.Count + 1, CellDataType.Decimal);
-                if (month is not null)
-                {
-                    column.SetMonth(true, month);
-                }
-
-                columns.Add(column);
+                column.SetMonth(true, month);
             }
 
-            db.ColumnDefs.AddRange(columns);
-            db.RowDefs.AddRange(
-                new RowDef(tableId, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item), new RowDef(tableId, RowKey.Create("R2"), 2, Name("R2"), RowKind.Item));
-            await db.SaveChangesAsync();
-            version.Publish(1, Now);
-            await db.SaveChangesAsync();
-            columns.ForEach(c => ids[c.Code] = c.Id);
+            columns.Add(column);
         }
 
-        await SetLayoutAsync(versionId, layout);
-        var doc = await NewDocumentAsync(versionId, PeriodKind.Monthly);
-        await InstanceAsync(doc, 209901, tableId);
-        await InstanceAsync(doc, 209902, tableId);
-        await AddCellAsync(doc, tableId, 209901, ids["January"], 2, calculated: false);
-        await AddCellAsync(doc, tableId, 209902, ids["February"], 5, calculated: false);
-        await AddCellAsync(doc, tableId, 209901, ids["ANN"], 4, calculated: false);
-        await AddCellAsync(doc, tableId, 209901, ids["ANN"], 0, calculated: false, "R2");
-        await GenerateAsync(versionId, routing: false);
-        return (tpl, doc);
+        db.ColumnDefs.AddRange(columns);
+        db.RowDefs.AddRange(
+            new RowDef(table.Id, RowKey.Create("R1"), 1, Name("R1"), RowKind.Item), new RowDef(table.Id, RowKey.Create("R2"), 2, Name("R2"), RowKind.Item));
+        await db.SaveChangesAsync();
+        if (link is not null)
+        {
+            db.MonthInputAliases.AddRange(columns.Where(c => c.MonthNumber is not null).Select(c => new MonthInputAlias(table.Id, link, c.MonthNumber!.Value, c.Id)));
+        }
+
+        version.Publish(1, Now);
+        await db.SaveChangesAsync();
+        return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal));
     }
 }
