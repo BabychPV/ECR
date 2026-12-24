@@ -31,10 +31,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// <see cref="AuditWriter"/> calls it in the transaction of the write: a common column written by a person or an import, and what the
 /// formulas of the edit write (<see cref="FollowFormulas"/>). A mark that cannot be written takes the value back with it. Month columns that
 /// a script reads for another month are looked for by the job of the edit (<see cref="OnMonthInputsAsync"/>), not in every edit of a month;
-/// there a failure fails the job, and its next attempt has the same columns.
+/// there a failure fails the job, and its next attempt has the same columns. An attempt that fails marks what it did not work out
+/// (<see cref="OnEditFailedAsync"/>): it may have been the last one.
 /// </para>
 /// </remarks>
-public sealed class ReaderMonthMarks(
+public sealed partial class ReaderMonthMarks(
     EcrDbContext db, IClock clock, ITemplateLayoutRegistry? layouts = null, IScriptRuntimeStore? scripts = null,
     // Remembers the columns that no other month reads: an edit of a month then asks nothing. Without it every edit asks.
     IMemoryCache? memory = null, CacheLifetimes? lifetimes = null,
