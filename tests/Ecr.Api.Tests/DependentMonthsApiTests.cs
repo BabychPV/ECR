@@ -992,12 +992,16 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Хост із маршрутизацією місячних стовпців: змінна оточення діє лише на час його старту.</summary>
-    private EcrApiFactory Boot(Action<IServiceCollection>? services = null)
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool databaseQueue = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql) { ExtraServices = services };
+            var app = new EcrApiFactory(sql)
+            {
+                ExtraServices = services,
+                Settings = databaseQueue ? new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" } : [],
+            };
             using var warm = app.CreateClient();
             return app;
         }
