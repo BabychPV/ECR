@@ -495,6 +495,69 @@ public sealed partial class DependentMonthsApiTests
         Assert.True(await check.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The start of the application after an update does it by itself, before the first request. A table whose months all show the same becomes one
+    /// table of the year; one whose approved November shows another number stays. In neither does the approved month show anything else afterwards.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_start_of_the_application_records_the_months_and_no_approved_month_changes()
+    {
+        var (same, sameNovember) = await OldTableAsync().ConfigureAwait(true);
+        var (other, otherNovember) = await OldTableAsync().ConfigureAwait(true);
+        await ShowInEveryCopyAsync(same, 5m, november: 5m).ConfigureAwait(true);
+        await ShowInEveryCopyAsync(other, 5m, november: 6m).ConfigureAwait(true);
+        await SetStatusAsync(same, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        await SetStatusAsync(other, 11, DocumentStatus.Approved).ConfigureAwait(true);
+
+        // This build has had its turn on the shared database, so this start changes nothing.
+        using (var before = Boot())
+        {
+            Assert.Equal((5m, 6m), await NovemberAsync(before).ConfigureAwait(true));
+        }
+
+        await using var db = same.Builder.CreateContext();
+        Assert.False(await HasMonthsAsync(same).ConfigureAwait(true));
+        await db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {RowMonthFill.DoneKey}").ConfigureAwait(true);
+
+        using var updated = Boot();
+        Assert.True(await HasMonthsAsync(same).ConfigureAwait(true));
+        Assert.False(await HasMonthsAsync(other).ConfigureAwait(true));
+        Assert.Equal((5m, 6m), await NovemberAsync(updated).ConfigureAwait(true));
+
+        Task<bool> HasMonthsAsync(Scenario s) => db.RowDefs.AsNoTracking().AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null);
+
+        async Task<(decimal? Same, decimal? Other)> NovemberAsync(EcrApiFactory app)
+        {
+            using var one = await SignInAsync(app, same.Writer).ConfigureAwait(false);
+            using var two = await SignInAsync(app, other.Writer).ConfigureAwait(false);
+            return (NumberIn(await RowTextAsync(one, same, sameNovember.TableInstanceId, 0).ConfigureAwait(false), same, Free),
+                NumberIn(await RowTextAsync(two, other, otherNovember.TableInstanceId, 0).ConfigureAwait(false), other, Free));
+        }
+    }
+
+    /// <summary>A calculated number in the first row of every copy of the table.</summary>
+    private static async Task ShowInEveryCopyAsync(Scenario s, decimal number, decimal november)
+    {
+        await using var db = s.Builder.CreateContext();
+        var firstKey = s.RowKeys[0];
+        var rows = await (
+                from instance in db.TableInstances.AsNoTracking()
+                where instance.DocumentId == s.Doc.DocumentId && instance.TableDefId == s.Doc.TableDefId
+                join kept in db.TableRows.AsNoTracking() on new { Period = instance.PeriodKeyValue, Instance = instance.Id }
+                    equals new { Period = kept.PeriodKeyValue, Instance = kept.TableInstanceId }
+                where kept.RowKeyValue == firstKey
+                select new { kept.Id, Period = kept.PeriodKeyValue })
+            .ToListAsync().ConfigureAwait(false);
+        Assert.Contains(rows, r => r.Period == Anchor);
+        Assert.Contains(rows, r => r.Period == November);
+        db.CellValues.AddRange(rows.Select(r => new CellValue(
+            new CellAddress(new PeriodKey(r.Period), r.Id, s.ColumnIds[Free]), s.Doc.TableDefId,
+            new CellValueData { ValueNumeric = r.Period == November ? november : number, IsCalculated = true })));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     private static async Task<int?> FillOnceAsync(EcrApiFactory app, Scenario s, string build, TimeSpan budget)
     {
         await using var scope = app.Services.CreateAsyncScope();
