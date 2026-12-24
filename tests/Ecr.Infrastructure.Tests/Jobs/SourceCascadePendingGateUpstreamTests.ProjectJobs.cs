@@ -96,7 +96,6 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await using var db = Context();
         db.Documents.AddRange(Enumerable.Range(1, 1000).Select(i => new Document(project, $"WAIT{project}_{i}", 1, DateTime.UtcNow)));
         await db.SaveChangesAsync();
-        await DropWaitingIntentsAsync(db);
         var mark = $"wait-{Guid.NewGuid():N}"[..20];
         var measured = new List<(int Waiting, bool Fresh, int Commands, long Pages)>();
         try
@@ -140,9 +139,38 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>
-    /// The intents that earlier classes left in the shared database: a write of the integration stores one, and no dispatcher runs in the tests.
-    /// While any project has a waiting intent, the gate finds the chosen sources, so the price would depend on which classes ran before.
+    /// A write of the integration into another project stores an intent that waits for its dispatcher. A document reads the sources of its own
+    /// project only, so the question about it costs the same.
     /// </summary>
-    private static Task DropWaitingIntentsAsync(Ecr.Infrastructure.Persistence.EcrDbContext db)
-        => db.Database.ExecuteSqlRawAsync("DELETE FROM itg.RecalcOutbox WHERE DispatchedAt IS NULL;");
+    /// <param name="claimed">A dispatcher holds the intents.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-1")]
+    public async Task Price_does_not_grow_with_the_waiting_intents_of_other_projects(bool claimed)
+    {
+        var w = await ArrangeAsync();
+        await using var db = Context();
+        var foreign = 1_500_000_000 + w.Source.ProjectId;
+        var alone = await PriceAsync(w.Source);
+        DateTime? claimedUntil = claimed ? DateTime.UtcNow.AddMinutes(5) : null;
+        try
+        {
+            await db.Database.ExecuteSqlAsync($$"""
+                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, ClaimedUntil)
+                SELECT {{RecalcIntents.DocumentPeriods}}, CONCAT(N'project', {{foreign}}, N':', n.[value], N'=202601'),
+                       CONCAT(N'{"projectId":', {{foreign}}, N',"documents":[{"documentId":', n.[value], N',"periodKeys":[202601]}]}'),
+                       SYSUTCDATETIME(), '2099-01-01', 1, {{claimedUntil}}
+                  FROM (SELECT TOP (20) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [value] FROM sys.all_objects) AS n
+                """);
+            var busy = await PriceAsync(w.Source);
+            Assert.True(alone.Commands == 1 && busy.Commands == 1 && busy.Pages <= alone.Pages + 60, $"alone {alone}, with 20 intents of another project {busy}");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey LIKE CONCAT(N'project', {foreign}, N':%')");
+        }
+    }
 }

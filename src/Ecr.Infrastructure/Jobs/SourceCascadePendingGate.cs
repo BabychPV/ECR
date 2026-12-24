@@ -150,7 +150,7 @@ public sealed partial class SourceCascadePendingGate(
     // integ-recalc-self-heal: `D` - a part (document and year) of a publish, `P` - a publish that is not split into parts yet.
     // UX_RecalcOutbox_Dedup holds the unclaimed intents: a seek per document-year. The claimed ones are outside of it: the narrow index
     // of the pending rows finds them, and only they are looked up in the table. The attempt that a claim has just begun has not failed.
-    // `M` and `I` - ProjectRecalcIntents: `M` holds the document like the job it turns into, `I` is some other one and matters only
+    // `M` and `I` - ProjectRecalcIntents: `M` holds the document like the job it turns into, `I` is another one of the same project and matters only
     // when it names a source document. The claimed intents of all kinds are read in one pass.
     private static readonly string WaitingIntentsSql = """
         SELECT N'D', o.DedupKey, CONVERT(nvarchar(30), o.CreatedAt, 126), o.PayloadJson, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt
@@ -180,7 +180,7 @@ public sealed partial class SourceCascadePendingGate(
          CROSS JOIN (SELECT (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc) AS ProjectId) AS own
         """ + (withSources ? SourceApprovalIntents.OfClaimedSql : "\n")
         + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, {ProjectRecalcIntents.Kinds}"
-        + (withSources ? $", '{RecalcIntents.SourceApproval}')" : ")");
+        + (withSources ? $", '{RecalcIntents.SourceApproval}') AND (o.Kind NOT IN ({ProjectRecalcIntents.Kinds}) OR {ProjectRecalcIntents.OfProjects})" : ")");
 
     private static readonly string CascadeSql = Cascade(inMemory: false);
 
@@ -340,10 +340,10 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\nSELECT N'K', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
         + ProjectMonthsJobs.LiveKeysSql + "\n) AS keys WHERE @t IS NOT NULL"
 
-        // Kind I: the unclaimed intents of any project, by the key of the index; the payload is read as for K.
-        + "\nUNION ALL\nSELECT N'I', o.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt"
-        + "\n  FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))"
-        + $"\n WHERE @t IS NOT NULL AND o.Kind IN ({ProjectRecalcIntents.Kinds}) AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL"
+        // Kind I: the unclaimed intents of the same projects as K, by the key of the index; the payload is read as for K. Those of another
+        // project cannot name a source, and each would cost the search for the chosen sources.
+        + "\nUNION ALL\nSELECT N'I', waiting.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, waiting.Id, waiting.Attempts, waiting.AvailableAt"
+        + "\n  FROM (\n" + ProjectRecalcIntents.WaitingOfProjectsSql + "\n) AS waiting WHERE @t IS NOT NULL"
         + "\nUNION ALL\n" + AnyPartSql
         + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL";
 
