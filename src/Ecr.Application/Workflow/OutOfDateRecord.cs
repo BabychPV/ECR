@@ -1,0 +1,81 @@
+// src/Ecr.Application/Workflow/OutOfDateRecord.cs
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Workflow;
+
+/// <summary>
+/// What an approver knew when they approved a sheet that was out of date: the reason of the history row, as facts the screen words in the
+/// language of the reader. The names are those of the moment.
+/// </summary>
+public static class OutOfDateRecord
+{
+    /// <summary>The word the reason begins with, like those of <see cref="Domain.Entities.Workflow.SourceRefreshWords"/>.</summary>
+    public const string Word = "outOfDate";
+
+    /// <summary>Length of the column; what doesn't fit is counted, never cut.</summary>
+    public const int MaxLength = 1000;
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>The reason: whole entries only, the total always there (<c>n</c>), so "and N more" can be said.</summary>
+    /// <param name="facts">What the person confirmed.</param>
+    public static string Write(OutOfDateFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        var entries = facts.Changes
+            .Select(c => new Entry(c.SheetDefId, c.SheetCode, c.SheetName.Values, c.PeriodKey, c.ChangedAt, c.ChangedBy, c.Cause))
+            .Concat(facts.Behind.Select(b => new Entry(
+                b.SheetDefId, b.SheetCode, b.SheetName.Values, null, null, null, b.NeverCalculated ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.NotCalculatedAgain)))
+            .ToList();
+        for (var kept = entries.Count; ; kept--)
+        {
+            var text = Text(new Content(facts.State, facts.CalculatedAt, entries.Count, facts.HiddenSheets, entries.Take(kept).ToList()));
+            if (text.Length <= MaxLength || kept == 0)
+            {
+                return text;
+            }
+        }
+    }
+
+    /// <summary>The same for a reader of the history, who may see fewer sheets than the approver did: those are only counted.</summary>
+    /// <param name="reason">Reason of a history row; any other text comes back as it is.</param>
+    /// <param name="canRead">Whether the reader sees the sheet.</param>
+    public static string? ForReader(string? reason, Func<int, bool> canRead)
+    {
+        ArgumentNullException.ThrowIfNull(canRead);
+        if (reason is null || !reason.StartsWith(Word + "={", StringComparison.Ordinal))
+        {
+            return reason;
+        }
+
+        var content = JsonSerializer.Deserialize<Content>(reason[(Word.Length + 1)..], Options)!;
+        var seen = content.Sheets.Where(e => canRead(e.Id)).ToList();
+        var hidden = content.Sheets.Count - seen.Count;
+        return hidden == 0 ? reason : Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
+    }
+
+    private static string Text(Content content) => $"{Word}={JsonSerializer.Serialize(content, Options)}";
+
+    private sealed record Content(
+        [property: JsonPropertyName("k")] string State,
+        [property: JsonPropertyName("c")] DateTime? CalculatedAt,
+        [property: JsonPropertyName("n")] int Total,
+        [property: JsonPropertyName("h")] int Hidden,
+        [property: JsonPropertyName("s")] IReadOnlyList<Entry> Sheets);
+
+    private sealed record Entry(
+        [property: JsonPropertyName("i")] int Id,
+        [property: JsonPropertyName("s")] string Code,
+        [property: JsonPropertyName("t")] IReadOnlyDictionary<string, string> Name,
+        [property: JsonPropertyName("m")] int? PeriodKey,
+        [property: JsonPropertyName("at")] DateTime? At,
+        [property: JsonPropertyName("by")] string? By,
+        [property: JsonPropertyName("w")] string Cause);
+}
