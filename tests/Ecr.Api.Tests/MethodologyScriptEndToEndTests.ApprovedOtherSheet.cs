@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Ecr.Application.Security;
-using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.TestKit;
 using Xunit;
@@ -63,7 +62,7 @@ public sealed partial class MethodologyScriptEndToEndTests
             using var json = JsonDocument.Parse(card);
             marked = await NoLiveAutoJobsAsync(s).ConfigureAwait(true)
                      && (json.RootElement.GetProperty("resultsStale").GetBoolean()
-                         || issues.Contains(FormulaError.ApprovedCode, StringComparison.Ordinal));
+                         || issues.Contains("#APPROVED", StringComparison.Ordinal));
         }
 
         Assert.Equal(10m, await SliceValueAsync(u.Worker, b, 0, "OUT_B").ConfigureAwait(true));
