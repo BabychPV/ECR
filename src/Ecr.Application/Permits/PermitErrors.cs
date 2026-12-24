@@ -87,21 +87,37 @@ internal static class PermitErrors
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.fieldUnknown", ["item"] = code });
 
     /// <summary><c>422 ECR-PRM-0422 fieldValueInvalid</c>: the text isn't a value of the data type of the field.</summary>
-    /// <param name="code">Field.</param>
-    /// <param name="dataType">Its data type.</param>
-    internal static BusinessRuleException FieldValueInvalid(string code, string dataType)
+    /// <param name="field">Name of the field, with its code.</param>
+    internal static BusinessRuleException FieldValueInvalid(string field)
         => new(
             ErrorCodes.PermitTypeInvalid,
-            $"The value of header field {code} is not a {dataType}.",
-            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.fieldValueInvalid", ["item"] = code, ["dataType"] = dataType });
+            $"The value of header field {field} doesn't fit its data type.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.fieldValueInvalid", ["item"] = field });
+
+    /// <summary><c>422 ECR-PRM-0422 fieldNumberTooLong</c>: the number has more digits than are stored; it is refused, not rounded.</summary>
+    /// <param name="field">Name of the field, with its code.</param>
+    internal static BusinessRuleException FieldNumberTooLong(string field)
+        => new(
+            ErrorCodes.PermitTypeInvalid,
+            $"The number in header field {field} has too many digits.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRM-0422.fieldNumberTooLong",
+                ["item"] = field,
+                ["before"] = Digits(Domain.Entities.Dictionaries.RegistryValue.MaxIntegerDigits),
+                ["after"] = Digits(Domain.Entities.Dictionaries.RegistryValue.MaxDecimals),
+                ["total"] = Digits(Domain.Entities.Dictionaries.RegistryValue.MaxDigits),
+            });
+
+    private static string Digits(int count) => count.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary><c>422 ECR-PRM-0422 fieldsRequired</c>: required header fields would stay empty.</summary>
-    /// <param name="codes">The fields.</param>
-    internal static BusinessRuleException FieldsRequired(IReadOnlyCollection<string> codes)
+    /// <param name="fields">Names of the fields, with their codes.</param>
+    internal static BusinessRuleException FieldsRequired(IReadOnlyCollection<string> fields)
         => new(
             ErrorCodes.PermitTypeInvalid,
-            $"Required header fields are empty: {string.Join(", ", codes)}.",
-            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.fieldsRequired", ["fields"] = string.Join(", ", codes) });
+            $"Required header fields are empty: {string.Join(", ", fields)}.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.fieldsRequired", ["fields"] = string.Join(", ", fields) });
 
     /// <summary><c>422 ECR-PRM-0422 numberTooLong</c>.</summary>
     /// <param name="max">Найбільша довжина.</param>

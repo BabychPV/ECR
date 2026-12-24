@@ -87,7 +87,6 @@ public sealed class EndPermitHandler(
             }
 
             var values = new Dictionary<string, object?> { [actualEndCode] = endDate };
-            PermitFurtherFields.AddTo(view.Header, requested: null, current.Further, takeOver: false, values);
 
             var old = current.Entry.Window;
             entry.SetValidity(current.Entry.ValidFrom, endDate);
@@ -95,8 +94,9 @@ public sealed class EndPermitHandler(
             {
                 new(RegistryEntryWriter.ValidityFieldCode, PermitWindowText.Of(old), PermitWindowText.Of(entry.Window)),
             };
+            // A field that became required after the permit was made doesn't stop its end: only this date is written.
             changes.AddRange(await writer.ApplyValuesAsync(
-                view.Header, entry, values, prefetch: null, innerCt).ConfigureAwait(false));
+                view.Header, entry, values, prefetch: null, innerCt, keepStoredGaps: true).ConfigureAwait(false));
             await writer.SaveEntryAsync(view.Header, entry, changes, userId, innerCt).ConfigureAwait(false);
 
             await audit.WriteStructureChangeAsync(
