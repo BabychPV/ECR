@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -101,6 +102,9 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         /// <summary>This sheet was calculated, then changed; the last calculation was asked for the other sheet only.</summary>
         ChangedBeforeACalculationOfAnotherSheet,
+
+        /// <summary>The same in a month whose last run is a partial one from before the moments of the sheets were recorded.</summary>
+        ChangedAfterAPartialCalculationFromBeforeTheUpdate,
     }
 
     /// <summary>A calculation of the month is not yet a calculation of what the sheet holds.</summary>
@@ -110,6 +114,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [InlineData(Overlooked.CalculatedForAnotherSheetOnly)]
     [InlineData(Overlooked.CalculatedTwiceForAnotherSheetOnly)]
     [InlineData(Overlooked.ChangedBeforeACalculationOfAnotherSheet)]
+    [InlineData(Overlooked.ChangedAfterAPartialCalculationFromBeforeTheUpdate)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-submit-unseen-value")]
@@ -117,7 +122,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     {
         using var app = AppWithoutAutomaticRecalculation();
         var (s, _, u) = await UnseenStandAsync(
-            app, calculate: overlooked == Overlooked.ChangedBeforeACalculationOfAnotherSheet,
+            app, calculate: overlooked is Overlooked.ChangedBeforeACalculationOfAnotherSheet or Overlooked.ChangedAfterAPartialCalculationFromBeforeTheUpdate,
             noNumbers: overlooked == Overlooked.RowTakenAfterACalculationWithoutNumbers).ConfigureAwait(true);
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         switch (overlooked)
@@ -130,6 +135,13 @@ public sealed partial class MethodologyScriptEndToEndTests
             case Overlooked.ChangedBeforeACalculationOfAnotherSheet:
                 await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
                 goto default;
+            case Overlooked.ChangedAfterAPartialCalculationFromBeforeTheUpdate:
+                var other = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
+                await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
+                await ForgetWhatRunsRecordedAsync(s).ConfigureAwait(true);
+                await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
+                await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
+                break;
             default:
                 var unread = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
                 await RecalculateAsync(app, u.Worker, s, unread.Document.SheetDefId).ConfigureAwait(true);
@@ -207,12 +219,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
         if (runsFromBeforeTheUpdate)
         {
-            await using var db = s.Builder.CreateContext();
-            Assert.True(await db.Database.ExecuteSqlAsync($"""
-                UPDATE calc.CalculationRun
-                   SET ModulesProfileJson = JSON_MODIFY(JSON_MODIFY(ModulesProfileJson, '$.sheets', NULL), '$.inputsScope', NULL), FullAsOfUtc = NULL
-                 WHERE DocumentId = {s.Document.DocumentId} AND Status = N'Current'
-                """).ConfigureAwait(true) > 0);
+            await ForgetWhatRunsRecordedAsync(s).ConfigureAwait(true);
         }
 
         await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
@@ -266,8 +273,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}; the numbers: {numbers}");
-        Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, body, StringComparison.Ordinal);
-        Assert.Contains(SubmitBlockChecks.StaleMethodologyMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Contains("err.ECR-SUB-4221.staleSourceSheet", body, StringComparison.Ordinal);
+        Assert.Contains("err.ECR-SUB-4221.staleSourceSheet", await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
 
         // The button of the page calculates the whole document.
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
@@ -318,29 +325,140 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
+    /// <summary>What the source sheet waits for, and what the text of the refusal tells the person to do.</summary>
+    public enum SourceBehind
+    {
+        /// <summary>The source changed, the sheet itself was calculated after it.</summary>
+        SheetCalculatedAfterIt,
+
+        /// <summary>The source changed, nothing was calculated since.</summary>
+        NothingCalculated,
+
+        /// <summary>A source of the source changed: both are behind, calculating one of them isn't enough.</summary>
+        SourceOfTheSource,
+
+        /// <summary>The person may not see the source: the text doesn't name it and says whom to ask.</summary>
+        HiddenSource,
+    }
+
+    /// <summary>
+    /// A calculation of the sheet goes on to the sheets that read it, never to its sources: "recalculate" would be refused again. The text
+    /// says what really helps, and after it the sheet is submitted.
+    /// </summary>
+    /// <param name="behind">What is behind.</param>
+    /// <param name="key">Text of the refusal.</param>
+    [Theory]
+    [InlineData(SourceBehind.SheetCalculatedAfterIt, "err.ECR-SUB-4221.staleSourceSheet")]
+    [InlineData(SourceBehind.NothingCalculated, "err.ECR-SUB-4221.staleSourceSheet")]
+    [InlineData(SourceBehind.SourceOfTheSource, "err.ECR-SUB-4221.staleSources")]
+    [InlineData(SourceBehind.HiddenSource, "err.ECR-SUB-4221.staleSourcesNoRight")]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task Doing_what_the_refusal_about_a_source_says_opens_the_submission(SourceBehind behind, string key)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var third = behind == SourceBehind.SourceOfTheSource;
+        var (s, b, u) = await ChainStandAsync(app, sourceReadsReader: false, third).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View", "Calculation.Recalculate"], s, GrantLevel.Submit).ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, third ? _sourceOfSource! : b, rowIndex: 0, 5m).ConfigureAwait(true);
+        if (behind != SourceBehind.NothingCalculated)
+        {
+            await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
+        }
+
+        if (behind == SourceBehind.HiddenSource)
+        {
+            await HideSheetFromSubmittersAsync(s, b.Document.SheetDefId).ConfigureAwait(true);
+        }
+
+        var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
+        var stored = await StoredCheckAsync(author, s).ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+
+        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
+        Assert.All([body, check.Body, stored], text =>
+        {
+            Assert.Contains($"\"{key}\"", text, StringComparison.Ordinal);
+            Assert.Equal(behind is SourceBehind.SheetCalculatedAfterIt or SourceBehind.NothingCalculated, text.Contains("Sheet B", StringComparison.Ordinal));
+        });
+
+        // Exactly what the text says: the named sheet, or the whole document (by the person themselves or by the one they ask).
+        await RecalculateAsync(
+            app, behind == SourceBehind.HiddenSource ? u.Worker : author, s,
+            key.EndsWith("staleSourceSheet", StringComparison.Ordinal) ? b.Document.SheetDefId : null).ConfigureAwait(true);
+        var again = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
+    }
+
+    /// <summary>Everybody who may submit in the project loses the sheet.</summary>
+    private static async Task HideSheetFromSubmittersAsync(Stand s, int sheetDefId)
+    {
+        await using var db = s.Builder.CreateContext();
+        var roles = await db.ResourceGrants.AsNoTracking()
+            .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId && g.Level == GrantLevel.Submit)
+            .Select(g => g.RoleId).Distinct().ToListAsync().ConfigureAwait(false);
+        db.ResourceGrants.AddRange(roles.Select(role => new ResourceGrant(role, ResourceKind.Sheet, sheetDefId, GrantLevel.Read, isDeny: true)));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The runs of the month look as if made before the moments of the sheets were recorded.</summary>
+    private static async Task ForgetWhatRunsRecordedAsync(Stand s)
+    {
+        await using var db = s.Builder.CreateContext();
+        Assert.True(await db.Database.ExecuteSqlAsync($"""
+            UPDATE calc.CalculationRun
+               SET ModulesProfileJson = JSON_MODIFY(JSON_MODIFY(ModulesProfileJson, '$.sheets', NULL), '$.inputsScope', NULL), FullAsOfUtc = NULL
+             WHERE DocumentId = {s.Document.DocumentId} AND Status = N'Current'
+            """).ConfigureAwait(false) > 0);
+    }
+
     private static Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, Stand s)
         => WorkflowAsync(client, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true });
 
+    /// <summary>The third sheet of <see cref="ChainStandAsync"/>, when it was asked for.</summary>
+    private Stand? _sourceOfSource;
+
     /// <summary>Two sheets with a methodology each; the one of the first sheet reads the result of the other, which may read what is entered in the first. The month is calculated.</summary>
-    private async Task<(Stand First, Stand Second, Users Users)> ChainStandAsync(EcrApiFactory app, bool sourceReadsReader)
+    /// <param name="app">Application.</param>
+    /// <param name="sourceReadsReader">The other methodology reads what is entered in the first sheet.</param>
+    /// <param name="sourceOfSource">It reads the result of a third sheet too: <see cref="_sourceOfSource"/>.</param>
+    private async Task<(Stand First, Stand Second, Users Users)> ChainStandAsync(EcrApiFactory app, bool sourceReadsReader, bool sourceOfSource = false)
     {
         var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(false);
         var b = await AddSecondSheetAsync(s, value: 4m).ConfigureAwait(false);
+        _sourceOfSource = sourceOfSource ? await AddSecondSheetAsync(s, value: 0m).ConfigureAwait(false) : null;
         await using (var db = s.Builder.CreateContext())
         {
             var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Document.DocumentId).ConfigureAwait(false);
             document.IncludeSheet(s.Document.SheetDefId);
             document.IncludeSheet(b.Document.SheetDefId);
+            if (_sourceOfSource is not null)
+            {
+                document.IncludeSheet(_sourceOfSource.Document.SheetDefId);
+            }
+
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 
         var u = await SignInAllAsync(app, s).ConfigureAwait(false);
+        if (_sourceOfSource is { } c)
+        {
+            var third = await CreateScriptVersionAsync(u.Author, "CT").ConfigureAwait(false);
+            await SaveTextAsync(u.Author, third, $"rows from {c.TableCode};\noutput OUT_B : t = row.{c.ValueColumn} * 10;").ConfigureAwait(false);
+            await AddGoldenAsync(u.Author, third, c, rowIndex: 0, value: 0m, extra: [], expected: """{"OUT_B":0}""").ConfigureAwait(false);
+            await PublishAsync(u.Publisher, third).ConfigureAwait(false);
+            await RecalculateAsync(app, u.Worker, s).ConfigureAwait(false);
+        }
+
         var source = await CreateScriptVersionAsync(u.Author, "CS").ConfigureAwait(false);
         await SaveTextAsync(
             u.Author, source,
             sourceReadsReader
                 ? $"rows from {b.TableCode};\ntable Src = {s.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * Sum(Src.{s.ValueColumn});"
-                : $"rows from {b.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 10;").ConfigureAwait(false);
+                : _sourceOfSource is { } read
+                    ? $"rows from {b.TableCode};\ntable Src = {read.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 10 + Sum(Src.OUT_B);"
+                    : $"rows from {b.TableCode};\noutput OUT_B : t = row.{b.ValueColumn} * 10;").ConfigureAwait(false);
         await AddGoldenAsync(u.Author, source, b, rowIndex: 0, value: 4m, extra: [], expected: """{"OUT_B":40}""").ConfigureAwait(false);
         await PublishAsync(u.Publisher, source).ConfigureAwait(false);
         var reader = await CreateScriptVersionAsync(u.Author, "CR").ConfigureAwait(false);

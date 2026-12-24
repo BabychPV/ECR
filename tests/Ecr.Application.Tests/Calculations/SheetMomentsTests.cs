@@ -54,12 +54,12 @@ public sealed class SheetMomentsTests
     [InlineData("{}")]
     [InlineData("not a profile")]
     [InlineData("""{"sheets":[1]}""")]
-    public void After_a_run_that_recorded_nothing_the_others_are_unknown_not_uncalculated(string? profile)
+    public void After_a_run_that_recorded_nothing_the_others_are_measured_from_its_start(string? profile)
     {
         var run = Follow(Partial(Follow(new(T0, Full: false, profile), T1, X), T1), T2, Y);
 
         Assert.Equal(new SheetMoments.Moment(true, T1), run.Of(X));
-        Assert.Equal(new SheetMoments.Moment(true, null), run.Of(Z));
+        Assert.Equal(new SheetMoments.Moment(true, T0), run.Of(Z));
     }
 
     [Fact]
