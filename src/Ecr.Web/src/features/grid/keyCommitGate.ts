@@ -920,6 +920,9 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     // ⛔ Also while the cell before is still being left. A series «click, value, arrow» on a page that draws late lost every value but the first and
     // the last: each was typed while the grid was leaving the cell before it, and the next click dropped it with a message that is gone in seconds.
     if (onCell && !passing && holding !== null && (mouseWaits() || queue.some(isTyped) || (holding === 'open' && (queue.length > 0 || typedOpenAt !== null)))) {
+      // A copy asked for before the click runs after the whole queue: by then it would take the clicked cell.
+      if (afterSettled.length > 0) onTypedLost('click');
+      afterSettled = [];
       enqueueMouse(event as MouseEvent);
       return;
     }

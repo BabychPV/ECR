@@ -952,6 +952,22 @@ describe('a click while the grid is still stepping', () => {
     dispose();
   });
 
+  it('a copy asked for before the click never takes the clicked cell, also when typed keys make the click wait', () => {
+    const { container, lost, enter, dispose } = stand();
+    const copy = vi.fn();
+    enter();
+    expect(deferWhileCommitting(container, copy)).toBe(true);
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: '5', bubbles: true, cancelable: true }));
+    container.querySelector('.rgCell')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    container.querySelector('.rgCell')?.dispatchEvent(new CustomEvent('focuscell', { bubbles: true }));
+    vi.advanceTimersByTime(2_000);
+
+    expect(copy).not.toHaveBeenCalled();
+    expect(lost).toHaveBeenCalledExactlyOnceWith('click');
+    dispose();
+    container.remove();
+  });
+
   it('what was typed before the click is carried out first, then the click; an Enter alone does not hold the click', () => {
     for (const [key, waits] of [['5', true], ['Delete', true], ['Backspace', true], ['Enter', false]] as const) {
       const { container, lost, enter, focus, dispose } = stand();

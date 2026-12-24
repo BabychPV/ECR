@@ -7,6 +7,7 @@ import { frozenColumnsKey } from '@/features/preferences/frozenColumnsSync';
 import { cancelAutosave } from '../autosave';
 import { DocumentGrid } from '../DocumentGrid';
 import { pendingSlice, resetPending } from '../pendingStore';
+import { selectedRange } from '../selectionStore';
 
 /**
  * A person clicks a cell while the table is still settling, then pastes: what arrives late (here the person's own choice of frozen columns, read
@@ -53,6 +54,26 @@ afterEach(() => {
   resetPending();
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+it('the person is elsewhere when they come: nothing stays chosen that the table does not show', async () => {
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <button type="button">elsewhere</button>
+        <DocumentGrid documentId={12} tableInstanceId={4} tableDefId={1} periodKey={202609} readOnly={false} allowsDynamicRows={false} maxDynamicRows={null} />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  fireEvent.click(await screen.findByText('row 2, C3'));
+  expect(selectedRange(4, 202609)).not.toBeNull();
+  screen.getByText('elsewhere').focus();
+  await act(async () => {
+    preferencesCome();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+
+  expect(selectedRange(4, 202609)).toBeNull();
 });
 
 const written = (): string[] => [...pendingSlice(4, 202609).values()].map((edit) => `${edit.rowKey}.${edit.columnCode}=${String(edit.value)}`);
