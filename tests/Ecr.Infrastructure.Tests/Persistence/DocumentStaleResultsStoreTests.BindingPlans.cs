@@ -30,8 +30,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </para>
 /// <para>
 /// ⛔ The tables alone don't show everything: the server can read the changes once, keep them in a work table and read that again for every
-/// document. So the rows that all operators of the plan pass on are limited too: they may grow with the changes and with the documents, never
-/// with their product.
+/// document. So the rows that all operators of the plan pass on are limited too: with more changes they may grow by a fixed number for each
+/// change, never by the number of documents.
 /// </para>
 /// </remarks>
 public sealed partial class DocumentStaleResultsStoreTests
@@ -40,11 +40,13 @@ public sealed partial class DocumentStaleResultsStoreTests
 
     private const int PlansSmallMonth = 203209;
 
+    private const int FirstChanges = 10;
+
     private const string AllOperators = "all operators";
 
     private const string BindingTable = "[CalculationBinding]";
 
-    private static readonly string[] MarkTables = ["[StructureChange]", "[TableInstance]", "[CalculationRun]", BindingTable];
+    private static readonly string[] MarkTables = ["[StructureChange]", "[TableInstance]", "[CalculationRun]", "[Document]", BindingTable];
 
     [Theory]
     [InlineData(203109, 15, 200, 4)]
@@ -76,41 +78,40 @@ public sealed partial class DocumentStaleResultsStoreTests
         var statements = await PlanStatementsAsync(chain, period);
         var before = await CostsAsync(statements);
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            WITH n AS (SELECT TOP ({changes}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b)
-            INSERT INTO aud.StructureChange
-                (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, ChangedByUserId)
-            SELECT DATEADD(second, n.n % 3600, {Now}), {chain.TemplateVersionId},
-                   CASE WHEN n.n % 10 = 0 THEN {CalculationBindingChange.RowFilterEntityType} ELSE {CalculationBindingChange.BindingEntityType} END,
-                   CASE WHEN n.n % 10 = 0 THEN {version.MethodologyId} ELSE {version.BindingId} END,
-                   1, {CalculationBindingChange.UpdatePublished}, {Me}
-              FROM n;
-            """);
+        var states = new[]
+        {
+            (Name: "calculated after the changes", Scope: "doc", StartedAt: Now.AddHours(6), Stale: false),
+            (Name: "last run of another sheet", Scope: "sheet:-1", StartedAt: Now.AddHours(6), Stale: oldRuns == 0),
+            (Name: "calculated before the changes", Scope: "doc", StartedAt: Now.AddHours(-1), Stale: true),
+        };
 
-        // What one reading of each table is: the instances of the year, the other two tables whole (other tests share the database).
+        // With the first ten changes the statements already read all they read once, also what other tests left in the shared database.
+        // What the operators pass on after that is the cost of the other changes alone.
+        await AddChangesAsync(1, FirstChanges);
+        var first = new Dictionary<string, Dictionary<string, Dictionary<string, (long Rows, long Reads)>>>();
+        foreach (var state in states)
+        {
+            await SetRunsAsync(state.Scope, state.StartedAt);
+            first.Add(state.Name, await CostsAsync(statements));
+        }
+
+        await AddChangesAsync(FirstChanges + 1, changes);
+
+        // What one reading of each table is: the instances of the year, the other tables whole (other tests share the database).
         var once = new Dictionary<string, long>
         {
             ["[StructureChange]"] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM aud.StructureChange"),
             ["[TableInstance]"] = await db.Database
                 .SqlQuery<long>($"SELECT COUNT_BIG(*) AS Value FROM doc.TableInstance WHERE PeriodKey / 100 = {period / 100}").SingleAsync(),
             ["[CalculationRun]"] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM calc.CalculationRun"),
+            ["[Document]"] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM doc.Document"),
             [BindingTable] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM cfg.CalculationBinding"),
         };
 
         var red = new List<string>();
-        foreach (var (state, scope, startedAt, stale) in new[]
-                 {
-                     ("calculated after the changes", "doc", Now.AddHours(6), false),
-                     ("last run of another sheet", "sheet:-1", Now.AddHours(6), oldRuns == 0),
-                     ("calculated before the changes", "doc", Now.AddHours(-1), true),
-                 })
+        foreach (var (state, scope, startedAt, stale) in states)
         {
-            var profile = $$"""{"inputsScope":"{{scope}}"}""";
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE calc.CalculationRun SET ModulesProfileJson = {profile}, StartedAt = {startedAt}, FinishedAt = {startedAt}
-                 WHERE ProjectId = {chain.ProjectId} AND Status = N'Current';
-                """);
-            await RefreshMarkStatisticsAsync(db);
+            await SetRunsAsync(scope, startedAt);
 
             var ids = await db.Documents.AsNoTracking().Where(d => d.ProjectId == chain.ProjectId).Select(d => d.Id).ToListAsync();
             Assert.Equal(documents, ids.Count);
@@ -147,9 +148,9 @@ public sealed partial class DocumentStaleResultsStoreTests
                     }
                 }
 
-                // Every change passes through a fixed number of operators, every document and every old run too.
-                var passed = cost[AllOperators].Rows - before[key][AllOperators].Rows;
-                var passLimit = (40L * changes) + (100L * documents) + (10L * oldRuns * documents);
+                // Every change passes through a fixed number of operators, whatever the number of documents and old runs.
+                var passed = cost[AllOperators].Rows - first[state][key][AllOperators].Rows;
+                var passLimit = 40L * changes;
                 if (passed > passLimit)
                 {
                     red.Add($"{state}, {key}, {AllOperators}: {passed} rows (limit {passLimit})");
@@ -160,6 +161,29 @@ public sealed partial class DocumentStaleResultsStoreTests
         }
 
         Assert.True(red.Count == 0, string.Join(Environment.NewLine, red));
+
+        Task<int> AddChangesAsync(int from, int to)
+            => db.Database.ExecuteSqlInterpolatedAsync($"""
+                WITH n AS (SELECT TOP ({to}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b)
+                INSERT INTO aud.StructureChange
+                    (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, ChangedByUserId)
+                SELECT DATEADD(second, n.n % 3600, {Now}), {chain.TemplateVersionId},
+                       CASE WHEN n.n % 10 = 0 THEN {CalculationBindingChange.RowFilterEntityType} ELSE {CalculationBindingChange.BindingEntityType} END,
+                       CASE WHEN n.n % 10 = 0 THEN {version.MethodologyId} ELSE {version.BindingId} END,
+                       1, {CalculationBindingChange.UpdatePublished}, {Me}
+                  FROM n
+                 WHERE n.n >= {from};
+                """);
+
+        async Task SetRunsAsync(string scope, DateTime startedAt)
+        {
+            var profile = $$"""{"inputsScope":"{{scope}}"}""";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE calc.CalculationRun SET ModulesProfileJson = {profile}, StartedAt = {startedAt}, FinishedAt = {startedAt}
+                 WHERE ProjectId = {chain.ProjectId} AND Status = N'Current';
+                """);
+            await RefreshMarkStatisticsAsync(db);
+        }
     }
 
     /// <summary>
