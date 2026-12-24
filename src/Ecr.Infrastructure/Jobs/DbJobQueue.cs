@@ -799,6 +799,26 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
+    /// Finds the waiting row of <c>@target</c> without a lock and locks it (<see cref="LockFirstSql"/>). The one order of locks for everybody
+    /// who needs more than one row of a target: the waiting row, its entry in the index of targets, the running row.
+    /// </summary>
+    private const string LockWaitingOfTargetSql = """
+            DECLARE @first nvarchar(100) = NULL;
+            IF @target IS NOT NULL
+                SELECT @first = p.JobId
+                FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
+                WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Queued';
+            IF @first IS NOT NULL
+        """ + "\n" + LockFirstSql;
+
+    /// <summary>
+    /// The same for the owner of a running job that gives it back: its own row is read here without a lock and locked only after the waiting
+    /// one, because a request that supersedes the running job goes the same way.
+    /// </summary>
+    private const string LockWaitingBehindOwnerSql =
+        "SELECT @target = TargetKey FROM itg.JobProgress WITH (READCOMMITTED) " + OwnedBy + ";\n" + LockWaitingOfTargetSql + "\nSET @target = NULL;";
+
+    /// <summary>
     /// Постановка з коалесценцією: UPDLOCK+HOLDLOCK тримає слот цілі в
     /// <c>UX_JobProgress_Target_Queued</c> до кінця транзакції.
     /// </summary>
@@ -810,7 +830,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// підказкою діапазон — лише ключ цілі; якщо фільтр індексу колись перестане
     /// збігатися із запитом, SQL Server відмовить (8622), а не просканує мовчки.
     /// <para>
-    /// ⛔ The row is locked by its own key first and by the target after it (<see cref="LockFirstSql"/>), in the order of the claim, which
+    /// ⛔ The row is locked by its own key first and by the target after it (<see cref="LockWaitingOfTargetSql"/>), in the order of the claim, which
     /// takes the row and then its entry in the index of targets. The other way round they wait for each other (error 1205): the person who
     /// pressed waits for the detection, up to five seconds, and gets "database busy".
     /// </para>
@@ -821,13 +841,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         DECLARE @jobId nvarchar(100) = NULL, @outcome int = 0;
         DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0;
         """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + """
-        DECLARE @first nvarchar(100) = NULL;
-        IF @target IS NOT NULL
-            SELECT @first = p.JobId
-            FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
-            WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Queued';
-        IF @first IS NOT NULL
-        """ + "\n" + LockFirstSql + "\n" + """
+        """ + "\n" + LockWaitingOfTargetSql + "\n" + """
         IF @target IS NOT NULL
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
@@ -1454,6 +1468,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             DECLARE @available datetime2(3) = {DelayedFromNow};
             DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0, @payload nvarchar(max) = NULL;
             {MergeDeclarations}
+            {LockWaitingBehindOwnerSql}
             SELECT @target = TargetKey, @ok = 1, @code = JobCode, @addPayload = Payload
             FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             -- Стеля відкладень (борг O1): момент ПЕРШОГО відкладення — у payload-об'єкті;
@@ -1580,6 +1595,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             BEGIN TRANSACTION;
             DECLARE @target nvarchar(200), @behind nvarchar(100), @ok int = 0;
             DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0, @payload nvarchar(max) = NULL;
+            {LockWaitingBehindOwnerSql}
             SELECT @target = TargetKey, @ok = 1 FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             IF @ok = 1 AND @target IS NOT NULL
                 SELECT @behind = JobId
