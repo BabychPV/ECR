@@ -490,7 +490,10 @@ public interface ICalcSubjectSyncStore
     /// <returns>Dirty periods (run not enqueued yet) and deferred ones.</returns>
     public Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct);
 
-    /// <summary>review MED-1: removes from the dirty ones the periods whose run has been enqueued.</summary>
+    /// <summary>
+    /// review MED-1: removes from the dirty ones the periods whose run has been enqueued. A month that <see cref="MarkDirtyAsync"/> put there
+    /// meanwhile (the run was already refused) stays.
+    /// </summary>
     /// <param name="subjectId">Stream.</param>
     /// <param name="enqueued">Enqueued periods.</param>
     /// <param name="ct">Cancellation.</param>
@@ -499,6 +502,8 @@ public interface ICalcSubjectSyncStore
     /// <summary>
     /// ✎ sync-months-outside-project: puts a month on the dirty list — its numbers are out of date, but the month is in no linked project,
     /// so nothing recalculates it: a queued run was refused, or the sweep found a changed composition or a superseded version.
+    /// integ-recalc-self-heal: also a month whose queued run was refused by a closed project window - the sync queues it when the window is
+    /// open again.
     /// </summary>
     /// <param name="subjectId">Stream.</param>
     /// <param name="periodKey">Month.</param>
@@ -904,6 +909,9 @@ public enum CalcSubjectApproveOutcome
 
     /// <summary>✎ sync-months-outside-project: a run newer than the current one failed; nothing was approved.</summary>
     LastRunFailed,
+
+    /// <summary>integ-recalc-self-heal: the source data changed and the change is not calculated yet; nothing was approved.</summary>
+    ChangeNotCalculated,
 
     /// <summary>✎ sync-months-outside-project: the month is in no linked project and its source changed; nothing was approved.</summary>
     OutsideProjects,

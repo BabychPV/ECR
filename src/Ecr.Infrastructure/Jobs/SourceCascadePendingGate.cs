@@ -12,6 +12,7 @@ using Ecr.Expressions.Binding;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -94,10 +95,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="scheduler">
 /// The queue: only for the in-memory one the live rows without a target are read, and that means all of them. <c>null</c> (tests) - they are read.
 /// </param>
+/// <param name="configuration">Source of <see cref="HoldMinutesKey"/>; <c>null</c> - the default limit (tests).</param>
 public sealed partial class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
     IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
-    IBackgroundJobScheduler? scheduler = null)
+    IBackgroundJobScheduler? scheduler = null, IConfiguration? configuration = null)
     : ISourceCascadePendingGate
 {
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
@@ -182,7 +184,7 @@ public sealed partial class SourceCascadePendingGate(
     private static readonly string InMemoryCascadeSql = Cascade(inMemory: true);
 
     private static string Cascade(bool inMemory) =>
-        JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: false);
+        JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + UnreadableIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: false);
 
     // `W` - some unclaimed part waits, of whatever document.
     private const string AnyPartSql = """
@@ -287,7 +289,7 @@ public sealed partial class SourceCascadePendingGate(
              WHERE x.ProjectId IS NOT NULL
                FOR XML PATH(N'')), 1, 1, N''), N']');
         """
-        + "\n" + JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
+        + "\n" + JobsSql(inMemory) + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + UnreadableIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
         + "SELECT N'S', approvals.TargetKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, approvals.Id, approvals.Attempts, approvals.AvailableAt\n  FROM (\n"
         + SourceApprovalIntents.WaitingSql + "\n) AS approvals\nUNION ALL\n"
         + SourceChangePart("UX_JobProgress_Target_Queued", "q.[State] = 'Queued' AND q.TargetKey IS NOT NULL")
@@ -318,10 +320,6 @@ public sealed partial class SourceCascadePendingGate(
     private static readonly string InMemoryExtendedWithSourcePartsSql = InMemoryExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
 
     /// <inheritdoc />
-    public async Task<bool> IsPendingAsync(long documentId, int periodKey, CancellationToken ct)
-        => await GetPendingReasonAsync(documentId, periodKey, ct).ConfigureAwait(false) != CascadePendingReason.None;
-
-    /// <inheritdoc />
     public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
         => graph is not null
            && (await new DocumentSourceIssues(db, graph)
@@ -330,8 +328,8 @@ public sealed partial class SourceCascadePendingGate(
            // A month no recalculation may write: a refusal that tells to recalculate could not be removed.
            && (await ClosedMonths.OfAsync(periods, documentId, [periodKey], ct).ConfigureAwait(false)).Count == 0;
 
-    /// <inheritdoc />
-    public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)
+    /// <summary>What holds the month, without the intents that cannot be read (<see cref="GetPendingReasonAsync"/>).</summary>
+    private async Task<CascadePendingReason> FindReasonAsync(long documentId, int periodKey, CancellationToken ct)
     {
         var year = periodKey / 100;
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
@@ -352,6 +350,7 @@ public sealed partial class SourceCascadePendingGate(
             _ => InMemoryExtendedSql,
         };
         var rows = await ReadRowsAsync(statement, documentId, periodKey, sourceParts: null, links, ct).ConfigureAwait(false);
+        RememberUnreadable(documentId, periodKey, rows);
         if (await OwnReasonAsync(rows, documentId, documentPrefix, periodKey, ct).ConfigureAwait(false) is var own and not CascadePendingReason.None)
         {
             return own;

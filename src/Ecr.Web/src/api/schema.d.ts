@@ -23418,6 +23418,8 @@ export interface paths {
                      *     `null`. Читачу, що має інструменти приховування аркушів, віддається `null` і з прапорцем.
                      */
                     withSheetCounts?: boolean;
+                    /** @description Add `recalculationFailure`: documents of the project whose recalculation could not be queued. */
+                    withRecalculationFailure?: boolean;
                 };
                 header?: never;
                 path: {
@@ -42316,7 +42318,7 @@ export interface components {
             lastRunId: null | number;
             /**
              * @description ✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in
-             *     no linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.
+             *     no linked project), `LastRunFailed` or `ChangeNotCalculated`; `null` — they are not. While it is set, approval is refused.
              */
             outdatedReason?: null | string;
             /**
@@ -52815,6 +52817,7 @@ export interface components {
              *     це значення. Адитивне.
              */
             projectYearGraceOffsetDays: number;
+            recalculationFailure?: null | components["schemas"]["ProjectRecalculationFailureDto"];
             /**
              * @description Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`), у якому пораховані
              *     межі. Клієнт отримує саме ідентифікатор, а не зсув: зсув чинний лише на
@@ -54500,6 +54503,21 @@ export interface components {
             skipped: components["schemas"]["SkippedSheet"][];
             /** @description Пропущених більше, ніж у Skipped (стеля 200). */
             skippedTruncated: boolean;
+        };
+        /** @description Documents of a project that a failed job left without a recalculation. */
+        ProjectRecalculationFailureDto: {
+            /**
+             * Format: int32
+             * @description How many documents still have no later recalculation.
+             */
+            documents: number;
+            /** @description Code of the error; the client shows its text from the catalog. */
+            errorCode: null | string;
+            /**
+             * Format: date-time
+             * @description When it failed last (UTC).
+             */
+            failedAt: string;
         };
         /** @description Запит на перерахунок усього проєкту (Q-151). */
         ProjectRecalculationRequest: {

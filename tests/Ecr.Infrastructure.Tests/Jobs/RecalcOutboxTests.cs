@@ -67,6 +67,29 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
         Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
     }
 
+    /// <summary>A part stored again while it waits keeps its place and its first moment, and gets a moment of the second change.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Merged_part_differs_from_the_one_a_running_recalculation_has_seen()
+    {
+        await ClearAsync();
+        await using var db = Context();
+        var clock = new TestClock(Start);
+        var outbox = Outbox(db, clock, enlist: false, new CountingHandler());
+        var intent = new RecalcIntent(CountingHandler.TestKind, "same", "{\"a\":1}");
+        Task AddAsync() => new UnitOfWork(db).ExecuteInTransactionAsync(t => outbox.AddDueAsync(intent.Kind, [intent], t), CancellationToken.None);
+
+        await AddAsync();
+        Assert.Equal(1, await CountAsync("JSON_VALUE(PayloadJson, '$.changedAt') IS NULL"));
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await AddAsync();
+
+        Assert.Equal(1, await CountAsync("1 = 1"));
+        Assert.Equal(1, await CountAsync("CreatedAt = '2031-05-06T07:00:00' AND JSON_VALUE(PayloadJson, '$.changedAt') IS NOT NULL AND JSON_VALUE(PayloadJson, '$.a') = '1'"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
