@@ -1,9 +1,7 @@
 ﻿using System.Globalization;
-using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
@@ -77,20 +75,22 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
         }
     }
 
-    /// <summary>The result of a call of the store and the logical reads of every table it touched.</summary>
+    /// <summary>The result of a call of the store and the logical reads the session spent on it.</summary>
     private async Task<(T Result, long Reads)> ReadsAsync<T>(Func<JobProgressStore, Task<T>> call)
     {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
         await db.Database.OpenConnectionAsync();
-        var reads = 0L;
-        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => reads += Regex
-            .Matches(e.Message, @"(?<!lob )logical reads (\d+)")
-            .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
-        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
 
+        // The counter of the session, not the messages of STATISTICS IO: those are lost when a reader is closed.
+        async Task<long> SoFarAsync()
+            => (await db.Database
+                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
+                .ToListAsync()).Single();
+
+        var before = await SoFarAsync();
         var result = await call(new JobProgressStore(db));
 
-        return (result, reads);
+        return (result, await SoFarAsync() - before);
     }
 }
