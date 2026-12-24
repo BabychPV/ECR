@@ -149,7 +149,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task A_large_calculated_write_does_not_wait_for_a_row_or_a_cell_of_another_document(bool newMonth)
     {
-        const int columns = 9;
+        const int columns = 13; // 78,000 cells: 20 commands, the statistics are refreshed between them
         var month = newMonth ? 202611 : 202601;
         await StatisticsAsync(newMonth ? "WITH FULLSCAN, NORECOMPUTE" : "WITH FULLSCAN");
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -166,7 +166,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
                 CancellationToken.None);
         }
 
-        var doc = await builder.BuildAsync(periodKey: month, columnCount: columns, rowCount: 3000, ct: CancellationToken.None);
+        var doc = await builder.BuildAsync(periodKey: month, columnCount: columns, rowCount: 6500, ct: CancellationToken.None);
         CellRecord Cell(long row, int column) => new(
             new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
             new CellValueData { ValueNumeric = row + column, IsCalculated = column > 0 });
@@ -210,7 +210,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     }
 
     /// <summary>How the plans of the cell write reach the rows and the cells, for the message of a failure.</summary>
-    private static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
+    internal static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = """

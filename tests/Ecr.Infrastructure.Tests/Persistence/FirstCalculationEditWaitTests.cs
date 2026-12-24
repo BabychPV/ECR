@@ -42,6 +42,19 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
             }
         }
 
+        await using (var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            report.AppendLine("MEASURE plans: " + await FirstCalculationLockOrderTests.PlansOfTheCellWriteAsync(connection));
+            await using var command = connection.CreateCommand();
+            command.CommandText = DeadlocksSql;
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                report.AppendLine(CultureInfo.InvariantCulture, $"MEASURE deadlock x{reader.GetInt32(0)}: {reader.GetString(1)}");
+            }
+        }
+
         // Temporary: the short CI prints the output of failed tests only. Round 0 warms up.
         output.WriteLine(report.ToString());
         Assert.Fail(report.ToString());
@@ -154,4 +167,27 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
         await reader.ReadAsync();
         return (reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2));
     }
+
+    /// <summary>The deadlock reports the server keeps itself: who waited for what, equal ones counted together.</summary>
+    private const string DeadlocksSql = """
+        WITH g AS (
+            SELECT d.n.query('.') AS x
+              FROM (SELECT CAST(t.target_data AS xml) AS x
+                      FROM sys.dm_xe_sessions AS s
+                      JOIN sys.dm_xe_session_targets AS t ON t.event_session_address = s.address
+                     WHERE s.name = 'system_health' AND t.target_name = 'ring_buffer') AS r
+             CROSS APPLY r.x.nodes('RingBufferTarget/event[@name="xml_deadlock_report"]/data/value/deadlock') AS d(n)),
+        line AS (
+            SELECT CONCAT(
+                (SELECT CONCAT(l.n.value('local-name(.)', 'nvarchar(40)'), ' ', PARSENAME(l.n.value('@objectname', 'nvarchar(200)'), 1), '.',
+                               l.n.value('@indexname', 'nvarchar(80)'), ' held ', l.n.value('(owner-list/owner/@mode)[1]', 'nvarchar(20)'),
+                               ' wanted ', l.n.value('(waiter-list/waiter/@mode)[1]', 'nvarchar(20)'), '; ')
+                   FROM g.x.nodes('deadlock/resource-list/*') AS l(n) FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'),
+                ' || ',
+                (SELECT CONCAT('log ', IIF(p.n.value('@logused', 'bigint') > 100000, 'large', 'small'), ' waits ', p.n.value('@lockMode', 'nvarchar(20)'), ' in ',
+                               LEFT(LTRIM(REPLACE(REPLACE(p.n.value('(executionStack/frame)[1]', 'nvarchar(max)'), CHAR(10), ' '), CHAR(13), ' ')), 60), '; ')
+                   FROM g.x.nodes('deadlock/process-list/process') AS p(n) FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)')) AS t
+              FROM g)
+        SELECT TOP (12) COUNT(*), t FROM line GROUP BY t ORDER BY COUNT(*) DESC;
+        """;
 }
