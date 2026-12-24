@@ -193,7 +193,8 @@ public sealed partial class RowWindowFetchJob(
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null }, MaterializeCollectedDataJob.ConflictRetryDelay, ct,
+                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null, Repeat = request.Repeat + 1 },
+                    MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct,
                     createdByUserId: null)
                 .ConfigureAwait(false);
         }
@@ -641,7 +642,7 @@ public sealed partial class RowWindowFetchJob(
         return applied;
     }
 
-    private static void Distribute(List<Item> items, IntegrationWriteResult written)
+    private void Distribute(List<Item> items, IntegrationWriteResult written)
     {
         _conflicts |= written.WriteConflicts is { Count: > 0 };
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);

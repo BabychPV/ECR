@@ -259,7 +259,7 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         _ = await patcher.Received(1).ApplyIntegrationAsync(
             Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>());
         await jobs.Received(conflict ? 1 : 0).EnqueueCoalescedDelayedAsync<IMaterializeCollectedDataJob>(
-            Arg.Any<string>(), Arg.Is<object?>(p => task.Equals(p)), Arg.Is<TimeSpan>(d => d > TimeSpan.Zero), Arg.Any<CancellationToken>(),
+            Arg.Any<string>(), Arg.Is<object?>(p => p is MaterializeTask && ((MaterializeTask)p).TableInstanceId == task.TableInstanceId), Arg.Is<TimeSpan>(d => d > TimeSpan.Zero), Arg.Any<CancellationToken>(),
             Arg.Any<int?>());
     }
 

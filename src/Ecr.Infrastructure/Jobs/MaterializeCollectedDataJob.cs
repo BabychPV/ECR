@@ -999,4 +999,9 @@ public sealed record MaterializeTask(
     DateTime FromUtc,
     DateTime ToUtc,
     bool CellBindings = true,
-    int? TableDefId = null);
+    int? TableDefId = null)
+{
+    /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Repeat { get; init; }
+}
