@@ -183,7 +183,7 @@ function applyComputed(
  * ⛔ The three different `R-B4` intents are distinguished here too, because otherwise local
  * application would diverge from what the server wrote:
  *   • `isEmpty: true` — **explicit emptiness**: the key is present with value `null`;
- *   • `value: null` without `isEmpty` — **erase**: no key at all;
+ *   • `value: null` without `isEmpty`, or text of only spaces (`CellValueReader.Read`) — **erase**: no key at all;
  *   • the rest — the value as is.
  * The difference between "deliberately empty here" and "not filled in" is visible in the grid
  * (`emptiness.ts`) and in the sheet output, so they cannot be merged even in the cache.
@@ -200,7 +200,7 @@ function applyCells(
       continue;
     }
 
-    if (cell.value === null || cell.value === undefined) {
+    if (cell.value === null || cell.value === undefined || (typeof cell.value === 'string' && cell.value.trim() === '')) {
       delete next[cell.columnCode];
       continue;
     }

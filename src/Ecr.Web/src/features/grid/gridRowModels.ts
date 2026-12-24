@@ -1,6 +1,6 @@
 import type { TableSliceDto } from '@/api/types';
 import { editorValueOf } from './cellValue';
-import { effectiveDefault } from './rowDefaults';
+import { storedOrDefault } from './rowDefaults';
 
 /** Row in the grid model: values by column codes plus a service key. */
 export type GridRow = Record<string, unknown> & { __rowKey: string };
@@ -58,7 +58,7 @@ function rowModel(row: SliceRow, columns: TableSliceDto['columns'], overrides: R
     model[column.code] = editorValueOf(
       overrides?.has(column.code)
         ? overrides.get(column.code)
-        : (row.cells[column.code] ?? effectiveDefault(row, column) ?? ''),
+        : storedOrDefault(row, column),
       column,
     );
   }

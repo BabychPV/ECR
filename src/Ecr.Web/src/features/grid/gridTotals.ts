@@ -2,7 +2,7 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { formatLocale } from '@/shared/format';
 import { decimalTextOf } from './rounding';
-import { effectiveDefault } from './rowDefaults';
+import { storedOrDefault } from './rowDefaults';
 import { finish, StepRows, type Steps } from './slicedWork';
 import { isDataRow } from './tableQueryBasics';
 
@@ -106,7 +106,7 @@ function valueAt(
   if (overlay.overrides?.has(key) === true) return overlay.overrides.get(key);
 
   // ✎ B175: the row default overrides the column default — the same one the grid shows (`gridRows`).
-  return row.cells[column.code] ?? effectiveDefault(row, column) ?? '';
+  return storedOrDefault(row, column);
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
-import { effectiveDefault } from './rowDefaults';
+import { storedOrDefault } from './rowDefaults';
 import { finish, StepRows, type Steps } from './slicedWork';
 
 /**
@@ -108,7 +108,7 @@ export function shownValue(row: RowDto, column: ColumnDto, context: QueryContext
   if (edit !== undefined) return edit.value;
   if (context.overrides?.has(key) === true) return context.overrides.get(key);
 
-  return row.cells[column.code] ?? effectiveDefault(row, column) ?? '';
+  return storedOrDefault(row, column);
 }
 
 function roundedNumber(value: unknown, column: ColumnDto): number | null {
