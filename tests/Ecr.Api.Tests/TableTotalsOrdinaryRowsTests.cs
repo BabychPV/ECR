@@ -109,6 +109,11 @@ public sealed class TableTotalsOrdinaryRowsTests(PagingDatabase database, ITestO
                 bytes = answer.RootElement.GetRawText().Length;
             }
 
+            // A parallel plan of a large table took every worker thread at 100 people (error 8642, seen by the load measurement).
+            var sums = commands.Where(c => c.CommandText.Contains("SUM(c.ValueNumeric)", StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(sums);
+            Assert.All(sums, c => Assert.Contains("MAXDOP 1", c.CommandText, StringComparison.Ordinal));
+
             var (reads, _, skipped) = await PagedOpenLoadKit.LogicalReadsAsync(sql.ConnectionString, commands).ConfigureAwait(true);
             Assert.Equal(0, skipped);
             results.Add((commands.Count, reads.GetValueOrDefault("CellValue"), reads.Values.Sum(), bytes));

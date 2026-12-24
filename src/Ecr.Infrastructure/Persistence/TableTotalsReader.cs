@@ -33,7 +33,7 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
     /// </summary>
     private const string NumbersSql = """
         SELECT c.ColumnDefId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
-        """ + CellsOfTable + RowsPlace + " GROUP BY c.ColumnDefId;";
+        """ + CellsOfTable + RowsPlace + " GROUP BY c.ColumnDefId" + OneThread;
 
     /// <summary>Where the rows are chosen: those of a filtered view, or all but the balance and group rows; removed when every row counts.</summary>
     private const string RowsPlace = "/*rows*/";
@@ -56,7 +56,13 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         """ + CellsOfTable + """
          AND c.IsEmpty = 0 AND c.ValueNumeric IS NULL
            AND c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j)
-        """ + RowsPlace + ";";
+        """ + RowsPlace + OneThread;
+
+    /// <summary>
+    /// One thread for one reader. A large table got a parallel plan; 100 people opening it at once took all worker threads and
+    /// the server refused some of them (error 8642).
+    /// </summary>
+    private const string OneThread = " OPTION (MAXDOP 1);";
 
     private const string CellsOfTable = """
 
