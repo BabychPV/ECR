@@ -114,6 +114,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] =
             "D-603: OriginalOnly — прив'язки екземпляра задачі й екземпляри документів, у які пише синк, лише оригінали",
         ["src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs"] = "OriginalOnly (екземпляри, стан блокування, сирий SQL)",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs"] =
+            "The instance comes from the task (OriginalOnly); a sheet returned to work, a copy too, only leads to one more fold",
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
