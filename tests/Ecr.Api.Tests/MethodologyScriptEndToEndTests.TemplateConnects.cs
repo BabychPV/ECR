@@ -174,6 +174,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PublishedAsync(u, s, "TM", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
 
         var v2 = await CloneTemplateAsync(builder, s.Document.TemplateVersionId, "2.0.0.0").ConfigureAwait(true);
+        await UseMonthsInColumnsAsync(s, v2, "OUT_A").ConfigureAwait(true);
         await AddCalculatedAsync(s, v2, "JAN_X", month: 1, holds: "OUT_B").ConfigureAwait(true);
         await AddCalculatedAsync(s, v2, "FEB_X", month: 2, holds: "OUT_B").ConfigureAwait(true);
         await AddCalculatedAsync(s, v2, "MAR_X", month: 3).ConfigureAwait(true);
@@ -239,6 +240,19 @@ public sealed partial class MethodologyScriptEndToEndTests
             db.MonthInputAliases.Add(new MonthInputAlias(tableId, holds, number, column.Id));
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Links of month columns belong to the year layout; there a result column needs a month, so the copied one gets December.</summary>
+    private static async Task UseMonthsInColumnsAsync(Stand s, int versionId, string calculated)
+    {
+        await using var db = s.Builder.CreateContext();
+        var version = await db.TemplateVersions.SingleAsync(v => v.Id == versionId).ConfigureAwait(false);
+        version.SetLayout(TemplateLayout.YearWithMonthColumns);
+        var sheets = db.SheetDefs.Where(x => x.TemplateVersionId == versionId).Select(x => x.Id);
+        var table = await db.TableDefs.SingleAsync(t => sheets.Contains(t.SheetDefId) && t.Code == s.TableCode).ConfigureAwait(false);
+        table.SetLayout(TableLayoutKind.MonthsInColumns);
+        (await db.ColumnDefs.SingleAsync(c => c.TableDefId == table.Id && c.Code == calculated).ConfigureAwait(false)).SetMonth(true, 12);
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>The API lets a project use a draft; here the published version of the stand becomes one again.</summary>
