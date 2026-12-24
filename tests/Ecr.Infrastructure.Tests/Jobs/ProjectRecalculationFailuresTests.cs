@@ -4,6 +4,7 @@ using Ecr.Application.Periods;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -71,6 +72,78 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
         var before = await CommandsAsync(doc.ProjectId, reader: false, flag: false);
         Assert.Equal(before, await CommandsAsync(doc.ProjectId, reader: true, flag: false));
         Assert.Equal(before + 1, await CommandsAsync(doc.ProjectId, reader: true, flag: true));
+    }
+
+    /// <summary>The number is of the whole project, so the notice goes to a reader of the whole project only.</summary>
+    [Theory]
+    [InlineData("whole project", true)]
+    [InlineData("own documents", false)]
+    [InlineData("some sheets", false)]
+    [InlineData("some months", false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Notice_goes_to_a_reader_of_the_whole_project(string reads, bool shown)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await using var db = sql.CreateContext();
+        await FailAsync(db, doc.ProjectId, "N", FailedAt, doc.DocumentId);
+        try
+        {
+            var calendar = await CalendarAsync(db, ReaderOf(reads, doc), doc.ProjectId, flag: true);
+
+            Assert.Equal(shown, calendar.RecalculationFailure is not null);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId LIKE N'%failtest%'");
+        }
+    }
+
+    private static AccessProfile ReaderOf(string reads, TestDocument doc)
+    {
+        var whole = new AccessBuilder
+            {
+                OwnerScopedProjects = reads == "own documents" ? new HashSet<int> { doc.ProjectId } : new HashSet<int>(),
+            }
+            .Role(5).Permission("Document.View").Grant(ResourceKind.Project, doc.ProjectId, GrantLevel.Read).Build();
+        if (!reads.StartsWith("some", StringComparison.Ordinal))
+        {
+            return whole;
+        }
+
+        PeriodKey? month = reads == "some months" ? doc.PeriodKey : null;
+        var layer = new NarrowedAccess(
+            reads == "some sheets" ? new HashSet<string> { doc.SheetCode } : null, month, month, whole.Grants, new HashSet<string>(),
+            new HashSet<int> { 5 }, whole.Permissions);
+        return new AccessProfile
+        {
+            CacheKey = whole.CacheKey,
+            UserId = whole.UserId,
+            SecurityStamp = whole.SecurityStamp,
+            Permissions = whole.Permissions,
+            Grants = new Dictionary<string, GrantLevel>(),
+            Denies = new HashSet<string>(),
+            RoleIds = new HashSet<int> { 5 },
+            OwnerScopedProjectIds = new HashSet<int>(),
+            Scoped = new Dictionary<int, ScopedProjectAccess>
+            {
+                [doc.ProjectId] = new(new Dictionary<string, GrantLevel>(), new HashSet<string>(), new HashSet<int>(), new HashSet<string>())
+                {
+                    Narrowed = [layer],
+                },
+            },
+        };
+    }
+
+    private static async Task<Ecr.Application.Periods.Dto.PeriodCalendarDto> CalendarAsync(EcrDbContext db, AccessProfile profile, int projectId, bool flag)
+    {
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(profile);
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(7);
+        return await new GetPeriodCalendarHandler(
+                new PeriodStore(db), access, user, new CampaignSummaryStore(db), recalculationFailures: new ProjectRecalculationFailures(db))
+            .HandleAsync(projectId, CancellationToken.None, withRecalculationFailure: flag);
     }
 
     /// <summary>
