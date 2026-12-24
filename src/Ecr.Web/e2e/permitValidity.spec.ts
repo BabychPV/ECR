@@ -290,8 +290,9 @@ async function gridColumn(page: Page, header: string): Promise<string> {
     }
     await expect(cell).toBeVisible({ timeout: 1_000 });
   }, `заголовка «${header}» немає в сітці навіть після прокрутки`).toPass({ timeout: 60_000 });
-  // RevoGrid applies a scroll a few frames later and may still move the table: a cell clicked meanwhile is another month (runs 51499066592 and
-  // 51478938303: December was clicked, the paste went into September). The header has to be in view and stand still for a quarter of a second.
+  // Right after a scroll RevoGrid still gives its cell elements to other columns. Playwright keeps the element it found: on its second try it
+  // scrolled to that element, which was September by then, and clicked it (runs 51499066592, 51478938303; card fx-late-month-jump). So the header
+  // has to be in view and stand still for a quarter of a second first.
   await expect(async () => {
     await cell.scrollIntoViewIfNeeded();
     const before = await cell.boundingBox();
