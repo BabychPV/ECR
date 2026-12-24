@@ -58,11 +58,14 @@ internal static class DocumentIssueCounts
 {
     private const string Sql = $"""
         SET NOCOUNT ON;
-        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY);
-        INSERT INTO @docs (d) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON(@issueDocuments) j;
+        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY, j int NOT NULL, t int NULL);
+        INSERT INTO @docs (d, j, t)
+        SELECT d.Id, d.ProjectId, d.TemplateId
+        FROM (SELECT DISTINCT CAST(j.value AS bigint) AS id FROM OPENJSON(@issueDocuments) j) x
+        JOIN doc.Document d WITH (FORCESEEK(PK_Document (Id))) ON d.Id = x.id;
         IF @issueProjects IS NULL OR @issueProjects <> N'[]'
-            INSERT INTO @docs (d)
-            SELECT d.Id FROM doc.Document d
+            INSERT INTO @docs (d, j, t)
+            SELECT d.Id, d.ProjectId, d.TemplateId FROM doc.Document d
             WHERE (@issueProjects IS NULL OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON(@issueProjects) j))
               AND NOT EXISTS (SELECT 1 FROM @docs x WHERE x.d = d.Id);
 
@@ -79,16 +82,20 @@ internal static class DocumentIssueCounts
                      ORDER BY v.RunAt DESC, v.Id DESC) latest;
 
         -- Months of documents that read a source document, with what is wrong with the source.
+        DECLARE @notes TABLE (j int NOT NULL, t int NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
+                              st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, d bigint NULL, INDEX ix CLUSTERED (j, p));
+        INSERT INTO @notes (j, t, p, na, ms, st, d)
+        SELECT k.j, k.t, k.p, k.na, k.ms, k.st, k.d
+        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64), d bigint) k;
         DECLARE @sources TABLE (d bigint NOT NULL, j int NOT NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
                                 st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, PRIMARY KEY (d, p));
         INSERT INTO @sources (d, j, p, na, ms, st)
-        SELECT d.Id, d.ProjectId, k.p, k.na, k.ms, k.st
-        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64), d bigint) k
-        JOIN doc.Document d ON d.ProjectId = k.j AND (d.TemplateId = k.t OR (d.TemplateId IS NULL AND k.t IS NULL))
-        JOIN @docs x ON x.d = d.Id
+        SELECT x.d, x.j, k.p, k.na, k.ms, k.st
+        FROM @docs x
+        JOIN @notes k ON k.j = x.j AND (k.t = x.t OR (k.t IS NULL AND x.t IS NULL))
         WHERE k.d IS NULL;
         -- A document whose approval reads a source of its own.
-        UPDATE k SET ms = 1 FROM @sources k JOIN OPENJSON(@issueSources) WITH (d bigint, p int) o ON o.d = k.d AND o.p = k.p;
+        UPDATE k SET ms = 1 FROM @notes o JOIN @sources k ON k.d = o.d AND k.p = o.p WHERE o.d IS NOT NULL;
         -- An approved month of the document does not wait for the source any more.
         UPDATE k SET na = 0 FROM @sources k
         WHERE k.na > 0

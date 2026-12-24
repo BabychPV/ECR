@@ -59,7 +59,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 4, "Row statuses of bound methodologies; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/Configurations/SecurityWorkflowConfiguration.cs"] = (Use.Approval, 1, "The constraint: only an approved sheet holds content."),
         ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
-        ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 4, "Which sources the results of a document use: present bindings, and those of the approvals that are not present any more."),
+        ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 6, "Which sources the results of a document use: present bindings, and those of the approvals that are not present any more."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Result, 6, "Compares the bindings of two versions; the check whether an approved month shows a result in a column (ListHiddenValuesAsync) asks what the approval holds, then the present ones."),
         ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),

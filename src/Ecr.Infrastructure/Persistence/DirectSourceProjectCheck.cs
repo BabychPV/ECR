@@ -93,7 +93,7 @@ internal static partial class DirectSourceProjectCheck
         // періодів: 113 520 викликів і 4,9 с на кожну панель проблем). Без періодів чи текстів звернень більше немає.
         var owners = await OwnersQuery(db, documentId, keys).ToListAsync(ct).ConfigureAwait(false);
         var read = owners.Select(o => new OwnTemplate(o.PeriodKey, o.TemplateId, o.PeriodKind, o.ProjectId)).ToList();
-        if (owners.Count > 0
+        if (owners.Exists(o => o.ApprovedOtherwise)
             && await HeldAsync(db, [.. owners.Select(o => o.VersionId).Distinct()], ct).ConfigureAwait(false) is { Count: > 0 } held)
         {
             var approvals = await ApprovalsAsync(
@@ -421,7 +421,13 @@ internal static partial class DirectSourceProjectCheck
            where pv.Id == (d.TemplateId == null
                ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue)
                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-           select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind };
+           select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind,
+               ApprovedOtherwise = (from a in db.ApprovalStates
+                                    where a.DocumentId == documentId && a.PeriodKey == per.PeriodKeyValue && a.Status == DocumentStatus.Approved
+                                    join f in db.ApprovedBindingSetItems on a.ApprovedBindingSetId equals (int?)f.SetId
+                                    where !db.CalculationBindings.Any(b => b.TableDefId == f.TableDefId && b.MethodologyId == f.MethodologyId && b.IsActive)
+                                    select f.SetId).Any(),
+           };
 
     /// <summary>Version of a project in a period.</summary>
     internal sealed class Owner
@@ -439,6 +445,12 @@ internal static partial class DirectSourceProjectCheck
         public int TemplateId { get; init; }
 
         public PeriodKind PeriodKind { get; init; }
+
+        /// <summary>
+        /// The month of the asked document was approved with a methodology that is not bound to the table any more: only then its approval is
+        /// asked about sources (<see cref="HeldAsync"/>), so other months cost no command more.
+        /// </summary>
+        public bool ApprovedOtherwise { get; init; }
 
         /// <summary>Set for one document whose approval holds sources of its own; <c>null</c> — any document of the project and template.</summary>
         public long? DocumentId { get; init; }
