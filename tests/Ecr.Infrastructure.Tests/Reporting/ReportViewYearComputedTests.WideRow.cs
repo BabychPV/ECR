@@ -47,37 +47,42 @@ public sealed partial class ReportViewYearComputedTests
             var stable = Sanitize($"v_{tpl}_S_T");
             var months = Enumerable.Range(1, groups).SelectMany(g => Enumerable.Range(1, 12).Select(m => WideCode(g, m))).ToList();
             var (_, wide, _) = await PublishWideAsync(tpl, ReportDatasetSourceShape.Wide, months);
-            var original = (string)(await QueryAsync($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.[{stable}]'))"))[0][0]!;
+            var original = await DefinitionAsync(stable);
             var types = await TypesAsync(stable);
-            report.AppendLine(CultureInfo.InvariantCulture, $"text of the stable view: {original.Length} characters, month-column types: {string.Join(", ", types.Select(t => t[(t.IndexOf(' ', StringComparison.Ordinal) + 1)..]).Distinct())}");
-            foreach (var (name, text) in new[]
+            var oneMonth = $"_DocumentId = {doc} AND {OneMonth}";
+            var project = $"_ProjectId = {projectId}";
+            var viewCells = await CellsAsync(stable, $"_DocumentId = {doc}", months);
+            var yearCells = await CellsAsync(wide, project, months);
+            var year = await DefinitionAsync(wide);
+            report.AppendLine(CultureInfo.InvariantCulture, $"cells of today's text: view {viewCells.Count} ({viewCells.Values.Count(x => x is not null)} with a value), data set {yearCells.Count} ({yearCells.Values.Count(x => x is not null)})");
+            foreach (var (name, text, yearText) in new[]
             {
-                ("base", original),
-                ("order", OrvFirst(original)),
-                ("packed", Packed(original)),
-                ("packed+order", OrvFirst(Packed(original))),
+                ("base", original, year),
+                ("blocks in the view", WideViewBlocks.View(original), year),
+                ("blocks in the view and the year source", WideViewBlocks.View(original), WideViewBlocks.Year(year)),
             })
             {
-                await ExecuteAsync(Regex.Replace(text, @"\bCREATE\s+(OR\s+ALTER\s+)?VIEW\b", "ALTER VIEW", RegexOptions.None, TimeSpan.FromSeconds(5)));
-                report.AppendLine(CultureInfo.InvariantCulture, $"--- {name}: text changed {text != original}, same column types {types.SequenceEqual(await TypesAsync(stable))}");
-                await ProbeAsync(report, $"{name}: stable view, all columns", $"SELECT * FROM rpt.[{stable}] WHERE _DocumentId = {doc} AND {OneMonth}", months);
-                await ProbeAsync(report, $"{name}: data set, three columns", $"SELECT [G01_M01], [G02_M02], [G03_M03] FROM rpt.[{wide}] WHERE _ProjectId = {projectId}");
-                await ProbeAsync(report, $"{name}: data set, half of the columns", $"SELECT _RowKey, {Listed(months.Take(months.Count / 2))} FROM rpt.[{wide}] WHERE _ProjectId = {projectId}", [.. months.Take(months.Count / 2)]);
-                await ProbeAsync(report, $"{name}: data set, all columns", $"SELECT * FROM rpt.[{wide}] WHERE _ProjectId = {projectId}", months);
+                await AlterAsync(text);
+                await AlterAsync(yearText);
+                report.AppendLine(CultureInfo.InvariantCulture, $"--- {name}: text {text.Length} / {yearText.Length} characters, changed {text != original} / {yearText != year}, same column types {types.SequenceEqual(await TypesAsync(stable))}");
+                await ProbeAsync(report, $"{name}: stable view, all columns", $"SELECT * FROM rpt.[{stable}] WHERE {oneMonth}", months, viewCells);
+                await ProbeAsync(report, $"{name}: stable view, all columns and months", $"SELECT * FROM rpt.[{stable}] WHERE _DocumentId = {doc}", months, viewCells);
+                await ProbeAsync(report, $"{name}: data set, three columns", $"SELECT _RowKey, _PeriodKey, [G01_M01], [G02_M02], [G03_M03] FROM rpt.[{wide}] WHERE {project}", ["G01_M01", "G02_M02", "G03_M03"], yearCells);
+                await ProbeAsync(report, $"{name}: data set, half of the columns", $"SELECT _RowKey, _PeriodKey, {Listed(months.Take(months.Count / 2))} FROM rpt.[{wide}] WHERE {project}", [.. months.Take(months.Count / 2)], yearCells);
+                await ProbeAsync(report, $"{name}: data set, all columns", $"SELECT * FROM rpt.[{wide}] WHERE {project}", months, yearCells);
             }
 
             // The views as if the table had only the columns a data set takes: what a source of its own columns would cost.
-            foreach (var taken in new[] { 1, 10, groups / 2 })
+            foreach (var taken in new[] { 1, 10, groups / 2 }.Distinct())
             {
                 await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = CASE WHEN CAST(SUBSTRING(Code, 2, 2) AS int) <= {taken} THEN 0 ELSE 1 END WHERE TableDefId = {v.TableId} AND Code LIKE N'G__[_]M__';");
                 await GenerateAsync(v.VersionId, routing: false);
                 var own = months.Take(taken * 12).ToList();
                 var (_, narrow, _) = await PublishWideAsync(tpl, ReportDatasetSourceShape.Wide, own);
-                await ProbeAsync(report, $"--- only {own.Count} columns: base, data set, three columns", $"SELECT [G01_M01], [G01_M02], [G01_M03] FROM rpt.[{narrow}] WHERE _ProjectId = {projectId}");
-                await ProbeAsync(report, $"only {own.Count} columns: base, data set, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE _ProjectId = {projectId}", own);
-                var text = (string)(await QueryAsync($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.[{stable}]'))"))[0][0]!;
-                await ExecuteAsync(Regex.Replace(OrvFirst(Packed(text)), @"\bCREATE\s+(OR\s+ALTER\s+)?VIEW\b", "ALTER VIEW", RegexOptions.None, TimeSpan.FromSeconds(5)));
-                await ProbeAsync(report, $"only {own.Count} columns: packed+order, data set, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE _ProjectId = {projectId}", own);
+                await ProbeAsync(report, $"--- only {own.Count} columns: base, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE {project}", own, yearCells);
+                await AlterAsync(WideViewBlocks.View(await DefinitionAsync(stable)));
+                await AlterAsync(WideViewBlocks.Year(await DefinitionAsync(narrow)));
+                await ProbeAsync(report, $"only {own.Count} columns: blocks, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE {project}", own, yearCells);
             }
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException or DbUpdateException or RegexMatchTimeoutException)
@@ -95,24 +100,25 @@ public sealed partial class ReportViewYearComputedTests
     private async Task<List<string>> TypesAsync(string view)
         => [.. (await QueryAsync($"SELECT CONCAT(c.name, N' ', TYPE_NAME(c.user_type_id), N'(', c.[precision], N',', c.scale, N')') FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'rpt.[{view}]') AND c.name LIKE N'G__[_]M__' ORDER BY c.column_id")).Select(r => (string)r[0]!)];
 
-    /// <summary>The results of the owner months are joined before the values of the row, so that join does not carry them.</summary>
-    private static string OrvFirst(string text) => Regex.Replace(
-        text,
-        @"(\nOUTER APPLY \(SELECT (?:(?!\nLEFT HASH JOIN).)*?)(\nLEFT HASH JOIN \(SELECT k\.DocumentId.*?orv\.SourceRowKey = r\.RowKey)",
-        "$2$1", RegexOptions.Singleline, TimeSpan.FromSeconds(60));
+    private Task AlterAsync(string text)
+        => ExecuteAsync(new Regex(@"\bCREATE\s+(OR\s+ALTER\s+)?VIEW\b", RegexOptions.None, TimeSpan.FromSeconds(5)).Replace(text, "ALTER VIEW", 1));
 
-    /// <summary>Numbers go through the groupings and joins as varbinary (a decimal and back is exact) and become numbers in the select list only.</summary>
-    private static string Packed(string text)
+    /// <summary>Every number of today's text, sixty columns at a time.</summary>
+    private async Task<Dictionary<string, decimal?>> CellsAsync(string view, string where, List<string> columns)
     {
-        var t = TimeSpan.FromSeconds(60);
-        // Results: carried packed, unpacked where they are used.
-        text = Regex.Replace(text, @"CASE WHEN SUBSTRING\((k|rvx)\.p(\d+), 5, 1\) = 0x01 THEN CAST\(SUBSTRING\(\1\.p\2, 6, 20\) AS decimal\(34, 16\)\) END AS rv\2\b", "$1.p$2 AS rv$2", RegexOptions.None, t);
-        text = Regex.Replace(text, @"\b(orv|r)\.rv(\d+)\b", "CASE WHEN SUBSTRING($1.rv$2, 5, 1) = 0x01 THEN CAST(SUBSTRING($1.rv$2, 6, 20) AS decimal(34, 16)) END", RegexOptions.None, t);
-        text = Regex.Replace(text, @"THEN q\.Pack END", "THEN CAST(q.Pack AS varbinary(25)) END", RegexOptions.None, t);
-        // Cells.
-        text = Regex.Replace(text, @"\b(fam|pc)\.([vt])(\d+)\b", "CAST($1.$2$3 AS decimal(34, 16))", RegexOptions.None, t);
-        text = Regex.Replace(text, @"\bsc\.cv(\d+)\b", "CAST(sc.cv$1 AS decimal(34, 16))", RegexOptions.None, t);
-        return Regex.Replace(text, @"THEN ([xc])\.ValueNumeric END\) AS (c?v|t)(\d+)", "THEN CAST($1.ValueNumeric AS varbinary(20)) END) AS $2$3", RegexOptions.None, t);
+        var cells = new Dictionary<string, decimal?>(StringComparer.Ordinal);
+        foreach (var chunk in columns.Chunk(60))
+        {
+            foreach (var row in await QueryAsync($"SELECT _RowKey, _PeriodKey, {Listed(chunk)} FROM rpt.[{view}] WHERE {where}"))
+            {
+                for (var i = 0; i < chunk.Length; i++)
+                {
+                    cells.Add($"{row[0]}|{row[1]}|{chunk[i]}", (decimal?)row[i + 2]);
+                }
+            }
+        }
+
+        return cells;
     }
 
     private static string WideCode(int group, int month) => string.Create(CultureInfo.InvariantCulture, $"G{group:00}_M{month:00}");
@@ -181,16 +187,18 @@ public sealed partial class ReportViewYearComputedTests
             await db.SaveChangesAsync();
             await ExecuteAsync($"""
                 INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
-                SELECT {period}, {row}, c.Id, c.TableDefId, CAST(SUBSTRING(c.Code, 2, 2) AS int) * 100 + {month},
+                SELECT {period}, {row}, c.Id, c.TableDefId, CASE CAST(SUBSTRING(c.Code, 2, 2) AS int) % 5 WHEN 0 THEN 0 WHEN 1 THEN -{month}.1234567890123456 WHEN 2 THEN 123456789012.1234567890123456
+                            ELSE CAST(SUBSTRING(c.Code, 2, 2) AS int) * 100 + {month} END,
                        CASE WHEN c.DataType = {(int)CellDataType.Decimal} THEN 0 ELSE 1 END
                   FROM cfg.ColumnDef AS c
-                 WHERE c.TableDefId = {v.TableId} AND c.MonthNumber = {month} AND c.DataType <> {(int)CellDataType.Calculated};
+                 WHERE c.TableDefId = {v.TableId} AND c.MonthNumber = {month} AND CAST(SUBSTRING(c.Code, 2, 2) AS int) % 7 <> 4 AND c.DataType <> {(int)CellDataType.Calculated};
                 INSERT INTO calc.CalculationResult
                     (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
                 SELECT {period}, NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version.Id}, {documentId}, {instance}, N'R1', N'O_' + c.Code,
-                       CAST(SUBSTRING(c.Code, 2, 2) AS int) * 100 + {month}, {unitId}, 0
+                       CASE CAST(SUBSTRING(c.Code, 2, 2) AS int) % 5 WHEN 0 THEN 0 WHEN 1 THEN -{month}.1234567890123456 WHEN 2 THEN 123456789012.1234567890123456
+                            ELSE CAST(SUBSTRING(c.Code, 2, 2) AS int) * 100 + {month} END, {unitId}, 0
                   FROM cfg.ColumnDef AS c
-                 WHERE c.TableDefId = {v.TableId} AND c.MonthNumber = {month} AND c.DataType = {(int)CellDataType.Calculated};
+                 WHERE c.TableDefId = {v.TableId} AND c.MonthNumber = {month} AND CAST(SUBSTRING(c.Code, 2, 2) AS int) % 7 <> 4 AND c.DataType = {(int)CellDataType.Calculated};
                 """);
         }
     }
@@ -219,7 +227,7 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>Time to the last row and, from the actual plan: compiling (ms, KB), size of the plan, pages.</summary>
-    private async Task ProbeAsync(StringBuilder report, string name, string query, List<string>? expected = null)
+    private async Task ProbeAsync(StringBuilder report, string name, string query, List<string> columns, Dictionary<string, decimal?> expected)
     {
         await using var connection = new SqlConnection(_sql.ConnectionString);
         await connection.OpenAsync();
@@ -237,18 +245,17 @@ public sealed partial class ReportViewYearComputedTests
             command.CommandText = query;
             var rows = 0;
             var wrong = 0;
+            var full = 0;
             var plan = string.Empty;
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
                 rows++;
-                foreach (var code in expected ?? [])
+                foreach (var code in columns)
                 {
-                    decimal? due = reader["_RowKey"] as string == "R1"
-                        ? (int.Parse(code[1..3], CultureInfo.InvariantCulture) * 100) + int.Parse(code[5..], CultureInfo.InvariantCulture)
-                        : null;
-                    decimal? given = reader[code] is DBNull ? null : Convert.ToDecimal(reader[code], CultureInfo.InvariantCulture);
-                    wrong += due == given ? 0 : 1;
+                    decimal? given = reader[code] is DBNull ? null : (decimal)reader[code];
+                    wrong += expected.TryGetValue($"{reader["_RowKey"]}|{reader["_PeriodKey"]}|{code}", out var due) && due == given ? 0 : 1;
+                    full += given is null ? 0 : 1;
                 }
             }
 
@@ -261,7 +268,7 @@ public sealed partial class ReportViewYearComputedTests
             string Of(string attribute) => Regex.Match(plan, $" {attribute}=\"([^\"]+)\"").Groups[1].Value;
             var pages = Regex.Matches(plan, "ActualLogicalReads=\"([0-9]+)\"").Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             report.AppendLine(CultureInfo.InvariantCulture,
-                $"{name}: {last} ms, {rows} rows, {(expected is null ? -1 : wrong)} wrong cells; compile {Of("CompileTime")} ms / {Of("CompileMemory")} KB, plan {Of("CachedPlanSize")} KB, grant {Of("GrantedMemory")} KB, {pages} pages, {Regex.Count(plan, "<RelOp ")} operators, stop {Of("StatementOptmEarlyAbortReason")}");
+                $"{name}: {last} ms, {rows} rows, {full} values, {wrong} wrong cells; compile {Of("CompileTime")} ms / {Of("CompileMemory")} KB, plan {Of("CachedPlanSize")} KB, grant {Of("GrantedMemory")} KB, {pages} pages, {Regex.Count(plan, "<RelOp ")} operators, stop {Of("StatementOptmEarlyAbortReason")}");
         }
         catch (SqlException ex)
         {
