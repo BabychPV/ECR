@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
