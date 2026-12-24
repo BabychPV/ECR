@@ -401,6 +401,26 @@ public static class DocumentSheetVisibility
         return Enumerable.Range(1, 12).Any(m => IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(year, m))));
     }
 
+    /// <summary>
+    /// Whether the reader sees anything of the document in the month: the one rule for naming a month (opened for the document, its state,
+    /// a job or a failure of it) in an answer about more than one. Asked of the limits, whatever kind of role they come from.
+    /// </summary>
+    /// <param name="scope">Limits of the reader; of any period.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCodes">Sheets of the document; none known - any sheet of the template.</param>
+    public static bool SeesMonth(DocumentReadScope scope, int periodKey, IReadOnlyCollection<string>? sheetCodes = null)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var period = new PeriodKey(periodKey);
+        if (!period.IsValid)
+        {
+            return false;
+        }
+
+        var month = scope.InPeriod(period);
+        return sheetCodes is { Count: > 0 } ? sheetCodes.Any(month.CanReadSheetCode) : month.SeesAnySheet();
+    }
+
     /// <summary>Межі читача як фільтр «що схованo» для одного документа (позначка пізніх правок картки).</summary>
     /// <param name="scope">Межі читання проєкту документа.</param>
     /// <param name="projectId">Проєкт документа (пари «проєкт, Id», N1-01).</param>
@@ -526,6 +546,12 @@ public static class DocumentSheetVisibility
             // ⛔ Застарілість рахується по ВСІХ входах документа, а видимий вихід може від схованого не залежати:
             // для читача зі звуженням у проєкті - null (і поза фільтром/лічильником), а не здогад «за видимим».
             ResultsStale = staleHidden ? null : document.ResultsStale,
+            PeriodStates = document.PeriodStates is null
+                ? null
+                : [.. document.PeriodStates.Where(s => SeesMonth(scope, s.PeriodKey, included))],
+            ReopenedPeriods = document.ReopenedPeriods is null
+                ? null
+                : [.. document.ReopenedPeriods.Where(r => SeesMonth(scope, r.PeriodKey, included))],
             ResultsStaleSince = staleHidden ? null : document.ResultsStaleSince,
 
             // ✎ D-446: причина того самого null — щоб клієнт пояснив «частину документа вам не відкрито», а не мовчав.
