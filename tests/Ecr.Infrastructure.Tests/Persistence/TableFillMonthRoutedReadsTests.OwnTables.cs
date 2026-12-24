@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -131,15 +131,18 @@ public sealed partial class TableFillMonthRoutedReadsTests
         return pages;
     }
 
+    /// <summary>
+    /// Pages read by the steps of the plan themselves. SET STATISTICS IO isn't used: there the server also counts the pages that a join asks
+    /// for ahead of its seeks, and it decides by its statistics whether to do so. The same 360 seeks read 1,311 pages and were
+    /// counted as 1,311, 1,365 or 1,398.
+    /// </summary>
     private async Task<List<(string Name, long Pages)>> PagesOfAsync(RecordedCommand command)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
-        var messages = new List<string>();
-        connection.InfoMessage += (_, args) => messages.Add(args.Message);
         await using (var setup = connection.CreateCommand())
         {
-            setup.CommandText = "SET STATISTICS IO ON;";
+            setup.CommandText = "SET STATISTICS XML ON;";
             await setup.ExecuteNonQueryAsync();
         }
 
@@ -151,15 +154,30 @@ public sealed partial class TableFillMonthRoutedReadsTests
             replay.Parameters.Add(new SqlParameter(name, value ?? DBNull.Value) { DbType = dbType });
         }
 
-        await replay.ExecuteNonQueryAsync();
-        return
-        [
-            .. messages
-                .SelectMany(m => Regex.Matches(
-                    m, @"Table '(\w+)'\.\s+Scan count\s+\d+, logical reads\s+(\d+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
-                .Select(m => (m.Groups[1].Value, long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))),
-        ];
+        var pages = new List<(string Name, long Pages)>();
+        await using var reader = await replay.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount == 1 && reader.GetValue(0) is string text && text.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    pages.AddRange(PagesOfPlan(XDocument.Parse(text)));
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return pages;
     }
+
+    private static IEnumerable<(string Name, long Pages)> PagesOfPlan(XDocument plan)
+        => from step in plan.Descendants().Where(e => e.Name.LocalName == "RelOp")
+           let table = step.Elements().SelectMany(e => e.Elements()).FirstOrDefault(e => e.Name.LocalName == "Object")?.Attribute("Table")
+           where table is not null
+           let read = step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements()
+               .Sum(thread => (long?)thread.Attribute("ActualLogicalReads") ?? 0)
+           select (table.Value.Trim('[', ']'), read);
 
     /// <summary>Documents of the same project and table: 12 months, 30 rows a month, two entered cells a row.</summary>
     private Task AddNeighboursAsync(TestDocument doc, int count)
