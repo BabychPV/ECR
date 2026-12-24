@@ -65,7 +65,7 @@ describe('«Склад газу»: тост видалення називає п
             userName: 'tester',
           });
         }
-        if (url.endsWith('/api/v1/gas-composition/streams/11') && init?.method === 'DELETE') return json({ failedYears: [], queuedYears: [] });
+        if (url.endsWith('/api/v1/gas-composition/streams/11') && init?.method === 'DELETE') return json({ failedYears: [], queuedYears: [2026, 2027] });
         if (url.endsWith('/api/v1/gas-composition/streams')) {
           return json({ streams: [Stream], canEdit: true, canImport: false, import: { available: false, lastRun: null } });
         }
@@ -98,6 +98,12 @@ describe('«Склад газу»: тост видалення називає п
     await waitFor(() => {
       expect(notify.showDone).toHaveBeenCalledTimes(1);
     });
-    expect(String(notify.showDone.mock.calls[0]?.[0])).toContain(Stream.name);
+    const toast = String(notify.showDone.mock.calls[0]?.[0]);
+    expect(toast).toContain(Stream.name);
+
+    // The deletion makes documents old too: which years are recalculated, and that approval waits for it.
+    expect(toast).toContain(Catalog['gasComposition.recalcQueued']!.replace('{years}', '2026, 2027'));
+    expect(toast).toContain('submitted and approved when the recalculation is done');
+    expect(notify.showWarning).not.toHaveBeenCalled();
   });
 });

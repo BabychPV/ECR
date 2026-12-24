@@ -51,6 +51,42 @@ public sealed partial class PendingChangeNumberTests
         Assert.False(await db.JobProgresses.AnyAsync(j => j.DocumentId == other.Id));
     }
 
+    /// <summary>
+    /// The impact page of the reference list: a reader by a template formula is listed after the change, and a real recalculation takes it
+    /// off the list although it has no methodology.
+    /// </summary>
+    [Fact]
+    public async Task Gas_composition_reader_leaves_the_list_of_affected_documents()
+    {
+        var (w, change) = await GasWorldAsync(Middle.Formula);
+        await using var db = Context();
+        using var app = WorkingHost(w.Kind);
+        using var started = app.CreateClient();
+        await RecalculateAsync(app, w);
+        await SettledAsync(db);
+        Assert.False(await ListedAsync());
+
+        using (var stopped = FailFirstEnqueue.StoppedQueueHost(sql, plan: null))
+        {
+            await change(stopped, 0.9m);
+        }
+
+        var before = await ListedAsync();
+        await RecalculateAsync(app, w);
+        await SettledAsync(db);
+
+        Assert.True(before);
+        Assert.False(await ListedAsync());
+        Assert.Equal(4.5m, await NumberAsync(db, w));
+
+        async Task<bool> ListedAsync()
+        {
+            var registry = await db.RegistryDefs.Where(r => r.Code == EcrCode.Create("STREAM_CASE")).Select(r => r.Id).SingleAsync();
+            return (await new RegistryImpactStore(db).ListImpactedAsync(registry, null, int.MaxValue, CancellationToken.None))
+                .Any(r => r.DocumentId == w.Doc.DocumentId);
+        }
+    }
+
     /// <summary>One save has the same commands for one document that reads the composition and for ten; all ten are held.</summary>
     [Fact]
     public async Task Gas_composition_commands_of_a_save()
@@ -111,6 +147,7 @@ public sealed partial class PendingChangeNumberTests
 
         using var app = WorkingHost(w.Kind);
         await change(app, 0.9m);
+        await DispatchAsync(app, db);
         await SettledAsync(db);
 
         Assert.Equal(4.5m, await CellAsync(db, w.Read!));
