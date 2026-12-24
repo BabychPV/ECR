@@ -378,7 +378,7 @@ public sealed partial class RecalculationJob(
     {
         if (!_claimBoundary.Taken)
         {
-            _claimBoundary = (true, await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false));
+            _claimBoundary = (true, await CellChangeWatermarks.CommittedAsync(db, ct, logger: logger).ConfigureAwait(false));
         }
 
         return _claimBoundary.Value;
