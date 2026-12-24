@@ -26,7 +26,8 @@ public interface IWorkflowStore
     /// <summary>
     /// R4: a sheet that was approved goes back to work - the rows hidden in its month (<c>wf.ApprovedHiddenRow</c>) are shown again with
     /// their keys and values, and their records are removed. A row whose row of the year was deleted meanwhile stays deleted. In the
-    /// transaction of the caller; the catch-up of rows cannot do this, it never brings back a deleted key.
+    /// transaction of the caller; the catch-up of rows cannot do this, it never brings back a deleted key. The columns that were added
+    /// after the approval (<c>wf.ApprovedLateColumn</c>) belong to the month again: their records are removed.
     /// </summary>
     /// <param name="state">The state that was approved.</param>
     /// <param name="ct">Cancellation token.</param>

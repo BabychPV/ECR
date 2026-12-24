@@ -77,7 +77,8 @@ internal static class LateRowReader
         """;
 
     // Not among the live tables, or only a part of it is, left there by a return that stopped.
-    private const string InArchiveSql = """
+    // The late columns ask the same: LateColumnReader.
+    internal const string InArchiveSql = """
         FROM   OPENJSON({0}) x
         WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance li WITH (FORCESEEK) JOIN doc.Document ld WITH (FORCESEEK) ON ld.Id = li.DocumentId
                            WHERE li.PeriodKey = {1} AND li.Id = CAST(x.[value] AS bigint)

@@ -1583,6 +1583,15 @@ public sealed class RowStore(
             .ToHashSet();
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<LateColumn>> GetLateColumnsAsync(
+        IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, LateRowsOf view, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+
+        return LateColumnReader.OfInstancesAsync(db, tableInstanceIds, periodKey, view, ct);
+    }
+
     /// <summary>A month opened for the first time has no mirrors yet.</summary>
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 

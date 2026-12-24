@@ -2764,6 +2764,17 @@ CREATE TABLE wf.ApprovedHiddenRow
 );
 GO
 
+-- Common columns a template version added after the approval: written by the move of the document to the new version, removed by the
+-- return of the month. The month neither shows nor counts them, and its approval does not protect them. Migration LC01.
+CREATE TABLE wf.ApprovedLateColumn
+(
+    ApprovalStateId bigint NOT NULL,
+    ColumnDefId     int    NOT NULL,   -- cfg.ColumnDef, no foreign key: a discarded version deletes columns
+    CONSTRAINT PK_ApprovedLateColumn PRIMARY KEY (ApprovalStateId, ColumnDefId),
+    CONSTRAINT FK_ApprLateColumn_State FOREIGN KEY (ApprovalStateId) REFERENCES wf.ApprovalState (Id)
+);
+GO
+
 -- Журнал переходів стану (BE-11): лише вставка, тим самим комітом, що й зміна
 -- wf.ApprovalState. ⚠ Починається ПОРОЖНІМ — переходи до міграції
 -- BE11ApprovalEvent не відновлювалися.

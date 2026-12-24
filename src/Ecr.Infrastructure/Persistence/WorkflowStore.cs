@@ -541,6 +541,7 @@ public sealed class WorkflowStore(
         return db.Database.ExecuteSqlAsync(
             $"""
             DECLARE @state bigint = {state.Id}, @period int = {state.PeriodKey};
+            DELETE FROM wf.ApprovedLateColumn WHERE ApprovalStateId = @state;
             IF EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow WHERE ApprovalStateId = @state)
             BEGIN
                 DECLARE @first int = (SELECT MIN(p.PeriodKey) FROM doc.Period p JOIN doc.Document d ON d.ProjectId = p.ProjectId
