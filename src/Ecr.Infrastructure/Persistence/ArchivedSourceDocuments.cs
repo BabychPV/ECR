@@ -6,7 +6,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// Source documents whose months lie in the archive: a project that reads another project or year gets the numbers it got before the year was
-/// moved. Read-only on <c>arc.*</c>; a month that has live instances is read from the live tables, so callers leave its archived twin out.
+/// moved. Read-only on <c>arc.*</c>.
 /// </summary>
 internal static class ArchivedSourceDocuments
 {
@@ -19,7 +19,11 @@ internal static class ArchivedSourceDocuments
     /// <summary>A number in such a row.</summary>
     internal sealed record Cell(long TableRowId, int ColumnDefId, decimal Value);
 
-    /// <summary>The archived tables of the documents; no project or no years means all of them.</summary>
+    /// <summary>The tables of the documents in the months that are the archive's; no project or no years means all of them.</summary>
+    /// <remarks>
+    /// A month may be on both sides: while a year is being given back its live part is incomplete, and a move that failed leaves an old copy in the
+    /// archive. The last completed run of the project tells, as for the page of a table; a month without a live table needs no run.
+    /// </remarks>
     public static Task<List<Instance>> InstancesAsync(
         EcrDbContext db, IReadOnlyCollection<int> tableDefIds, int? projectId, (int From, int To)? years, CancellationToken ct)
     {
@@ -34,6 +38,11 @@ internal static class ArchivedSourceDocuments
                  WHERE i.SheetCopyId IS NULL AND i.PeriodKey BETWEEN {from} AND {to}
                    AND i.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(tableDefIds)}) AS j)
                    AND ({projectId} IS NULL OR d.ProjectId = {projectId})
+                   AND (NOT EXISTS (SELECT 1 FROM doc.TableInstance AS l WHERE l.PeriodKey = i.PeriodKey AND l.DocumentId = i.DocumentId)
+                        OR (SELECT TOP (1) r.Direction
+                              FROM itg.ArchiveRun AS r
+                             WHERE r.ProjectId = p.Id AND r.Status = N'Completed' AND r.FromPeriodKey <= i.PeriodKey AND r.ToPeriodKey >= i.PeriodKey
+                             ORDER BY r.StartedAt DESC, r.Id DESC) = {Domain.Entities.Integration.ArchiveRun.ToArchive})
                 """)
             .ToListAsync(ct);
     }

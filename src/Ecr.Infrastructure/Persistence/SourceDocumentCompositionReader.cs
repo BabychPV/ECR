@@ -132,11 +132,12 @@ public sealed class SourceDocumentCompositionReader(
                 return live;
             }
 
-            var liveMonths = live.Select(i => (i.DocumentId, i.PeriodKeyValue)).ToHashSet();
+            // Of a year that is being given back, a part may be live already: until the end its months are the archive's.
+            var archivedMonths = archived.Select(a => (a.DocumentId, a.PeriodKey)).ToHashSet();
             return
             [
-                .. live,
-                .. archived.Where(a => !liveMonths.Contains((a.DocumentId, a.PeriodKey)))
+                .. live.Where(i => !archivedMonths.Contains((i.DocumentId, i.PeriodKeyValue))),
+                .. archived
                     .Select(a => new SourceInstance(a.Id, a.DocumentId, a.TableDefId, a.PeriodKey, a.Monthly, a)),
             ];
         }
