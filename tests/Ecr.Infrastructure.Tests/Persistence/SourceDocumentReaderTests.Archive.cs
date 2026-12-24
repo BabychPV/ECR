@@ -9,19 +9,23 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <summary>A source document whose year lies in the archive: a reader of that year gets the same numbers as before.</summary>
 public sealed partial class SourceDocumentReaderTests
 {
+    /// <summary>A year that has partitions of its own: only such a year can be moved.</summary>
+    private const int MovedYear = 2027;
+    private const int MovedPeriod = (MovedYear * 100) + Month;
+
     [Fact]
     [Trait("Requirement", "hse400-direct-ref-AC-10")]
     public async Task A_source_document_of_an_archived_year_gives_the_same_numbers()
     {
-        var s = await ArrangeAsync();
+        var s = await ArrangeAsync(MovedYear);
         var before = await AnswersAsync(s);
         Assert.Contains("0.81", before, StringComparison.Ordinal);
 
         await using var db = sql.CreateContext();
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
-             WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {PeriodKeyValue});
-            EXEC arc.usp_ArchiveYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {PeriodKeyValue}, @ToPeriodKey = {PeriodKeyValue};
+             WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {MovedPeriod});
+            EXEC arc.usp_ArchiveYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};
             """);
         try
         {
@@ -31,7 +35,7 @@ public sealed partial class SourceDocumentReaderTests
         finally
         {
             await db.Database.ExecuteSqlAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {PeriodKeyValue}, @ToPeriodKey = {PeriodKeyValue};");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};");
         }
     }
 
@@ -39,9 +43,9 @@ public sealed partial class SourceDocumentReaderTests
     {
         await using var db = sql.CreateContext();
         var reader = Reader(db);
-        var data = await reader.GetAsync(s.ProjectA, s.TemplateCode, Year, CancellationToken.None);
-        var ids = await reader.SourceDocumentIdsAsync(s.ProjectA, s.TemplateCode, Year, CancellationToken.None);
-        var changed = await reader.LastChangedAtAsync(s.ProjectA, s.TemplateCode, Year, CancellationToken.None);
+        var data = await reader.GetAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
+        var ids = await reader.SourceDocumentIdsAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
+        var changed = await reader.LastChangedAtAsync(s.ProjectA, s.TemplateCode, MovedYear, CancellationToken.None);
         var values = data is null
             ? "no document"
             : string.Join(", ", data.Values.Select(v => FormattableString.Invariant($"{v.Month} {v.Table} {v.Row} {v.Value:0.00}")));

@@ -252,11 +252,12 @@ public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql)
     /// Шаблон з таблицею-потоком <c>FG_Internal</c> (місячна колонка жовтня); документ проєкту A (0.81), документ проєкту
     /// B ТОГО САМОГО шаблону й версії (0.55, створено пізніше — більший id), окремий проєкт без HSE400.
     /// </summary>
-    private async Task<Scene> ArrangeAsync()
+    private async Task<Scene> ArrangeAsync(int year = Year)
     {
+        var periodKey = (year * 100) + Month;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var a = await builder.BuildAsync(PeriodKeyValue, columnCount: 1, rowCount: 1);
-        var without = await builder.BuildAsync(PeriodKeyValue, columnCount: 1, rowCount: 1);
+        var a = await builder.BuildAsync(periodKey, columnCount: 1, rowCount: 1);
+        var without = await builder.BuildAsync(periodKey, columnCount: 1, rowCount: 1);
         var now = DateTime.UtcNow;
 
         await using var db = builder.CreateContext();
@@ -273,7 +274,7 @@ public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql)
 
         var policyId = await db.PeriodPolicies.Select(p => p.Id).FirstAsync();
         var projectB = new Project(
-            EcrCode.Create($"HDR{a.ProjectId}B"), Name("B"), new DateOnly(Year, 1, 1), new DateOnly(Year, 12, 31),
+            EcrCode.Create($"HDR{a.ProjectId}B"), Name("B"), new DateOnly(year, 1, 1), new DateOnly(year, 12, 31),
             a.TemplateVersionId, PeriodKind.Monthly, policyId, "Asia/Atyrau");
         db.Projects.Add(projectB);
         await db.SaveChangesAsync();
@@ -281,7 +282,7 @@ public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql)
         db.Documents.Add(documentB);
         await db.SaveChangesAsync();
 
-        var key = new PeriodKey(PeriodKeyValue);
+        var key = new PeriodKey(periodKey);
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
         async Task WriteAsync(long documentId, decimal value)
         {
