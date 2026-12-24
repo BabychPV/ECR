@@ -136,6 +136,73 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A write asks only for its own rows and cells, however large it is: an edit of another document in the same month (a row held, a
+    /// cell held) does not stop it. A plan that reads the month's rows or cells as a whole would, and it would lock them in its own order.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_large_calculated_write_does_not_wait_for_a_row_or_a_cell_of_another_document()
+    {
+        const int columns = 9;
+        var stranger = await BuildAsync();
+        await using (var db = stranger.Builder.CreateContext())
+        {
+            await new NormalizedCellStore(db).ApplyBatchAsync([stranger.Edited(stranger.P1, 0, 1m)], CancellationToken.None);
+        }
+
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: columns, rowCount: 3000, ct: CancellationToken.None);
+        CellRecord Cell(long row, int column) => new(
+            new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
+            new CellValueData { ValueNumeric = row + column, IsCalculated = column > 0 });
+        await using (var db = builder.CreateContext())
+        {
+            await new NormalizedCellStore(db).ApplyAsync(
+                new CellChangeSet(doc.TableInstanceId, [.. doc.RowIds.Select(r => Cell(r, 0))], [], [], 1, false), CancellationToken.None);
+        }
+
+        await using var other = await HoldRowAsync(stranger.P1, stranger.P1.RowIds[0]);
+        await ExecuteAsync(
+            other,
+            $"UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE PeriodKey = {Text(stranger.P1.PeriodKey.Value)} AND TableRowId = {Text(stranger.P1.RowIds[0])}");
+
+        await using var context = builder.CreateContext();
+        await context.Database.OpenConnectionAsync();
+        await context.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 3000");
+        var error = await Record.ExceptionAsync(() => new NormalizedCellStore(context).ApplyAsync(
+            new CellChangeSet(
+                doc.TableInstanceId, [.. doc.RowIds.SelectMany(r => Enumerable.Range(1, columns - 1).Select(c => Cell(r, c)))], [], [], 1, false)
+            {
+                TouchesInstance = true,
+            },
+            CancellationToken.None));
+        var plans = await PlansOfTheCellWriteAsync(other);
+        await ExecuteAsync(other, "ROLLBACK");
+
+        Assert.True(error is null, $"{error?.Message}\nPlans: {plans}");
+    }
+
+    /// <summary>How the plans of the cell write reach the rows and the cells, for the message of a failure.</summary>
+    private static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan')
+            SELECT STRING_AGG(CAST(x.t AS nvarchar(max)), ' | ')
+              FROM (SELECT DISTINCT CONCAT(op.n.value('(@PhysicalOp)[1]', 'nvarchar(60)'), ' ', op.n.value('(*/Object/@Index)[1]', 'nvarchar(80)')) AS t
+                      FROM sys.dm_exec_cached_plans AS p
+                     CROSS APPLY sys.dm_exec_sql_text(p.plan_handle) AS s
+                     CROSS APPLY sys.dm_exec_query_plan(p.plan_handle) AS q
+                     CROSS APPLY q.query_plan.nodes('//RelOp') AS op(n)
+                     WHERE s.text LIKE '%MERGE doc.CellValue%' AND s.text NOT LIKE '%dm_exec_cached_plans%'
+                       AND (op.n.value('(@PhysicalOp)[1]', 'nvarchar(60)') IN ('Hash Match', 'Merge Join', 'Parallelism')
+                            OR op.n.value('(*/Object/@Table)[1]', 'nvarchar(80)') IN ('[TableRow]', '[CellValue]'))) AS x;
+            """;
+        return await command.ExecuteScalarAsync() as string ?? "none in the cache";
+    }
+
+    /// <summary>
     /// A person's edit, a formula write and a cascade meet on rows whose cells do not exist yet, 20 times. No command loses a deadlock,
     /// each address has one cell, and the last number of every writer is there.
     /// </summary>

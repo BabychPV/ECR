@@ -248,6 +248,8 @@ public sealed class PatchCellsYearLayoutPreviousTests
              .Returns(new Dictionary<string, long> { [RowKeyValue] = secondRow });
         _periods.FindPeriodBoundsAsync(DocumentId, secondPeriod, Arg.Any<CancellationToken>())
                 .Returns(new PeriodBounds(new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)));
+        _registries.FindEntryStandingsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+                   .Returns(new List<RegistryEntryStanding> { new(EntryId + 1, 1, IsActive: true, IsDeleted: false, null, null) });
         var rowsOf = new Dictionary<long, IReadOnlyList<RowState>>
         {
             [ViewInstance] = [new(RowKeyValue, ViewRow, "0x0A", IsOrphaned: false)],
@@ -275,7 +277,7 @@ public sealed class PatchCellsYearLayoutPreviousTests
               .Do(_ => steps.Add("write"));
 
         PatchCellsRequest Request(long instance, int period, string version) => new(instance, period, "UserEdit",
-            [new PatchRow(RowKeyValue, version, [new PatchCell("Permit_M09", EntryId, Expected: new ExpectedCellValue(EntryId))])]);
+            [new PatchRow(RowKeyValue, version, [new PatchCell("Permit_M09", EntryId + 1, Expected: new ExpectedCellValue(EntryId))])]);
         var outcomes = await Handler(router).HandleManyAsync(
             [Request(ViewInstance, ViewPeriod, "0x0A"), Request(secondInstance, secondPeriod, "0x0B")], CancellationToken.None);
 
