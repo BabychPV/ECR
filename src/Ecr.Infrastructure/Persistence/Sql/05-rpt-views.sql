@@ -4106,7 +4106,7 @@ GO
 -- ✎ sync-months-outside-project (AC-D): rpt.fn_CalcSubjectMonthState() - one row per calculated month of a calc subject; the ONE place
 -- that decides whether its numbers are out of date (the views below, the screen and the approval - CalcSubjectStore.AttemptRunsAsync,
 -- the integrity rule CALC_SUBJECT_FAILED_AFTER_CURRENT).
---   CurrentRunId - the run whose numbers are shown; FailedRunId - the last FAILED run. A run REFUSED because the period was approved
+--   CurrentRunId (CurrentFinishedAt) - the run whose numbers are shown; IsApproved - the approval of the month; FailedRunId - the last FAILED run. A run REFUSED because the period was approved
 --   or a newer run is current is not a failure (the shown numbers are the right ones); refusals stored before the cause code are
 --   recognised by the approval time: a run cannot start in an approved period.
 --   IsOutside - a stream month in none of the LINKED projects (a stream without links has no "outside"); C# - StreamOwner.OutsideProjects.
@@ -4114,8 +4114,9 @@ GO
 --   month is not recalculated), LastRunFailed, ChangeNotCalculated (integ-recalc-self-heal: the month is dirty and belongs to a linked
 --   project - its window is closed or it is archived; the sync calculates the month when the window is open again), or NULL.
 --   C# names - CalcSubjectOutdated. A stream without links is not marked: the next sync queues all its dirty months.
--- ⛔ Set-based on purpose: join it on CurrentRunId AND PeriodKey with a LEFT JOIN. A CROSS APPLY per result row, or a join on the month
--- alone, reads a spool for every result row (50 000 rows: +100 000 reads); the guard - CalcSubjectMonthStateCostTests.
+-- ⛔ Read it once: START from it (or from the months) and join the rows to the month, never the state to the rows. Joined to rows it is up to
+-- the server: SQL Server 2022 took one month for one row and read the state again for every row (1 000 rows: 37 000 pages instead of
+-- 900), 2019 did not. The guard - CalcSubjectMonthStateCostTests.
 -- No GRANT of its own: rpt_reader has SELECT on the schema, the service - db_datareader.
 CREATE OR ALTER FUNCTION rpt.fn_CalcSubjectMonthState ()
 RETURNS TABLE
@@ -4127,9 +4128,11 @@ SELECT a.CalcSubjectId, a.PeriodKey, a.CurrentRunId, a.FailedRunId,
                  WHEN a.FailedRunId > a.CurrentRunId THEN N'LastRunFailed'
                  WHEN o.IsDirty = 1 AND EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS l WHERE l.CalcSubjectId = a.CalcSubjectId)
                       THEN N'ChangeNotCalculated' END AS nvarchar(32)) AS OutdatedReason,
-       CAST(o.IsOutside AS bit) AS IsOutside
+       CAST(o.IsOutside AS bit) AS IsOutside, a.CurrentFinishedAt, a.IsApproved
   FROM (SELECT r.CalcSubjectId, r.PeriodKey,
                MAX(CASE WHEN r.Status = N'Current' THEN r.Id END) AS CurrentRunId,
+               MAX(CASE WHEN r.Status = N'Current' THEN r.FinishedAt END) AS CurrentFinishedAt,
+               MAX(CASE WHEN p.Status = 1 THEN 1 ELSE 0 END) AS IsApproved,
                MAX(CASE WHEN r.Status = N'Current' THEN NULL
                         WHEN p.Status = 1 AND r.FinishedAt >= p.ApprovedAt THEN NULL
                         -- No code in the text - no JSON parsing (a summary is up to 8 KB, parsed for every failed run).
@@ -4156,27 +4159,30 @@ GO
 CREATE OR ALTER VIEW rpt.v_FlaringResults
 AS
 SELECT sc.ProjectId, sc.ProjectCode,
-       cr.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, cr.PeriodKey,
-       CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
+       ms.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, ms.PeriodKey,
+       CASE ms.IsApproved WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
        cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
        mv.MethodologyId, m.Code AS MethodologyCode, cr.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
-       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt,
+       cr.CalculationRunId, ms.CurrentFinishedAt AS RunFinishedAt,
        ms.OutdatedReason
-  FROM calc.CalculationResult  AS cr
-  JOIN calc.CalculationRun     AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
-                                     AND run.CalcSubjectId = cr.CalcSubjectId
-  JOIN calc.CalcSubject        AS s   ON s.Id = cr.CalcSubjectId
-  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = cr.CalcSubjectId AND p.PeriodKey = cr.PeriodKey
+  -- From the months to their results: the state, the project and the approval are asked once a month (a subject has at most one current run
+  -- of a month - UX_CalculationRun_Current).
+  FROM rpt.fn_CalcSubjectMonthState() AS ms
+ CROSS APPLY rpt.fn_CalcSubjectMonthScope(ms.CalcSubjectId, ms.PeriodKey) AS sc
+  JOIN calc.CalcSubject        AS s   ON s.Id = ms.CalcSubjectId
+  -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
+  -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
+ CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI') THEN 1 ELSE 0 END AS IsShadow) AS sh
+  -- TOP keeps the order: month first, then its results by the index of the subject. As a plain join SQL Server 2022 started from the results of
+  -- one month and looked the month up again for every row. The conditions on the month stand inside: the results of a month that is not
+  -- reported (project-window 4d: no project under the new rules) are not read at all.
+ CROSS APPLY (SELECT TOP (9223372036854775807) q.CalculationRunId, q.MethodologyVersionId, q.SourceRowKey, q.OutputCode, q.Value, q.UnitId
+                FROM calc.CalculationResult AS q
+               WHERE q.PeriodKey = ms.PeriodKey AND q.CalcSubjectId = ms.CalcSubjectId AND q.CalculationRunId = ms.CurrentRunId AND q.Kind = 0
+                 AND sc.IsReported = 1 AND sh.IsShadow = 0) AS cr
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
-  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
- CROSS APPLY rpt.fn_CalcSubjectMonthScope(cr.CalcSubjectId, cr.PeriodKey) AS sc
-  LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CurrentRunId = run.Id AND ms.PeriodKey = cr.PeriodKey
- WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0
-   AND sc.IsReported = 1   -- ✎ project-window 4d: місяць без проєкту під новими правилами — не у звіт
-   -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
-   -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
-   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI');
+  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
 GO
 CREATE OR ALTER VIEW rpt.v_CalculationIssue
 AS

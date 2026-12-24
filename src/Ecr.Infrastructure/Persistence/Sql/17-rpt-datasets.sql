@@ -2446,36 +2446,37 @@ BEGIN
 AS
 SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_PeriodStatus], r.PermitId AS [_PermitId],
        r.ProjectId, r.ProjectCode' + @cols + N',
-       ms.OutdatedReason AS [_OutdatedReason]
+       r.OutdatedReason AS [_OutdatedReason]
   FROM (SELECT b.*, w.PermitId, w.PermitNumber, w.ValidFrom AS PermitValidFrom, w.ValidTo AS PermitValidTo,
                COALESCE(w.PermitLabel, N''Unknown permit'') AS PermitLabel,
                CAST(CASE WHEN w.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
                ROW_NUMBER() OVER (PARTITION BY b.PeriodKey, b.RowKey ORDER BY w.ValidFrom DESC) AS [_n]
           FROM (SELECT x.CalcSubjectId, s.Code AS SubjectCode, x.RowKey, x.EventId, x.SourceTime, x.RowDate, x.PeriodKey,
                        CASE p.Status WHEN 1 THEN N''Approved'' ELSE N''Open'' END AS PeriodStatus, s.PermitTypeCode,
-                       i.[_f] AS PermitFormValue, pr.PermitFlagField, run.Id AS CalculationRunId,
+                       i.[_f] AS PermitFormValue, pr.PermitFlagField, ms.CurrentRunId AS CalculationRunId, ms.OutdatedReason,
                        COALESCE(x.LocalDate, CAST(COALESCE(x.RowDate, x.SourceTime) AS date)) AS [_d],
                        sc.ProjectId, sc.ProjectCode, i.*
-                  FROM calc.CalcSubjectSourceRow AS x
+                  -- From the months of the stream to their rows: the run, its state, the project and the approval are asked once a month.
+                  FROM (SELECT DISTINCT d.PeriodKey FROM calc.CalcSubjectSourceRow AS d WHERE d.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N') AS mk
+                  LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND ms.PeriodKey = mk.PeriodKey
+                 CROSS APPLY rpt.fn_CalcSubjectMonthScope(' + CAST(@id AS nvarchar(12)) + N', mk.PeriodKey) AS sc
+                  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND p.PeriodKey = mk.PeriodKey
+                  JOIN calc.CalcSubjectSourceRow AS x ON x.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND x.PeriodKey = mk.PeriodKey
                   JOIN calc.CalcSubject AS s ON s.Id = x.CalcSubjectId
-                 CROSS APPLY rpt.fn_CalcSubjectMonthScope(x.CalcSubjectId, x.PeriodKey) AS sc
-                  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = x.CalcSubjectId AND p.PeriodKey = x.PeriodKey
-                 OUTER APPLY (SELECT TOP (1) q.Id FROM calc.CalculationRun AS q
-                               WHERE q.CalcSubjectId = x.CalcSubjectId AND q.PeriodKey = x.PeriodKey AND q.Status = N''Current''
-                               ORDER BY q.Id DESC) AS run
                  OUTER APPLY (SELECT ' + STUFF(@inputs, 1, 2, N'') + N' FROM OPENJSON(x.ValuesJson) AS j) AS i
                  OUTER APPLY (SELECT f.PermitFlagField FROM rpt.fn_CalcSubjectPermitRule(x.CalcSubjectId, i.[_f]) AS f
                                WHERE s.PermitTypeCode IS NOT NULL) AS pr
                  WHERE x.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND sc.IsReported = 1) AS b
           LEFT JOIN rpt.v_CalcSubjectPermitWindow AS w
             ON w.PermitTypeCode = b.PermitTypeCode AND w.PermitFlagField = b.PermitFlagField
-           AND w.ValidFrom <= b.[_d] AND w.ValidTo > b.[_d]) AS r
-  LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CalcSubjectId = r.CalcSubjectId AND ms.CurrentRunId = r.CalculationRunId AND ms.PeriodKey = r.PeriodKey'
+           AND w.ValidFrom <= b.[_d] AND w.ValidTo > b.[_d]) AS r'
             + CASE WHEN @outputs <> N'' THEN N'
- OUTER APPLY (SELECT ' + STUFF(@outputs, 1, 2, N'') + N'
-                FROM calc.CalculationResult AS cr
-               WHERE cr.PeriodKey = r.PeriodKey AND cr.CalculationRunId = r.CalculationRunId AND cr.CalcSubjectId = r.CalcSubjectId
-                 AND cr.SourceRowKey = r.RowKey AND cr.Kind = 0 AND cr.SubstanceEntryId IS NULL) AS o' ELSE N'' END + N'
+ -- One pass over the results of the months, not one for every source row (no index holds the row key).
+  LEFT JOIN (SELECT cr.PeriodKey, cr.CalculationRunId, cr.SourceRowKey' + @outputs + N'
+               FROM calc.CalculationResult AS cr
+              WHERE cr.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND cr.Kind = 0 AND cr.SubstanceEntryId IS NULL
+              GROUP BY cr.PeriodKey, cr.CalculationRunId, cr.SourceRowKey) AS o
+    ON o.PeriodKey = r.PeriodKey AND o.CalculationRunId = r.CalculationRunId AND o.SourceRowKey = r.RowKey' ELSE N'' END + N'
  WHERE r.[_n] = 1;';
 
         -- Ім'я зайняте вʼюхою, яку згенеровано НЕ для цього потоку (чужа чи іншого потоку) — не перезаписуємо.
