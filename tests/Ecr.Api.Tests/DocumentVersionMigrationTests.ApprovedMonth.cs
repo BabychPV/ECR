@@ -155,9 +155,13 @@ public sealed partial class DocumentVersionMigrationTests
                     .Where(i => i.DocumentId == y.Doc.DocumentId && i.TableDefId == sheets.Target.Table && i.SheetCopyId != null)
                     .OrderBy(i => i.PeriodKeyValue).Select(i => new { i.Id, i.PeriodKeyValue }).ToListAsync().ConfigureAwait(false);
                 Assert.Equal([YearAnchor, November], instances.Select(i => i.PeriodKeyValue).ToList());
+
+                // Month routing is what shows a shared value of the first month in every month; the application of the move has it off.
+                using var routed = new EcrApiFactory(sql) { Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = "true" } };
+                using var reader = await SignedInAsync(routed, y.UserName).ConfigureAwait(false);
                 foreach (var (instance, expected) in instances.Zip([7m, 55m]))
                 {
-                    using var page = await client.GetAsync(new Uri(
+                    using var page = await reader.GetAsync(new Uri(
                         $"/api/v1/documents/{y.Doc.DocumentId}/tables/{instance.Id}", UriKind.Relative)).ConfigureAwait(false);
                     var text = await page.Content.ReadAsStringAsync().ConfigureAwait(false);
                     Assert.True(page.StatusCode == HttpStatusCode.OK, $"{page.StatusCode}: {text}");
