@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -35,7 +36,11 @@ public sealed class CreateRowHandler(
     IBackgroundJobScheduler? jobs = null,
 
     // ✎ B75: блокування рядків — повторно під замком аркуша. `null` — прямі конструктори тестів.
-    IRowLockStore? rowLocks = null)
+    IRowLockStore? rowLocks = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Походження запису журналу рядків для POST row — правка людини.</summary>
     public const string RowAuditOrigin = CellChangeOrigins.UserEdit;
@@ -179,7 +184,7 @@ public sealed class CreateRowHandler(
         IReadOnlyList<int> seedColumns = jobs is null
             ? []
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
-        var enlist = jobs?.EnlistsInCallerTransaction == true;
+        var recalculation = jobs is null ? null : new ChangeRecalculation(jobs, outbox);
         long rowId = 0;
         string? jobId = null;
 
@@ -200,20 +205,23 @@ public sealed class CreateRowHandler(
                 }
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
-                if (enlist && seedColumns.Count > 0 && rowId != 0)
+                if (recalculation is not null)
                 {
-                    jobId = await SheetNameRecalculation
-                        .EnqueueNewRowAsync(jobs!, instance, rowId, seedColumns, profile.UserId, innerCt)
+                    await recalculation
+                        .BeforeCommitAsync(
+                            seedColumns.Count > 0 && rowId != 0 ? [new CalculationTarget(instance.DocumentId, new PeriodKey(instance.PeriodKey))] : [],
+                            async token => jobId = await SheetNameRecalculation
+                                .EnqueueNewRowAsync(jobs!, instance, rowId, seedColumns, profile.UserId, token)
+                                .ConfigureAwait(false),
+                            innerCt)
                         .ConfigureAwait(false);
                 }
             },
             ct).ConfigureAwait(false);
 
-        if (!enlist && seedColumns.Count > 0 && rowId != 0)
+        if (recalculation is not null)
         {
-            jobId = await SheetNameRecalculation
-                .EnqueueNewRowAsync(jobs!, instance, rowId, seedColumns, profile.UserId, ct)
-                .ConfigureAwait(false);
+            await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
         }
 
         return new CreateRowResult(key, jobId);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -65,7 +66,11 @@ public sealed class DeleteRowHandler(
     IRowChangeAudit? rowAudit = null,
 
     // ✎ B75: блокування рядків — повторно під замком аркуша. `null` — прямі конструктори тестів.
-    IRowLockStore? rowLocks = null)
+    IRowLockStore? rowLocks = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Тип сутності запису аудиту (<c>aud.StructureChange.EntityType</c>).</summary>
     public const string AuditEntityType = "doc.TableRow";
@@ -156,8 +161,7 @@ public sealed class DeleteRowHandler(
         var sheetCode = snapshot.Sheets.FirstOrDefault(s => s.Id == table.SheetDefId)?.Code;
 
         string? jobId = null;
-        var enlist = jobs.EnlistsInCallerTransaction;
-        IReadOnlyList<RecalculationSeed> seeds = [];
+        var recalculation = new ChangeRecalculation(jobs, outbox);
 
         // ✎ Q-17: склад рядків спільний на рік — видаляється в усіх наявних екземплярах таблиці за рік.
         // ⛔ Not for a sheet copy, as in «Add row»: its rows and all their columns are in its own month, so that month decides,
@@ -174,22 +178,21 @@ public sealed class DeleteRowHandler(
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
-                seeds = await DeleteUnderLockAsync(
+                var seeds = await DeleteUnderLockAsync(
                         instance, table, key, profile, rowDecision, readers, sheetCode, mirror, innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
-                if (enlist && seeds.Count > 0)
-                {
-                    jobId = await EnqueueRecalculationAsync(instance, seeds, profile.UserId, innerCt).ConfigureAwait(false);
-                }
+                await recalculation
+                    .BeforeCommitAsync(
+                        seeds.Count > 0 ? [new CalculationTarget(instance.DocumentId, new PeriodKey(instance.PeriodKey))] : [],
+                        async token => jobId = await EnqueueRecalculationAsync(instance, seeds, profile.UserId, token).ConfigureAwait(false),
+                        innerCt)
+                    .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
-        if (!enlist && seeds.Count > 0)
-        {
-            jobId = await EnqueueRecalculationAsync(instance, seeds, profile.UserId, ct).ConfigureAwait(false);
-        }
+        await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
 
         return new DeleteRowResult(jobId);
     }
