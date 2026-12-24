@@ -206,6 +206,51 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
         Assert.True(after <= before + 10, $"{before} pages before, {after} after 30 tables of another template");
     }
 
+    /// <summary>
+    /// Records of other documents add nothing, even when the server takes the tables for empty ones: then it preferred reading a whole
+    /// table to a seek, once per asked month. A database of its own, because the statistics are set by hand.
+    /// </summary>
+    [Theory]
+    [InlineData(-2, Anchor)]
+    [InlineData(null, null)]
+    [InlineData(Anchor, null)]
+    public async Task Records_of_other_documents_add_nothing_when_the_server_takes_the_tables_for_empty(int? covering, int? anchor)
+    {
+        const int foreign = 20_000;
+        const int months = 12;
+        var ct = CancellationToken.None;
+        var own = SqlServerFixture.WithOwnDatabase("_srcmonth");
+        await own.InitializeAsync();
+        try
+        {
+            var source = await new TestDocumentBuilder(own.ConnectionString).BuildAsync(columnCount: 40, ct: ct);
+            await using var db = own.CreateContext();
+            await db.Database.ExecuteSqlAsync($"""
+                WITH n AS (SELECT TOP ({foreign}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+                SELECT {At}, {source.DocumentId} + 1 + n.N % 50, {Anchor}, 1, 1, n.N, N'R1', 1, 1, {CellChangeOrigins.UserEdit} FROM n;
+
+                WITH n AS (SELECT TOP ({foreign}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                SELECT {At}, {Anchor}, {source.DocumentId} + 1 + n.N % 50, n.N, N'R1', 1, N'1', N'2', 1, {CellChangeOrigins.UserEdit} FROM n;
+
+                UPDATE STATISTICS aud.RowChange WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                UPDATE STATISTICS aud.CellChange WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                """, ct);
+            (int P, DateTime Since, long Document, int? Covering, int? Anchor)[] rows =
+                [.. Enumerable.Range(1, months).Select(m => (202600 + m, At.AddMinutes(-m), source.DocumentId, covering, anchor))];
+            await db.Database.OpenConnectionAsync(ct);
+
+            // A few seeks per month, each two or three pages in every partition of the journal that has the time.
+            var pages = await PagesAsync(db, rows, ct);
+            Assert.True(pages <= 50 * months, $"{pages} pages for {months} months of a document without changes");
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
     private static async Task<long> PagesAsync(
         EcrDbContext db, IReadOnlyCollection<(int P, DateTime Since, long Document, int? Covering, int? Anchor)> rows, CancellationToken ct)
     {
