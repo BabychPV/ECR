@@ -64,15 +64,7 @@ public sealed partial class YearResultInApprovedMonthTests
         await ApproveMarchAsync(app, approver, w);
 
         await ChangeBindingAsync(w, BindingChange.OtherMethodology);
-        await using (var db = w.Builder.CreateContext())
-        {
-            // The product writes this edge when the binding is saved; the test wrote the binding itself.
-            var bound = await db.CalculationBindings.Where(b => b.TableDefId == w.Doc.TableDefId && b.IsActive)
-                .Join(db.ColumnDefs, b => b.ColumnDefId, c => c.Id, (b, c) => new { c.Code, b.MethodologyId }).ToListAsync();
-            db.MethodologyDependencies.Add(new MethodologyDependency(
-                bound.First(b => b.Code == "Y_M01").MethodologyId, bound.Single(b => b.Code == "ZRES").MethodologyId));
-            await db.SaveChangesAsync();
-        }
+        await ReaderFollowsTheNewBindingAsync(w);
 
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
@@ -158,6 +150,11 @@ public sealed partial class YearResultInApprovedMonthTests
         await SubmitMarchAsync(app, writer, w);
         await ApproveMarchAsync(app, approver, w);
         await ChangeBindingAsync(w, change);
+        if (change == BindingChange.OtherMethodology)
+        {
+            await ReaderFollowsTheNewBindingAsync(w);
+        }
+
         await RunYearAsync(app, w);
         Assert.Equal((20m, 21m, 21m), await WithReadersAsync(writer, w));
 
@@ -168,5 +165,16 @@ public sealed partial class YearResultInApprovedMonthTests
 
         Assert.Equal((await WithReadersAsync(writer, w), 0), (byItself, named));
         Assert.Equal(change == BindingChange.OtherMethodology ? 50m : (decimal?)null, byItself.Shared);
+    }
+
+    /// <summary>The product writes this edge when the binding is saved; the tests write the binding themselves.</summary>
+    private static async Task ReaderFollowsTheNewBindingAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        var bound = await db.CalculationBindings.Where(b => b.TableDefId == w.Doc.TableDefId && b.IsActive)
+            .Join(db.ColumnDefs, b => b.ColumnDefId, c => c.Id, (b, c) => new { c.Code, b.MethodologyId }).ToListAsync();
+        db.MethodologyDependencies.Add(new MethodologyDependency(
+            bound.First(b => b.Code == "Y_M01").MethodologyId, bound.Single(b => b.Code == "ZRES").MethodologyId));
+        await db.SaveChangesAsync();
     }
 }
