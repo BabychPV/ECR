@@ -180,6 +180,7 @@ export { sameOrNext } from '../tableQuery';
 // One lazy chunk for what a long table asks the server besides its pages.
 export { applyLate, stepLate } from './lateRows';
 export { locateRow } from './locateRow';
+export { readLostRows } from './lostRows';
 export { readManualCells } from './manualCells';
 export { tellPageFailed } from './pageFailed';
 

@@ -1,7 +1,7 @@
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { NeedsInputTable } from '@/features/grid/needsInputState';
 import { needsInputHint } from '@/features/grid/needsInput';
-import type { TableAttention } from '@/features/grid/rowAttentionStore';
+import { unlistedLostRows, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
 import { calcErrorCause } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
@@ -748,6 +748,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const rows = table.rows.filter((row) => row.severity !== 'Warning');
     const dto = byInstance.get(table.tableInstanceId);
     if (rows.length === 0 || dto === undefined) continue;
+    const unlisted = unlistedLostRows(table);
     const sheet = sheetOfTable(dto);
     const entries = rows.map((row): IssueEntry => ({
       key: row.key,
@@ -765,15 +766,15 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       severity: 'error',
       problem: t('inspector.issues.link.problem'),
       where: tableName(dto),
-      why: rows.length === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
-      count: entries.length,
+      why: rows.length + unlisted === 1 ? rows[0]!.reason : t('inspector.issues.link.why'),
+      count: entries.length + unlisted,
       unit: 'rows',
       atLeast: false,
       entries,
       target: entries[0]?.target ?? null,
       targetLabel: 'goTo',
       secondary: null,
-      details: [],
+      details: unlisted === 0 ? [] : [t('inspector.issues.link.firstListed', { listed: entries.length, count: entries.length + unlisted })],
       calcMonths: [],
       technical: [],
       causeKind: null,
