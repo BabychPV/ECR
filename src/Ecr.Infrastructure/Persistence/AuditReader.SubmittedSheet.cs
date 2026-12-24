@@ -81,7 +81,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
          GROUP BY w.PeriodKey, w.TableRowId, w.ColumnDefId;
 
         -- The first record may be older than the window. The index is in the order of the moments only within a month, so one seek
-        -- into each month since the submission. A window that holds everything has no months to seek in.
+        -- into each month since the submission. A window that holds everything needs none.
         DECLARE @parts TABLE (P int NOT NULL PRIMARY KEY);
         IF @read = @window
         BEGIN
@@ -95,25 +95,44 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
 
         -- Records of one moment are told apart by the number.
         DECLARE @changed TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, FirstOld nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
-        INSERT INTO @changed (Id, ChangedAt, FirstOld)
-        SELECT TOP (@resolve) w.Id, w.ChangedAt, v.Submitted
-          FROM @cell AS w
-         OUTER APPLY (SELECT TOP (1) b.Id, b.OldValue
-                        FROM @parts AS p
-                       CROSS APPLY (SELECT TOP (1) WITH TIES o.ChangedAt, o.Id, o.OldValue
-                                      FROM aud.CellChange AS o
-                                           WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
-                                     WHERE {OfTheSheet("o")} AND $PARTITION.pf_AuditByMonth(o.ChangedAt) = p.P
-                                       AND o.ChangedAt <= w.FirstAt AND (o.ChangedAt < w.FirstAt OR o.Id < w.FirstId)
-                                       AND o.PeriodKey = w.PeriodKey AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
-                                     ORDER BY o.ChangedAt) AS b
-                       ORDER BY b.ChangedAt, b.Id) AS f
-         CROSS APPLY (SELECT CASE WHEN f.Id IS NULL THEN w.FirstOld ELSE f.OldValue END AS Submitted) AS v
-         WHERE ISNULL(v.Submitted, N'') <> ISNULL(w.NewValue, N''){newerThanTheWindow}
-         ORDER BY w.ChangedAt DESC, w.Id DESC
-        OPTION (LOOP JOIN, MAXDOP 1, NO_PERFORMANCE_SPOOL);
-        SET @cells = @@ROWCOUNT;
+        IF @read = @window
+        BEGIN
+            {Changed(OlderThanTheWindow, "CASE WHEN f.Id IS NULL THEN w.FirstOld ELSE f.OldValue END", newerThanTheWindow)}
+            SET @cells = @@ROWCOUNT;
+        END
+        ELSE
+        BEGIN
+            -- A statement of its own: with the empty list of months some servers still opened a seek for every batch of cells.
+            {Changed(string.Empty, "w.FirstOld", newerThanTheWindow)}
+            SET @cells = @@ROWCOUNT;
+        END;
 
+        """;
+
+    /// <summary>The first record of cell <c>w</c> before the window: one seek into each month since the submission.</summary>
+    private static readonly string OlderThanTheWindow = $"""
+
+             OUTER APPLY (SELECT TOP (1) b.Id, b.OldValue
+                            FROM @parts AS p
+                           CROSS APPLY (SELECT TOP (1) WITH TIES o.ChangedAt, o.Id, o.OldValue
+                                          FROM aud.CellChange AS o
+                                               WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                         WHERE {OfTheSheet("o")} AND $PARTITION.pf_AuditByMonth(o.ChangedAt) = p.P
+                                           AND o.ChangedAt <= w.FirstAt AND (o.ChangedAt < w.FirstAt OR o.Id < w.FirstId)
+                                           AND o.PeriodKey = w.PeriodKey AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
+                                         ORDER BY o.ChangedAt) AS b
+                           ORDER BY b.ChangedAt, b.Id) AS f
+        """;
+
+    /// <summary>The newest <c>@resolve</c> cells whose submitted value differs from the present one.</summary>
+    private static string Changed(string older, string submitted, string newerThanTheWindow) => $"""
+        INSERT INTO @changed (Id, ChangedAt, FirstOld)
+            SELECT TOP (@resolve) w.Id, w.ChangedAt, v.Submitted
+              FROM @cell AS w{older}
+             CROSS APPLY (SELECT {submitted} AS Submitted) AS v
+             WHERE ISNULL(v.Submitted, N'') <> ISNULL(w.NewValue, N''){newerThanTheWindow}
+             ORDER BY w.ChangedAt DESC, w.Id DESC
+            OPTION (LOOP JOIN, MAXDOP 1, NO_PERFORMANCE_SPOOL);
         """;
 
     /// <inheritdoc />
