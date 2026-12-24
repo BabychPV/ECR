@@ -1,5 +1,4 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.Conflict.cs
-using Ecr.Application.Collection;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
