@@ -219,7 +219,7 @@ function headerProblems(fields: readonly PermitTypeColumn[], roles: readonly Per
   return out;
 }
 
-/** /** All refusals of the type composition. An empty array — the server will accept `PUT`. */
+/** All refusals of the type composition. An empty array — the server will accept `PUT`. */
 export function validateDraft(draft: TypeDraft, options: ValidateOptions): DraftProblem[] {
   const out: DraftProblem[] = [];
   if (!hasText(draft.nameL10n)) out.push(problem('nameRequired', { item: 'type' }));
