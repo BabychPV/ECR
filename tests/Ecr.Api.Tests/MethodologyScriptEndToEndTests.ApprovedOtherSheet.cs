@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using Ecr.Application.Security;
-using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Xunit;
@@ -33,15 +32,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.Equal(10m, await SliceValueAsync(u.Worker, b, 0, "OUT_B").ConfigureAwait(true));
 
-        await using (var db = s.Builder.CreateContext())
-        {
-            var state = new ApprovalState(s.Document.DocumentId, b.Document.SheetDefId, s.PeriodKey);
-            state.Submit(1, DateTime.UtcNow);
-            state.Approve(1, DateTime.UtcNow);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-        }
-
+        // The other sheet stays a draft, so the month is still calculated.
+        await ApproveSecondSheetAsync(s, b).ConfigureAwait(true);
         var admin = await SignInAsync(app, ["Document.View", "Calculation.View", AccessProfile.AdministerAllPermission], s, grant: null)
             .ConfigureAwait(true);
         Assert.Empty(await StaleMonthsAsync(admin, s).ConfigureAwait(true));
