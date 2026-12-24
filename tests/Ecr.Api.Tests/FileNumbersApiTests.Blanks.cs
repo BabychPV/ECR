@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using Ecr.Application.Ports;
 using Ecr.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -60,7 +61,7 @@ public sealed partial class FileNumbersApiTests
                     new MethodologyDescriptor(
                         1, 1, "ANY", "1.0", CalculationLevel.Configuration, NumericMode.Strict, CalendarMode.Actual, TraceLevel.Off),
                     CancellationToken.None).ConfigureAwait(true))
-                .ToDictionary(i => i.SourceRowKey, i => i.Arguments.SingleOrDefault(a => a.ArgumentCode == column)?.ValueString);
+                .ToDictionary(i => i.SourceRowKey!, i => i.Arguments.SingleOrDefault(a => a.ArgumentCode == column)?.ValueString);
         }
 
         foreach (var row in rows)

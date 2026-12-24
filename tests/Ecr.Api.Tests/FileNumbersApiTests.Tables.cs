@@ -237,7 +237,7 @@ public sealed partial class FileNumbersApiTests
 
             await db.SaveChangesAsync().ConfigureAwait(false);
             db.CalculationBindings.Add(
-                new Ecr.Domain.Entities.Calculations.CalculationBinding(table.TableDefId, column.Id, binding.MethodologyId, "OUT_CC11", "{}"));
+                new CalculationBinding(table.TableDefId, column.Id, binding.MethodologyId, "OUT_CC11", "{}"));
             await db.SaveChangesAsync().ConfigureAwait(false);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE cfg.RowDef SET CalculationRole = {(byte)RowCalculationRole.Calculated}, IsReadOnly = 1
