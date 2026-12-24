@@ -35,6 +35,9 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
         /// <summary>The name of a sheet whose formula shows it.</summary>
         SheetName,
+
+        /// <summary>A cell of a closed month outside the window of the project, by an administrator of everything (AC-45).</summary>
+        CellOfClosedMonth,
     }
 
     [Theory]
@@ -52,6 +55,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     [InlineData(Change.Header, HeldEnqueueEnd.Cancelled)]
     [InlineData(Change.SheetName, HeldEnqueueEnd.Queued)]
     [InlineData(Change.SheetName, HeldEnqueueEnd.Failed)]
+    [InlineData(Change.CellOfClosedMonth, HeldEnqueueEnd.Queued)]
+    [InlineData(Change.CellOfClosedMonth, HeldEnqueueEnd.Failed)]
     [Trait("Requirement", "fx-memory-queue-pending")]
     public async Task Change_holds_the_month_until_its_recalculation_is_over(Change change, HeldEnqueueEnd end)
     {
@@ -65,6 +70,12 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             var request = await RequestAsync(app, client, s, change).ConfigureAwait(true);
 
             await HeldEnqueue.AssertHoldsAsync(app, gate, end, $"doc{s.Doc.DocumentId}-", (s.Doc.DocumentId, Nov), request).ConfigureAwait(true);
+
+            // A recalculation that is queued and then refuses the closed month calculates nothing.
+            await using var db = s.Builder.CreateContext();
+            var states = await db.JobProgresses.AsNoTracking().Where(j => j.DocumentId == s.Doc.DocumentId)
+                .Select(j => $"{j.JobId} {j.State} {j.Error}").ToListAsync().ConfigureAwait(true);
+            Assert.True(states.TrueForAll(j => !j.Contains(" Failed", StringComparison.Ordinal)), string.Join('\n', states));
         }
         finally
         {
@@ -92,19 +103,27 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
                 var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "SHEETNAME()", ExpressionDialect.Template);
                 formula.AssignColumn(s.Ids["F11"]);
                 db.FormulaDefs.Add(formula);
-                var roleId = await (
-                        from user in db.Users
-                        where user.UserName == s.UserName
-                        join assignment in db.RoleAssignments on user.Id equals assignment.UserId
-                        select assignment.RoleId)
-                    .SingleAsync().ConfigureAwait(false);
-                db.RolePermissions.Add(new RolePermission(roleId, "Document.Create"));
+                db.RolePermissions.Add(new RolePermission(await RoleAsync().ConfigureAwait(false), "Document.Create"));
+                break;
+            case Change.CellOfClosedMonth:
+                // The project is a draft: it has no window, so nobody but this administrator may recalculate a closed month.
+                Assert.Equal(ProjectStatus.Draft, await db.Projects.Where(p => p.Id == s.Doc.ProjectId).Select(p => p.Status).SingleAsync().ConfigureAwait(false));
+                (await db.Periods.SingleAsync(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == Nov).ConfigureAwait(false))
+                    .AdvanceTo(PeriodState.Closed, DateTime.UtcNow);
+                db.RolePermissions.Add(
+                    new RolePermission(await RoleAsync().ConfigureAwait(false), Ecr.Application.Security.AccessProfile.AdministerAllPermission));
                 break;
             default:
                 break;
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);
+
+        Task<int> RoleAsync()
+            => (from user in db.Users
+                where user.UserName == s.UserName
+                join assignment in db.RoleAssignments on user.Id equals assignment.UserId
+                select assignment.RoleId).SingleAsync();
     }
 
     /// <summary>The request of the change; what it needs to know is read before.</summary>
@@ -115,6 +134,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         switch (change)
         {
             case Change.Cell:
+            case Change.CellOfClosedMonth:
                 var row = (await OpenAsync(client, s, Nov).ConfigureAwait(false))[s.RowKey];
                 var instance = await InstanceAsync(s, Nov).ConfigureAwait(false);
                 return ct => client.PatchAsJsonAsync(
