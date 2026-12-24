@@ -856,8 +856,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         BEGIN TRANSACTION;
         DECLARE @jobId nvarchar(100) = NULL, @outcome int = 0;
         DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0;
-        """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + """
-        """ + "\n" + LockWaitingOfTargetSql + "\n" + LockSupersededSql + "\n" + """
+        """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + LockWaitingOfTargetSql + "\n" + LockSupersededSql + "\n" + """
         IF @target IS NOT NULL
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
