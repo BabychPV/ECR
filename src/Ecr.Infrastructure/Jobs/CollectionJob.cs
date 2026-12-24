@@ -585,9 +585,10 @@ public sealed class CollectionJob(
         await MaterializationTargets
             .EnsureInstancesAsync(
                 db, rowStore, sourceEntityId, projectId: null, periodKeys: null,
-                periodEndNotBefore, periodStartNotAfter, MaxMaterializationTargets, ct)
+                periodEndNotBefore, periodStartNotAfter, ct)
             .ConfigureAwait(false);
 
+        // ⛔ Every document: with a limit the documents and months beyond it kept their values raw, without a word.
         var targets = (await MaterializationTargets
                 .FindAsync(
                     db,
@@ -596,7 +597,6 @@ public sealed class CollectionJob(
                     periodKeys: null,
                     periodEndNotBefore,
                     periodStartNotAfter,
-                    MaxMaterializationTargets,
                     ct)
                 .ConfigureAwait(false))
             .Where(t => t.UtcBounds().Overlaps(from, to))
@@ -604,16 +604,6 @@ public sealed class CollectionJob(
 
         await MaterializationTargets.EnqueueAsync(jobs, targets, (from, to), ct).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// Стеля завдань перенесення на один прогін збору.
-    /// </summary>
-    /// <remarks>
-    /// Двісті — це вже не «сутність живить кілька таблиць», а наслідок
-    /// помилки мапінгу; поставити їх усі означало б забити чергу задачами,
-    /// кожна з яких нічого не знайде.
-    /// </remarks>
-    private const int MaxMaterializationTargets = 200;
 
     /// <summary>Скільки днів перекривати, коли розкладу немає.</summary>
     /// <remarks>

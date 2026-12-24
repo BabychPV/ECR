@@ -452,21 +452,20 @@ public sealed class ScriptCalculationModule(
         var own = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var wanted = new HashSet<(int TableDefId, int ColumnDefId, long InstanceId)>();
 
-        async Task AddAsync(TableInstanceRef instance, IEnumerable<string> columnNames)
+        async Task AddAsync(TableInstanceRef instance, HashSet<string> columnNames, HashSet<string> monthlyNames)
         {
             var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
-            var set = new HashSet<string>(columnNames, StringComparer.OrdinalIgnoreCase);
             foreach (var column in TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId))
             {
                 if (!column.IsDeleted && column.DataType == CellDataType.Calculated
-                    && ScriptRuntime.IsRead(column, snapshot, set, monthly))
+                    && ScriptRuntime.IsRead(column, snapshot, columnNames, monthlyNames))
                 {
                     wanted.Add((column.TableDefId, column.Id, instance.TableInstanceId));
                 }
             }
         }
 
-        await AddAsync(own, names).ConfigureAwait(false);
+        await AddAsync(own, names, monthly).ConfigureAwait(false);
 
         var aliasScripts = ScriptRuntime.AllScripts(program).Where(s => s.Tables.Count > 0).ToList();
         if (aliasScripts.Count > 0)
@@ -487,7 +486,11 @@ public sealed class ScriptCalculationModule(
                         if (string.Equals(tableRef.TableCode, code, StringComparison.OrdinalIgnoreCase)
                             && script.TableColumns.TryGetValue(alias, out var columns))
                         {
-                            await AddAsync(instance, columns).ConfigureAwait(false);
+                            await AddAsync(
+                                    instance,
+                                    columns.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                                    columns.Where(c => c.IsMonthly).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase))
+                                .ConfigureAwait(false);
                         }
                     }
                 }

@@ -316,6 +316,15 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
                 $"/api/v1/documents/{Num(s.Document.DocumentId)}/calc-status?periodKey={Num(Month)}", UriKind.Relative)).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.NotFound, september.StatusCode);
 
+            // fx-year-card: the card says the same as the chip - not worked out, and why - and not that something in the year is stale.
+            var card = await CardAsync(deputy, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(JsonValueKind.Null, card.GetProperty("resultsStale").ValueKind);
+            Assert.Equal(JsonValueKind.Null, card.GetProperty("resultsStaleSince").ValueKind);
+            Assert.Equal("PartiallyHidden", card.GetProperty("resultsStaleUndetermined").GetString());
+            Assert.Equal("PartiallyHidden", narrowed.GetProperty("resultsStaleUndetermined").GetString());
+            var ownerCard = await CardAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.True(ownerCard.GetProperty("resultsStale").GetBoolean());
+
             // AC-3: власник — обидва застарілі місяці й час найновішого прогону року.
             var full = await StatusAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
             Assert.Equal(
@@ -414,10 +423,96 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>An ordinary role limited to January: jobs and the failure of September are not named; a reader of the whole year sees them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-card-month-limited-role")]
+    public async Task An_ordinary_role_limited_to_a_month_is_told_about_the_work_of_that_month_only(bool yearLayout)
+    {
+        var s = await ArrangeAsync(yearLayout).ConfigureAwait(true);
+        var readerName = $"calcrd_{Guid.NewGuid():N}"[..20];
+        string JobId(int period, string kind) => $"IRecalculationJob~doc{Num(s.Document.DocumentId)}-p{Num(period)}{kind}~{Guid.NewGuid():N}";
+        var january = JobId(Anchor, string.Empty);
+        var september = JobId(Month, string.Empty);
+        var failedId = JobId(Month, "-auto");
+        try
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var now = DateTime.UtcNow;
+                foreach (var id in new[] { january, september })
+                {
+                    var job = new JobProgress(id, JobListKinds.RecalculationJobCode, now, s.UserId);
+                    job.Queue(now, "corr", s.Document.DocumentId);
+                    db.JobProgresses.Add(job);
+                }
+
+                var failed = new JobProgress(failedId, JobListKinds.RecalculationJobCode, now.AddMinutes(-5), createdByUserId: null);
+                failed.Queue(now.AddMinutes(-5), "corr-failed", s.Document.DocumentId);
+                failed.Begin(now.AddMinutes(-4));
+                failed.Finish("Failed", "boom", now.AddMinutes(-3), "ECR-SYS-0500");
+                db.JobProgresses.Add(failed);
+
+                var reader = new User(readerName, readerName, AuthProvider.Local);
+                reader.SetPassword(new PasswordHasher().Hash(Password));
+                db.Users.Add(reader);
+                var role = new Role(
+                    EcrCode.Create($"CALCRD_{Guid.NewGuid():N}"),
+                    new LocalizedText(new Dictionary<string, string> { ["en"] = "Reader of January" }));
+                db.Roles.Add(role);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+                db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Document.ProjectId, GrantLevel.Read));
+                var assignment = new RoleAssignment(role.Id, reader.Id, null);
+                assignment.SetScope(RoleAssignmentScope.Create(
+                    [s.Document.ProjectId], sheetCodes: null, new PeriodKey(Anchor), new PeriodKey(Anchor)));
+                db.RoleAssignments.Add(assignment);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+
+                foreach (var (jobId, period) in new[] { (january, Anchor), (september, Month), (failedId, Month) })
+                {
+                    var payload = string.Create(CultureInfo.InvariantCulture, $"{{\"periodKey\":{period}}}");
+                    await db.JobProgresses.Where(p => p.JobId == jobId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.Payload, payload)).ConfigureAwait(true);
+                }
+            }
+
+            using var app = new EcrApiFactory(sql);
+            using var limited = await SignedInAsync(app, readerName).ConfigureAwait(true);
+            using var whole = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+            var own = await StatusAsync(limited, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(january, Assert.Single(own.GetProperty("activeJobs").EnumerateArray()).GetProperty("jobId").GetString());
+            Assert.Equal(JsonValueKind.Null, own.GetProperty("lastFailure").ValueKind);
+
+            var all = await StatusAsync(whole, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(2, all.GetProperty("activeJobs").GetArrayLength());
+            Assert.Equal(failedId, all.GetProperty("lastFailure").GetProperty("jobId").GetString());
+        }
+        finally
+        {
+            await using var db = s.Builder.CreateContext();
+            await db.JobProgresses.Where(p => p.JobId == january || p.JobId == september || p.JobId == failedId)
+                .ExecuteDeleteAsync().ConfigureAwait(true);
+            await ReleaseAsync(s).ConfigureAwait(true);
+        }
+    }
+
     private static async Task<JsonElement> StatusAsync(HttpClient client, long documentId, int periodKey)
     {
         var response = await client.GetAsync(new Uri(
             $"/api/v1/documents/{Num(documentId)}/calc-status?periodKey={Num(periodKey)}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    private static async Task<JsonElement> CardAsync(HttpClient client, long documentId, int periodKey)
+    {
+        var response = await client.GetAsync(new Uri(
+            $"/api/v1/documents/{Num(documentId)}?periodKey={Num(periodKey)}", UriKind.Relative)).ConfigureAwait(true);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body}");
         return JsonDocument.Parse(body).RootElement.Clone();

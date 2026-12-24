@@ -32,6 +32,8 @@ public sealed class ValidationFindingMessageKeyTests
     [InlineData(SourceMonthApprovalCheck.ProjectMissingMessageKey)]
     [InlineData(SourceCascadePendingCheck.MessageKey)]
     [InlineData(SourceCascadePendingCheck.OwnRecalculationMessageKey)]
+    [InlineData(SourceCascadePendingCheck.NotQueuedMessageKey)]
+    [InlineData(SourceCascadePendingCheck.OverdueMessageKey)]
     [InlineData(SourceCascadePendingCheck.PublishWaitingMessageKey)]
     [InlineData(SourceCascadePendingCheck.PublishFailingMessageKey)]
     [InlineData(SourceCascadePendingCheck.PublishFailingNoRightMessageKey)]

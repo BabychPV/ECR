@@ -15,6 +15,7 @@ export const ConsistencyRuleCodes = [
   'UNSOURCED_FORMULA_COLUMN',
   'NON_CURRENT_RUN_ROWS',
   'STALE_APPROVED_DEPENDENT',
+  'RECALCULATION_UNREADABLE',
   'CALC_RESULT_VERSION_NOT_EFFECTIVE',
   'EFFECTIVE_VERSION_FORMULAS',
   'ROW_INPUTS_COMPLETE_NO_RESULT',
@@ -56,6 +57,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.NON_CURRENT_RUN_ROWS');
     case 'STALE_APPROVED_DEPENDENT':
       return t('consistency.rule.STALE_APPROVED_DEPENDENT');
+    case 'RECALCULATION_UNREADABLE':
+      return t('consistency.rule.RECALCULATION_UNREADABLE');
     case 'CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.rule.CALC_RESULT_VERSION_NOT_EFFECTIVE');
     case 'EFFECTIVE_VERSION_FORMULAS':

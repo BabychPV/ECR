@@ -1626,7 +1626,8 @@ public static class PublishChecks
     }
 
     private static string ClusterSample(List<ActiveColumnBinding> cluster)
-        => string.Join(", ", cluster.Take(5).Select(b => $"{b.MethodologyCode}.{b.OutputCode}"));
+        => string.Join(", ", cluster.Take(5).Select(b => $"{b.MethodologyCode}.{b.OutputCode}"))
+            + (cluster.Count > 5 ? ", …" : string.Empty);
 
     /// <summary>Кластери прив'язок однієї колонки з еквівалентним предикатом (розміром ≥ 2).</summary>
     private static IEnumerable<(ActiveColumnBinding First, List<ActiveColumnBinding> Cluster, bool RuleSelected)>

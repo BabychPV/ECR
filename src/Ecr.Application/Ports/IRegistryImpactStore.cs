@@ -62,6 +62,18 @@ public interface IRegistryImpactStore
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
         int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
 
+    /// <summary>The rows of <see cref="ListImpactedAsync"/> for the named documents only, all of them.</summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="documentIds">Documents a person asked for by number.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Rows ordered by document and period; one row per methodology.</returns>
+    /// <remarks>
+    /// The rule of the list, not of <see cref="ListImpactedForDocumentsAsync"/>: months nobody would recalculate (every sheet
+    /// approved, closed after the project window) are left out, so a document that has only such months is refused at once.
+    /// </remarks>
+    public Task<IReadOnlyList<RegistryImpactRow>> ListOfferedForDocumentsAsync(
+        int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+
     /// <summary>
     /// Ті самі рядки, що <see cref="ListImpactedAsync"/>, але за зміну джерела даних довідника, а не правку
     /// <c>dic.*</c>: без умови «прогін до <c>DataChangedAt</c>» і лише періоди року <paramref name="year"/> (HSE400 3b).
