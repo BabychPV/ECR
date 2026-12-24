@@ -1645,6 +1645,10 @@ public sealed partial class RecalculationJob(
                     chainScope?.OutsideReaders)
                 .ConfigureAwait(false);
 
+            // The approved months that read these numbers are not calculated again: they get a mark.
+            await MarkApprovedReadersAsync(request, ChangedOwnerScope(scopeByDocument, request.DocumentId, unchangedPeriods), ct)
+                .ConfigureAwait(false);
+
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
             // задачі). Після перемикання: записується лише те, що справді стало актуальним.
             // ✎ B79: поданий аркуш — лише якщо прогін змінив у ньому хоч одне число (`submittedChanges`).
@@ -2448,6 +2452,37 @@ public sealed partial class RecalculationJob(
                         .ConfigureAwait(false);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// fx-approved-month-mark: marks the approved sheets whose methodologies read a number of another month that this run changed
+    /// (<see cref="ApprovedReadsMark"/>). The readers are asked for month by month: a month that was calculated too may hold an approved sheet.
+    /// </summary>
+    private async Task MarkApprovedReadersAsync(RecalculationRequest request, Dictionary<long, int[]> changed, CancellationToken ct)
+    {
+        if (audit is null || monthRouter is not { Enabled: true })
+        {
+            return;
+        }
+
+        foreach (var (documentId, periods) in changed.Where(d => d.Value.Length > 0))
+        {
+            var unmarked = await ApprovedReadsMark.UnmarkedAsync(db, documentId, ct).ConfigureAwait(false);
+            if (unmarked.Count == 0)
+            {
+                continue;
+            }
+
+            var readers = new HashSet<int>();
+            foreach (var owner in periods)
+            {
+                readers.UnionWith(await ReaderPeriodsByYearAsync(documentId, [owner], ct).ConfigureAwait(false));
+            }
+
+            await ApprovedReadsMark
+                .WriteAsync(audit, clock, documentId, unmarked.Where(t => readers.Contains(t.PeriodKey)), request.TriggeredByUserId ?? 0, ct)
+                .ConfigureAwait(false);
         }
     }
 

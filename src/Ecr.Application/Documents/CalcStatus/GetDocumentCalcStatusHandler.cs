@@ -165,7 +165,11 @@ public sealed class GetDocumentCalcStatusHandler(
 
         IReadOnlyList<CalcStaleMonthDto> months = hidden
             ? []
-            : await state.CalcStaleMonthsAsync(documentId, key.Value, year, bypassClosed, ct, viewer).ConfigureAwait(false);
+            : await state
+                .CalcStaleMonthsAsync(
+                    documentId, key.Value, year, bypassClosed, ct, viewer,
+                    await store.ApprovedReadsChangedAsync(documentId, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
         var failure = await store

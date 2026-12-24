@@ -54,6 +54,15 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StaleMonthFact>> ApprovedReadsChangedAsync(long documentId, CancellationToken ct)
+        =>
+        [
+            .. (await ApprovedReadsMark.LiveAsync(db, documentId, ct).ConfigureAwait(false))
+                .GroupBy(m => m.PeriodKey)
+                .Select(g => new StaleMonthFact(g.Key, DateTime.SpecifyKind(g.Min(m => m.Since), DateTimeKind.Utc))),
+        ];
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct)
     {
         var code = Application.Ports.JobListKinds.RecalculationJobCode;

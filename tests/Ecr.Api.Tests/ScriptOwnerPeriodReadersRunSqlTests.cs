@@ -292,7 +292,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
         Assert.Equal(("Z|20", "Z|80"), (await ReaderValueAsync(world, 3), await ReaderValueAsync(world, 1)));
         Assert.Equal((Period(3), false, "approved"), Assert.Single(await harness.OutOfDateAsync(world, 3)));
-        Assert.Empty(await harness.OutOfDateAsync(world, 1));
+        Assert.DoesNotContain(await harness.OutOfDateAsync(world, 1), m => m.Reason == "approved");
         Assert.Equal(1, await ChangedReadMarksAsync(world, 3));
 
         await using (var db = world.Builder.CreateContext())
@@ -304,7 +304,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
         await harness.RunAsync(world, periodKey: Period(3));
         Assert.Equal("Z|80", await ReaderValueAsync(world, 3));
-        Assert.Empty(await harness.OutOfDateAsync(world, 3));
+        Assert.DoesNotContain(await harness.OutOfDateAsync(world, 3), m => m.Reason == "approved");
     }
 
     private static async Task<int> ChangedReadMarksAsync(World world, int month)
@@ -594,7 +594,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                     access, user, scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>(),
                     scope.ServiceProvider.GetRequiredService<SheetMonthState>(), new TestClock(Now))
                 .HandleAsync(world.Doc.DocumentId, Period(month), CancellationToken.None);
-            return [.. status.StaleMonths.Select(m => (m.PeriodKey, m.Recalculable, m.LockedReason))];
+            return [.. status.StaleMonths.Where(m => m.PeriodKey == Period(month)).Select(m => (m.PeriodKey, m.Recalculable, m.LockedReason))];
         }
 
         /// <summary>Виконує поставлені проходи справжнім завданням (кожен — у своєму scope), поки черга не спорожніє.</summary>

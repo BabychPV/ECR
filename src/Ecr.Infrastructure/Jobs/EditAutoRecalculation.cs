@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs
 using System.Globalization;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -49,7 +50,10 @@ public sealed partial class EditAutoRecalculation(
     IMetadataCache? metadata = null,
     // ✎ D-577 (річна розкладка): правка загальних (не-місячних) даних якоря будить місяці-читачі. Без реєстру — лише
     // періоди правки, як доти.
-    ITemplateLayoutRegistry? layouts = null)
+    ITemplateLayoutRegistry? layouts = null,
+    // fx-approved-month-mark: approved months that read the edited value get a mark instead of a recalculation; without both - no mark.
+    IAuditWriter? audit = null,
+    IClock? clock = null)
 {
     /// <summary>Ключ аварійного вимикача.</summary>
     public const string EnabledKey = "Calculations:AutoRecalcAfterEdit:Enabled";
@@ -144,6 +148,7 @@ public sealed partial class EditAutoRecalculation(
 
             var periods = await WithReaderMonthsAsync(documentId, keys, edit.TemplateVersionIds, edit.ChangedColumns, ct)
                 .ConfigureAwait(false);
+            var readers = periods.Except(keys).ToHashSet();
 
             // ✎ Огляд H1: період, у який хук документа-джерела вже поставив ВЛАСНИЙ перерахунок (з місяцями правки, D-572), —
             // не ставимо: злиття без місяців розширило б його на весь рік, а другий запит — ще один повний прогін.
@@ -156,7 +161,18 @@ public sealed partial class EditAutoRecalculation(
             // документа так довго, що проходи формул після кожної правки відкладались би; там лишається «застаріло» + кнопка.
             periods = await WithoutHeavyAsync(documentId, periods, ct).ConfigureAwait(false);
 
-            return await EnqueueAsync(documentId, periods, edit, ct).ConfigureAwait(false);
+            var queued = await EnqueueAsync(documentId, periods, edit, ct).ConfigureAwait(false);
+
+            // After the enqueue: a mark that fails must not cost the open months their calculation.
+            if (audit is not null && clock is not null && readers.Count > 0)
+            {
+                var unmarked = await ApprovedReadsMark.UnmarkedAsync(db, documentId, ct).ConfigureAwait(false);
+                await ApprovedReadsMark
+                    .WriteAsync(audit, clock, documentId, unmarked.Where(t => readers.Contains(t.PeriodKey)), userId: 0, ct)
+                    .ConfigureAwait(false);
+            }
+
+            return queued;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
