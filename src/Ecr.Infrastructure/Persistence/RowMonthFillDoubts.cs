@@ -123,7 +123,8 @@ internal static class RowMonthFillDoubts
     /// One command. It begins with the documents of the template and goes to their copies by month and document, so the documents of others cost
     /// nothing. Each copy is read once: what is the same is grouped, and a group has to hold every month of the document (a bit each). A document
     /// that differs ends the reading. A copy of the sheet keeps its months apart and does not count. FORCESEEK: while a table is small the server
-    /// reads all of it instead, and keeps that plan when the table has grown.
+    /// reads all of it instead, and keeps that plan when the table has grown. The row of a manual number is asked for by TOP (1) after the number:
+    /// as a join the server may begin with the rows, and then reads those of everybody in the month.
     /// </para>
     /// <para>
     /// A month without a copy is no difference while it and the first month are open: it was never opened. When one of them is submitted or approved
@@ -205,14 +206,15 @@ internal static class RowMonthFillDoubts
                          SELECT c.FirstKey, c.Bit, r.RowKey, v.ColumnDefId, v.ValueString, v.ValueNumeric, v.ValueDate, v.ValueBool,
                                 v.ValueRegistryEntryId, v.ValueUnitId, v.IsCalculated, CAST(NULL AS nvarchar(max)) AS Reason
                            FROM @copies AS c
-                           JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.TableInstanceId = c.InstanceId AND r.IsDeleted = 0
+                           JOIN doc.TableRow AS r WITH (FORCESEEK) ON r.PeriodKey = c.PeriodKey AND r.TableInstanceId = c.InstanceId AND r.IsDeleted = 0
                            LEFT JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.IsEmpty = 0
                           WHERE c.DocumentId = @document
                          UNION ALL
                          SELECT c.FirstKey, c.Bit, r.RowKey, o.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'manual:' + o.Reason
                            FROM @copies AS c
                            JOIN doc.CellFormulaOverride AS o WITH (FORCESEEK) ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
-                           JOIN doc.TableRow AS r ON r.PeriodKey = o.PeriodKey AND r.Id = o.TableRowId AND r.IsDeleted = 0
+                          CROSS APPLY (SELECT TOP (1) x.RowKey FROM doc.TableRow AS x
+                                        WHERE x.PeriodKey = o.PeriodKey AND x.Id = o.TableRowId AND x.IsDeleted = 0) AS r
                           WHERE c.DocumentId = @document
                          UNION ALL
                          SELECT c.FirstKey, c.Bit, e.RowKey, e.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, e.Kind + N':' + e.ErrorCode
