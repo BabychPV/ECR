@@ -17,43 +17,32 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class StaleFormulaRegistries
 {
-    /// <summary>Lines "document, moment of the change" - a branch of a query that is narrowed or composed by its caller (the list).</summary>
-    /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
-    /// <param name="period">Period as it is written in the statement (a parameter).</param>
+    /// <summary>Lines "document, moment of the change" for the documents of the month: its map and the list.</summary>
     /// <remarks>
-    /// The registries are joined by hash: composed into another query it has poor estimates. ⛔ The hash key is the table, never the document:
-    /// a caller that narrows the query to one document makes the document a constant, the hash join loses its only key and SQL Server
-    /// refuses the whole statement (Msg 8622). It ends with a join: a <c>WHERE</c> may follow.
+    /// The registries come first: when no formula reads a registry that changed, neither the runs nor the tables of the month are read.
+    /// ⛔ The tables of a document are sought by its key, and the registries are joined by hash on the table. Joined on the document, in a
+    /// project newer than the statistics the tables of the whole month were gone through again for every document (408 × 401 rows).
     /// </remarks>
-    public static string Branch(string documents, string period) => $"""
-        SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
-          FROM {NewestRuns(documents, period)} AS x
-          JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-          JOIN doc.TableInstance AS ti ON ti.DocumentId = x.DocumentId AND ti.PeriodKey = {period}
-          INNER HASH JOIN {TableReads} AS reads ON reads.TableDefId = ti.TableDefId
-          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}
-           AND {NotCalculatedSince("rd.DataChangedAt", "r", "ti", period)}
-        """;
-
-    /// <summary>The same lines for all documents of the month (its map): a table of the month is read once.</summary>
-    /// <param name="documents">As in <see cref="Branch"/>.</param>
-    /// <param name="period">As in <see cref="Branch"/>.</param>
-    public static string BranchOfMonth(string documents, string period) => $"""
+    /// <param name="period">Period as it is written in the statement (a parameter).</param>
+    public static string BranchOfMonth(string period) => $"""
         SELECT x.DocumentId AS DocumentId, reads.At AS At
-          FROM {Months(documents, period)} AS x
-          JOIN (SELECT ti.DocumentId AS DocumentId, ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId, tr.At AS At
-                  FROM (SELECT reads.TableDefId AS TableDefId, rd.DataChangedAt AS At
-                          FROM {TableReads} AS reads
-                          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId
-                         WHERE rd.DataChangedAt IS NOT NULL) AS tr
-                  JOIN doc.TableInstance AS ti ON ti.TableDefId = tr.TableDefId AND ti.PeriodKey = {period}) AS reads
-            ON reads.DocumentId = x.DocumentId AND reads.At > x.Since
-         WHERE {NotCalculatedSince("reads.At", "x", "reads", period)}
+          FROM (SELECT tr.TableDefId AS TableDefId, rd.DataChangedAt AS At
+                  FROM {TableReads} AS tr
+                  JOIN cfg.RegistryDef AS rd ON rd.Id = tr.RegistryDefId
+                 WHERE rd.DataChangedAt IS NOT NULL) AS reads
+          INNER HASH JOIN (SELECT m.DocumentId AS DocumentId, m.RunId AS RunId, m.StartedAt AS StartedAt, m.Since AS Since,
+                                  ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
+                             FROM {Months(NewestRunsOfMonth(period))} AS m
+                            CROSS APPLY (SELECT TOP (2147483647) t.TableDefId AS TableDefId, t.SheetCopyId AS SheetCopyId
+                                           FROM doc.TableInstance AS t WITH (FORCESEEK, INDEX(UQ_TableInstance))
+                                          WHERE t.PeriodKey = {period} AND t.DocumentId = m.DocumentId) AS ti) AS x
+            ON x.TableDefId = reads.TableDefId AND reads.At > x.Since
+         WHERE {NotCalculatedSince("reads.At", "x", "x", period)}
         """;
 
     /// <summary>The same lines for a few named documents: nothing is read until a registry is newer than their month.</summary>
-    /// <param name="documents">As in <see cref="Branch"/>.</param>
-    /// <param name="period">As in <see cref="Branch"/>.</param>
+    /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
+    /// <param name="period">As in <see cref="BranchOfMonth"/>.</param>
     public static string BranchOfDocuments(string documents, string period) => $"""
         SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
           FROM {ChangedOf(documents, period)}
@@ -78,7 +67,7 @@ internal static class StaleFormulaRegistries
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
     private static string ChangedOf(string documents, string period) => $"""
-        {Months(documents, period)} AS x
+        {Months(NewestRuns(documents, period))} AS x
           JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
                         FROM cfg.RegistryUse AS u
@@ -94,11 +83,11 @@ internal static class StaleFormulaRegistries
     /// for the optimizer: the moment of a run is looked up once per document. Without it the run was looked up once per document and
     /// registry (a month of 202 documents: 9,900 pages of runs instead of 500).
     /// </summary>
-    private static string Months(string documents, string period) => $"""
+    private static string Months(string newestRuns) => $"""
         (SELECT TOP (2147483647) n.DocumentId AS DocumentId, n.RunId AS RunId, r.StartedAt AS StartedAt,
                        {FullCalculation.SinceOrAssumed("r")} AS Since
-                  FROM {NewestRuns(documents, period)} AS n
-                  JOIN calc.CalculationRun AS r ON r.Id = n.RunId)
+                  FROM {newestRuns} AS n
+                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = n.RunId)
         """;
 
     /// <summary>
@@ -136,22 +125,60 @@ internal static class StaleFormulaRegistries
              ELSE 0 END = 1
         """;
 
-    /// <summary>The newest current run of each document, its own or of the whole project.</summary>
-    private static string NewestRuns(string documents, string period) => $"""
-        (SELECT fr.DocumentId AS DocumentId, MAX(fr.RunId) AS RunId
-                  FROM (SELECT dd.Id AS DocumentId, r1.Id AS RunId
-                          FROM {documents}
-                          JOIN calc.CalculationRun AS r1
-                            ON r1.DocumentId = dd.Id AND r1.ProjectId = dd.ProjectId
-                           AND r1.PeriodKey = {period} AND r1.Status = N'Current'
-                        UNION ALL
-                        SELECT dd.Id AS DocumentId, r1.Id AS RunId
-                          FROM {documents}
-                          JOIN calc.CalculationRun AS r1
-                            ON r1.DocumentId IS NULL AND r1.ProjectId = dd.ProjectId
-                           AND r1.PeriodKey = {period} AND r1.Status = N'Current') AS fr
-                 GROUP BY fr.DocumentId)
+    /// <summary>The newest current run of each document of the month; a document without a run costs nothing.</summary>
+    private static string NewestRunsOfMonth(string period) => $"""
+        (SELECT mr.DocumentId AS DocumentId, MAX(mr.RunId) AS RunId
+                  FROM {RunsOfMonth(period)} AS mr
+                 GROUP BY mr.DocumentId)
         """;
+
+    /// <summary>
+    /// Pairs "document, current run of the month that may have its numbers": its own run and the run of its whole project.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ It starts from the projects and takes the runs of the month of each. From the documents, every document of the database was looked
+    /// up twice, also those without a run in the month (12,500 documents: 77,000 pages). The document of a run is sought too: left to itself the
+    /// server kept all documents in a spool and went through them for every run. The inner <c>TOP</c> cuts nothing: it keeps the
+    /// projects in the plan. With very many small projects the server may read the index of current runs once instead.
+    /// </remarks>
+    /// <param name="period">Period as it is written in the statement.</param>
+    public static string RunsOfMonth(string period) => $"""
+        (SELECT dr.Id AS DocumentId, r1.Id AS RunId
+                  FROM (SELECT TOP (2147483647) cur.Id AS Id, cur.ProjectId AS ProjectId, cur.DocumentId AS DocumentId
+                          FROM (SELECT TOP (2147483647) p0.Id AS Id FROM doc.Project AS p0) AS p
+                          JOIN calc.CalculationRun AS cur WITH (INDEX(UX_CalculationRun_Current))
+                            ON cur.ProjectId = p.Id AND cur.PeriodKey = {period} AND cur.Status = N'Current') AS r1
+                 CROSS APPLY (SELECT d1.Id AS Id
+                                FROM doc.Document AS d1 WITH (FORCESEEK(PK_Document (Id)))
+                               WHERE d1.Id = r1.DocumentId AND d1.ProjectId = r1.ProjectId
+                              UNION ALL
+                              SELECT d2.Id AS Id
+                                FROM doc.Document AS d2 WITH (FORCESEEK(UQ_Document (ProjectId)))
+                               WHERE r1.DocumentId IS NULL AND d2.ProjectId = r1.ProjectId) AS dr)
+        """;
+
+    /// <summary>The newest current run of each of a few named documents, its own or of the whole project.</summary>
+    /// <remarks>
+    /// Every document looks its runs up by the whole key (project, month, document): two seeks per document, so it is only for documents
+    /// that the caller named. For a month see <see cref="RunsOfMonth"/>.
+    /// The index is filtered to current runs. The document is read once.
+    /// </remarks>
+    private static string NewestRuns(string documents, string period) => $"""
+        (SELECT dd.Id AS DocumentId, MAX(r1.Id) AS RunId
+                  FROM {documents}
+                 CROSS APPLY (SELECT own.Id AS Id
+                                FROM calc.CalculationRun AS own {RunSeek}
+                               WHERE own.ProjectId = dd.ProjectId AND own.PeriodKey = {period} AND own.DocumentId = dd.Id
+                                 AND own.Status = N'Current'
+                              UNION ALL
+                              SELECT whole.Id AS Id
+                                FROM calc.CalculationRun AS whole {RunSeek}
+                               WHERE whole.ProjectId = dd.ProjectId AND whole.PeriodKey = {period} AND whole.DocumentId IS NULL
+                                 AND whole.Status = N'Current') AS r1
+                 GROUP BY dd.Id)
+        """;
+
+    private const string RunSeek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
 
     private const string TableReads = """
         (SELECT DISTINCT f.TableDefId AS TableDefId, u.RegistryDefId AS RegistryDefId

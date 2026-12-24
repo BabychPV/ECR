@@ -2527,7 +2527,7 @@
   "src/Ecr.Infrastructure/Persistence/SupersededResultsPurger.cs|literal": 5,
   "src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs|comment": 50,
   "src/Ecr.Infrastructure/Persistence/TableDiscussionStore.cs|comment": 19,
-  "src/Ecr.Infrastructure/Persistence/TableFillStore.cs|comment": 82,
+  "src/Ecr.Infrastructure/Persistence/TableFillStore.cs|comment": 60,
   "src/Ecr.Infrastructure/Persistence/TemplateCloneBulkRelink.cs|comment": 17,
   "src/Ecr.Infrastructure/Persistence/TemplateDuplicateKeys.cs|comment": 20,
   "src/Ecr.Infrastructure/Persistence/TemplateDuplicateKeys.cs|literal": 4,
