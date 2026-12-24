@@ -109,6 +109,9 @@ public sealed partial class SourceRefreshTests
 
         using var app = FailFirstEnqueue.StoppedQueueHost(sql, plan: null);
         using var scope = app.Services.CreateScope();
+
+        // As the worker does it: a job without a claim is one of the queue in memory.
+        scope.ServiceProvider.GetRequiredService<JobLeaseContext>().Bind(new JobClaimToken($"refresh-{Guid.NewGuid():N}", Guid.NewGuid()));
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(asked.AddMinutes(1));
         var job = ActivatorUtilities.CreateInstance<SourceRefreshJob>(scope.ServiceProvider, clock);

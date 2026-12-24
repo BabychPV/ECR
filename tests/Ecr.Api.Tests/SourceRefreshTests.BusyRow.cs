@@ -314,10 +314,12 @@ public sealed partial class SourceRefreshTests
                 new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(looks).Options);
             var queue = Substitute.For<IJobQueue>();
             queue.SupportsContinuation.Returns(true);
+            var lease = new JobLeaseContext();
+            lease.Bind(new JobClaimToken($"refresh-{Guid.NewGuid():N}", Guid.NewGuid()));
             var materialize = Substitute.For<IMaterializeCollectedDataJob>();
             var job = new SourceRefreshJob(
                 db, Substitute.For<IBackgroundJobScheduler>(), Substitute.For<IRowStore>(), materialize, Substitute.For<IRowWindowFetchJob>(),
-                new SystemClock(), SourceRefreshSettings.Default, queue);
+                new SystemClock(), SourceRefreshSettings.Default, queue, lease);
             await job.ExecuteAsync(
                 new SourceRefreshRequest(w.Doc.DocumentId, PeriodKeyValue, DateTime.UtcNow), Substitute.For<IJobProgress>(), CancellationToken.None);
             return (looks.Count, materialize.ReceivedCalls().Count());
