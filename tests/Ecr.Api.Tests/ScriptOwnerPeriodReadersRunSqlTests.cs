@@ -443,15 +443,49 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     {
         var world = await ArrangeAsync();
         await ApproveAsync(world, 3);
-        await UnchangedRecordsAsync(world, from: 0, count: 60_000, world.Doc.DocumentId + 2_000_000);
+        await UnchangedRecordsAsync(world, from: 0, count: 10_000, world.Doc.DocumentId + 2_000_000);
         await UnchangedRecordsAsync(world, from: 0, count: 50, world.Doc.DocumentId);
         using var cache = new CountingCache();
         await CountReadsAsync(world, cache);
+        var (_, small) = await CountReadsAsync(world, cache);
 
-        var (_, kept) = await CountReadsAsync(world, cache);
+        await UnchangedRecordsAsync(world, from: 10_000, count: 50_000, world.Doc.DocumentId + 2_000_000);
+        var (_, large) = await CountReadsAsync(world, cache);
 
         Assert.Equal(1, cache.Kept);
-        Assert.True(kept is > 0 and <= 300, $"reads of the journal for a kept answer: {kept}");
+        // The same ceiling at six times the journal of others: it does not grow with them.
+        Assert.True(
+            small is > 0 and <= 300 && large <= 300,
+            $"reads of the journal for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000");
+    }
+
+    /// <summary>
+    /// Ten people have the document open while the open month is edited: one comparison for all of them. A change of an earlier
+    /// month costs one more, however many wait for it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Ten_readers_and_ten_edits_of_the_open_month_cost_one_comparison()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 2);
+        using var cache = new CountingCache();
+        Task<int[][]> TenAsync() => Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() => MarkedAsync(world, cache))));
+
+        await TenAsync();
+        for (var edit = 1; edit <= 10; edit++)
+        {
+            await JournalAsync(world, month: 3, "10", "11", minutes: edit);
+            Assert.All(await TenAsync(), Assert.Empty);
+        }
+
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 1, "10", "11", minutes: 11);
+        Assert.All(await TenAsync(), marked => Assert.Equal([Period(2)], marked));
+        Assert.Equal(2, cache.Kept);
     }
 
     /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
@@ -618,11 +652,13 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     {
         private readonly MemoryCache _inner = new(new MemoryCacheOptions());
 
-        public int Kept { get; private set; }
+        private int _kept;
+
+        public int Kept => Volatile.Read(ref _kept);
 
         public ICacheEntry CreateEntry(object key)
         {
-            Kept++;
+            Interlocked.Increment(ref _kept);
             return _inner.CreateEntry(key);
         }
 
