@@ -6,6 +6,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,65 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposa
         finally
         {
             await CleanupAsync(s);
+        }
+    }
+
+    /// <summary>
+    /// The typed report views (of the version and the stable one) have an archive part of their own: every month shows the numbers of
+    /// January, before and after the year has gone to the archive.
+    /// </summary>
+    [Fact]
+    public async Task The_typed_report_views_of_an_archived_year_show_the_number_of_the_owner_month()
+    {
+        var s = await ArrangeAsync();
+        List<string> views = [];
+        try
+        {
+            string template, shared, january;
+            await using (var db = sql.CreateContext())
+            {
+                (await db.TemplateVersions.SingleAsync(v => v.Id == s.Document.TemplateVersionId)).Publish(1, new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc));
+                await db.SaveChangesAsync();
+                template = await db.Templates.Where(t => t.Id == s.Document.TemplateId).Select(t => t.Code).SingleAsync();
+                var januaryId = s.Document.MonthColumnDefIds[0];
+                shared = await db.ColumnDefs.Where(c => c.Id == s.Shared).Select(c => c.Code).SingleAsync();
+                january = await db.ColumnDefs.Where(c => c.Id == januaryId).Select(c => c.Code).SingleAsync();
+                await new ReportViewGenerator(db).GenerateAsync(s.Document.TemplateVersionId, CancellationToken.None);
+            }
+
+            views = [.. (await ScalarAsync($"""
+                SELECT STRING_AGG(CAST(v.name AS nvarchar(max)), '|') FROM sys.views AS v
+                 WHERE v.schema_id = SCHEMA_ID(N'rpt') AND v.name LIKE N'v[_]{template}[_]%'
+                   AND EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = v.object_id AND c.name = N'{january}')
+                """)).Split('|', StringSplitOptions.RemoveEmptyEntries)];
+            Assert.True(views.Count >= 2, $"views found: {string.Join(", ", views)}");
+
+            var expected = string.Join("; ", Opened.Select(p => $"{p} 11.00 31.00"));
+            Assert.All(await WideAsync(), x => Assert.Equal(expected, x));
+
+            await ArchiveAsync(s);
+
+            Assert.All(await WideAsync(), x => Assert.Equal(expected, x));
+
+            async Task<List<string>> WideAsync()
+            {
+                var rows = new List<string>();
+                foreach (var view in views)
+                {
+                    rows.Add(await ScalarAsync($"""
+                        SELECT STRING_AGG(CONCAT(_PeriodKey, ' ', CAST([{shared}] AS decimal(18, 2)), ' ', CAST([{january}] AS decimal(18, 2))), '; ')
+                               WITHIN GROUP (ORDER BY _PeriodKey)
+                          FROM rpt.[{view}] WHERE _DocumentId = {s.Document.DocumentId}
+                        """));
+                }
+
+                return rows;
+            }
+        }
+        finally
+        {
+            await CleanupAsync(s);
+            await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Status = 0 WHERE Id = {s.Document.TemplateVersionId}");
         }
     }
 
