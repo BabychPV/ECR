@@ -129,7 +129,8 @@ public sealed class RegistryFieldRetirementSqlTests(SqlServerFixture sql)
         var store = new RegistryFieldReaderStore(db);
         var readers = new RegistryFieldReaders(
             store, methodologies, new CalculationBindingStore(db),
-            new ScriptSourceCompiler(new MethodologyDraftStore(db), methodologies), new RealFormulaEngine(), clock);
+            new ScriptSourceCompiler(new MethodologyDraftStore(db), methodologies), new RealFormulaEngine(),
+            new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
         return new RegistryFieldRetirementHandler(
             new RegistryStore(db), new RegistryKeyStore(db), store, readers, new RegistryBindingLock(db),
             new UnitOfWork(db, clock, user), Substitute.For<IAuditWriter>(), access, user, clock);

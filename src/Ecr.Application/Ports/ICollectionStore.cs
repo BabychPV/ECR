@@ -302,10 +302,13 @@ public interface ICollectionStore
     /// </remarks>
     public Task<int?> FindRegistryFieldOwnerAsync(int registryFieldDefId, CancellationToken ct);
 
-    /// <summary>Whether the registry field is retired.</summary>
+    /// <summary>
+    /// Takes the row of the field's registry - the lock a retirement takes - until the end of the transaction, then says whether
+    /// the field is retired. Call inside a transaction, before the mapping is saved.
+    /// </summary>
     /// <param name="registryFieldDefId">Field.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<bool> IsRegistryFieldRetiredAsync(int registryFieldDefId, CancellationToken ct);
+    public Task<bool> LockRegistryFieldIsRetiredAsync(int registryFieldDefId, CancellationToken ct);
 
     /// <summary>
     /// All collection entities of a connection (active and disabled) — TRACKED, for reclassification (DESIGN-PI-FLOW §1, AC-R).

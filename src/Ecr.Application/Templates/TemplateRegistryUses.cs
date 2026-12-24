@@ -38,6 +38,7 @@ public static class TemplateRegistryUses
     /// <param name="version">Version with its structure.</param>
     public static bool MayReadFields(TemplateVersion version)
         => Texts(version).Any(t => t.Expression.Contains("REGFIELD", StringComparison.OrdinalIgnoreCase)
+                                   || t.Expression.Contains(SourceDocumentForms.Name, StringComparison.OrdinalIgnoreCase)
                                    || t.Expression.Contains("ROW.", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>What every live formula and active validation rule of the version reads, by "sheet.table".</summary>
@@ -66,7 +67,8 @@ public static class TemplateRegistryUses
             .. Texts(version)
                 .Select(t => (t.Reader, Parsed: formulaEngine.Parse(t.Expression, t.Dialect).Expression))
                 .Where(t => t.Parsed is not null)
-                .Select(t => (t.Reader, FieldReadsOf(t.Parsed!.Root, columns, shapes))),
+                .Select(t => (t.Reader, (IReadOnlyList<RegistryFieldRead>)
+                    [.. FieldReadsOf(t.Parsed!.Root, columns, shapes), .. SourceDocumentFieldReads.Of([t.Parsed!.Root])])),
         ];
     }
 

@@ -969,8 +969,9 @@ public sealed class RegistryEntryWriter(
             var field = fields[code];
             var isNew = !existing.TryGetValue(field.Id, out var value);
 
-            // A retired field takes no new value: an entry without one does not get it, and a stored one is read only.
-            if (field.IsRetired && isNew && IsBlank(CellValueReader.Normalize(raw)))
+            // A retired field takes no new value. A new entry is made without it, so a copy or an import of an old one still works;
+            // a stored value is read only.
+            if (field.IsRetired && isNew && (!entry.IsPersisted || IsBlank(CellValueReader.Normalize(raw))))
             {
                 continue;
             }

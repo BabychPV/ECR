@@ -108,6 +108,7 @@ public sealed class CreateEntityFieldMapHandler(
         EntityFieldMap? created = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
             created = await sources.AddFieldMapAsync(map, innerCt).ConfigureAwait(false);
 
             await IntegrationConfigAudit.WriteAsync(
@@ -255,18 +256,6 @@ public sealed class CreateEntityFieldMapHandler(
                 await Registries.RegistryAccess
                     .RequireAsync(access, currentUser, Registries.UpsertRegistryEntryHandler.Permission, Ecr.Domain.Enums.GrantLevel.Write, owner, ct)
                     .ConfigureAwait(false);
-
-                if (await sources.IsRegistryFieldRetiredAsync(registryFieldDefId, ct).ConfigureAwait(false))
-                {
-                    throw new BusinessRuleException(
-                        "ECR-REG-0422",
-                        $"Registry field {registryFieldDefId} is retired: a source cannot write it.",
-                        new Dictionary<string, object?>
-                        {
-                            ["messageKey"] = "err.ECR-REG-0422.retiredFieldMapping",
-                            ["registryFieldDefId"] = registryFieldDefId.ToString(CultureInfo.InvariantCulture),
-                        });
-                }
 
                 return EntityFieldMap.ToRegistryField(sourceEntityId, command.SourceField, registryFieldDefId);
 

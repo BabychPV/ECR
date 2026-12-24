@@ -1153,8 +1153,27 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
 
     /// <inheritdoc />
-    public Task<bool> IsRegistryFieldRetiredAsync(int registryFieldDefId, CancellationToken ct)
-        => db.RegistryFieldDefs.AsNoTracking().AnyAsync(f => f.Id == registryFieldDefId && f.RetiredAt != null, ct);
+    public async Task<bool> LockRegistryFieldIsRetiredAsync(int registryFieldDefId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The registry row lock is taken only inside a transaction.");
+        }
+
+        _ = await db.Database
+            .SqlQuery<int>(
+                $"""
+                 SELECT d.Id AS Value FROM cfg.RegistryDef AS d WITH (UPDLOCK, HOLDLOCK)
+                  WHERE d.Id IN (SELECT f.RegistryDefId FROM cfg.RegistryFieldDef AS f WHERE f.Id = {registryFieldDefId})
+                 """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // A second command: the field is read after the lock, not as it was when the first one started.
+        return await db.RegistryFieldDefs.AsNoTracking()
+            .AnyAsync(f => f.Id == registryFieldDefId && f.RetiredAt != null, ct)
+            .ConfigureAwait(false);
+    }
 
     /// <summary>How deep the screen looks for gaps.</summary>
     /// <remarks>

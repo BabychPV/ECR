@@ -11,6 +11,17 @@ namespace Ecr.Application.Calculations.RegistryReads;
 /// <param name="Path">Field codes; <c>null</c> - the path is computed, so any field on the way may be read.</param>
 public sealed record RegistryFieldRead(string RegistryCode, IReadOnlyList<string>? Path);
 
+/// <summary>Fields that <c>DOCVALUE</c> picks rows of another document by: a read of that registry field too.</summary>
+public static class SourceDocumentFieldReads
+{
+    /// <summary>The reads of the expressions.</summary>
+    /// <param name="roots">Parsed expressions.</param>
+    public static IReadOnlyList<RegistryFieldRead> Of(IEnumerable<AstNode?> roots)
+        => [.. SourceTableReads.OfAll(roots)
+            .Where(r => r is { RegistryCode: not null, RegistryField: not null })
+            .Select(r => new RegistryFieldRead(r.RegistryCode!, [r.RegistryField!]))];
+}
+
 /// <summary>
 /// fx-registry-use-complete: the single answer to "which registries can this version read". Every writer of <c>cfg.RegistryUse</c>
 /// for methodologies asks here.

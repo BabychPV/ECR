@@ -416,7 +416,8 @@ public sealed class ScriptMaterializer(
     private async Task RefuseRetiredFieldReadsAsync(
         int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, CancellationToken ct)
     {
-        if (!script.NeedsRegistries && script.Imports.Count == 0)
+        var sourceReads = SourceDocumentFieldReads.Of(ScriptRegistryScopes.Roots(script));
+        if (!script.NeedsRegistries && script.Imports.Count == 0 && sourceReads.Count == 0)
         {
             return;
         }
@@ -427,7 +428,11 @@ public sealed class ScriptMaterializer(
         var reader = (await methodologies.FindByVersionAsync(versionId, ct).ConfigureAwait(false))?.Code ?? "script";
         await RetiredFieldGuard.RefuseAsync(
             registries!,
-            shapes => [(reader, RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary))],
+            shapes =>
+            [
+                (reader, [.. RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary),
+                    .. sourceReads]),
+            ],
             ct).ConfigureAwait(false);
     }
 

@@ -193,6 +193,20 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct)
+    {
+        var rules = await (
+                from rule in db.RegistryRuleDefs.AsNoTracking()
+                where rule.IsActive
+                      && EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(rule.Expression), Binary), "%REGFIELD%")
+                join owner in db.RegistryDefs.AsNoTracking() on rule.RegistryDefId equals owner.Id
+                where owner.IsActive
+                select new { owner.Code, Rule = rule })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. rules.Select(r => (r.Code, r.Rule))];
+    }
+
+    /// <inheritdoc />
     public async Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct)
     {
         var open = await db.Periods.AsNoTracking()

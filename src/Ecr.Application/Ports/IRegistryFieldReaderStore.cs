@@ -31,6 +31,11 @@ public interface IRegistryFieldReaderStore
     public Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(
         IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
 
+    /// <summary>Active rules of active registries whose text calls <c>REGFIELD</c>, with the code of their registry.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<(string OwnerCode, Domain.Entities.Configuration.RegistryRuleDef Rule)>> ListFieldRulesAsync(
+        CancellationToken ct);
+
     /// <summary>Start of the earliest month that is still open or reopened; <c>null</c> - there is none.</summary>
     /// <param name="utcNow">Now.</param>
     /// <param name="ct">Cancellation token.</param>

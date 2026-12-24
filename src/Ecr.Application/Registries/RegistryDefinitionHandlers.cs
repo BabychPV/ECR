@@ -801,6 +801,7 @@ public sealed class SaveRegistryDefinitionHandler(
                     definition.Code + "." + rule.Code,
                     (IReadOnlyList<RegistryFieldRead>)
                     [
+                        .. compiler.ComputedReadsOf(rule, definition.Code),
                         .. compiler.UsesOf(rule, definition.Code)
                             .Where(u => u.FieldPath is not null)
                             .Select(u => new RegistryFieldRead(u.RegistryCode, u.FieldPath!.Split('.'))),
