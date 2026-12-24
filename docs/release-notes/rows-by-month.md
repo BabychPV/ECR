@@ -17,7 +17,7 @@ one than before in these cases:
   sheet showed old copies of other months. Each row now follows the layout of its own version.
 - An entered month column that a formula writes into: it could show the number of another month.
 - "Rows by month" of monthly versions, also where a template has no others: a month has only the values of its own sheet, not those that stand
-  in its column on the sheet of another month, and no empty rows for them. Its number is the same before and after the approval. The table
+  in its column on the sheet of another month. The empty rows a month had from other sheets go too, so a count of rows is smaller. Its number is the same before and after the approval. The table
   views still show such a value, in the row of the month whose sheet it stands on.
 - "Rows by month" for a document of a monthly version, when the table later became a year table: the columns without a month (rows with `_Month`
   0) are there for every month, as in templates that have only monthly versions.
