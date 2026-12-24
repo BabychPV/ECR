@@ -24,7 +24,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-connects-columns")]
     public async Task Template_connects_a_new_result_column_and_a_copy_adds_nothing()
     {
-        var s = await ArrangeAsync(209820, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209901, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
@@ -57,8 +57,8 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// the new column shows the number. An approved month keeps the bindings it was approved with and stays empty in the new column.
     /// </summary>
     [Theory]
-    [InlineData(209821, false)]
-    [InlineData(209822, true)]
+    [InlineData(209903, false)]
+    [InlineData(209904, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-publish-connects-columns")]
@@ -104,7 +104,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-connects-columns")]
     public async Task Template_connects_nothing_when_two_methodologies_fit()
     {
-        var s = await ArrangeAsync(209823, ["OUT_A", "OUT_C"], [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209905, ["OUT_A", "OUT_C"], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
@@ -132,7 +132,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-connects-columns")]
     public async Task Template_leaves_a_choice_of_a_person()
     {
-        var s = await ArrangeAsync(209824, ["OUT_A", "OUT_B"], [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209906, ["OUT_A", "OUT_B"], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
@@ -167,7 +167,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-connects-columns")]
     public async Task Template_connects_month_columns_by_their_links()
     {
-        var s = await ArrangeAsync(209825, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209907, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
