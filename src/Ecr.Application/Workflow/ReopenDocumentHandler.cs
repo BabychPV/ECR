@@ -318,7 +318,7 @@ public sealed class ReopenDocumentHandler(
                 }
             }
 
-            toRecalculate = unlocked is null || approvedAt is null
+            toRecalculate = unlocked is null || approvedAt is null || documentId > 0
                 ? []
                 : await unlocked
                     .MarkAsync(new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedAt.Value)), innerCt).ConfigureAwait(false);
