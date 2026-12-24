@@ -197,7 +197,7 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
         }
     }
 
-    private static Task HoldAsync(Host host, string target)
+    private static Task<int> HoldAsync(Host host, string target)
         => host.Db.Database.ExecuteSqlRawAsync("DECLARE @target nvarchar(200) = {0};\n" + DbJobQueue.LockWaitingOfTargetSql, target);
 
     private static Task<int> SessionAsync(Host host) => NumberAsync(host.Db, "SELECT CONVERT(int, @@SPID) AS [Value]");
