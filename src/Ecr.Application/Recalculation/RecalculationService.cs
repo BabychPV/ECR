@@ -1396,11 +1396,11 @@ public sealed class RecalculationService(
     /// <param name="sheetsHeld">The caller holds sheet locks already: no sheet lock is waited for (X6-02).</param>
     /// <param name="refuseIfApproved">Sheets whose approval refuses the write instead of skipping it (review MED-3).</param>
     /// <param name="holdMonth">The switch's own check and hold of the month; <c>null</c> - this write checks and holds it.</param>
-    /// <param name="marks">The marks of all passes of the switch; <c>null</c> - the only pass, it locks its own.</param>
+    /// <param name="switchMarks">The marks of all passes of the switch; <c>null</c> - the only pass, it locks its own.</param>
     /// <returns>Number of cells written.</returns>
     private async Task<int> ApplyAsync(
         PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null,
-        Func<CancellationToken, Task>? holdMonth = null, SwitchMarks? marks = null)
+        Func<CancellationToken, Task>? holdMonth = null, SwitchMarks? switchMarks = null)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
@@ -1698,7 +1698,7 @@ public sealed class RecalculationService(
             {
                 await WriteBatchAsync(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
-                    SubmitCorrelationOf(heldSheet), marks)
+                    SubmitCorrelationOf(heldSheet), switchMarks)
                     .ConfigureAwait(false);
             }
 
