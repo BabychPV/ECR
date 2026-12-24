@@ -42,7 +42,7 @@ internal static class LateRowReader
         var yearlyToo = view == LateRowsOf.Month;
 
         // The order and the seeks are fixed. Left to itself the server chose by the statistics of whatever else the month holds: it looked
-        // up the rows of all tables of the month for one table (2,944 pages instead of 6). First the approved tables, then their rows.
+        // up the rows of all tables of the month for one table (2,944 pages instead of 10). First the approved tables, then their rows.
         return await db.Database.SqlQuery<LateRow>($"""
             SELECT r.TableInstanceId, r.Id AS RowId
             FROM  (SELECT ti.Id, a.ApprovedRowMark
