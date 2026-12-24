@@ -201,8 +201,15 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
 
         var after = await PagesAsync(db, rows, ct);
 
-        // A seek of a small table is two or three pages: a change and its column, a column of the table - each a few seeks.
-        Assert.True(before <= 10 * (changes + columns), $"{before} pages for {changes} changes in a table of {columns} columns");
+        // A seek of a small table is two or three pages: a change and its column, a column of the table - each a few seeks. The journal
+        // of rows is asked once per month of the consumer, in each of its partitions from that time on: the neighbours of this class
+        // stretch it by years.
+        var partitions = (await db.Database.SqlQuery<int>(
+            $"SELECT f.fanout - $PARTITION.pf_AuditByMonth({At.AddMinutes(-12)}) + 1 AS Value FROM sys.partition_functions AS f WHERE f.name = N'pf_AuditByMonth'")
+            .ToListAsync(ct)).Single();
+        Assert.True(
+            before <= (10 * (changes + columns)) + (3 * rows.Length * partitions),
+            $"{before} pages for {changes} changes in a table of {columns} columns, {partitions} partitions of the journal");
         Assert.True(after <= before + 10, $"{before} pages before, {after} after 30 tables of another template");
     }
 
