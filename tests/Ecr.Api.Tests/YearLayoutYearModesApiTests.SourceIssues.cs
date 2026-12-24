@@ -13,6 +13,8 @@ public sealed partial class YearLayoutYearModesApiTests
 {
     private const int Dec = 209912;
 
+    private static readonly string[] NothingShown = ["no row, 0", "no number, 0"];
+
     /// <summary>
     /// doc-list-source-issue-kinds: one number everywhere. The document reads a template that has no document in its project: one issue in
     /// each of the 12 months, and November has a finding of a check as well. The row of the list (the card on the board shows the same
@@ -72,7 +74,7 @@ public sealed partial class YearLayoutYearModesApiTests
             Assert.Equal("no number, 0", await PlacesAsync(app, one, s, "year=2099").ConfigureAwait(true));
             Assert.Equal("1, 1", await PlacesAsync(app, one, s, $"periodKey={Jan}").ConfigureAwait(true));
             Assert.Equal(1, await PanelAsync(app, one, s, Jan, yearLayout).ConfigureAwait(true));
-            Assert.Contains(await PlacesAsync(app, one, s, $"periodKey={Nov}").ConfigureAwait(true), new[] { "no row, 0", "no number, 0" });
+            Assert.Contains(await PlacesAsync(app, one, s, $"periodKey={Nov}").ConfigureAwait(true), NothingShown);
 
             using var part = await SignInAsync(app, denied.Name, denied.Password).ConfigureAwait(true);
             Assert.Equal("no number, 0", await PlacesAsync(app, part, s, "year=2099").ConfigureAwait(true));

@@ -108,11 +108,19 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
             other = document.Id;
         }
 
+        // A published version: the texts of a draft are never taken from the cache.
+        await using (var db = sql.CreateContext())
+        {
+            (await db.TemplateVersions.SingleAsync(v => v.Id == consumer.TemplateVersionId)).Publish(1, Now);
+            await db.SaveChangesAsync();
+        }
+
         await ApproveAndSwitchOffAsync(consumer);
 
         // The panel names the revision of the graph, so the texts of the methodologies may come from the cache.
         var revision = $"rev{_tag}";
-        foreach (var (document, expected) in new[] { (consumer.DocumentId, new[] { PeriodKeyValue }), (other, Array.Empty<int>()), (consumer.DocumentId, [PeriodKeyValue]) })
+        List<(long Document, List<int> Expected)> panels = [(consumer.DocumentId, [PeriodKeyValue]), (other, []), (consumer.DocumentId, [PeriodKeyValue])];
+        foreach (var (document, expected) in panels)
         {
             await using var db = sql.CreateContext();
             var (found, _) = await DirectSourceProjectCheck.ReadAsync(
@@ -125,7 +133,7 @@ public sealed class DirectSourceProjectCheckTests(SqlServerFixture sql)
         foreach (var (period, year, errors) in new (int?, int?, int)[] { (PeriodKeyValue, null, 1), (next, null, 0), (null, Year, 1) })
         {
             var page = await new DocumentStore(read, graph: graph).ListAsync(
-                consumer.ProjectId, new Ecr.Application.Common.PeriodKeyFilter(period), new Ecr.Application.Ports.DocumentListFilter(null, null, Year: year),
+                consumer.ProjectId, new PeriodKeyFilter(period), new DocumentListFilter(null, null, Year: year),
                 new Ecr.Application.Common.CursorRequest(200), [consumer.ProjectId], CancellationToken.None);
             Assert.Equal(errors, page.Items.Single(i => i.Id == consumer.DocumentId).ErrorCount ?? 0);
             Assert.Equal(0, page.Items.Single(i => i.Id == other).ErrorCount ?? 0);
