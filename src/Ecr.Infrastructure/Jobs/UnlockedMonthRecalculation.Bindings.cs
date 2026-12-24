@@ -16,7 +16,9 @@ public sealed partial class UnlockedMonthRecalculation
     /// reach at all.
     /// </summary>
     /// <remarks>
-    /// The project is locked meanwhile: at most three commands, whatever the number of documents, months and changes. A change of a methodology
+    /// The project is locked meanwhile: at most four commands, whatever the number of documents, months and changes. An approved sheet is
+    /// left out: it holds its bindings and its numbers. Whether a month may be calculated at all (its window, the archive) is decided by the
+    /// caller, <see cref="ICalculationTrigger.FilterRecalculableAsync"/>. A change of a methodology
     /// that was not published yet alters nothing by itself: its publication is found by <see cref="FindOlderThanMethodologiesAsync"/>.
     /// </remarks>
     internal static async Task<List<SheetMonth>> FindOlderThanBindingsAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
@@ -68,6 +70,23 @@ public sealed partial class UnlockedMonthRecalculation
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var sheetsJson = JsonSerializer.Serialize(changes.Select(c => c.SheetDefId).Distinct());
+        var approved = (await db.Database
+                .SqlQuery<ApprovedMonth>($"""
+                    SELECT a.DocumentId, a.PeriodKey, a.SheetDefId
+                      FROM wf.ApprovalState AS a
+                      JOIN doc.Document AS d ON d.Id = a.DocumentId
+                      JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
+                      JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.WorkflowMode = 0
+                     WHERE d.ProjectId = {scope.ProjectId} AND a.Status = 2 AND a.SheetCopyId IS NULL
+                       AND a.SheetDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({sheetsJson}) AS j)
+                       AND NOT EXISTS (SELECT 1 FROM doc.DocumentSheet AS copy
+                                        WHERE copy.DocumentId = a.DocumentId AND copy.SheetDefId = a.SheetDefId AND copy.CopyOrdinal > 1)
+                    """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Select(a => (a.DocumentId, a.PeriodKey, a.SheetDefId)).ToHashSet();
+
         var changeOf = changes.ToDictionary(c => c.TableDefId, c => (c.SheetDefId, At: DateTime.SpecifyKind(c.ChangedAt, DateTimeKind.Utc)));
         var ofMonth = runs.ToLookup(r => (r.DocumentId, r.PeriodKey));
         var monthsOfYear = runs.Select(r => r.PeriodKey).Distinct().ToLookup(p => p / 100);
@@ -79,7 +98,7 @@ public sealed partial class UnlockedMonthRecalculation
             {
                 // As for the methodologies: a run without a document covers every document, without a full run the month is not trusted.
                 var covering = ofMonth[(table.DocumentId, period)].Concat(ofMonth[(null, period)]).ToList();
-                if (covering.Count > 0 && (covering.Max(r => r.CalculatedAt) is not { } calculatedAt || at > calculatedAt))
+                if (covering.Count > 0 && !approved.Contains((table.DocumentId, period, sheet)) && (covering.Max(r => r.CalculatedAt) is not { } calculatedAt || at > calculatedAt))
                 {
                     older.Add(new SheetMonth(table.DocumentId, period, sheet));
                 }
@@ -88,6 +107,8 @@ public sealed partial class UnlockedMonthRecalculation
 
         return [.. older];
     }
+
+    private sealed record ApprovedMonth(long DocumentId, int PeriodKey, int SheetDefId);
 
     private sealed record ChangedTable(int TableDefId, int SheetDefId, DateTime ChangedAt);
 

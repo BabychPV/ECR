@@ -67,6 +67,40 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         Assert.Equal(1, queued);
     }
 
+    /// <summary>
+    /// What stays out when the project opens, by the real rule (<see cref="CalculationTrigger.FilterRecalculableAsync"/>): the approved sheet
+    /// keeps its number, also while another sheet of the month is open, and a month whose window is over is opened by a person only.
+    /// </summary>
+    [Theory]
+    [InlineData("approved sheet")]
+    [InlineData("window is over")]
+    public async Task Opening_leaves_an_approved_sheet_and_a_month_outside_the_window_alone(string month)
+    {
+        var f = await ArrangeAsync();
+        var other = await PublishedMethodologyAsync(f.Builder, "AB", Now.AddDays(-10));
+        var period = f.Document.PeriodKey.Value;
+        await using var db = f.Builder.CreateContext();
+        if (month == "approved sheet")
+        {
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, period);
+            state.Submit(1, Now.AddMinutes(10));
+            state.Approve(1, Now.AddMinutes(20));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.Project SET WindowOffsetDays = 0 WHERE Id = {f.Document.ProjectId};
+                UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {f.Document.ProjectId};
+                """);
+        }
+
+        await SaveBindingAsync(db, f, other);
+
+        Assert.Equal(0, await OpenAsync(f, month == "window is over" ? Now.AddYears(5) : null));
+    }
+
     /// <summary>Control: nothing changed since the last calculation, so opening the project marks and queues nothing.</summary>
     [Fact]
     public async Task Opening_without_a_change_marks_nothing()
@@ -111,14 +145,12 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
     }
 
     /// <summary>The opening of the project: the marks and the months to recalculate, as the window change and the activation ask.</summary>
-    private static async Task<int> OpenAsync(Fixture f)
+    private static async Task<int> OpenAsync(Fixture f, DateTime? at = null)
     {
         await using var db = f.Builder.CreateContext();
-        var trigger = Substitute.For<ICalculationTrigger>();
-        _ = trigger.FilterRecalculableAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<IReadOnlyCollection<CalculationTarget>>().ToList());
-        var clock = Substitute.For<IClock>();
-        _ = clock.UtcNow.Returns(Now.AddHours(2));
+        var clock = new TestClock(at ?? Now.AddHours(2));
+        var trigger = new CalculationTrigger(
+            Substitute.For<IBackgroundJobScheduler>(), new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
         var outbox = Substitute.For<IRecalcOutbox>();
         RecalcIntent? stored = null;
         _ = outbox.AddAsync(Arg.Do<RecalcIntent>(intent => stored = intent), Arg.Any<CancellationToken>()).Returns(new RecalcIntentRef(1));
