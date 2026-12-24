@@ -75,6 +75,32 @@ public sealed class HiddenSheetCalcFreshnessTests(SqlServerFixture sql)
         Assert.True(AnyStale(after.Body), after.Body);
     }
 
+    /// <summary>
+    /// fx-registry-use-complete: a document calculated by template formulas has no numbers to carry the names, so the changed registries
+    /// are read separately; a reader with a hidden sheet gets none, as in the list of numbers.
+    /// </summary>
+    /// <remarks>Mutation proof: remove the check of the narrowed reader - the case with the hidden sheet is red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-use-complete")]
+    public async Task Changed_registry_of_a_document_without_numbers_is_named(bool deny)
+    {
+        var s = await ArrangeAsync(deny, numbers: false).ConfigureAwait(true);
+        var code = await ChangedFormulaRegistryAsync(s.DocumentId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var numbers = await ResultsAsync(client, s).ConfigureAwait(true);
+        var registries = await ResultsAsync(client, s, "/changed-registries").ConfigureAwait(true);
+
+        Assert.Equal((HttpStatusCode.OK, "[]"), (numbers.Status, numbers.Body));
+        Assert.True(registries.Status == HttpStatusCode.OK, $"{registries.Status}: {registries.Body}\n{app.ErrorsText}");
+        Assert.Equal(deny ? [] : [code], JsonSerializer.Deserialize<string[]>(registries.Body)!);
+    }
+
     // ── допоміжне ────────────────────────────────────────────────────────────────────────
 
     private sealed record Reply(HttpStatusCode Status, string Body);
@@ -96,10 +122,10 @@ public sealed class HiddenSheetCalcFreshnessTests(SqlServerFixture sql)
     private static List<string> OutputCodes(string body)
         => [.. JsonDocument.Parse(body).RootElement.EnumerateArray().Select(r => r.GetProperty("outputCode").GetString()!)];
 
-    private static async Task<Reply> ResultsAsync(HttpClient client, Scenario s)
+    private static async Task<Reply> ResultsAsync(HttpClient client, Scenario s, string part = "")
     {
         using var response = await client.GetAsync(
-            new Uri($"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/calculation-results?periodKey={s.PeriodKey.ToString(CultureInfo.InvariantCulture)}", UriKind.Relative))
+            new Uri($"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/calculation-results{part}?periodKey={s.PeriodKey.ToString(CultureInfo.InvariantCulture)}", UriKind.Relative))
             .ConfigureAwait(false);
 
         return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
@@ -109,7 +135,7 @@ public sealed class HiddenSheetCalcFreshnessTests(SqlServerFixture sql)
     /// Документ із видимим A і схованим (Deny) B; методологія з виходом, прив'язаним ЛИШЕ до колонки A; поточний
     /// прогін із числом для A. Правка B після прогону — крок тесту.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(bool deny)
+    private async Task<Scenario> ArrangeAsync(bool deny, bool numbers = true)
     {
         var b = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(false);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -169,6 +195,11 @@ public sealed class HiddenSheetCalcFreshnessTests(SqlServerFixture sql)
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
+        if (!numbers)
+        {
+            return new Scenario(b.DocumentId, b.PeriodKey.Value, userName, outVisible, rowKeyB, columnB.Id);
+        }
+
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO calc.CalculationResult
@@ -178,6 +209,28 @@ public sealed class HiddenSheetCalcFreshnessTests(SqlServerFixture sql)
             """).ConfigureAwait(false);
 
         return new Scenario(b.DocumentId, b.PeriodKey.Value, userName, outVisible, rowKeyB, columnB.Id);
+    }
+
+    /// <summary>A template formula of the document reads a registry that was edited after the run.</summary>
+    private async Task<string> ChangedFormulaRegistryAsync(long documentId)
+    {
+        await using var db = Context();
+        var column = await db.ColumnDefs
+            .FirstAsync(c => db.TableInstances.Any(t => t.DocumentId == documentId && t.TableDefId == c.TableDefId))
+            .ConfigureAwait(false);
+        var registry = new RegistryDef(
+            EcrCode.Create($"FR{Guid.NewGuid().ToString("N")[..10].ToUpperInvariant()}"), Name("Registry"), isTemporal: false);
+        db.RegistryDefs.Add(registry);
+        var formula = new FormulaDef(
+            column.TableDefId, FormulaScope.Column, $"REGCOUNT('{registry.Code}', 'CODE')", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, null));
+        registry.BumpDataRevision();
+        await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+        return registry.Code;
     }
 
     /// <summary>Рядок журналу — прямим ADO, бо <c>aud.*</c> поза моделлю EF.</summary>

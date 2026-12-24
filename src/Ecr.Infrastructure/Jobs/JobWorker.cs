@@ -211,8 +211,11 @@ public sealed partial class JobWorker(
     private DateTime? pausedSince;
     private (DateTime From, DateTime Until)? lastPause;
 
-    /// <summary>Причина для рядків попереднього процесу цієї машини й ролі.</summary>
-    private const string PreviousInstanceReason = "Воркер перезапущено: задача не завершилася до зупинки процесу.";
+    /// <summary>
+    /// Reason for the rows of the previous process of this machine and role. An envelope of a catalogue key
+    /// (<c>jobs.workerRestarted</c>): <c>itg.JobProgress.Error</c> is read in the language of the reader.
+    /// </summary>
+    private static readonly string PreviousInstanceReason = Ecr.Application.Errors.StoredMessage.Encode("jobs.workerRestarted");
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -787,7 +790,7 @@ public sealed partial class JobWorker(
         {
             LogJobResolveFailed(logger, job.JobCode, claim.JobId, ex);
             await SettleAsync(claim.JobId, q => q.FailAsync(
-                    claim, $"Задача «{job.JobCode}» не резолвиться з DI.", ErrorCodes.Internal, CancellationToken.None))
+                    claim, Ecr.Application.Errors.StoredMessage.Encode("jobs.notResolvable", ("jobCode", job.JobCode)), ErrorCodes.Internal, CancellationToken.None))
                 .ConfigureAwait(false);
             return;
         }
@@ -797,7 +800,7 @@ public sealed partial class JobWorker(
             // ⛔ Невідома задача — гучна відмова, не вічне «виконується».
             LogUnknownJob(logger, job.JobCode, claim.JobId);
             await SettleAsync(claim.JobId, q => q.FailAsync(
-                    claim, $"Задача «{job.JobCode}» не зареєстрована.", ErrorCodes.Internal, CancellationToken.None))
+                    claim, Ecr.Application.Errors.StoredMessage.Encode("jobs.notRegistered", ("jobCode", job.JobCode)), ErrorCodes.Internal, CancellationToken.None))
                 .ConfigureAwait(false);
             return;
         }

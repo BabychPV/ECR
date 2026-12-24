@@ -36,13 +36,14 @@ public static class OutOfDateMarks
 
     /// <summary>
     /// The origins of the entries of this kind (a row-less entry, <c>Action = 3</c>). <c>VersionMigration</c> is written by the migration of a
-    /// version itself; the other two by <see cref="MarkAsync"/>.
+    /// version itself; the others by <see cref="MarkAsync"/>.
     /// </summary>
     public static IReadOnlyList<string> Origins { get; } =
     [
         CellChangeOrigins.SheetReturned,
         CellChangeOrigins.MethodologyPublished,
         CellChangeOrigins.VersionMigration,
+        CellChangeOrigins.CalculationSettings,
     ];
 
     /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
@@ -67,7 +68,7 @@ public static class OutOfDateMarks
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
-            marked += await db.Database
+            var own = await db.Database
                 .ExecuteSqlAsync(
                     $"""
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
@@ -90,6 +91,12 @@ public static class OutOfDateMarks
                     """,
                     ct)
                 .ConfigureAwait(false);
+
+            marked += own;
+            if (own == portion.Length)
+            {
+                continue; // At most one entry per sheet: every sheet has its mark and nothing is left for the second read.
+            }
 
             // The sheets that found no table in their month (a year template may have none there): ONE more read for what is left, by the
             // first table of the sheet in the twelve months of the year: one forced seek of

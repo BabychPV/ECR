@@ -1,6 +1,7 @@
 // tests/Ecr.Application.Tests/Calculations/MethodologyRegistryPublishTests.cs
 using System.Globalization;
 using Ecr.Application.Calculations;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Errors;
@@ -402,6 +403,8 @@ public sealed class MethodologyRegistryPublishTests
         Assert.Equal(
             new[]
             {
+                // fx-registry-use-complete: ROW.COMPONENT.* reads the components, a registry no formula names.
+                $"{RegistryReadReasons.ThroughRegistry}:{Component}:",
                 $"CASE:{StreamCase}:",
                 $"EF_RAW:{GasComposition}:",
                 $"EF_RAW:{GasComposition}:CASE",

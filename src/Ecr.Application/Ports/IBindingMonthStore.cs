@@ -1,0 +1,75 @@
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// fx-binding-change-marks-months: which months a change of a calculation binding can reach, and in which of them the numbers are
+/// approved. Separate from <see cref="ICalculationBindingStore"/>: the binding may be new or switched off, so the question is about its
+/// table, not about it.
+/// </summary>
+public interface IBindingMonthStore
+{
+    /// <summary>
+    /// Calculated months of the documents that have one of the tables: the document has an instance of the table in that year (in a year layout it
+    /// may exist only in the first month) and the month has a current run of the document or of its project. A month whose calculated
+    /// values were saved when the year was archived is not returned: it shows the saved bindings. The state of the period is not looked at.
+    /// </summary>
+    /// <remarks>One reading of the instances for any number of tables: no index of them starts with the table.</remarks>
+    /// <param name="tableDefIds">Tables of the bound columns.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>One line per document and month, ordered by document and month.</returns>
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
+    /// <summary>
+    /// Approved sheets (the original and its copies) with the table that hold no bindings of their approval, in the months where the change
+    /// can alter the number that is shown: the current run holds results of the output for the table. Every other approval keeps its number
+    /// whatever changes (R4). Months saved with the archive are left out.
+    /// </summary>
+    /// <param name="change">The change.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>One line per sheet and month, by document and month.</returns>
+    public Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
+
+    /// <summary>
+    /// Says that the results of these months are out of date until the next calculation: an entry at every sheet of the tables, in the
+    /// caller's transaction. An approved sheet gets none. The months are not queued here.
+    /// </summary>
+    /// <param name="tableDefIds">Tables whose settings changed.</param>
+    /// <param name="months">Calculated months of their documents.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+
+    /// <summary>
+    /// A calculation of a document that has one of the tables ran while a change was being saved: it may have read the settings from before the
+    /// change, although it looks newer than the moment of the change.
+    /// </summary>
+    /// <param name="tableDefIds">Tables of the bound columns.</param>
+    /// <param name="since">Moment of the change (UTC): a run that is current or still running and started then or later counts.</param>
+    /// <param name="alsoRunning">Count every run that is still running, whenever it started.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
+}
+
+/// <summary>A calculated month of a document that has the table.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="PeriodEnd">Last day of the month: the version of a methodology is chosen by it.</param>
+/// <param name="Approved">
+/// The original sheets with the tables are all approved in this month: their numbers are not calculated and the change does not mark it.
+/// </param>
+/// <param name="ProjectId">Project of the document.</param>
+public sealed record CalculatedTableMonth(long DocumentId, int PeriodKey, DateOnly PeriodEnd, bool Approved, int ProjectId = 0);
+
+/// <summary>Whose numbers a change of a binding can alter.</summary>
+/// <param name="TableDefId">Table of the bound column.</param>
+/// <param name="ColumnDefId">Bound column.</param>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="OutputCode">Output of the methodology.</param>
+/// <param name="SwitchesOn">The binding starts to take part in the calculation: it is new or was switched off.</param>
+public sealed record BindingNumbersQuestion(
+    int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool SwitchesOn);
+
+/// <summary>An approved sheet in a month.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+public sealed record ApprovedSheetNumbers(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId);

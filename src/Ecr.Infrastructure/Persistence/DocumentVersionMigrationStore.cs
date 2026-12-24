@@ -290,7 +290,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 d => d.Id,
                 (a, _) => new
                 {
-                    a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status, a.SheetCopyId,
+                    a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status, a.SheetCopyId, HoldsBindings = a.ApprovedBindingSetId != null,
                     CopyOrdinal = db.DocumentSheets.Where(s => s.Id == a.SheetCopyId).Select(s => (short?)s.CopyOrdinal).FirstOrDefault(),
                 })
             .OrderBy(a => a.DocumentId).ThenBy(a => a.SheetDefId).ThenBy(a => a.PeriodKey)
@@ -302,7 +302,7 @@ public sealed partial class DocumentVersionMigrationStore(
             [.. cells.Select(c => new VersionMigrationCellUsage(c.ColumnDefId, c.RowDefId, c.Values))],
             header.ToDictionary(h => h.HeaderFieldDefId, h => h.Values),
             locked.Count,
-            [.. locked.Select(a => new VersionMigrationLockedSheet(a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status.ToString(), a.SheetCopyId, a.CopyOrdinal))]);
+            [.. locked.Select(a => new VersionMigrationLockedSheet(a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status.ToString(), a.SheetCopyId, a.CopyOrdinal, a.HoldsBindings))]);
     }
 
     /// <inheritdoc />

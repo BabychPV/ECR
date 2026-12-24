@@ -37,7 +37,9 @@ public sealed partial class PublishTemplateVersionHandler(
     // ✎ B179 L3: відмова на новий цикл залежностей документів; `null` — збирання без графа (тести, інструменти).
     IDependencyGraphProvider? dependencyGraph = null,
     // ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела для перевірки DOCVALUE; `null` — перевірки структури джерела немає.
-    ISourceDocumentValues? sourceDocuments = null)
+    ISourceDocumentValues? sourceDocuments = null,
+    // fx-registry-use-complete: which registries the formulas read; null - an assembly without the store (tests, tools).
+    IRegistryUseStore? registryUses = null)
 {
     /// <summary>Право на публікацію версії шаблону (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Publish";
@@ -88,8 +90,21 @@ public sealed partial class PublishTemplateVersionHandler(
         // структурних обробниках.
         var templateId = 0;
         await uow.ExecuteInTransactionAsync(
-            async token => templateId = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false),
+            async token =>
+            {
+                templateId = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
+
+                // The bindings of the version take effect now, whoever wrote them: the methodologies may reach registries of its tables.
+                if (jobs is not null)
+                {
+                    await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: true, token).ConfigureAwait(false);
+                }
+            },
             ct).ConfigureAwait(false);
+        if (jobs is not null)
+        {
+            await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: false, ct).ConfigureAwait(false);
+        }
 
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
 
@@ -373,6 +388,16 @@ public sealed partial class PublishTemplateVersionHandler(
         await versionStore
             .ReplaceFormulaDependenciesAsync(templateVersionId, dependencies, ct)
             .ConfigureAwait(false);
+
+        // fx-registry-use-complete: without these rows a changed registry marks no document of this version as out of date.
+        if (registryUses is not null && registries is not null)
+        {
+            var uses = TemplateRegistryUses.CanExist(version, dependencies)
+                ? TemplateRegistryUses.Of(
+                    version, dependencies, formulaEngine, await registries.ListDefinitionsAsync(ct).ConfigureAwait(false) ?? [])
+                : [];
+            await registryUses.ReplaceTemplateUsesAsync(templateVersionId, uses, ct).ConfigureAwait(false);
+        }
 
         // ✎ B179 L3 (дизайн §4): версія, що замкнула б цикл «шаблон → довідник → … → той самий шаблон», не публікується.
         await DependencyCyclePublishCheck.RefuseAsync(dependencyGraph, version, dependencies, ct).ConfigureAwait(false);

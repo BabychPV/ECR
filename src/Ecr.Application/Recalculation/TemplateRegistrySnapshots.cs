@@ -69,8 +69,10 @@ internal sealed class TemplateRegistrySnapshots
                 _ids, codesKey,
                 async () =>
                 {
-                    var definitions = await registryStore.FindDefinitionsAsync([.. codes], ct).ConfigureAwait(false);
-                    return (IReadOnlyList<int>)[.. definitions.Select(d => d.Id).Distinct().Order()];
+                    IEnumerable<int> named = CalculationJobCache.Current is { } job
+                        ? (await job.RegistryIdsAsync(codes, registryStore.FindDefinitionsAsync, ct).ConfigureAwait(false)).Values
+                        : (await registryStore.FindDefinitionsAsync([.. codes], ct).ConfigureAwait(false)).Select(d => d.Id);
+                    return (IReadOnlyList<int>)[.. named.Distinct().Order()];
                 })
             .ConfigureAwait(false);
 

@@ -210,6 +210,10 @@ public sealed partial class DocumentSourceIssuesAnyTests
         Assert.Equal(
             !closedForGood,
             await gate.SourceDataChangedAsync(w.World.Land.DocumentId, March, sheetDefId: null, sheetCopyId: null, CancellationToken.None));
+
+        // For the document list: where the submission is refused the check has a finding, otherwise its note counts the month. Never both.
+        var note = await reader.CheckNoteAsync(w.World.Land.DocumentId, March, CancellationToken.None);
+        Assert.Equal(closedForGood ? 1 : 0, note!.Count);
     }
 
     /// <summary>A year with every month outdated is checked with the commands of one month.</summary>

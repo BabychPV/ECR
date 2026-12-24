@@ -88,12 +88,17 @@ public static class ApprovedBindingSetSql
     /// are none a changed binding still reaches them. Not counted: a version without approval, and a month that lives in the archive
     /// (it has a copy of its own). The same rule as in <c>Freeze-ApprovedBindings.sql</c>.
     /// </summary>
-    public const string CountMissing = """
+    public const string CountMissing = CountApprovals + " AND a.ApprovedBindingSetId IS NULL";
+
+    /// <summary>The same months without a row mark: approved before the marks were stored.</summary>
+    public const string CountWithoutRowMark = CountApprovals + " AND a.ApprovedRowMark IS NULL";
+
+    private const string CountApprovals = """
         SELECT COUNT(*) AS Value
         FROM   wf.ApprovalState a
         JOIN   cfg.SheetDef sd ON sd.Id = a.SheetDefId
         JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
-        WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0
+        WHERE  a.Status = 2 AND v.WorkflowMode = 0
           AND  (NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod m WHERE m.PeriodKey = a.PeriodKey)
                 OR EXISTS (SELECT 1 FROM doc.TableInstance ti JOIN cfg.TableDef t ON t.Id = ti.TableDefId
                            WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId))

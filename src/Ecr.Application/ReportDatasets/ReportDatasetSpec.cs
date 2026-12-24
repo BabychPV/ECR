@@ -226,7 +226,21 @@ public sealed record DatasetPermitKeyCandidate(DatasetPermitKeySource Source, st
 /// </param>
 public sealed record DatasetSourceSchema(
     string ViewName, bool Exists, IReadOnlyList<DatasetSourceColumn> Columns,
-    IReadOnlyList<DatasetPermitKeyCandidate>? PermitKeys = null);
+    IReadOnlyList<DatasetPermitKeyCandidate>? PermitKeys = null)
+{
+    /// <summary>The wide form over a year sheet: one row a year, so months can neither bound nor filter it (rpt-shared-value-once).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool OneRowAYear { get; init; }
+
+    /// <summary>"Rows by month" splits the months of this table, so it can be advised instead.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool MonthRowsSplit { get; init; }
+
+    /// <summary>Whether the bounds cut a year in two: a row of a whole year would be on one side of them with all its months.</summary>
+    /// <param name="from">First month, <c>yyyymm</c>; <c>null</c> - no bound.</param>
+    /// <param name="to">Last month; <c>null</c> - no bound.</param>
+    public static bool CutsYear(int? from, int? to) => (from is { } first && first % 100 != 1) || (to is { } last && last % 100 != 12);
+}
 
 /// <summary>Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису).</summary>
 /// <param name="Code">Код потоку — частина імені вʼюхи <c>rpt.cs_&lt;Код&gt;</c>.</param>

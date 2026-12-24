@@ -166,6 +166,7 @@ public sealed class GetCalculationIssuesHandler(
             .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
             .. await sourceIssues.ListOutdatedMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false),
         ];
+        rows = await OfSeenMonthsAsync(profile, documentId, rows, ct).ConfigureAwait(false);
         var empty = await VisibleEmptyMonthsAsync(profile, documentId, periodKeys, ct).ConfigureAwait(false);
         if (rows.Count == 0 && empty.Count == 0)
         {
@@ -208,6 +209,26 @@ public sealed class GetCalculationIssuesHandler(
                     Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))]);
             }),
         ];
+    }
+
+    /// <summary>Only months in which the reader sees at least one table of the document: other months are not named here.</summary>
+    private async Task<IReadOnlyList<SourceIssueRow>> OfSeenMonthsAsync(
+        AccessProfile profile, long documentId, IReadOnlyList<SourceIssueRow> rows, CancellationToken ct)
+    {
+        if (rows.Count == 0 || !DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return rows;
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var seen = rows.Select(r => r.PeriodKey).Distinct()
+            .Where(k =>
+            {
+                var month = scope.InPeriod(new PeriodKey(k));
+                return month.TableIds().Any(month.CanReadTable);
+            })
+            .ToHashSet();
+        return [.. rows.Where(r => seen.Contains(r.PeriodKey))];
     }
 
     /// <summary>
