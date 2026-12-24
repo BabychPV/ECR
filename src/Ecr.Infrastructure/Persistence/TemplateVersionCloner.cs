@@ -1,3 +1,4 @@
+using Ecr.Domain.ValueObjects;
 using System.Reflection;
 using Ecr.Application.Errors;
 using Ecr.Domain.Entities.Configuration;
@@ -148,6 +149,9 @@ public static class TemplateVersionCloner
                                 ["ruleCode"] = rule.Code,
                                 ["tableCode"] = table.Code,
                                 ["columnDefId"] = foreign.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                ["tableName"] = table.NameL10n.Labelled(table.Code),
+                                ["columnName"] = source.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns)
+                                    .Where(c => c.Id == foreign).Select(c => c.HeaderL10n.Labelled(c.Code)).FirstOrDefault() ?? new LocalizedText(),
                             });
                     }
                 }
