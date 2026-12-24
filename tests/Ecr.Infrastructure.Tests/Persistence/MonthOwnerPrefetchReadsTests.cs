@@ -177,7 +177,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         Assert.Equal(ceiling == 10 ? 2 : 1, recorder.Commands.Count);
         foreach (var command in recorder.Commands)
         {
-            Assert.Equal(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql, command.Text);
+            Assert.Equal(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql, command.Text.TrimEnd());
             var (byPrimaryKey, indexes) = await LastReadAsync(command);
             Assert.Equal(large, byPrimaryKey);
             if (large)
@@ -216,7 +216,22 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         Assert.InRange(usual.Count, 1, 35);
         Assert.Equal(usual.Select(c => (c.OwnerPeriodKey, c.RowId, c.ColumnDefId, c.ValueNumeric)),
             large.Select(c => (c.OwnerPeriodKey, c.RowId, c.ColumnDefId, c.ValueNumeric)));
-        Assert.False((await LastReadAsync(recorder.Commands[^1])).ByPrimaryKey);
+        var few = await LastReadAsync(recorder.Commands[^1]);
+        Assert.False(few.ByPrimaryKey);
+        Assert.Contains("[IX_CellValue_Fill]", few.Indexes);
+
+        // Whatever the server believes about the cell table as a whole: here, that nearly all its cells are entered ones.
+        try
+        {
+            await ExecuteAsync("UPDATE STATISTICS doc.CellValue IX_CellValue_Fill WITH ROWCOUNT = 100000000, PAGECOUNT = 10000000;");
+            var misled = await LastReadAsync(recorder.Commands[^1]);
+            Assert.False(misled.ByPrimaryKey);
+            Assert.Contains("[IX_CellValue_Fill]", misled.Indexes);
+        }
+        finally
+        {
+            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
+        }
     }
 
     /// <summary>
@@ -226,13 +241,17 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     [Fact]
     public async Task The_question_for_the_index_adds_little_to_the_read_of_a_large_table_with_few_entered_cells()
     {
-        const int rows = 200;
+        const int rows = 300;
         var s = await ArrangeAsync(rows);
         int[] keys = [.. Enumerable.Range(1, 12).Select(Period)];
         await using (var arrange = s.Builder.CreateContext())
         {
+            // One entered cell in a row of January, none in the other months.
+            var january = await arrange.ColumnDefs.Where(c => c.TableDefId == s.Document.TableDefId && c.MonthNumber == 1)
+                .Select(c => c.Id).SingleAsync();
             await arrange.CellValues
-                .Where(c => c.TableDefId == s.Document.TableDefId && keys.Contains(c.PeriodKeyValue) && c.PeriodKeyValue != Period(1))
+                .Where(c => c.TableDefId == s.Document.TableDefId && keys.Contains(c.PeriodKeyValue)
+                            && !(c.PeriodKeyValue == Period(1) && c.ColumnDefId == january))
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsCalculated, true));
         }
 
@@ -278,7 +297,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var s = await ArrangeAsync(3, plainColumns);
         var command = await PrefetchCommandAsync(s, largeTableRows: 3);
 
-        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text);
+        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text.TrimEnd());
         Assert.Equal(byPrimaryKey, (await LastReadAsync(command)).ByPrimaryKey);
     }
 
@@ -297,9 +316,15 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
 
         var read = await RowsReadAsync(first: command, measured: command);
 
-        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text);
+        Assert.Equal(MonthRoutedCellStore.OwnerCellsOfLargeTableSql, command.Text.TrimEnd());
         Assert.InRange(read.Cells, Rows * CellsPerRow, Rows * (CellsPerRow + 1));
         Assert.InRange(read.Rows, Rows, 3 * Rows);
+    }
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlRawAsync(text);
     }
 
     /// <summary>The read of the cells the replayed command ended with: which of the two forms ran, and its indexes of the cell table.</summary>
@@ -551,7 +576,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var recorder = new Recorder();
         await using var db = sql.CreateContext(recorder);
         using var memory = new MemoryCache(new MemoryCacheOptions());
-        var store = Store(db, memory, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells);
+        var store = Store(db, memory, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells, largeTableRows);
         using (store.BeginOwnerReadSession(prefetchYear: true))
         {
             await store.ReadSliceAsync(s.Instances[6], new PeriodKey(Period(6)), CancellationToken.None);
