@@ -1,8 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Integration/IntegrationCellBatchTests.LockTime.cs
-using System.Data;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.CompilerServices;
+using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Errors;
