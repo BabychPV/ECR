@@ -34,6 +34,14 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Year = SourceIssueWorld.March / 100;
+    private readonly List<string> _times = [];
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+
+    private void Lap(string what)
+    {
+        _times.Add(string.Create(CultureInfo.InvariantCulture, $"{what}: {_clock.ElapsedMilliseconds} ms"));
+        _clock.Restart();
+    }
 
     [Fact]
     public async Task Year_list_costs_the_same_per_document_whatever_the_page_and_the_project_hold()
@@ -43,6 +51,7 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         var project = await MeasureAsync(documents: 2000, page: 200);
         var numbers = $"20 of 20: {small}\n200 of 200: {page}\n200 of 2000: {project}";
         output.WriteLine(numbers);
+        Assert.Fail(string.Join('\n', _times) + '\n' + numbers);
 
         Assert.True(small.With.Commands == page.With.Commands && page.With.Commands == project.With.Commands, numbers);
         Assert.True(page.Added / 200.0 <= small.Added / 20.0 * 1.1, numbers);
@@ -57,6 +66,7 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         var large = await MeasureAsync(documents: 2000, page: 0);
         var numbers = $"counter of 200: {small}\ncounter of 2000: {large}";
         output.WriteLine(numbers);
+        Assert.Fail(string.Join('\n', _times) + '\n' + numbers);
 
         Assert.True(small.With.Commands == large.With.Commands, numbers);
         Assert.True(large.Added / 2000.0 <= small.Added / 200.0 * 1.1, numbers);
@@ -66,7 +76,9 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
     /// <param name="page">Documents of the page; 0 — the counter instead of the page.</param>
     private async Task<Pair> MeasureAsync(int documents, int page)
     {
+        _clock.Restart();
         var land = await ArrangeAsync(documents);
+        Lap($"arrange {documents}");
         var without = await MeasureAsync(land.ProjectId, page, source: false);
         var with = await MeasureAsync(land.ProjectId, page, source: true);
         return new Pair(without, with);
@@ -112,6 +124,7 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
             {
                 var (commands, dearest) = statements.Stop();
                 var after = await SessionAsync(db);
+                Lap($"read {run} page {page} source {source}");
                 var cost = new Cost(commands, after.Reads - before.Reads, after.Cpu - before.Cpu, dearest);
                 return cost.Reads < known.Reads ? cost : known;
             }
@@ -139,6 +152,7 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
             await builder.AddPeriodAsync(land, PeriodKey.Create(Year, month));
         }
 
+        Lap($"world {documents}");
         await using var db = sql.CreateContext();
         await db.Database.ExecuteSqlAsync($"""
             INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)

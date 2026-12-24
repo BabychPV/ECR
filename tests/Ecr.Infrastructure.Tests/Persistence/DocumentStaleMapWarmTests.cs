@@ -430,9 +430,13 @@ public sealed partial class DocumentStaleResultsStoreTests
         // Другий прохід у межах TTL - лише попадання; після TTL - кожен ключ оновлено рівно раз.
         _ = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: true);
         Assert.Equal(all.Count, w.Probe.Maps);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         w.Clock.Advance(StaleResultsMapCache.Ttl + TimeSpan.FromSeconds(1));
         _ = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: true);
         Assert.Equal(all.Count * 2, w.Probe.Maps);
+        await using var count = InterceptedContext(w.Probe, w.R.Epoch);
+        var held = await count.CalculationRuns.Where(x => x.Status == "Current").GroupBy(x => x.PeriodKey).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
+        Assert.Fail($"{all.Count} months in {clock.ElapsedMilliseconds} ms; current runs {string.Join(", ", held.OrderByDescending(h => h.N).Take(30).Select(h => h.Key + ":" + h.N))}");
     }
 
     /// <summary>
