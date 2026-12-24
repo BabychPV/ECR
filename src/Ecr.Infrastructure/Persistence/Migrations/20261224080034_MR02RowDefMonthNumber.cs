@@ -22,11 +22,15 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "cfg",
                 table: "RowDef",
                 sql: "MonthNumber BETWEEN 1 AND 12");
+
+            migrationBuilder.Sql(RowMonthMigrationSql.TakeMonthsBack);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(RowMonthMigrationSql.KeepMonths);
+
             migrationBuilder.DropCheckConstraint(
                 name: "CK_RowDef_Month",
                 schema: "cfg",

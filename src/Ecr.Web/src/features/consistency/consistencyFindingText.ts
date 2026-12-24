@@ -120,6 +120,26 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.APPROVED_MONTH_CHANGED', params);
     case 'consistency.finding.FIELD_ROLE_MISSING':
       return t('consistency.finding.FIELD_ROLE_MISSING', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_RECORDED':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_RECORDED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_TYPED':
+      return t('consistency.finding.MONTHS_IN_ROWS_TYPED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_PERIOD_FORMULA':
+      return t('consistency.finding.MONTHS_IN_ROWS_PERIOD_FORMULA', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_METHODOLOGY':
+      return t('consistency.finding.MONTHS_IN_ROWS_METHODOLOGY', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_MANUAL':
+      return t('consistency.finding.MONTHS_IN_ROWS_MANUAL', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_ARCHIVED':
+      return t('consistency.finding.MONTHS_IN_ROWS_ARCHIVED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_DIFFERS':
+      return t('consistency.finding.MONTHS_IN_ROWS_DIFFERS', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_COMPARED':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_COMPARED', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_PROVEN':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_PROVEN', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN', params);
     default:
       return null;
   }

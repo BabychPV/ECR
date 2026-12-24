@@ -41,9 +41,7 @@ public static class RowMonthProof
         var months = new Dictionary<int, byte>();
         foreach (var row in top)
         {
-            var named = row.LabelL10n.Values.Values.SelectMany(Words)
-                .SelectMany(w => Names.TryGetValue(w, out var found) ? found : Enumerable.Empty<byte>())
-                .Distinct().ToList();
+            var named = Named(row);
             if (named.Count != 1)
             {
                 return (null, $"the label of row {row.RowKeyValue} names {(named.Count == 0 ? "no month" : "several months")}");
@@ -54,6 +52,20 @@ public static class RowMonthProof
 
         return months.Values.Distinct().Count() == Months ? (months, null) : (null, "two top rows name the same month");
     }
+
+    /// <summary>How many different months the rows name, each row counting only when it names one: a table that proves nothing may still hold them.</summary>
+    /// <param name="top">Rows of the top level.</param>
+    public static int Recognised(IEnumerable<RowDef> top)
+    {
+        ArgumentNullException.ThrowIfNull(top);
+
+        return top.Select(Named).Where(n => n.Count == 1).Select(n => n[0]).Distinct().Count();
+    }
+
+    private static List<byte> Named(RowDef row)
+        => [.. row.LabelL10n.Values.Values.SelectMany(Words)
+            .SelectMany(w => Names.TryGetValue(w, out var found) ? found : Enumerable.Empty<byte>())
+            .Distinct()];
 
     private static int Below(int id, ILookup<int, RowDef> below, int limit)
     {

@@ -1,5 +1,6 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -7,10 +8,12 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
 
@@ -119,7 +122,46 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         Assert.False((await FreshnessAsync(f)).IsStale);
     }
 
-    private static async Task SaveBindingAsync(EcrDbContext db, Fixture f, int methodologyId)
+    /// <summary>
+    /// A methodology cannot give results in a year table with its months in rows: they would be kept under the first month, and an approved month
+    /// could not protect those of its rows. The same table without months of rows takes the binding.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task A_table_with_its_months_in_rows_takes_no_methodology(bool months)
+    {
+        var f = await ArrangeAsync();
+        var other = await PublishedMethodologyAsync(f.Builder, "MR", Now.AddDays(-10));
+        await using var db = f.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.PerPeriodInstance} WHERE Id = {f.Document.TableDefId};");
+        if (months)
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET MonthNumber = 1 WHERE Id = {f.Document.RowDefIds[0]};");
+        }
+
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.AppliesToTable(Arg.Any<TableDef>()).Returns(true);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var save = () => SaveBindingAsync(db, f, other, new MetadataCache(memory, db), router);
+
+        if (months)
+        {
+            var refused = await Assert.ThrowsAsync<BusinessRuleException>(save);
+            Assert.Equal("err.ECR-TMPL-0422.rowMonthBinding", refused.Details!["messageKey"]);
+        }
+        else
+        {
+            await save();
+        }
+
+        await using var check = f.Builder.CreateContext();
+        Assert.Equal(!months, await check.CalculationBindings.AnyAsync(b => b.TableDefId == f.Document.TableDefId && b.MethodologyId == other));
+    }
+
+    private static async Task SaveBindingAsync(
+        EcrDbContext db, Fixture f, int methodologyId, IMetadataCache? metadata = null, IMonthColumnRouter? router = null)
     {
         var column = f.Document.ColumnDefIds[1];
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column};");
@@ -133,7 +175,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         _ = await new SaveCalculationBindingHandler(
                 new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), new UnitOfWork(db, clock), access, user,
                 new AuditWriter(db), clock, new TemplateVersionStore(db), new Repository<TableDef, int>(db), new Repository<SheetDef, int>(db),
-                bindingMonths: new BindingMonthStore(db, clock))
+                bindingMonths: new BindingMonthStore(db, clock), metadata: metadata, monthRouter: router)
             .HandleAsync(methodologyId, column, "E_CH4", "{}", isActive: true, CancellationToken.None);
     }
 
