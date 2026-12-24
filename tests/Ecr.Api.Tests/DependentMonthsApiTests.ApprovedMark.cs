@@ -1,9 +1,14 @@
 // tests/Ecr.Api.Tests/DependentMonthsApiTests.ApprovedMark.cs
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -72,17 +77,58 @@ public sealed partial class DependentMonthsApiTests
         await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
         Assert.Single(await MarksAsync(s).ConfigureAwait(true));
 
+        // The action of a person, and nothing else: the return itself queues the calculation.
+        await AllowAsync(s, "Document.Reopen").ConfigureAwait(true);
         await using (var db = s.Builder.CreateContext())
         {
-            await db.Database.ExecuteSqlAsync(
-                $"DELETE FROM wf.ApprovalState WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = {November}").ConfigureAwait(true);
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            await db.ResourceGrants.Where(g => g.RoleId == roleId)
+                .ExecuteUpdateAsync(set => set.SetProperty(g => g.Level, GrantLevel.Manage)).ConfigureAwait(true);
         }
 
-        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 9m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.NoContent, client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/reopen", UriKind.Relative),
+            new { sheetDefId = s.Doc.SheetDefId, periodKey = November, reason = "correction" })).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
 
-        Assert.Equal(9m, await KeptAsync(s, "M11", November).ConfigureAwait(true));
+        Assert.Equal(7m, await KeptAsync(s, "M11", November).ConfigureAwait(true));
         Assert.Empty(await MarksAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A mark of a cell that has no formula any more (the formula was removed, or the document moved to another version) goes with the next full
+    /// calculation. A mark of an approved cell that is still calculated stays.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task The_mark_of_a_cell_that_is_not_calculated_any_more_goes()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+        var kept = Assert.Single(await MarksAsync(s).ConfigureAwait(true));
+        await using (var db = s.Builder.CreateContext())
+        {
+            // The same mark on a column nothing calculates, with a formula that does not exist.
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO calc.FormulaError (DocumentId, PeriodKey, TableInstanceId, TableDefId, SheetCopyId, TableRowId, RowKey, ColumnDefId,
+                                               FormulaDefId, Kind, ErrorCode, Since)
+                SELECT DocumentId, PeriodKey, TableInstanceId, TableDefId, SheetCopyId, TableRowId, RowKey, {s.ColumnIds["M2"]}, 2147483000,
+                       Kind, ErrorCode, Since
+                  FROM calc.FormulaError WHERE Id = {kept.Id}
+                """).ConfigureAwait(true);
+        }
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<RecalculationService>()
+                .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(November), CancellationToken.None).ConfigureAwait(true);
+        }
+
+        Assert.Equal(kept.Id, Assert.Single(await MarksAsync(s).ConfigureAwait(true)).Id);
     }
 
     /// <summary>An open month is written, so it never gets a mark.</summary>

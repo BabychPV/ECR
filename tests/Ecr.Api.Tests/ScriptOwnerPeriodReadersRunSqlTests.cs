@@ -3,7 +3,10 @@ using Ecr.Application;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.CalcStatus;
+using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Calculations;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -250,6 +253,67 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
         await harness.RunAsync(world, periodKey: Period(3));
         Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+    }
+
+    /// <summary>
+    /// fx-approved-month-mark MED1 (owner, 24.12): the number of a methodology in an approved month stays when an earlier month it reads
+    /// changes, and the document says so. The open month gets no mark; the mark goes when the month is returned and calculated.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task An_approved_month_whose_methodology_reads_a_changed_month_is_marked()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3));
+            state.Submit(userId: 5, Now);
+            state.Approve(userId: 6, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await harness.OutOfDateAsync(world, 3));
+
+        // The month read is changed twice: one mark.
+        foreach (var value in new[] { 30m, 40m })
+        {
+            await SetInputAsync(world, month: 2, value);
+            await harness.RunAsync(world, periodKey: Period(2));
+            await harness.RunPassesAsync(world);
+        }
+
+        Assert.Equal(("Z|20", "Z|80"), (await ReaderValueAsync(world, 3), await ReaderValueAsync(world, 1)));
+        Assert.Equal((Period(3), false, "approved"), Assert.Single(await harness.OutOfDateAsync(world, 3)));
+        Assert.Empty(await harness.OutOfDateAsync(world, 1));
+        Assert.Equal(1, await ChangedReadMarksAsync(world, 3));
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = await db.ApprovalStates.SingleAsync(s => s.DocumentId == world.Doc.DocumentId && s.PeriodKey == Period(3));
+            state.Reopen(userId: 6, "correction", Now);
+            await db.SaveChangesAsync();
+        }
+
+        await harness.RunAsync(world, periodKey: Period(3));
+        Assert.Equal("Z|80", await ReaderValueAsync(world, 3));
+        Assert.Empty(await harness.OutOfDateAsync(world, 3));
+    }
+
+    private static async Task<int> ChangedReadMarksAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        var correlation = RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month));
+        return await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.StructureChange WHERE Operation = N'ReadDataChangedAfterApproval' AND CorrelationId = {correlation}")
+            .SingleAsync();
     }
 
     // ── читання ──────────────────────────────────────────────────────────
@@ -510,6 +574,27 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                     TriggeredByUserId: 7),
                 new NoOpProgress(),
                 CancellationToken.None);
+        }
+
+        /// <summary>What the calculation status of the document says about a month: (month, can be recalculated, why not).</summary>
+        public async Task<List<(int Period, bool Recalculable, string? Reason)>> OutOfDateAsync(World world, int month)
+        {
+            var access = Substitute.For<IAccessDecisionService>();
+            access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 7 }
+                .Permission(GetDocumentCalcStatusHandler.Permission)
+                .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+                .Build());
+            access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), world.Doc.DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+            access.DocumentProjectIdAsync(world.Doc.DocumentId, Arg.Any<CancellationToken>()).Returns(world.Doc.ProjectId);
+            var user = Substitute.For<ICurrentUser>();
+            user.UserId.Returns(7);
+
+            await using var scope = _provider.CreateAsyncScope();
+            var status = await new GetDocumentCalcStatusHandler(
+                    access, user, scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>(),
+                    scope.ServiceProvider.GetRequiredService<SheetMonthState>(), new TestClock(Now))
+                .HandleAsync(world.Doc.DocumentId, Period(month), CancellationToken.None);
+            return [.. status.StaleMonths.Select(m => (m.PeriodKey, m.Recalculable, m.LockedReason))];
         }
 
         /// <summary>Виконує поставлені проходи справжнім завданням (кожен — у своєму scope), поки черга не спорожніє.</summary>
