@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs
 using System.Data;
 using System.Text.Json;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -237,6 +238,34 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .GroupBy(r => r.ColumnCode, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Select(r => r.RegistryCode).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
             .ToDictionary(g => g.Key, g => g.First().RegistryCode, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A default of a fixed row is stored as JSON "column code → text": a table with any such row counts for all its lookup columns.
+    /// Bounded by the bound tables, without a cut: a column left out would be a registry use left out.
+    /// </remarks>
+    public async Task<IReadOnlyList<LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        if (tableDefIds.Count == 0)
+        {
+            return [];
+        }
+
+        var tables = tableDefIds.Distinct().ToList();
+        return await (
+                from column in db.ColumnDefs.AsNoTracking()
+                where tables.Contains(column.TableDefId) && !column.IsDeleted
+                join registry in db.RegistryDefs.AsNoTracking() on column.LookupRegistryDefId equals (int?)registry.Id
+                let hasDefault = (column.DefaultValue != null && column.DefaultValue != "")
+                                 || db.RowDefs.Any(r => r.TableDefId == column.TableDefId && r.CellDefaultsJson != null)
+                select new { column.Code, Registry = registry.Code, registry.Id, HasDefault = hasDefault })
+            .Distinct()
+            .OrderBy(c => c.Code).ThenBy(c => c.Id)
+            .Select(c => new LookupColumn(c.Code, c.Registry, c.Id, c.HasDefault))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

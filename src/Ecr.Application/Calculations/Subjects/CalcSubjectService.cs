@@ -230,6 +230,8 @@ public sealed partial class CalcSubjectService(
                     });
             case CalcSubjectApproveOutcome.LastRunFailed:
                 throw OutdatedRefusal(subject, periodKey, ApproveLastRunFailedKey, "its last run failed, the numbers come from an earlier one");
+            case CalcSubjectApproveOutcome.ChangeNotCalculated:
+                throw OutdatedRefusal(subject, periodKey, ApproveChangeNotCalculatedKey, "its source changed and the change is not calculated yet");
             case CalcSubjectApproveOutcome.OutsideProjects:
                 throw OutdatedRefusal(subject, periodKey, ApproveOutsideProjectsKey, "it belongs to no linked project and its source changed");
             case CalcSubjectApproveOutcome.AlreadyApproved:
@@ -254,6 +256,9 @@ public sealed partial class CalcSubjectService(
 
     /// <summary>✎ sync-months-outside-project: key — the last run failed: the earlier numbers are not approved.</summary>
     public const string ApproveLastRunFailedKey = "err.ECR-CALC-0409.calcSubjectApproveLastRunFailed";
+
+    /// <summary>integ-recalc-self-heal: key - the source changed and the change waits for an open project window.</summary>
+    public const string ApproveChangeNotCalculatedKey = "err.ECR-CALC-0409.calcSubjectApproveChangeNotCalculated";
 
     /// <summary>✎ sync-months-outside-project: key — the month is in no linked project and its source changed.</summary>
     public const string ApproveOutsideProjectsKey = "err.ECR-CALC-0409.calcSubjectApproveOutsideProjects";
@@ -403,7 +408,7 @@ public sealed record CalcSubjectPeriodDto(
 
     /// <summary>
     /// ✎ sync-months-outside-project: why the numbers are out of date — <c>OutsideProjects</c> (the source changed and the month is in
-    /// no linked project) or <c>LastRunFailed</c>; <c>null</c> — they are not. While it is set, approval is refused.
+    /// no linked project), <c>LastRunFailed</c> or <c>ChangeNotCalculated</c>; <c>null</c> — they are not. While it is set, approval is refused.
     /// </summary>
     public string? OutdatedReason { get; init; }
 }

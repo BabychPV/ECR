@@ -155,6 +155,8 @@ function outOfDateHint(origin: string | null | undefined): string {
       return t('inspector.resultsOutOfDateReturnedHint');
     case 'MethodologyPublished':
       return t('inspector.resultsOutOfDateMethodologyHint');
+    case 'CalculationSettings':
+      return t('inspector.resultsOutOfDateSettingsHint');
     default:
       return t('inspector.resultsOutOfDateHint');
   }

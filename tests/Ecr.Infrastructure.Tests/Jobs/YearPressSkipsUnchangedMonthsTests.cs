@@ -840,7 +840,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             jobs: scheduler,
             lease: lease,
             queue: queue,
-            dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null)
+            dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null,
+            metadataCache: _metadata?.Invoke(db))
         {
             OwnerReadersProbe = _ownerReaders,
             CrossReadVersionLimit = _versionLimit ?? 64,

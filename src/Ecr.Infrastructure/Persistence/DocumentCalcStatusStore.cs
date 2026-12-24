@@ -114,24 +114,43 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
     public async Task<RecalculationFailureFact?> LastFailureAsync(long documentId, DateTime sinceUtc, CancellationToken ct)
     {
         var code = Application.Ports.JobListKinds.RecalculationJobCode;
-        var row = await db.JobProgresses
-            .AsNoTracking()
-            .Where(p => p.State == Failed && p.UpdatedAt > sinceUtc && p.DocumentId == documentId && p.JobCode == code)
-            .OrderByDescending(p => p.UpdatedAt)
-            .Select(p => new { p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId, p.Payload })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
+        // integ-recalc-self-heal: the later one of the failure of the document's own job and of a job of the project that names it.
+        var row = (await db.Database
+                .SqlQueryRaw<FailedRow>(
+                    LastFailureSql, new SqlParameter("@doc", documentId),
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = sinceUtc }, new SqlParameter("@code", code))
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .MaxBy(p => p.UpdatedAt);
 
         // ✎ b30: місяць провалу — звуженому місяцями читачу провал чужого місяця не показується.
         return row is null
             ? null
             : new RecalculationFailureFact(
                 row.JobId, DateTime.SpecifyKind(row.UpdatedAt, DateTimeKind.Utc), row.ErrorCode, row.CorrelationId,
-                row.TargetKey, row.CreatedByUserId, ChainOf(row.Payload).Current);
+                row.TargetKey, row.CreatedByUserId, row.PeriodKey ?? ChainOf(row.Payload).Current);
     }
 
     /// <summary>The month of the job, when it is one: a reader limited to months sees only the jobs of his months.</summary>
     private static int? MonthOf(IEnumerable<int> months) => months.Distinct().ToList() is [var only] ? only : null;
+
+    private static readonly string LastFailureSql = $"""
+        SELECT own.JobId, own.UpdatedAt, own.ErrorCode, own.CorrelationId, own.TargetKey, own.CreatedByUserId, own.Payload, own.PeriodKey
+          FROM (SELECT TOP (1) p.JobId, p.UpdatedAt, p.ErrorCode, p.CorrelationId, p.TargetKey, p.CreatedByUserId, p.Payload,
+                       CAST(NULL AS int) AS PeriodKey
+                  FROM itg.JobProgress AS p
+                 WHERE p.[State] = '{Failed}' AND p.UpdatedAt > @since AND p.DocumentId = @doc AND p.JobCode = @code
+                 ORDER BY p.UpdatedAt DESC) AS own
+        UNION ALL
+        SELECT project.JobId, project.UpdatedAt, project.ErrorCode, project.CorrelationId, project.TargetKey, project.CreatedByUserId,
+               project.Payload, project.PeriodKey
+          FROM ({ProjectMonthsJobs.LastFailureOfDocumentSql}) AS project
+        """;
+
+    /// <summary>A failed job as the chip needs it; <c>PeriodKey</c> - of a job of the project that names one month.</summary>
+    private sealed record FailedRow(
+        string JobId, DateTime UpdatedAt, string? ErrorCode, string? CorrelationId, string? TargetKey, int? CreatedByUserId,
+        string? Payload, int? PeriodKey);
 
     /// <summary>A live job as the chip needs it.</summary>
     private sealed record ActiveRow(

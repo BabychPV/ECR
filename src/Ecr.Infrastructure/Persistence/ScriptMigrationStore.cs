@@ -6,8 +6,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Реалізація <see cref="IScriptMigrationStore"/> над <see cref="EcrDbContext"/> (MS, план 8.5).</summary>
 public sealed class ScriptMigrationStore(EcrDbContext db) : IScriptMigrationStore
 {
-    private const int Max = 10_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<ImporterVersion>> GetImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct)
     {
@@ -20,7 +18,6 @@ public sealed class ScriptMigrationStore(EcrDbContext db) : IScriptMigrationStor
             .Distinct()
             .OrderBy(x => x.MethodologyCode)
             .ThenBy(x => x.VersionId)
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
