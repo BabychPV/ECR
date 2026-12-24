@@ -368,7 +368,7 @@ BEGIN
     -- under one condition.
     DECLARE @from1 sysname = OBJECT_NAME(@ObjectId), @beside sysname = rpt.fn_BlockViewName(OBJECT_NAME(@ObjectId));
     DECLARE @group TABLE (No int NOT NULL PRIMARY KEY, Blk int NOT NULL, Cond nvarchar(max) NOT NULL);
-    IF (SELECT 100 + SUM(Bytes) FROM @col) > 8060 AND COL_LENGTH(N'rpt.' + QUOTENAME(@beside), N'_b0') IS NOT NULL
+    IF (SELECT 600 + SUM(Bytes) FROM @col) > 8060 AND COL_LENGTH(N'rpt.' + QUOTENAME(@beside), N'_b0') IS NOT NULL
     BEGIN
         SET @from1 = @beside;
         UPDATE c SET Blk = p.Slot / 50, At = p.Slot % 50, HasValue = CONCAT(N'SUBSTRING(w.[_b', p.Slot / 50, N'], ', p.Slot % 50 * 20 + 1, N', 20) <> 0x00')
@@ -1527,9 +1527,10 @@ BEGIN
     END
 
     -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). A wider data set is sorted with its numbers
-    -- in blocks of fifty, taken out again after the sort; a narrower one is read as before.
+    -- in blocks of fifty, kept in a temporary table: taken out in the same statement the server would unfold every block for every number and
+    -- give up (error 8632). A narrower data set is read as before.
     DECLARE @list nvarchar(max) = N'q.*', @outer nvarchar(max), @sort nvarchar(200) = N'[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]';
-    IF (SELECT COUNT(*) FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId) * 17 + 100 > 8060
+    IF (SELECT COUNT(*) FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId) * 17 + 600 > 8060
     BEGIN
         DECLARE @c TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeText nvarchar(60) NOT NULL, At int NULL);
         INSERT INTO @c (Ord, Name, TypeText)
@@ -1548,15 +1549,15 @@ BEGIN
                                      FROM @c AS c ORDER BY c.Ord FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
     END
 
-    SET @sql = CONCAT(N'SELECT ' + @outer + N' FROM (', N'SELECT TOP (@top) ', @list, N' FROM (
+    SET @sql = CONCAT(N'SELECT TOP (@top) ', @list, N' ' + LEFT(@outer, 0) + N'INTO #page', N' FROM (
 ', @body, N'
 ) AS q
  WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3): під старими правилами й довідковий — спільний для проєктів (NULL); ✎ project-window 4d: під новими — лише рядки проєкту-власника місяця
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)
- ORDER BY q.', @sort, N') AS q
- ORDER BY q.' + LEFT(@outer, 0) + @sort, N'
-OPTION (RECOMPILE);');
+ ORDER BY q.', @sort, N'
+OPTION (RECOMPILE);', N'
+SELECT ' + @outer + N' FROM #page AS q ORDER BY q.' + @sort + N';');
     EXEC sys.sp_executesql @sql, N'@top int, @p int, @pf int, @pt int, @so int',
          @top = @Top, @p = @ProjectId, @pf = @PeriodFrom, @pt = @PeriodTo, @so = @SourceOrdinal;
 END;

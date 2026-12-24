@@ -976,8 +976,8 @@ RETURN
     b AS (SELECT COALESCE(SUM(24 * (1 + f + c + t + r + o)), 0) AS Bytes
             FROM (SELECT B, MAX(CAST(f AS int)) AS f, MAX(CAST(c AS int)) AS c, MAX(CAST(t AS int)) AS t, MAX(CAST(r AS int)) AS r, MAX(CAST(o AS int)) AS o
                     FROM j WHERE u = 1 GROUP BY B) AS g)
-    -- 100: keys of the row and the bitmaps of empty values.
-    SELECT 100 + k.Bytes AS Bytes, 100 + k.Others + b.Bytes AS BlockBytes, 100 + k.OutBytes AS OutBytes, 8060 AS Limit
+    -- 600: keys, codes and service columns of the row and the bitmaps of empty values (a row is refused at run time too, error 511).
+    SELECT 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, 600 + k.OutBytes AS OutBytes, 8060 AS Limit
       FROM k CROSS JOIN b;
 GO
 

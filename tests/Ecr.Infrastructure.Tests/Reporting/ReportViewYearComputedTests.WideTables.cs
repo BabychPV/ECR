@@ -25,13 +25,12 @@ public sealed partial class ReportViewYearComputedTests
 {
     private sealed record WideColumn(string Code, CellDataType Type, byte? Month = null);
 
-    /// <summary>A year in one row, twelve columns a quantity: entered, by formula and calculated in turn. Up to 468 numbers fit the row the view gives; with 480 the data set reads the view beside.</summary>
+    /// <summary>A year in one row, twelve columns a quantity: entered, by formula and calculated in turn. Up to 438 numbers fit the row the view gives; with more the data set reads the view beside.</summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
     [InlineData(15, false)]
-    [InlineData(38, false)]
-    [InlineData(39, false)]
-    [InlineData(40, true)]
+    [InlineData(36, false)]
+    [InlineData(37, true)]
     [InlineData(58, true)]
     public async Task A_year_sheet_gives_all_its_columns_at_once(int groups, bool beside)
     {
@@ -88,22 +87,26 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <summary>Another table: a row a month, other widths (dates, texts, ids, flags beside the numbers), numbers with a text result.</summary>
-    [Fact]
+    /// <summary>Other tables: a row a month and a year in one row, other widths (dates, texts, flags beside the numbers), numbers with a text result.</summary>
+    [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
-    public async Task A_monthly_sheet_of_mixed_columns_gives_all_its_columns_at_once()
+    [InlineData(TableLayoutKind.PerPeriodInstance, 0, 209905, 215, 10, 10, 4, 2)]
+    [InlineData(TableLayoutKind.MonthsInColumns, 1, 209901, 300, 60, 40, 30, 10)]
+    public async Task A_sheet_of_mixed_columns_gives_all_its_columns_at_once(
+        TableLayoutKind kind, int layout, int period, int calculated, int entered, int dates, int texts, int flags)
     {
         try
         {
-            var columns = Codes("K", 300, CellDataType.Calculated).Concat(Codes("E", 60, CellDataType.Decimal)).Concat(Codes("D", 40, CellDataType.Date))
-                .Concat(Codes("S", 30, CellDataType.String)).Concat(Codes("B", 10, CellDataType.Bool)).ToList();
+            var columns = Codes("K", calculated, CellDataType.Calculated).Concat(Codes("E", entered, CellDataType.Decimal)).Concat(Codes("D", dates, CellDataType.Date))
+                .Concat(Codes("S", texts, CellDataType.String)).Concat(Codes("B", flags, CellDataType.Bool)).ToList();
             var (templateId, tpl) = await NewTemplateAsync();
-            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+            var v = await AddColumnsVersionAsync(templateId, kind, columns);
+            await SetLayoutAsync(v.VersionId, layout);
             var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
             var methodology = await BindAsync(v, columns);
             var expected = columns.ToDictionary(c => c.Code, MixedValue, StringComparer.Ordinal);
             expected["K007"] = "not measured";   // a calculation may answer with a text: it stands in K007_Text, the number is empty
-            await SeedPeriodAsync(doc, v, methodology, 209905, columns, expected);
+            await SeedPeriodAsync(doc, v, methodology, period, columns, expected);
             await GenerateAsync(v.VersionId, routing: false);
             expected["K007"] = null;
             expected["K007_Text"] = "not measured";
@@ -113,7 +116,7 @@ public sealed partial class ReportViewYearComputedTests
             foreach (var view in new[] { stable, stable + "_v1" })
             {
                 Assert.Contains("rpt.ViewSlot AS vm", await DefinitionAsync(view), StringComparison.Ordinal);
-                Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' ORDER BY _RowOrdinal")));
+                Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _PeriodKey = {period}")));
             }
         }
         finally
