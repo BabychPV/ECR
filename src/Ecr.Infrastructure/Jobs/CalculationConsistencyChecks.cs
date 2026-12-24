@@ -583,34 +583,35 @@ internal sealed class CalculationConsistencyChecks(
             .Where(v => v is not null)
             .ToDictionary(v => v!.MethodologyId, v => v!);
         var versionIds = effective.Values.Select(v => v.Id).ToList();
-        var required = await db.MethodologyRequiredInputs.AsNoTracking()
-            .Where(ri => versionIds.Contains(ri.MethodologyVersionId))
-            .OrderBy(ri => ri.Id)
-            .Select(ri => new { ri.MethodologyVersionId, ri.ColumnDefId })
-            .Take(MaxConfigRows)
-            .ToListAsync(ct)
+        var required = await IdPortions.ReadAsync(
+                versionIds,
+                portion => db.MethodologyRequiredInputs.AsNoTracking()
+                    .Where(ri => portion.Contains(ri.MethodologyVersionId))
+                    .OrderBy(ri => ri.Id)
+                    .Select(ri => new { ri.MethodologyVersionId, ri.ColumnDefId }),
+                ct)
             .ConfigureAwait(false);
         var requiredByVersion = required
             .GroupBy(r => r.MethodologyVersionId)
             .ToDictionary(g => g.Key, g => g.Select(r => r.ColumnDefId).Distinct().ToList());
 
         var tableIds = bound.Select(b => b.TableDefId).Distinct().ToList();
-        var tables = await (
-                from t in db.TableDefs.AsNoTracking()
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                where tableIds.Contains(t.Id)
-                orderby t.Id
-                select new { t.Id, t.Code, s.TemplateVersionId })
-            .Take(MaxConfigRows)
-            .ToListAsync(ct)
+        var tables = await IdPortions.ReadAsync(
+                tableIds,
+                portion => from t in db.TableDefs.AsNoTracking()
+                           join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                           where portion.Contains(t.Id)
+                           orderby t.Id
+                           select new { t.Id, t.Code, s.TemplateVersionId },
+                ct)
             .ConfigureAwait(false);
         var tableCode = tables.ToDictionary(t => t.Id, t => t.Code);
-        var columnTable = (await db.ColumnDefs.AsNoTracking()
-                .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
-                .OrderBy(c => c.Id)
-                .Select(c => new { c.Id, c.TableDefId })
-                .Take(MaxConfigRows)
-                .ToListAsync(ct)
+        var columnTable = (await IdPortions.ReadAsync(
+                    tableIds,
+                    portion => db.ColumnDefs.AsNoTracking()
+                        .Where(c => portion.Contains(c.TableDefId) && !c.IsDeleted)
+                        .Select(c => new { c.Id, c.TableDefId }),
+                    ct)
                 .ConfigureAwait(false))
             .ToDictionary(c => c.Id, c => c.TableDefId);
 
@@ -860,7 +861,6 @@ internal sealed class CalculationConsistencyChecks(
                     .Where(r => r.PeriodKeyValue == ownerPeriod && r.TableInstanceId == ownerInstance && !r.IsDeleted)
                     .OrderBy(r => r.Id)
                     .Select(r => new { r.Id, r.RowKeyValue })
-                    .Take(MaxRowsPerDocumentPeriod)
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
                 var ownerRowIds = db.TableRows.AsNoTracking()
@@ -870,7 +870,6 @@ internal sealed class CalculationConsistencyChecks(
                     .Where(c => c.PeriodKeyValue == ownerPeriod && ownerRowIds.Contains(c.TableRowId) && columns.Contains(c.ColumnDefId))
                     .OrderBy(c => c.TableRowId).ThenBy(c => c.ColumnDefId)
                     .Select(c => new { c.TableRowId, c.ColumnDefId, c.IsEmpty, c.ValueString, c.ValueNumeric, c.ValueRegistryEntryId, c.ValueBool })
-                    .Take(MaxRowsPerDocumentPeriod)
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
                 var keyOfOwnerRow = ownerRows.ToDictionary(r => r.Id, r => r.RowKeyValue);
@@ -957,7 +956,6 @@ internal sealed class CalculationConsistencyChecks(
         var pairs = await live.Concat(heldPairs)
             .Distinct()
             .OrderBy(p => p.InstanceId).ThenBy(p => p.MethodologyId)
-            .Take(MaxConfigRows)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -972,25 +970,25 @@ internal sealed class CalculationConsistencyChecks(
         var instanceIds = pairs.Select(p => p.InstanceId).Distinct().ToList();
         var withRows = instanceIds.Count == 0
             ? []
-            : (await db.TableRows.AsNoTracking()
-                    .Where(r => r.PeriodKeyValue == period && instanceIds.Contains(r.TableInstanceId) && !r.IsDeleted)
-                    .Select(r => r.TableInstanceId)
-                    .Distinct()
-                    .OrderBy(id => id)
-                    .Take(MaxConfigRows)
-                    .ToListAsync(ct)
+            : (await IdPortions.ReadAsync(
+                        instanceIds,
+                        portion => db.TableRows.AsNoTracking()
+                            .Where(r => r.PeriodKeyValue == period && portion.Contains(r.TableInstanceId) && !r.IsDeleted)
+                            .Select(r => r.TableInstanceId)
+                            .Distinct(),
+                        ct)
                     .ConfigureAwait(false))
                 .ToHashSet();
 
         var documentIds = pairs.Select(p => p.DocumentId).Distinct().ToList();
         var approved = documentIds.Count == 0
             ? []
-            : (await db.ApprovalStates.AsNoTracking()
-                    .Where(s => documentIds.Contains(s.DocumentId) && s.PeriodKey == period && s.Status == DocumentStatus.Approved)
-                    .Select(s => new { s.Id, s.DocumentId, s.SheetDefId, s.SheetCopyId })
-                    .OrderBy(s => s.Id)
-                    .Take(MaxConfigRows)
-                    .ToListAsync(ct)
+            : (await IdPortions.ReadAsync(
+                        documentIds,
+                        portion => db.ApprovalStates.AsNoTracking()
+                            .Where(s => portion.Contains(s.DocumentId) && s.PeriodKey == period && s.Status == DocumentStatus.Approved)
+                            .Select(s => new { s.Id, s.DocumentId, s.SheetDefId, s.SheetCopyId }),
+                        ct)
                     .ConfigureAwait(false))
                 .Select(s => (s.DocumentId, s.SheetDefId, s.SheetCopyId))
                 .ToHashSet();
@@ -1016,13 +1014,13 @@ internal sealed class CalculationConsistencyChecks(
             return [];
         }
 
-        var approved = await db.ApprovalStates.AsNoTracking()
-            .Where(s => documentIds.Contains(s.DocumentId) && s.SheetCopyId == null && s.Status == DocumentStatus.Approved)
-            .Select(s => new { s.DocumentId, s.PeriodKey })
-            .Distinct()
-            .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey)
-            .Take(MaxConfigRows)
-            .ToListAsync(ct)
+        var approved = await IdPortions.ReadAsync(
+                documentIds,
+                portion => db.ApprovalStates.AsNoTracking()
+                    .Where(s => portion.Contains(s.DocumentId) && s.SheetCopyId == null && s.Status == DocumentStatus.Approved)
+                    .Select(s => new { s.DocumentId, s.PeriodKey })
+                    .Distinct(),
+                ct)
             .ConfigureAwait(false);
 
         return [.. approved.Select(a => (a.DocumentId, a.PeriodKey))];

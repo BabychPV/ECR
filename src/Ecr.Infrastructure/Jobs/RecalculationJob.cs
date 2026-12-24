@@ -464,9 +464,11 @@ public sealed partial class RecalculationJob(
     /// <summary>
     /// Whether, in a month of the request, a sheet other than <paramref name="sheetDefId"/> was marked as out of date (an entry without a
     /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
-    /// replaced served the mark too, therefore not only the current one.
+    /// replaced served the mark too, therefore not only the current one. ⛔ The moment of the full calculation is compared, not only asked for:
+    /// a run of one sheet or a reader pass knows it too, from the run before it (<see cref="Persistence.PartialRunInheritance"/>).
     /// </summary>
-    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
+    internal static async Task<bool> OtherSheetIsMarkedAsync(
+        EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
     {
         var (first, last) = request switch
         {
@@ -474,6 +476,9 @@ public sealed partial class RecalculationJob(
             { Year: { } year } => ((year * 100) + 1, (year * 100) + 12),
             _ => (0, int.MaxValue),
         };
+        // One list with the writer (OutOfDateMarks): an origin that is written is read here.
+        var origins = string.Join(", ", OutOfDateMarks.Origins.Select((_, i) => "{" + (5 + i).ToString(CultureInfo.InvariantCulture) + "}"));
+        object[] arguments = [request.DocumentId, first, last, sheetDefId, projectId, .. OutOfDateMarks.Origins];
         return await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT COUNT(*) AS Value
@@ -481,15 +486,14 @@ public sealed partial class RecalculationJob(
                           FROM aud.RowChange AS rc
                           JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
                          WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
-                           AND rc.Origin IN ({3}, {4}, {5}) AND t.SheetDefId <> {6}
+                           AND rc.Origin IN ({{origins}}) AND t.SheetDefId <> {3}
                          GROUP BY rc.PeriodKey) AS m
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {7} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
+                                    WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
-                                      AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL)
+                                      AND {{Persistence.FullCalculation.Since("r")}} > m.MarkedAt)
                 """,
-                request.DocumentId, first, last, CellChangeOrigins.SheetReturned, CellChangeOrigins.MethodologyPublished,
-                CellChangeOrigins.VersionMigration, sheetDefId, projectId))
+                arguments))
             .SingleAsync(ct)
             .ConfigureAwait(false) > 0;
     }
@@ -619,7 +623,7 @@ public sealed partial class RecalculationJob(
         // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
         // calculated, whatever sheet was asked for.
         if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
-            && await OtherSheetIsMarkedAsync(projectId, request, onlySheet, ct).ConfigureAwait(false))
+            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
         {
             request = request with { SheetDefId = null };
         }

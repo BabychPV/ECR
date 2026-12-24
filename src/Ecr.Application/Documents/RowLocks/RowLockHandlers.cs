@@ -423,13 +423,16 @@ public sealed class CreateRowLocksHandler(
         var missing = rowKeys.Where(k => !existing.Contains(k)).ToList();
         if (missing.Count > 0)
         {
+            // The first ten by name, the rest by their number: the text must not look like the whole list.
+            var named = string.Join(", ", missing.Take(10))
+                + (missing.Count > 10 ? string.Create(CultureInfo.InvariantCulture, $", … (+{missing.Count - 10})") : string.Empty);
             throw new NotFoundException(
                 ErrorCodes.RowNotFound,
-                $"Рядків {string.Join(", ", missing.Take(10))} немає в таблиці.",
+                $"Рядків {named} немає в таблиці.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-ROW-0404.lockRowsMissing",
-                    ["rowKeys"] = string.Join(", ", missing.Take(10)),
+                    ["rowKeys"] = named,
                 });
         }
 

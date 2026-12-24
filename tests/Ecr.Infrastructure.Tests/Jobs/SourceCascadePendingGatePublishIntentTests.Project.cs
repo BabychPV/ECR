@@ -78,21 +78,44 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
         Assert.Equal((1, 2, 1), (await CommandsAsync(w.Source), await CommandsAsync(w.Consumer), await CommandsAsync(w.Other)));
     }
 
-    /// <summary>A payload that cannot be read refuses nobody: neither its own project nor the consumers.</summary>
+    /// <summary>
+    /// A payload that cannot be read: nobody knows its documents, so it holds its own project, only for the limit, and no other project.
+    /// While a dispatcher holds it, it is about to fail and holds nobody.
+    /// </summary>
+    /// <remarks>Mutation: drop <c>UnreadableIntentsSql</c> from the statement, or the limit - red.</remarks>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("[1]")]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Broken_payload_of_a_project_intent_holds_nobody(bool claimed)
+    public async Task Unreadable_intent_holds_its_own_project_up_to_the_limit(string payload)
     {
         var w = await ArrangeConsumerAsync();
-        await InsertAsync(
-            ProjectIntent("rows", w.Source.ProjectId, w.Source.DocumentId, March) with { PayloadJson = "not json" },
-            claimed ? Intent.Claimed : Intent.Waiting);
+        var id = await InsertAsync(
+            ProjectIntent("rows", w.Source.ProjectId, w.Source.DocumentId, March) with { PayloadJson = payload }, Intent.Waiting);
+        await ExecuteAsync(sql.ConnectionString, FormattableString.Invariant($"UPDATE itg.RecalcOutbox SET CreatedAt = '2099-03-01T10:00:00' WHERE Id = {id};"));
+        var stored = new DateTime(2099, 3, 1, 10, 0, 0, DateTimeKind.Utc);
 
-        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Source));
-        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
+        Assert.Equal((CascadePendingReason.NotQueued, new WaitingRecalculation(id, 0, 5)), await AskAsync(w.Source, stored));
+        Assert.Equal((CascadePendingReason.NotQueued, new WaitingRecalculation(id, 4, 1)), await AskAsync(w.Source, stored.AddSeconds(299)));
+        Assert.Equal((CascadePendingReason.NotQueuedOverdue, new WaitingRecalculation(id, 5, 0)), await AskAsync(w.Source, stored.AddMinutes(5)));
+        Assert.Equal((CascadePendingReason.None, null), await AskAsync(w.Consumer, stored));
+
+        await SetAsync(id, Intent.Claimed);
+        Assert.Equal((CascadePendingReason.None, null), await AskAsync(w.Source, stored));
+
+        async Task<(CascadePendingReason Reason, WaitingRecalculation? Waiting)> AskAsync(TestDocument document, DateTime now)
+        {
+            var recorder = new Recorder();
+            await using var db = Context(sql.ConnectionString, recorder);
+            var gate = new SourceCascadePendingGate(db, clock: new TestClock(now));
+            var reason = await gate.GetPendingReasonAsync(document.DocumentId, March, CancellationToken.None);
+            var waiting = await gate.GetWaitingAsync(document.DocumentId, March, CancellationToken.None);
+            Assert.Single(recorder.Commands);
+            Assert.Equal(reason == CascadePendingReason.NotQueued, await gate.IsPendingAsync(document.DocumentId, March, CancellationToken.None));
+            return (reason, waiting);
+        }
     }
 
     /// <summary>

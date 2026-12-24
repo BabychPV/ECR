@@ -886,7 +886,8 @@ public sealed partial class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     }
 
     private ServiceProvider Provider(
-        FakeView view, IBackgroundJobScheduler? jobs = null, bool ownGate = false, CalcSubjectSyncOptions? options = null)
+        FakeView view, IBackgroundJobScheduler? jobs = null, bool ownGate = false, CalcSubjectSyncOptions? options = null,
+        Action<IServiceCollection>? extra = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -912,6 +913,7 @@ public sealed partial class CalcSubjectStreamSqlTests(SqlServerFixture sql)
             services.AddSingleton(new CalcSubjectSyncGate()); // окремий «інстанс»: своя черга процесу, спільна лише база
         }
 
+        extra?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 
