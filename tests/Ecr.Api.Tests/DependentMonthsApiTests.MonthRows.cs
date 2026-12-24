@@ -454,9 +454,9 @@ public sealed partial class DependentMonthsApiTests
     private async Task<(Scenario S, TestPeriodInstance November)> OldTableAsync()
     {
         // The first start on a database fills the versions it finds: it has to be over before this version exists.
-        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        await using (var settings = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
-            if (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys_ecr.SystemSetting WHERE [Key] = {RowMonthFill.DoneKey}")
+            if (await settings.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys_ecr.SystemSetting WHERE [Key] = {RowMonthFill.DoneKey}")
                     .SingleAsync().ConfigureAwait(false) == 0)
             {
                 using var first = Boot();
