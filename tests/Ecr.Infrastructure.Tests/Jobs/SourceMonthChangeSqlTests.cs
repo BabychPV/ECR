@@ -257,11 +257,17 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
         async Task<long> SessionAsync()
             => (await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync(ct)).Single();
 
-        // The first read pays for the plan.
-        await db.Database.SqlQuery<int>(SourceMonthChangeSql.For(rows)).OrderBy(p => p).Take(12).ToListAsync(ct);
-        var start = await SessionAsync();
-        Assert.Empty(await db.Database.SqlQuery<int>(SourceMonthChangeSql.For(rows)).OrderBy(p => p).Take(12).ToListAsync(ct));
-        return await SessionAsync() - start;
+        // The session is also charged for a plan, and the server may make a new one at any read when the statistics changed: a read of 151
+        // pages was counted as 656. The lowest of five is what the statement itself reads.
+        var lowest = long.MaxValue;
+        for (var i = 0; i < 5; i++)
+        {
+            var start = await SessionAsync();
+            Assert.Empty(await db.Database.SqlQuery<int>(SourceMonthChangeSql.For(rows)).OrderBy(p => p).Take(12).ToListAsync(ct));
+            lowest = Math.Min(lowest, await SessionAsync() - start);
+        }
+
+        return lowest;
     }
 
     private static async Task CellChangesAsync(
