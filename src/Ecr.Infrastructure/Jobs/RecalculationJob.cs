@@ -1352,7 +1352,7 @@ public sealed partial class RecalculationJob(
                     // fx-year-result-approved-month: before the methodologies, so that every one of them reads the numbers that stay.
                     // The approvals the run has read count only when they are those of all months.
                     if (await HeldYearResultsAsync(
-                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], request,
+                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], bindingPlan, request,
                                 request is { PeriodKey: null, IncludeApproved: false } ? skippedSheets : null, ct)
                             .ConfigureAwait(false) is { } hold)
                     {
@@ -1559,6 +1559,7 @@ public sealed partial class RecalculationJob(
                                     {
                                         await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, token)
                                             .ConfigureAwait(false);
+                                        await CarryOverHeldStepsAsync(run.Id, period, ofYear, token).ConfigureAwait(false);
                                     }
 
                                     periodResultChanges = attemptChanges;
@@ -4267,6 +4268,17 @@ public sealed partial class RecalculationJob(
         /// <summary>R4: what only the approvals hold: the methodologies and the table instances of the approved sheets.</summary>
         public IReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>> CarryOverHeld { get; init; }
             = ReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>>.Empty;
+
+        /// <summary>Whether the run takes the results of the methodology in this table over from the present run.</summary>
+        /// <param name="period">Month.</param>
+        /// <param name="tableInstanceId">Table instance.</param>
+        /// <param name="methodologyId">Methodology.</param>
+        public bool CarriesOver(int period, long tableInstanceId, int methodologyId)
+            => (CarryOver.TryGetValue(period, out var whole) && whole.Contains(methodologyId))
+               || (CarryOverInstances.TryGetValue(period, out var shared) && shared.Contains(methodologyId)
+                   && CarryOverInstanceIds.TryGetValue(period, out var instances) && instances.Contains(tableInstanceId))
+               || (CarryOverHeld.TryGetValue(period, out var held)
+                   && held.Any(h => h.MethodologyIds.Contains(methodologyId) && h.TableInstanceIds.Contains(tableInstanceId)));
 
         /// <summary>Порожній план: нічого не рахується й не переноситься.</summary>
         public static readonly BindingPlan Empty = new(

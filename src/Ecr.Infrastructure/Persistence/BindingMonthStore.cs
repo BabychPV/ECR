@@ -140,6 +140,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// instances were recorded): the next run calculates an approved sheet that has no results of its own, so a switched on binding would
     /// bring a new number into it.
     /// Results without an instance count for every table: it is not known whose they are.
+    /// The number of a column of the whole year lives in the first month and is shown in every month: there (a) asks that month.
     /// </remarks>
     public async Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(
         BindingNumbersQuestion change, CancellationToken ct)
@@ -153,7 +154,18 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                   JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL
                  WHERE td.Id = {0}
                    AND {{NoSnapshot("a.PeriodKey")}}
-                   AND EXISTS (SELECT 1
+                   AND (EXISTS (SELECT 1
+                                 FROM (SELECT yd.Id AS DocumentId, MIN(pe.PeriodKey) AS PeriodKey
+                                         FROM doc.Document AS yd
+                                         JOIN doc.Period AS pe ON pe.ProjectId = yd.ProjectId
+                                          AND pe.PeriodKey BETWEEN a.PeriodKey / 100 * 100 + 1 AND a.PeriodKey / 100 * 100 + 99
+                                        WHERE yd.Id = a.DocumentId
+                                        GROUP BY yd.Id) AS ym
+                                CROSS JOIN {{ResultsOfFirstMonth}}
+                                WHERE tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3)
+                                  AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS yc WHERE yc.Id = {1} AND yc.IsMonthColumn = 0)
+                                  AND {{OfTable("{0}")}} AND v.MethodologyId = {2} AND cr.OutputCode = {3})
+                     OR EXISTS (SELECT 1
                                  FROM {{CurrentResults}}
                                 WHERE {{OfTable("{0}")}}
                                   AND ((v.MethodologyId = {2}
@@ -172,7 +184,7 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
                                                               AND oi.TableDefId = {0}
                                                             WHERE own.CalculationRunId = r.Id
                                                               AND own.PeriodKey = a.PeriodKey
-                                                              AND own.DocumentId = a.DocumentId))))
+                                                              AND own.DocumentId = a.DocumentId)))))
                 """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode, change.SwitchesOn))
             .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
             .ToListAsync(ct)
@@ -215,6 +227,8 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
         + "JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0)";
 
     private static readonly string CurrentResults = CurrentResultsOf("a");
+
+    private static readonly string ResultsOfFirstMonth = CurrentResultsOf("ym");
 
     /// <summary>Results of the current runs of the month of <paramref name="month"/> (<c>DocumentId</c>, <c>PeriodKey</c>).</summary>
     private static string CurrentResultsOf(string month) => $"""

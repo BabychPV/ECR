@@ -79,6 +79,20 @@ describe('a value of the whole year kept by an approved month', () => {
     expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyReleased', N'en', N'[^']*first month/);
   });
 
+  it('says that the kept value comes from the earlier methodology when the column has another one now', () => {
+    const { items } = buildDocumentIssues(sources([held('Z1', '001000000000M'), held('Z2', '001000000000')]));
+
+    expect(items).toHaveLength(2);
+    const changed = items.find((item) => item.causeKind === 'yearHeldMethodology');
+    expect(changed).toMatchObject({ severity: 'warning', count: 1, periods: [] });
+    expect(changed?.problem).toContain('Name of Z1');
+    expect(changed?.problem).not.toContain('Name of Z2');
+    expect(changed?.why).toContain('yearHeld.whyMethodology');
+    expect(changed?.why).toContain('March');
+    expect(readSeedEnCatalog()).toMatch(/yearHeld\.whyMethodology', N'en', N'[^']*rows added after the approval/);
+    expect(items.find((item) => item.causeKind === 'yearHeld')?.why).not.toContain('whyMethodology');
+  });
+
   it('is not counted as a row without a rule at the table', () => {
     const rule = { ...held('Z1', ''), kind: 'NoMatchingRule' } as CalculationIssue;
 
