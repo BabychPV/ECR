@@ -33,7 +33,7 @@ public sealed partial class SourceRefreshTests
         using var app = BusyHost(w, busy);
         using var approver = await SignInAsync(app, w.Approver);
         await PostAsync(approver, w, HttpStatusCode.Accepted);
-        await UntilAsync(() => Task.FromResult(busy.Met == 1));
+        await UntilAsync(() => Task.FromResult(busy.Met));
         Assert.NotNull(await StateAsync(approver, w));
         if (!window)
         {
@@ -42,7 +42,11 @@ public sealed partial class SourceRefreshTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         }
 
+        // The edit is over when the write of the refresh itself has met it (its repeat waits), or when the refresh has ended without the value.
         await using var db = Context();
+        var again = OwnRepeat(w, window);
+        await UntilAsync(async () => await JobsAsync(db, again) > 0 || await JobsAsync(db, RefreshOf(w)) == 0);
+        busy.Release();
         await EndedAsync(db, w);
 
         var numbers = await (
@@ -68,12 +72,13 @@ public sealed partial class SourceRefreshTests
     public async Task Refresh_ends_when_the_repeat_of_the_write_does_not_come(string repeat)
     {
         var w = await WorldAsync(monthsInColumns: false);
-        using var app = BusyHost(w, new BusyRow());
+        var busy = new BusyRow();
+        using var app = BusyHost(w, busy);
         using var approver = await SignInAsync(app, w.Approver);
         await PostAsync(approver, w, HttpStatusCode.Accepted);
         await using var db = Context();
-        var again = FormattableString.Invariant($"%conflict-e{w.SourceId}-%");
-        var refresh = FormattableString.Invariant($"ISourceRefreshJob~doc{w.Doc.DocumentId}-%");
+        var again = OwnRepeat(w, window: false);
+        var refresh = RefreshOf(w);
         await UntilAsync(async () => await db.Database.ExecuteSqlAsync(repeat switch
         {
             "failed" => (FormattableString)$"UPDATE itg.JobProgress SET [State] = 'Failed' WHERE [State] = 'Queued' AND TargetKey LIKE {again}",
@@ -86,31 +91,53 @@ public sealed partial class SourceRefreshTests
                 UPDATE itg.JobProgress SET AvailableAt = DATEADD(DAY, 1, SYSUTCDATETIME()) WHERE [State] = 'Queued' AND TargetKey LIKE {again}
                 """,
         }) == 1);
-        if (repeat == "never")
+        busy.Release();
+        try
         {
-            await Task.Delay(TimeSpan.FromSeconds(8));
-            using (var early = await ApproveAsync(approver, w))
+            if (repeat == "never")
             {
-                Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
+                // Two more steps of the refresh.
+                await Task.Delay(TimeSpan.FromSeconds(8));
+                using (var early = await ApproveAsync(approver, w))
+                {
+                    Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
+                }
+
+                await UntilAsync(async () => await db.Database.ExecuteSqlAsync($"""
+                    UPDATE itg.JobProgress
+                    SET CreatedAt = DATEADD(MINUTE, -121, SYSUTCDATETIME()),
+                        Payload = JSON_MODIFY(Payload, '$.requestedAt', CONVERT(varchar(30), DATEADD(MINUTE, -121, SYSUTCDATETIME()), 126) + 'Z')
+                    WHERE [State] = 'Queued' AND TargetKey LIKE {refresh}
+                    """) == 1);
             }
 
-            await UntilAsync(async () => await db.Database.ExecuteSqlAsync($"""
-                UPDATE itg.JobProgress
-                SET CreatedAt = DATEADD(MINUTE, -121, SYSUTCDATETIME()),
-                    Payload = JSON_MODIFY(Payload, '$.requestedAt', CONVERT(varchar(30), DATEADD(MINUTE, -121, SYSUTCDATETIME()), 126) + 'Z')
-                WHERE [State] = 'Queued' AND TargetKey LIKE {refresh}
-                """) == 1);
+            await UntilAsync(async () => await JobsAsync(db, refresh) == 0);
+        }
+        finally
+        {
+            // It would wait until tomorrow: other tests of this database wait for an empty queue.
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE [State] = 'Queued' AND TargetKey LIKE {again}");
         }
 
-        await UntilAsync(async () => await db.Database
-            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE TargetKey LIKE {refresh} AND [State] IN ('Queued', 'Running')")
-            .SingleAsync() == 0);
-        await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE [State] = 'Queued' AND TargetKey LIKE {again}");
         await EndedAsync(db, w);
         Assert.Equal(7m, await NumberAsync(db, w));
         using var approved = await ApproveAsync(approver, w);
         Assert.True(approved.StatusCode == HttpStatusCode.NoContent, await approved.Content.ReadAsStringAsync());
     }
+
+    private static string RefreshOf(World w) => FormattableString.Invariant($"ISourceRefreshJob~doc{w.Doc.DocumentId}-%");
+
+    /// <summary>
+    /// The repeat of the write of the refresh itself. The collection it starts queues its own job for the table in all documents, which can meet
+    /// the same edit and has a repeat with another target; the refresh does not need that one, it writes the value itself.
+    /// </summary>
+    private static string OwnRepeat(World w, bool window) => window
+        ? FormattableString.Invariant($"IRowWindowFetchJob~%{w.Doc.TableInstanceId}%")
+        : FormattableString.Invariant($"IMaterializeCollectedDataJob~conflict-e{w.SourceId}-i{w.Doc.TableInstanceId}-%");
+
+    private static Task<int> JobsAsync(EcrDbContext db, string target) => db.Database
+        .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE TargetKey LIKE {target} AND [State] IN ('Queued', 'Running')")
+        .SingleAsync();
 
     private EcrApiFactory BusyHost(World w, BusyRow busy) => new(sql)
     {
@@ -127,17 +154,30 @@ public sealed partial class SourceRefreshTests
         },
     };
 
-    /// <summary>Whether a write has met the row that is being edited.</summary>
+    /// <summary>A row that somebody edits until the test ends it.</summary>
     private sealed class BusyRow
     {
-        private int _met;
+        private volatile bool _met;
+        private volatile bool _free;
 
-        public int Met => Volatile.Read(ref _met);
+        /// <summary>Whether a write has met the edit.</summary>
+        public bool Met => _met;
 
-        public bool TryMeet() => Interlocked.CompareExchange(ref _met, 1, 0) == 0;
+        public void Release() => _free = true;
+
+        public bool TryMeet()
+        {
+            if (_free)
+            {
+                return false;
+            }
+
+            _met = true;
+            return true;
+        }
     }
 
-    /// <summary>The first write of the integration is answered as after three attempts on a row that was changed each time.</summary>
+    /// <summary>While the row is being edited, a write of the integration is answered as after three attempts on a row changed each time.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1852", Justification = "DispatchProxy derives from this type at run time.")]
     private class BusyPatcher : System.Reflection.DispatchProxy
     {
