@@ -167,11 +167,15 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         Assert.True((await FreshnessAsync(f)).IsStale || month is "closed and approved" or "closed, project archived", "The month is not marked.");
         var targets = jobs.ReceivedCalls().Where(c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal))
             .Select(c => c.GetArguments()[0] as string).ToList();
-        Assert.Equal(
-            !queued ? []
-            : merges ? [CalculationTrigger.SourceCascadeTargetOf(f.Document.DocumentId, f.Document.PeriodKey.Value / 100)]
-            : [CalculationTrigger.DependentsTargetOf(f.Document.DocumentId, f.Document.PeriodKey)],
-            targets);
+        List<string?> expected = [];
+        if (queued)
+        {
+            expected.Add(merges
+                ? CalculationTrigger.SourceCascadeTargetOf(f.Document.DocumentId, f.Document.PeriodKey.Value / 100)
+                : CalculationTrigger.DependentsTargetOf(f.Document.DocumentId, f.Document.PeriodKey));
+        }
+
+        Assert.Equal(expected, targets);
     }
 
     /// <summary>Control: nothing changed since the last calculation, so opening the project marks and queues nothing.</summary>
