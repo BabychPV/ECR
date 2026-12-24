@@ -23,10 +23,10 @@ public sealed partial class ReportViewYearComputedTests
     private const string OneMonth = "_PeriodKey = 209901";
 
     [Theory]
-    [InlineData(10)]
     [InlineData(20)]
     [InlineData(40)]
-    public async Task Wide_row_diagnostics(int groups)
+    [InlineData(58)]
+    public async Task Wide_row_variants(int groups)
     {
         var report = new StringBuilder().AppendLine().AppendLine(CultureInfo.InvariantCulture, $"### {groups} groups x 12 months = {groups * 12} columns");
         try
@@ -36,9 +36,7 @@ public sealed partial class ReportViewYearComputedTests
             await SetLayoutAsync(v.VersionId, 1);
             var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
             await SeedWideAsync(doc, v);
-            var watch = Stopwatch.StartNew();
             await GenerateAsync(v.VersionId, routing: false);
-            report.AppendLine(CultureInfo.InvariantCulture, $"generate the views: {watch.ElapsedMilliseconds} ms");
             await ExecuteAsync("UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS doc.TableInstance;");
             int projectId;
             await using (var db = _sql.CreateContext())
@@ -46,60 +44,43 @@ public sealed partial class ReportViewYearComputedTests
                 projectId = await db.Documents.Where(d => d.Id == doc).Select(d => d.ProjectId).FirstAsync();
             }
 
-            foreach (var (kind, view) in new[] { ("view of the version", Sanitize($"v_{tpl}_S_T_v1")), ("stable view", Sanitize($"v_{tpl}_S_T")) })
-            {
-                var where = $"WHERE _DocumentId = {doc} AND {OneMonth}";
-                await ProbeAsync(report, $"{kind}, three columns", $"SELECT [G01_M01], [G02_M02], [G03_M03] FROM rpt.[{view}] {where}");
-                await ProbeAsync(report, $"{kind}, COUNT(*)", $"SELECT COUNT(*) FROM rpt.[{view}] {where}");
-                await ProbeAsync(report, $"{kind}, all columns", $"SELECT * FROM rpt.[{view}] {where}");
-            }
-
+            var stable = Sanitize($"v_{tpl}_S_T");
             var months = Enumerable.Range(1, groups).SelectMany(g => Enumerable.Range(1, 12).Select(m => WideCode(g, m))).ToList();
-            var (wideId, wide, published) = await PublishWideAsync(tpl, ReportDatasetSourceShape.Wide, months);
-            report.AppendLine(CultureInfo.InvariantCulture, $"publish the data set of {months.Count} columns: {published} ms");
-            var project = $"WHERE _ProjectId = {projectId}";
-            await ProbeAsync(report, "data set, three columns", $"SELECT [G01_M01], [G02_M02], [G03_M03] FROM rpt.[{wide}] {project}");
-            await ProbeAsync(report, "data set, the same query again", $"SELECT [G01_M01], [G02_M02], [G03_M03] FROM rpt.[{wide}] {project}");
-            await ProbeAsync(report, "data set, three other columns", $"SELECT [G04_M01], [G05_M02], [G06_M03] FROM rpt.[{wide}] {project}");
-            await ProbeAsync(report, "data set, ten columns", $"SELECT {Listed(months.Take(120).Where((_, i) => i % 12 == 0))} FROM rpt.[{wide}] {project}");
-            await ProbeAsync(report, "data set, half of the columns", $"SELECT {Listed(months.Take(months.Count / 2))} FROM rpt.[{wide}] {project}");
-            await ProbeAsync(report, "data set, all columns", $"SELECT * FROM rpt.[{wide}] {project}", months);
-            await ProbeAsync(report, "data set, all columns again", $"SELECT * FROM rpt.[{wide}] {project}");
-            await PreviewProbeAsync(report, "preview, wide", wideId, projectId);
-
-            var families = Enumerable.Range(1, groups).Select(g => string.Create(CultureInfo.InvariantCulture, $"G{g:00}")).ToList();
-            var (rowsId, rows, publishedRows) = await PublishWideAsync(tpl, ReportDatasetSourceShape.MonthRows, families);
-            report.AppendLine(CultureInfo.InvariantCulture, $"publish rows by month: {publishedRows} ms");
-            await ProbeAsync(report, "rows by month, all columns", $"SELECT * FROM rpt.[{rows}] {project}");
-            await PreviewProbeAsync(report, "preview, rows by month", rowsId, projectId);
-
-            // Eight people at once: the same query, then eight different sets of columns.
-            foreach (var different in new[] { false, true })
+            var (_, wide, _) = await PublishWideAsync(tpl, ReportDatasetSourceShape.Wide, months);
+            var original = (string)(await QueryAsync($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.[{stable}]'))"))[0][0]!;
+            var types = await TypesAsync(stable);
+            report.AppendLine(CultureInfo.InvariantCulture, $"text of the stable view: {original.Length} characters, month-column types: {string.Join(", ", types.Select(t => t[(t.IndexOf(' ', StringComparison.Ordinal) + 1)..]).Distinct())}");
+            foreach (var (name, text) in new[]
             {
-                await ExecuteAsync("DBCC FREEPROCCACHE WITH NO_INFOMSGS;");
-                var all = Stopwatch.StartNew();
-                var times = await Task.WhenAll(Enumerable.Range(1, 8).Select(async i =>
-                {
-                    var one = Stopwatch.StartNew();
-                    var g = different ? i : 1;
-                    try
-                    {
-                        await QueryAsync($"SELECT {Listed([WideCode(g, 1), WideCode(g, 2), WideCode(g, 3)])} FROM rpt.[{wide}] {project}");
-                        return string.Create(CultureInfo.InvariantCulture, $"{one.ElapsedMilliseconds}");
-                    }
-                    catch (SqlException ex)
-                    {
-                        return string.Create(CultureInfo.InvariantCulture, $"{one.ElapsedMilliseconds} (error {ex.Number})");
-                    }
-                }));
-                report.AppendLine(CultureInfo.InvariantCulture,
-                    $"8 at once, {(different ? "different columns" : "the same query")}: {all.ElapsedMilliseconds} ms; each: {string.Join(", ", times)}");
+                ("base", original),
+                ("order", OrvFirst(original)),
+                ("packed", Packed(original)),
+                ("packed+order", OrvFirst(Packed(original))),
+            })
+            {
+                await ExecuteAsync(Regex.Replace(text, @"\bCREATE\s+(OR\s+ALTER\s+)?VIEW\b", "ALTER VIEW", RegexOptions.None, TimeSpan.FromSeconds(5)));
+                report.AppendLine(CultureInfo.InvariantCulture, $"--- {name}: text changed {text != original}, same column types {types.SequenceEqual(await TypesAsync(stable))}");
+                await ProbeAsync(report, $"{name}: stable view, all columns", $"SELECT * FROM rpt.[{stable}] WHERE _DocumentId = {doc} AND {OneMonth}", months);
+                await ProbeAsync(report, $"{name}: data set, three columns", $"SELECT [G01_M01], [G02_M02], [G03_M03] FROM rpt.[{wide}] WHERE _ProjectId = {projectId}");
+                await ProbeAsync(report, $"{name}: data set, half of the columns", $"SELECT _RowKey, {Listed(months.Take(months.Count / 2))} FROM rpt.[{wide}] WHERE _ProjectId = {projectId}", [.. months.Take(months.Count / 2)]);
+                await ProbeAsync(report, $"{name}: data set, all columns", $"SELECT * FROM rpt.[{wide}] WHERE _ProjectId = {projectId}", months);
             }
 
-            var machine = (await QueryAsync("SELECT cpu_count, committed_target_kb / 1024, CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(40)) FROM sys.dm_os_sys_info"))[0];
-            report.AppendLine(CultureInfo.InvariantCulture, $"server: {machine[0]} CPU, {machine[1]} MB, {machine[2]}");
+            // The views as if the table had only the columns a data set takes: what a source of its own columns would cost.
+            foreach (var taken in new[] { 1, 10, groups / 2 })
+            {
+                await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = CASE WHEN CAST(SUBSTRING(Code, 2, 2) AS int) <= {taken} THEN 0 ELSE 1 END WHERE TableDefId = {v.TableId} AND Code LIKE N'G__[_]M__';");
+                await GenerateAsync(v.VersionId, routing: false);
+                var own = months.Take(taken * 12).ToList();
+                var (_, narrow, _) = await PublishWideAsync(tpl, ReportDatasetSourceShape.Wide, own);
+                await ProbeAsync(report, $"--- only {own.Count} columns: base, data set, three columns", $"SELECT [G01_M01], [G01_M02], [G01_M03] FROM rpt.[{narrow}] WHERE _ProjectId = {projectId}");
+                await ProbeAsync(report, $"only {own.Count} columns: base, data set, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE _ProjectId = {projectId}", own);
+                var text = (string)(await QueryAsync($"SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.[{stable}]'))"))[0][0]!;
+                await ExecuteAsync(Regex.Replace(OrvFirst(Packed(text)), @"\bCREATE\s+(OR\s+ALTER\s+)?VIEW\b", "ALTER VIEW", RegexOptions.None, TimeSpan.FromSeconds(5)));
+                await ProbeAsync(report, $"only {own.Count} columns: packed+order, data set, all columns", $"SELECT * FROM rpt.[{narrow}] WHERE _ProjectId = {projectId}", own);
+            }
         }
-        catch (Exception ex) when (ex is SqlException or InvalidOperationException or DbUpdateException)
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException or DbUpdateException or RegexMatchTimeoutException)
         {
             report.AppendLine(CultureInfo.InvariantCulture, $"STOPPED: {ex}");
         }
@@ -109,6 +90,29 @@ public sealed partial class ReportViewYearComputedTests
         }
 
         Assert.Fail(report.ToString());
+    }
+
+    private async Task<List<string>> TypesAsync(string view)
+        => [.. (await QueryAsync($"SELECT CONCAT(c.name, N' ', TYPE_NAME(c.user_type_id), N'(', c.[precision], N',', c.scale, N')') FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'rpt.[{view}]') AND c.name LIKE N'G__[_]M__' ORDER BY c.column_id")).Select(r => (string)r[0]!)];
+
+    /// <summary>The results of the owner months are joined before the values of the row, so that join does not carry them.</summary>
+    private static string OrvFirst(string text) => Regex.Replace(
+        text,
+        @"(\nOUTER APPLY \(SELECT (?:(?!\nLEFT HASH JOIN).)*?)(\nLEFT HASH JOIN \(SELECT k\.DocumentId.*?orv\.SourceRowKey = r\.RowKey)",
+        "$2$1", RegexOptions.Singleline, TimeSpan.FromSeconds(60));
+
+    /// <summary>Numbers go through the groupings and joins as varbinary (a decimal and back is exact) and become numbers in the select list only.</summary>
+    private static string Packed(string text)
+    {
+        var t = TimeSpan.FromSeconds(60);
+        // Results: carried packed, unpacked where they are used.
+        text = Regex.Replace(text, @"CASE WHEN SUBSTRING\((k|rvx)\.p(\d+), 5, 1\) = 0x01 THEN CAST\(SUBSTRING\(\1\.p\2, 6, 20\) AS decimal\(34, 16\)\) END AS rv\2\b", "$1.p$2 AS rv$2", RegexOptions.None, t);
+        text = Regex.Replace(text, @"\b(orv|r)\.rv(\d+)\b", "CASE WHEN SUBSTRING($1.rv$2, 5, 1) = 0x01 THEN CAST(SUBSTRING($1.rv$2, 6, 20) AS decimal(34, 16)) END", RegexOptions.None, t);
+        text = Regex.Replace(text, @"THEN q\.Pack END", "THEN CAST(q.Pack AS varbinary(25)) END", RegexOptions.None, t);
+        // Cells.
+        text = Regex.Replace(text, @"\b(fam|pc)\.([vt])(\d+)\b", "CAST($1.$2$3 AS decimal(34, 16))", RegexOptions.None, t);
+        text = Regex.Replace(text, @"\bsc\.cv(\d+)\b", "CAST(sc.cv$1 AS decimal(34, 16))", RegexOptions.None, t);
+        return Regex.Replace(text, @"THEN ([xc])\.ValueNumeric END\) AS (c?v|t)(\d+)", "THEN CAST($1.ValueNumeric AS varbinary(20)) END) AS $2$3", RegexOptions.None, t);
     }
 
     private static string WideCode(int group, int month) => string.Create(CultureInfo.InvariantCulture, $"G{group:00}_M{month:00}");
@@ -212,22 +216,6 @@ public sealed partial class ReportViewYearComputedTests
         var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
         Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
         return (draft.RevisionId, result.ViewName, watch.ElapsedMilliseconds);
-    }
-
-    /// <summary>The preview as the page asks for it, with the time limit of the page.</summary>
-    private async Task PreviewProbeAsync(StringBuilder report, string name, int revisionId, int projectId)
-    {
-        var watch = Stopwatch.StartNew();
-        try
-        {
-            await using var db = _sql.CreateContext();
-            var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revisionId, projectId, null, null, null, 200, default);
-            report.AppendLine(CultureInfo.InvariantCulture, $"{name}: {watch.ElapsedMilliseconds} ms, {preview.Rows.Count} rows of {preview.Columns.Count} columns");
-        }
-        catch (SqlException ex)
-        {
-            report.AppendLine(CultureInfo.InvariantCulture, $"{name}: ERROR {ex.Number} after {watch.ElapsedMilliseconds} ms: {ex.Message}");
-        }
     }
 
     /// <summary>Time to the last row and, from the actual plan: compiling (ms, KB), size of the plan, pages.</summary>
