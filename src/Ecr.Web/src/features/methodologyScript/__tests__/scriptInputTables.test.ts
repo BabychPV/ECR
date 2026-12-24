@@ -110,7 +110,8 @@ describe('контекст підказок із наявних API', () => {
       ['Rate_M05', false, null],
     ]);
     expect(scriptCompletions({ ...base, text: 'var x = row.', offset: 12 }).map((i) => i.insertText)).toEqual([
-      'Volume[${1:period.Month}]',
+      // The template structure does not tell the name: the column is offered by its own code.
+      'Volume_M01',
       'JanFlow',
       'Rate_M05',
     ]);
@@ -149,8 +150,8 @@ describe('колонки з script/tables', () => {
       templateCode: 'HSE',
       tableCode: 'Fuel',
       columns: [
-        { code: 'Hours', dataType: 'Decimal', isMonthColumn: false, monthNumber: null, unitCode: 'h' },
-        { code: 'Jan', dataType: 'Decimal', isMonthColumn: true, monthNumber: 1, unitCode: null },
+        { code: 'Hours', dataType: 'Decimal', isMonthColumn: false, monthNumber: null, unitCode: 'h', monthName: null },
+        { code: 'Jan', dataType: 'Decimal', isMonthColumn: true, monthNumber: 1, unitCode: null, monthName: null },
       ],
       monthAliases: [],
     },
@@ -169,8 +170,8 @@ describe('колонки з script/tables', () => {
       {
         tableCode: 'Fuel',
         columns: [
-          { code: 'Hours', header: null, dataType: 'Decimal', isMonthColumn: false, monthNumber: null },
-          { code: 'Jan', header: null, dataType: 'Decimal', isMonthColumn: true, monthNumber: 1 },
+          { code: 'Hours', header: null, dataType: 'Decimal', isMonthColumn: false, monthNumber: null, monthName: null },
+          { code: 'Jan', header: null, dataType: 'Decimal', isMonthColumn: true, monthNumber: 1, monthName: null },
         ],
         monthAliases: [],
       },
@@ -179,7 +180,7 @@ describe('колонки з script/tables', () => {
 
   it('F13c: код таблиці в кількох шаблонах — колонки й псевдоніми місяців об’єднуються, а не береться перший', () => {
     const column = (code: string, isMonthColumn = false) => ({
-      code, dataType: 'Decimal', isMonthColumn, monthNumber: null, unitCode: null,
+      code, dataType: 'Decimal', isMonthColumn, monthNumber: null, unitCode: null, monthName: null,
     });
     const merged = inputTablesFromDtos([
       { requested: 'Fuel', templateCode: 'HSE', tableCode: 'Fuel', columns: [column('Hours'), column('A')], monthAliases: ['Run'] },
@@ -193,7 +194,7 @@ describe('колонки з script/tables', () => {
   });
 
   it('F13c: подсказки `row.` містять колонки всіх шаблонів і псевдоніми місяців як `Alias[m]`', () => {
-    const column = (code: string) => ({ code, dataType: 'Decimal', isMonthColumn: false, monthNumber: null, unitCode: null });
+    const column = (code: string) => ({ code, dataType: 'Decimal', isMonthColumn: false, monthNumber: null, unitCode: null, monthName: null });
     const liveTables = inputTablesFromDtos([
       { requested: 'Fuel', templateCode: 'HSE', tableCode: 'Fuel', columns: [column('A')], monthAliases: ['Run'] },
       { requested: 'Fuel', templateCode: 'ECO', tableCode: 'Fuel', columns: [column('B')], monthAliases: [] },

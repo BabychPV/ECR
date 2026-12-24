@@ -3,6 +3,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Services;
 
 namespace Ecr.Application.Calculations.Scripting;
 
@@ -12,7 +13,12 @@ namespace Ecr.Application.Calculations.Scripting;
 /// <param name="IsMonthColumn">Місячна колонка.</param>
 /// <param name="MonthNumber">Номер місяця (1…12); <c>null</c> — не місячна.</param>
 /// <param name="UnitCode">Код одиниці колонки; <c>null</c> — одиниці немає.</param>
-public sealed record ScriptTableColumnDto(string Code, string DataType, bool IsMonthColumn, byte? MonthNumber, string? UnitCode);
+/// <param name="MonthName">
+/// Name under which a script reads the column by month (<c>Name[m]</c>) without a month link; <c>null</c> — the column has no such name
+/// (a linked column is offered by its alias). Answered by <see cref="MonthColumnNames"/>, never by the end of the code on the client.
+/// </param>
+public sealed record ScriptTableColumnDto(
+    string Code, string DataType, bool IsMonthColumn, byte? MonthNumber, string? UnitCode, string? MonthName);
 
 /// <summary>Жива таблиця для підказок редактора.</summary>
 /// <param name="Requested">Код із запиту (<c>Таблиця</c> або <c>Шаблон.Таблиця</c>).</param>
@@ -32,7 +38,11 @@ public sealed record ScriptTableDto(
 /// <c>Шаблон.Таблиця</c>. Код, якого немає серед живих таблиць, у відповіді відсутній.
 /// </summary>
 public sealed class GetScriptTablesHandler(
-    IMethodologyStore methodologies, IUnitCatalog units, IAccessDecisionService access, ICurrentUser currentUser)
+    IMethodologyStore methodologies,
+    IUnitCatalog units,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    MonthColumnCodes monthCodes)
 {
     /// <summary>Право на читання.</summary>
     public const string Permission = "Calculation.View";
@@ -75,6 +85,7 @@ public sealed class GetScriptTablesHandler(
 
             foreach (var live in await methodologies.FindLiveTablesByCodeAsync(table, template, ct).ConfigureAwait(false))
             {
+                var monthNames = live.MonthNames(monthCodes);
                 result.Add(new ScriptTableDto(
                     code,
                     live.TemplateCode,
@@ -84,7 +95,11 @@ public sealed class GetScriptTablesHandler(
                         c.DataType.ToString(),
                         c.IsMonthColumn,
                         c.MonthNumber,
-                        c.UnitId is { } id ? unitCodes.GetValueOrDefault(id) : null))],
+                        c.UnitId is { } id ? unitCodes.GetValueOrDefault(id) : null,
+                        c.IsMonthColumn && !monthNames.IsLinked(c.Id)
+                            && monthNames.NamesOf(c.Id, c.Code, c.MonthNumber) is [var usual, ..]
+                            ? usual
+                            : null))],
                     live.MonthAliases));
             }
         }
