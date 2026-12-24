@@ -299,11 +299,13 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
     public async Task The_window_costs_the_same_for_one_column_and_for_sixty_whatever_the_statistics_say(int rowsSaid, int period)
     {
         const int cells = 60;
+        const int rounds = 10;
+        const int records = cells * rounds;
         const int window = 20;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(periodKey: period, columnCount: 60, rowCount: cells, ct: CancellationToken.None);
         await using var db = builder.CreateContext();
-        await WriteAsync(db, doc, [.. Enumerable.Range(0, cells).Select(row => Cell(doc, row, 0, 1 + row, "1", "2"))]);
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, records).Select(i => Cell(doc, i % cells, 0, 1 + i, $"{i / cells}", $"{1 + (i / cells)}"))]);
         var store = new AuditReader(db);
         try
         {
@@ -312,7 +314,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             {
                 var scope = Scope(doc) with { ColumnDefIds = [.. doc.ColumnDefIds.Take(columns)] };
                 var before = await JournalAccessAsync();
-                var whole = await store.ReadCellsAsync(scope, 1, cells + 1, null, CancellationToken.None);
+                var whole = await store.ReadCellsAsync(scope, 1, records + 1, null, CancellationToken.None);
                 var all = await JournalAccessAsync() - before;
                 before = await JournalAccessAsync();
                 var page = await store.ReadCellsAsync(scope, 1, window, null, CancellationToken.None);
@@ -321,12 +323,12 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
                 Assert.Equal((cells, window), (whole.Count, page.Count));
                 Assert.True(all.Months > 12, $"The journal has only {all.Months} months, so the test proves nothing.");
 
-                // Everything is in the window: no seek for a cell. A full one is asked for older records, once per cell; and it stops
-                // at its last record: one lookup for each, and the page.
+                // Everything is in the window: no seek for a cell. A full one asks for the older records of its cells, and stops early:
+                // the server reads some records ahead, but not the whole journal of the sheet.
                 Assert.Equal((columns, 0L, 0L), (columns, all.Seeks, all.Scans));
                 Assert.Equal((columns, 0L), (columns, newest.Scans));
-                Assert.InRange(newest.Seeks, 0, window * 2);
-                Assert.InRange(newest.Lookups, window, (window * 2) + 2);
+                Assert.InRange(newest.Seeks, 1, window * all.Months);
+                Assert.InRange(newest.Lookups, window, records / 2);
             }
         }
         finally
