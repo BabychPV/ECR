@@ -189,6 +189,7 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
 
         Assert.True(one > 0, "the commands were not seen");
         Assert.Equal(one, forty);
+        Assert.Fail($"Not a fault: prints the reads, {one} commands.");
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
