@@ -111,6 +111,13 @@ public sealed partial class DependentMonthsApiTests
         await SettledAsync(app, s).ConfigureAwait(true);
 
         Assert.Equal(expected, string.Join(", ", (await FreeOfRowsAsync(client, s).ConfigureAwait(true)).Select(n => $"{n:0}")));
+
+        // November would have another number today, and only it: December took over what November shows. A month that is written gets no mark.
+        string[] marked = approved == 11 ? [s.RowKeys[1]] : [];
+        Assert.Equal(marked, (await MarksAsync(s).ConfigureAwait(true)).Select(m => m.RowKey));
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Empty(await MarksAsync(s).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -157,6 +164,9 @@ public sealed partial class DependentMonthsApiTests
 
         await SettledAsync(app, s).ConfigureAwait(true);
         Assert.Equal([5m, 9m, 9m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+
+        // The table is kept in January, but only January's own row is approved: the open row that was written has no mark.
+        Assert.Equal([s.RowKeys[1]], (await MarksAsync(s).ConfigureAwait(true)).Select(m => m.RowKey));
     }
 
     /// <summary>
