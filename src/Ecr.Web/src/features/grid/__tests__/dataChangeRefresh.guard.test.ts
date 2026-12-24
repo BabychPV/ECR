@@ -29,6 +29,8 @@ const ChangesData: Readonly<Record<string, readonly string[]>> = {
   'PUT /permit-history/splits': ['features/permits/history/usePermitChanges.ts'],
   'POST /sheets/{}/copies': ['features/documents/sheetCopies/SheetCopyBar.tsx'],
   'DELETE /sheet-copies/{}': ['features/documents/sheetCopies/SheetCopyBar.tsx'],
+  // The data changes when the job of the server has ended, not with the answer.
+  'POST /source-refresh': ['features/documents/sourceRefresh/SourceRefresh.tsx'],
 };
 
 /** Actions that do not change the input data of an open document (or remove the document itself). */

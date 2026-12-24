@@ -86,6 +86,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "fx-binding-change-marks-months: calculated months - DISTINCT documents and the state of the original; the refusal reads the "
             + "original and every copy, each line carries SheetCopyId",
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
+        ["src/Ecr.Infrastructure/Jobs/SourceFeeds.cs"] = "what a source feeds: the originals only, a collection writes no copies",
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
             "integ-recalc-self-heal: the approval state of the source sheet itself (SheetCopyId == null); a copy is no source",

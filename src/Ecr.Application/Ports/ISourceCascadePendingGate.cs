@@ -154,4 +154,7 @@ public enum CascadePendingReason
     /// queued yet (<see cref="ISourceCascadePendingGate.GetPublishHoldAsync"/>).
     /// </summary>
     PublishedMethodology = 5,
+
+    /// <summary>A person asked for the newest values of the sources, and they are not in the document yet (<see cref="ISourceRefreshJob"/>).</summary>
+    SourceRefresh = 6,
 }

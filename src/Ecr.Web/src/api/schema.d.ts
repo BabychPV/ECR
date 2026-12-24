@@ -13173,6 +13173,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/source-refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the person may ask for the newest values, why not, and when the last ones came.
+         * @description Asked when the menu opens, not when the document does.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Sheet on the screen. */
+                    sheetDefId?: number;
+                    /** @description Month. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; not given - the original. */
+                    sheetCopyId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceRefreshOptionDto"];
+                        "text/json": components["schemas"]["SourceRefreshOptionDto"];
+                        "text/plain": components["schemas"]["SourceRefreshOptionDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Reads the sources of the month again, writes what came into this document and recalculates it. The state of the sheet does not change;
+         *     until the end submit and approval are refused with `err.ECR-SUB-4221.sourceRefreshPending`.
+         * @description Allowed to whoever edits the sheet or decides about it. A second press joins the first one (`joined`). How far it is:
+         *     `GET …/calc-status`, `sourceRefresh`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SourceRefreshCommand"];
+                    "application/json": components["schemas"]["SourceRefreshCommand"];
+                    "text/json": components["schemas"]["SourceRefreshCommand"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceRefreshStartedDto"];
+                        "text/json": components["schemas"]["SourceRefreshStartedDto"];
+                        "text/plain": components["schemas"]["SourceRefreshStartedDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/source-templates": {
         parameters: {
             query?: never;
@@ -47771,6 +47914,7 @@ export interface components {
              */
             resultsStaleSince: null | string;
             resultsStaleUndetermined: null | components["schemas"]["ResultsStaleUndeterminedReason"];
+            sourceRefresh?: null | components["schemas"]["SourceRefreshStateDto"];
             /** @description Застарілі місяці (за зростанням); порожньо — застарілих немає чи не визначено. */
             staleMonths: components["schemas"]["CalcStaleMonthDto"][];
             /**
@@ -62230,6 +62374,60 @@ export interface components {
         };
         /** @enum {unknown} */
         SourceReadMethod: "View" | "Template" | "Sql" | null;
+        /** @description What the person has on the screen. */
+        SourceRefreshCommand: {
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
+            /**
+             * Format: int64
+             * @description Copy of the sheet; `null` - the original.
+             */
+            sheetCopyId?: null | number;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+        };
+        /** @description Whether the person may ask for the newest values of the sources, and how old the present ones are. */
+        SourceRefreshOptionDto: {
+            /** @description The action would be accepted now. */
+            available: boolean;
+            /** @description Catalogue key of the reason; `null` - available. */
+            deniedKey: null | string;
+            /**
+             * Format: date-time
+             * @description When the last values of the sources came (UTC); `null` - unknown.
+             */
+            lastValuesAt: null | string;
+        };
+        /** @description The refresh that was started or joined. */
+        SourceRefreshStartedDto: {
+            /** @description Job to follow. */
+            jobId: string;
+            /** @description Somebody had asked already: this press joined his refresh. */
+            joined: boolean;
+        };
+        /** @description The newest values of the sources are on their way to the document, or did not come. */
+        SourceRefreshStateDto: {
+            /**
+             * Format: date-time
+             * @description When it failed (UTC).
+             */
+            failedAt: null | string;
+            /**
+             * Format: int32
+             * @description How far it is; 0 for `Failed`.
+             */
+            percent: number;
+            /** @description Names of the sources it waits for or that did not answer; `null` - unknown, or hidden from a limited reader. */
+            sources: null | string;
+            /** @description `Waiting`, `Reading`, `Writing` or `Failed`. */
+            state: string;
+        };
         /** @description Частина конфігурації потоку розрахунку, яку дають ролі колонок сутності (призначення A майстра PI). */
         SourceStreamFromRolesDto: {
             /**
