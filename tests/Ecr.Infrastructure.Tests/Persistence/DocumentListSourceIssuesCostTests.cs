@@ -164,7 +164,7 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
     private bool _fault;
 
     /// <summary>For each document all runs of the project in each month.</summary>
-    private static Task ReadAllRunsAsync(EcrDbContext db, int projectId, int documents)
+    private static Task<int> ReadAllRunsAsync(EcrDbContext db, int projectId, int documents)
         => db.Database.ExecuteSqlAsync($"""
             DECLARE @document int = 0, @month int, @last datetime2;
             WHILE @document < {documents}

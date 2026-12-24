@@ -795,7 +795,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             RingPauseCap = cap,
             Delay = (pause, _) =>
             {
-                _ = pause;
+                Assert.True(pause >= TimeSpan.Zero);
                 return Task.CompletedTask;
             },
         };
