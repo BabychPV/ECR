@@ -1472,7 +1472,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
     }
 
     /// <summary>Adds the edges with one statement, in the order given.</summary>
-    private async Task InsertDependenciesAsync(IReadOnlyCollection<FormulaDependency> dependencies, CancellationToken ct)
+    private async Task InsertDependenciesAsync(List<FormulaDependency> dependencies, CancellationToken ct)
     {
         if (dependencies.Count == 0)
         {
