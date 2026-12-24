@@ -47,6 +47,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "архівні екземпляри несуть SheetCopyId; решта — за Id екземпляра",
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = "R4: approvals of the originals (SheetCopyId == null) - a copy has no mirrors of the first month",
+        ["src/Ecr.Infrastructure/Persistence/RowMonthAnchors.cs"] =
+            "Months in rows: tables and approvals of the originals (SheetCopyId == null) - the row locks of the pass read the originals too",
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] =
             "a copy of the sheet keeps its months apart after the change too: only originals are compared (SheetCopyId IS NULL)",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
