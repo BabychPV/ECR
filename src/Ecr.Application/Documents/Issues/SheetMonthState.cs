@@ -348,6 +348,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
+        Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.SourceDataChangedMessageKey,
         Workflow.SourceMonthApprovalCheck.MessageKey,
         Workflow.SourceMonthApprovalCheck.HiddenMessageKey,
@@ -381,6 +383,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     {
         Workflow.SourceCascadePendingCheck.MessageKey,
         Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+        Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey,
+        Workflow.SourceCascadePendingCheck.RegistryPendingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishWaitingMessageKey,
     };
 
