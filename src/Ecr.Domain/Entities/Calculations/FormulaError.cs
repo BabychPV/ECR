@@ -20,6 +20,12 @@ public sealed class FormulaError : Entity<long>
     /// <summary>Комірка не оновлена через помилку в іншій (транзитивно).</summary>
     public const string BlockedKind = "Blocked";
 
+    /// <summary>
+    /// fx-approved-month-mark (owner, 24.12): code of a <see cref="BlockedKind"/> state that is no error. The month is approved, so its number stays;
+    /// calculated today it would be another one, because a value in the source month was changed later. The source is that value.
+    /// </summary>
+    public const string ApprovedCode = "#APPROVED";
+
     /// <summary>Стеля ключа рядка.</summary>
     public const int MaxRowKeyLength = 100;
 
