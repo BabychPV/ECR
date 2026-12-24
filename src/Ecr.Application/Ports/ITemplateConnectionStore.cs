@@ -63,9 +63,10 @@ public interface ITemplateConnectionStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<ColumnBinding>> ListColumnBindingsAsync(IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
 
-    /// <summary>Removes bindings of a draft; the caller saves.</summary>
+    /// <summary>Removes bindings of a draft at once, in the transaction of the caller.</summary>
     /// <param name="bindings">Bindings of <see cref="ListColumnBindingsAsync"/>.</param>
-    public void RemoveBindings(IReadOnlyCollection<CalculationBinding> bindings);
+    /// <param name="ct">Cancellation token.</param>
+    public Task RemoveBindingsAsync(IReadOnlyCollection<CalculationBinding> bindings, CancellationToken ct);
 }
 
 /// <summary>A binding of a column with the name of its methodology.</summary>

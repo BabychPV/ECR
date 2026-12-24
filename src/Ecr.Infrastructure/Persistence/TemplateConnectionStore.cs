@@ -186,7 +186,11 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    public void RemoveBindings(IReadOnlyCollection<CalculationBinding> bindings) => db.CalculationBindings.RemoveRange(bindings);
+    public Task RemoveBindingsAsync(IReadOnlyCollection<CalculationBinding> bindings, CancellationToken ct)
+    {
+        db.CalculationBindings.RemoveRange(bindings);
+        return db.SaveChangesAsync(ct);
+    }
 
     /// <summary>The one meaning of "nothing fills the column", as in the nightly check <c>UNBOUND_CALCULATED_COLUMN</c>.</summary>
     /// <remarks>Of every template: the caller names the version of the sheet.</remarks>

@@ -303,8 +303,7 @@ public sealed class SetColumnResultHandler(
             return removed;
         }
 
-        connections.RemoveBindings(removed);
-        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        await connections.RemoveBindingsAsync(removed, ct).ConfigureAwait(false);
 
         // Asked after all are gone: two of them would otherwise vouch for each other. The columns of one result have one answer.
         foreach (var same in removed.GroupBy(b => (b.MethodologyId, b.OutputCode)))
