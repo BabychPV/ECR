@@ -63,7 +63,13 @@ const fullColumn = (column: WorldColumn, ordinal: number): Record<string, unknow
 /** What the page sent to be saved: `[row, column, value]`. */
 export type Sent = [string, string, unknown][];
 
-export async function openWorld(page: Page, world: World, language: 'en' | 'ru' | 'kz' = 'en'): Promise<{ sent: Sent; grid: Locator }> {
+export type Language = 'en' | 'ru' | 'kz';
+
+/** Answers of a page around the grid, asked first; `undefined` - the grid's own answer. */
+export type Answers = (at: string, url: URL, method: string) => unknown;
+
+/** The server of a made-up table, in the browser. */
+export async function serveWorld(page: Page, world: World, language: Language, answers: Answers = () => undefined): Promise<Sent> {
   const sent: Sent = [];
   const texts = seedTexts(language);
   const saved = new Map<string, Record<string, unknown>>();
@@ -92,6 +98,8 @@ export async function openWorld(page: Page, world: World, language: 'en' | 'ru' 
     const url = new URL(request.url());
     const at = url.pathname.replace(/^.*\/api\/v1/, '');
     const json = (body: unknown, status = 200): Promise<void> => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const own = answers(at, url, request.method());
+    if (own !== undefined) return json(own);
     if (at.startsWith('/ui-strings/')) return json({ language, revision: 1, strings: texts });
     if (at === '/me') return json({ userId: 1, userName: 'stand', language, permissions: ['Registry.View'], denies: [], grants: {}, mustChangePassword: false, isSimulation: false, simulatedForUserId: null });
     if (at.endsWith('/cells') && request.method() === 'PATCH') {
@@ -130,14 +138,33 @@ export async function openWorld(page: Page, world: World, language: 'en' | 'ru' 
 
     return json([]);
   });
-  // The DEV route does not load the texts (the shell of the application does), so another one is opened first and the texts are loaded there.
+
+  return sent;
+}
+
+/** The DEV route does not load the texts (the shell of the application does), so another one is opened first and the texts are loaded there. */
+async function loadTexts(page: Page, language: Language, next: string): Promise<void> {
   await page.goto('/_key-commit-gate');
-  await page.evaluate(async (lang) => {
+  await page.evaluate(async ([lang, to]) => {
     const i18n = (await import(/* @vite-ignore */ `${window.location.origin}/src/shared/i18n/index.ts`)) as { loadCatalog: (lang: string, scope: string) => Promise<void> };
     await i18n.loadCatalog(lang, 'private');
-    window.history.pushState(null, '', '/_key-commit-gate/document');
+    window.history.pushState(null, '', to);
     window.dispatchEvent(new PopStateEvent('popstate'));
-  }, language);
+  }, [language, next] as const);
+}
+
+/** A part of a screen (`scenes.tsx`) alone on the page. */
+export async function openScene(page: Page, name: string, language: Language = 'en'): Promise<void> {
+  await serveWorld(page, { columns: [], rows: [] }, language);
+  await loadTexts(page, language, '/_key-commit-gate');
+  await page.evaluate(async (scene) => {
+    ((await import(/* @vite-ignore */ `${window.location.origin}/e2e/scenes.tsx`)) as { show: (name: string) => void }).show(scene);
+  }, name);
+}
+
+export async function openWorld(page: Page, world: World, language: Language = 'en'): Promise<{ sent: Sent; grid: Locator }> {
+  const sent = await serveWorld(page, world, language);
+  await loadTexts(page, language, '/_key-commit-gate/document');
   await page.addStyleTag({ content: '[data-stand]{width:100% !important}' });
   const grid = page.locator('revo-grid').first();
   await expect(grid.locator('revogr-data[type="rgRow"] .rgCell').first()).toBeVisible({ timeout: 100_000 });
