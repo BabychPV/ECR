@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Net;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
@@ -63,6 +64,88 @@ public sealed partial class SourceRefreshTests
         decimal[] expected = way switch { "window" => [8m], "event" => [3m, 4m], _ => [7m] };
         Assert.True(expected.SequenceEqual(numbers), $"The refresh is over, the numbers are: {string.Join("; ", numbers)}");
         Assert.Null(await StateAsync(approver, w));
+    }
+
+    /// <summary>
+    /// One source gives events to two documents, and a row of the other one is being edited: this document does not wait for it, and the value of
+    /// the other one comes by itself when the edit is over.
+    /// </summary>
+    [Fact]
+    [Trait("AC", "AC-2")]
+    public async Task Row_edited_in_another_document_does_not_hold_the_refresh_of_this_one()
+    {
+        var w = await RowsWorldAsync(events: true);
+        var other = await AnotherEventsDocumentAsync(w);
+        var busy = new BusyRow { Only = other.Doc.TableInstanceId };
+        using var app = BusyHost(w, busy);
+        using var approver = await SignInAsync(app, w.Approver);
+        await using var db = Context();
+        try
+        {
+            await PostAsync(approver, w, HttpStatusCode.Accepted);
+            await UntilAsync(async () => await JobsAsync(db, RefreshOf(w)) == 0);
+            Assert.True(busy.Times > 0, "The row of the other document was not met.");
+            Assert.Equal([3m, 4m], await NumbersAsync(db, w));
+            Assert.Null(await StateAsync(approver, w));
+            Assert.Empty(await NumbersAsync(db, other));
+
+            // The other document does wait for its row.
+            var met = busy.Times;
+            await PostAsync(approver, other, HttpStatusCode.Accepted);
+            await UntilAsync(() => Task.FromResult(busy.Times > met));
+            Assert.NotNull(await StateAsync(approver, other));
+        }
+        finally
+        {
+            busy.Release();
+        }
+
+        // The pause before a later repeat is minutes.
+        var events = DbBackgroundJobScheduler.TargetKeyOf<ISourceEventSyncJob>(SourceEventSyncTarget.Of(w.SourceId));
+        await UntilAsync(async () =>
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE itg.JobProgress SET AvailableAt = SYSUTCDATETIME() WHERE [State] = 'Queued' AND TargetKey = {events} AND AvailableAt > SYSUTCDATETIME()");
+            return await JobsAsync(db, events) == 0;
+        });
+        await EndedAsync(db, other);
+        Assert.Equal([3m, 4m], await NumbersAsync(db, other));
+        Assert.Null(await StateAsync(approver, other));
+    }
+
+    /// <summary>
+    /// The source has nothing for a bound cell, or the sheet does not take the value: that is an answer. Each refresh ends at once as done, nothing
+    /// is tried again, and many presses for many documents with one reading fold the window once.
+    /// </summary>
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("refused")]
+    [Trait("AC", "AC-P")]
+    public async Task Cell_that_the_source_cannot_fill_is_folded_once_for_a_reading(string answer)
+    {
+        var w = await WorldAsync(monthsInColumns: true, bound: true);
+        World[] documents = [w, await AnotherDocumentAsync(w), await AnotherDocumentAsync(w)];
+        await using var db = Context();
+        await ReadAlreadyAsync(db, w.SourceId, answer == "nothing" ? null : 7m);
+        var folds = new Looks("MERGE ext.CellSourceValue");
+        using var app = BusyHost(w, new BusyRow(free: answer == "nothing") { Refuses = true }, folds);
+        using var approver = await SignInAsync(app, w.Approver);
+        const int Rounds = 4;
+        for (var round = 0; round < Rounds; round++)
+        {
+            await Task.WhenAll(documents.Select(d => PostAsync(approver, d, HttpStatusCode.Accepted)));
+            foreach (var document in documents)
+            {
+                await UntilAsync(async () => await JobsAsync(db, RefreshOf(document)) == 0);
+                Assert.Null(await StateAsync(approver, document));
+                Assert.Equal(5m, await NumberAsync(db, document));
+            }
+        }
+
+        var target = FormattableString.Invariant($"IMaterializeCollectedDataJob~conflict-e{w.SourceId}-%");
+        Assert.Equal(0, await JobsAsync(db, target));
+        output.WriteLine($"{answer}: {Rounds * documents.Length} presses, {folds.Count} fold(s)");
+        Assert.Equal(1, folds.Count);
     }
 
     /// <summary>
@@ -218,12 +301,41 @@ public sealed partial class SourceRefreshTests
     }
 
     /// <summary>The month was read a moment ago: a refresh does not ask the source again and goes on to the writing.</summary>
-    private static async Task ReadAlreadyAsync(EcrDbContext db, int source, decimal value)
+    private static async Task ReadAlreadyAsync(EcrDbContext db, int source, decimal? value)
     {
         var store = new CollectionStore(db, new SystemClock());
         var run = await store.StartRunAsync(source, MonthStart.AddDays(-2), MonthStart.AddDays(40), isCatchUp: false, null, CancellationToken.None);
-        await store.UpsertRawPointsAsync(run, source, [new SourceDataPoint("Value", MonthStart.AddDays(10), value, null, null, "Good")], CancellationToken.None);
-        await store.FinishRunAsync(run, "Succeeded", 1, null, CancellationToken.None);
+        if (value is { } number)
+        {
+            await store.UpsertRawPointsAsync(run, source, [new SourceDataPoint("Value", MonthStart.AddDays(10), number, null, null, "Good")], CancellationToken.None);
+        }
+
+        await store.FinishRunAsync(run, "Succeeded", value is null ? 0 : 1, null, CancellationToken.None);
+    }
+
+    /// <summary>Another document of the project whose events come from the same source.</summary>
+    private async Task<World> AnotherEventsDocumentAsync(World w)
+    {
+        await using var db = Context();
+        var template = await db.Documents.Where(d => d.Id == w.Doc.DocumentId).Select(d => d.TemplateId).SingleAsync();
+        var document = new Document(w.Doc.ProjectId, $"DOC{Guid.NewGuid():N}"[..20], 1, DateTime.UtcNow, template);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new TableInstance(w.Doc.PeriodKey, instance, document.Id, w.Doc.TableDefId, DateTime.UtcNow));
+        db.DocumentSheets.Add(new DocumentSheet(document.Id, w.Doc.SheetDefId));
+        var columns = await db.ColumnDefs.Where(c => c.TableDefId == w.Doc.TableDefId).ToListAsync();
+        db.SourceEventMaps.Add(SourceEventMap.Create(
+            w.SourceId, document.Id, await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == w.Doc.TableDefId),
+            [
+                new(columns.Single(c => c.Code == "D_START"), SourceEventMap.StartAttribute),
+                new(columns.Single(c => c.Code == "D_END"), SourceEventMap.EndAttribute),
+                new(columns.Single(c => c.Id == w.Doc.ColumnDefIds[0]), SourceEventMap.NameAttribute),
+                new(columns.Single(c => c.Id == w.ColumnId), "Volume"),
+            ],
+            SourceEventVolumeMode.EventAttribute));
+        await db.SaveChangesAsync();
+        return w with { Doc = w.Doc with { DocumentId = document.Id, TableInstanceId = instance } };
     }
 
     private static Task<List<decimal>> NumbersAsync(EcrDbContext db, World w) => (
@@ -248,11 +360,16 @@ public sealed partial class SourceRefreshTests
         .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE TargetKey LIKE {target} AND [State] IN ('Queued', 'Running')")
         .SingleAsync();
 
-    private EcrApiFactory BusyHost(World w, BusyRow busy) => new(sql)
+    private EcrApiFactory BusyHost(World w, BusyRow busy, Looks? commands = null) => new(sql)
     {
-        Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
+        Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database", [SourceRefreshSettings.ReuseMinutesKey] = commands is null ? "2" : "60" },
         ExtraServices = services =>
         {
+            if (commands is not null)
+            {
+                services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(commands));
+            }
+
             services.RemoveAll<IExternalDataSource>();
             services.AddSingleton<IExternalDataSource>(new RowsSource(w.SourceName, refuses: false));
             services.RemoveAll<ICollectionRunner>();
@@ -263,8 +380,8 @@ public sealed partial class SourceRefreshTests
         },
     };
 
-    /// <summary>Counts the looks at the jobs of a target.</summary>
-    private sealed class Looks : DbCommandInterceptor
+    /// <summary>Counts the commands with a text; without one - the looks at the jobs of a target.</summary>
+    private sealed class Looks(string text = "ecr:source-job-lookup") : DbCommandInterceptor
     {
         private int _count;
 
@@ -273,7 +390,7 @@ public sealed partial class SourceRefreshTests
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("ecr:source-job-lookup", StringComparison.Ordinal))
+            if (command.CommandText.Contains(text, StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref _count);
             }
@@ -287,6 +404,12 @@ public sealed partial class SourceRefreshTests
     {
         private volatile bool _free = free;
         private int _times;
+
+        /// <summary>The only table instance whose rows are edited; <c>null</c> - all.</summary>
+        public long? Only { get; init; }
+
+        /// <summary>The sheet does not take the value: nobody edits the row, and trying again is of no use.</summary>
+        public bool Refuses { get; init; }
 
         /// <summary>How many writes have met the edit.</summary>
         public int Times => Volatile.Read(ref _times);
@@ -323,23 +446,33 @@ public sealed partial class SourceRefreshTests
 
         protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
         {
+            if (_row.Only is { } only
+                && !(args ?? []).Any(a => a is long id && id == only || a is IReadOnlyList<IntegrationInstanceWrite> w && w.Any(x => x.TableInstanceId == only)))
+            {
+                return targetMethod!.Invoke(_inner, args);
+            }
+
             foreach (var argument in args ?? [])
             {
                 switch (argument)
                 {
                     case IReadOnlyList<IntegrationCellValue> { Count: > 0 } cells when _row.TryMeet():
-                        return Task.FromResult(Conflict(cells.Select(c => c.RowKey)));
+                        return Task.FromResult(Answer(cells.Select(c => c.RowKey)));
                     case IReadOnlyList<IntegrationRowUpsert> { Count: > 0 } rows when _row.TryMeet():
-                        return Task.FromResult(Conflict(rows.Select(r => r.RowKey)));
+                        return Task.FromResult(Answer(rows.Select(r => r.RowKey)));
                     case IReadOnlyList<IntegrationInstanceWrite> { Count: > 0 } writes when _row.TryMeet():
                         return Task.FromResult<IReadOnlyList<IntegrationBatchOutcome>>(
-                            [.. writes.Select(x => new IntegrationBatchOutcome(Conflict(x.Cells.Select(c => c.RowKey)), null))]);
+                            [.. writes.Select(x => new IntegrationBatchOutcome(Answer(x.Cells.Select(c => c.RowKey)), null))]);
                 }
             }
 
             return targetMethod!.Invoke(_inner, args);
         }
 
-        private static IntegrationWriteResult Conflict(IEnumerable<string> rows) => new(0, [], WriteConflicts: [.. rows.Select(r => $"{r}:V")]);
+        private IntegrationWriteResult Answer(IEnumerable<string> rows)
+        {
+            List<string> cells = [.. rows.Select(r => $"{r}:V")];
+            return _row.Refuses ? new(0, cells) : new(0, [], WriteConflicts: cells);
+        }
     }
 }
