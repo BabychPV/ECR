@@ -22,7 +22,7 @@ public sealed partial class PermitFieldRoleTests
     /// <summary>
     /// The end date moves. With an approved month it is refused and the report stays; with the month reopened it is published, and the
     /// report of the past month names another permit (that is what the refusal protects). Mutation: return no month from
-    /// <c>PermitReportMonths.Changed</c> - the first publication goes through and the approved report changes.
+    /// <c>PermitReportMonths.Touched</c> - the first publication goes through and the approved report changes.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
