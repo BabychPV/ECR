@@ -1,0 +1,96 @@
+﻿using System.Globalization;
+using System.Text.RegularExpressions;
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// What the job list costs with 100,000 failed jobs: the total, the newest page and the twentieth one, in logical reads.
+/// </summary>
+[Collection("SqlServer")]
+public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelper output)
+{
+    private const int Jobs = 100_000;
+
+    /// <summary>A count reads every matching entry of the index, not more: under a tenth of a page per job.</summary>
+    private const long CountCeiling = Jobs / 10;
+
+    /// <summary>A page of 50 jobs: a seek and at most a few pages per job shown.</summary>
+    private const long PageCeiling = 500;
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_twentieth_page_of_failed_jobs_costs_what_the_first_one_does()
+    {
+        var code = $"cost-{Guid.NewGuid():N}"[..30];
+        var newest = DateTime.UtcNow.AddDays(-40);
+
+        await using (var db = sql.CreateContext())
+        {
+            db.Database.SetCommandTimeout(300);
+            // Three jobs of each moment: the order inside a moment is part of the place a page goes on from.
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO itg.JobProgress (JobId, JobCode, State, StartedAt, UpdatedAt, CreatedAt, Message)
+                 SELECT TOP ({Jobs}) CONCAT({code}, N'-', RIGHT(CONCAT(N'000000', n.N), 6)), {code}, N'Failed',
+                        DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})),
+                        DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})),
+                        DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})), REPLICATE(N'm', 200)
+                   FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
+                           FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+                  ORDER BY n.N
+                 """);
+        }
+
+        try
+        {
+            var filter = new JobListFilter(State: "Failed");
+
+            var (total, count) = await ReadsAsync(store => store.CountAsync(filter, default));
+            var (first, page1) = await ReadsAsync(store => store.ListRecentAsync(filter, 50, default));
+
+            // The twentieth page goes on from the 950th job.
+            var (deep, page20) = await ReadsAsync(store => store.ListRecentAsync(filter with { Offset = 950 }, 50, default));
+
+            var measured = string.Create(
+                CultureInfo.InvariantCulture, $"logical reads with {total} failed jobs: count {count}, page 1 {page1}, page 20 {page20}");
+            output.WriteLine(measured);
+            Console.WriteLine(measured);
+
+            Assert.True(total >= Jobs, measured);
+            Assert.Equal(50, first.Count);
+            Assert.Equal(50, deep.Count);
+            Assert.True(count <= CountCeiling && page1 <= PageCeiling && page20 <= PageCeiling, measured);
+        }
+        finally
+        {
+            await using var db = sql.CreateContext();
+            db.Database.SetCommandTimeout(300);
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobCode = {code}");
+        }
+    }
+
+    /// <summary>The result of a call of the store and the logical reads of every table it touched.</summary>
+    private async Task<(T Result, long Reads)> ReadsAsync<T>(Func<JobProgressStore, Task<T>> call)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        await db.Database.OpenConnectionAsync();
+        var reads = 0L;
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => reads += Regex
+            .Matches(e.Message, @"(?<!lob )logical reads (\d+)")
+            .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
+
+        var result = await call(new JobProgressStore(db));
+
+        return (result, reads);
+    }
+}
