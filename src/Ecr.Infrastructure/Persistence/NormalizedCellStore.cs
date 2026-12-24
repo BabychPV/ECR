@@ -1351,6 +1351,10 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// правка пише позначку ПЕРЕД коміркою (<c>PatchCellsHandler</c>, порядок «позначки → комірки»), тож незакомічена
     /// позначка вже видна, а очікування на її замок під утримуваним замком комірки дало б цикл із правкою, яка чекає
     /// на цю комірку. Відкочена правка лишає комірку необчисленою до наступного прогону — у безпечний бік.
+    ///
+    /// <c>LOOP JOIN, MAXDOP 1</c>: every cell and every row of a foreign key is looked up by its key, in the order of the table parameter.
+    /// Without the hint a large batch got a parallel hash plan that read the rows and the cells of the whole month: under HOLDLOCK and for
+    /// the foreign key check that locks rows of other tables and documents, in no fixed order, and a single edit reuses the same plan.
     /// </remarks>
     private static async Task<int> UpsertAsync(
         SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellRecord> upserts, RowHold? hold, CancellationToken ct)
@@ -1410,7 +1414,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                          ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
                         VALUES (source.PeriodKey, source.TableRowId, source.ColumnDefId, source.TableDefId,
                                 source.ValueString, source.ValueNumeric, source.ValueDate, source.ValueBool,
-                                source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty);
+                                source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty)
+                    OPTION (LOOP JOIN, MAXDOP 1);
                     """;
 
             hold?.Attach(command);
