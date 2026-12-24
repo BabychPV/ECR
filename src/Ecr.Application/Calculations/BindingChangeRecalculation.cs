@@ -1,6 +1,5 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations;
@@ -42,23 +41,34 @@ internal static partial class BindingChangeRecalculation
             return;
         }
 
-        var queued = await DocumentYearRecalculation
-            .EnqueueAsync(
-                trigger,
-                [.. open.Select(m => new CalculationTarget(m.DocumentId, new PeriodKey(m.PeriodKey)))],
-                (ex, documentId, year) =>
-                {
-                    if (log is not null)
+        // Always SettingsChanged: a run that has begun read the old settings and must not take this work.
+        var queued = (await SourceCascadeRequests
+                .RequestAsync(
+                    trigger,
+                    [.. open.GroupBy(m => (m.DocumentId, Year: m.PeriodKey / 100)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+                        .Select(g => new SourceCascadeRequest(g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.PeriodKey)]))],
+                    MethodologyPublishRecalculation.SourceHop, CascadeOrigins.SettingsChanged,
+                    (part, ex) =>
                     {
-                        LogDocumentFailed(log, ex, change, documentId, year);
-                    }
-                },
-                ct)
-            .ConfigureAwait(false);
+                        if (log is not null)
+                        {
+                            LogDocumentFailed(log, ex, change, part.DocumentId, part.Year);
+                        }
+                    },
+                    (count, ex) =>
+                    {
+                        if (log is not null)
+                        {
+                            LogPortionFailed(log, ex, change, count);
+                        }
+                    },
+                    ct)
+                .ConfigureAwait(false))
+            .Where(q => q.JobId is not null).ToList();
 
         if (log is not null)
         {
-            LogQueued(log, change, months.Count, queued.QueuedPeriods, queued.QueuedJobs);
+            LogQueued(log, change, months.Count, queued.Sum(q => q.Periods.Count), queued.Count);
         }
     }
 
@@ -96,6 +106,10 @@ internal static partial class BindingChangeRecalculation
     [LoggerMessage(EventId = 7344, Level = LogLevel.Information,
         Message = "{Change} changed: {Months} calculated months are out of date, {Queued} of them queued in {Jobs} document-year jobs.")]
     private static partial void LogQueued(ILogger logger, string change, int months, int queued, int jobs);
+
+    [LoggerMessage(EventId = 7353, Level = LogLevel.Warning,
+        Message = "{Change} changed: {Count} document-years could not be queued together, they are asked for one by one.")]
+    private static partial void LogPortionFailed(ILogger logger, Exception exception, string change, int count);
 
     [LoggerMessage(EventId = 7345, Level = LogLevel.Error,
         Message = "{Change} changed, but the recalculation of document {DocumentId} year {Year} was not queued.")]

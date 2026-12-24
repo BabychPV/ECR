@@ -130,7 +130,9 @@ public sealed class GetPeriodCalendarHandler(
                 notSubmitted is null ? null : notSubmitted.GetValueOrDefault(p.PeriodKeyValue)))
             .ToList();
 
-        var failure = withRecalculationFailure && !byParticipation && recalculationFailures is not null
+        // The number is of the whole project, like the sheets that are not submitted: only for a reader of the whole project.
+        var failure = withRecalculationFailure && recalculationFailures is not null
+                      && profile.SeesDocumentsOf(projectId) && Security.SheetVisibility.SeesAllSheets(profile, projectId)
             ? await recalculationFailures.LastAsync(projectId, ct).ConfigureAwait(false)
             : null;
 

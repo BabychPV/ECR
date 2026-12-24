@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -359,7 +358,7 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>
-    /// Скільки активна (<c>Queued</c>/<c>Running</c>) задача переносу може не оновлюватися, щоб ще вважатися
+    /// Скільки активна (<c>Running</c>) задача переносу може не оновлюватися, щоб ще вважатися
     /// живою: залишок від краху процесу не мусить назавжди блокувати новий перенос проєкту.
     /// </summary>
     /// <remarks>
@@ -409,9 +408,6 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>Подія журналу безпеки: значення Lookup шапки документа перенесено на запис нового довідника.</summary>
     public const string LookupRemapEventType = "DocumentHeaderLookupRemapped";
-
-    /// <summary>Стеля переліку версій шаблону, серед яких обирається ціль.</summary>
-    public const int MaxTargets = 200;
 
     /// <summary>Стеля переліку відмінностей у звіті.</summary>
     public const int MaxItems = 500;
@@ -965,13 +961,15 @@ public sealed class MigrateDocumentVersionHandler(
         foreach (var state in new[] { "Running", "Queued" })
         {
             var recent = await jobs
-                .ListRecentAsync(new JobListFilter(State: state), ActiveJobScanLimit, ct)
+                .ListRecentAsync(new JobListFilter(State: state, JobCodeSuffix: nameof(IMigrateDocumentVersionJob)), ActiveJobScanLimit, ct)
                 .ConfigureAwait(false);
 
             var found = recent.FirstOrDefault(j =>
                 j.DocumentId is { } doc
                 && projectDocumentIds.Contains(doc)
-                && j.UpdatedAt >= freshAfter
+
+                // A job that waits writes nothing while it waits; only a running one shows by its silence that it is dead.
+                && (state == "Queued" || j.UpdatedAt >= freshAfter)
                 && (j.JobCode.EndsWith(nameof(IMigrateDocumentVersionJob), StringComparison.Ordinal)));
 
             if (found is not null)
@@ -1337,7 +1335,7 @@ public sealed class MigrateDocumentVersionHandler(
                 ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
                 : [];
 
-            // The jobs run after the commit and may fail for good: until then the months below must not look up to date. The
+            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
             // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
             if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
             {
@@ -1345,17 +1343,17 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
-            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate». Rows changed without a formula change
-            // (fx-migration-rowchange-audit): only their documents. The job of the whole project covers the rows too: never both.
-            migrationIntent = await recalcOutbox
-                .TryAddAsync(
-                    result is null
-                        ? null
-                        : formulaTables > 0
-                            ? Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow)
-                            : calculation is null ? null : Calculations.RecalcIntents.ForDocumentPeriods(projectId, rowChanges),
-                    innerCt)
-                .ConfigureAwait(false);
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate». The same for the months with changed rows:
+            // the submit gate holds their documents by the intent until the jobs exist.
+            migrationIntent = result is null
+                ? null
+                : await Calculations.RecalcOutboxSteps
+                    .TryAddAsync(
+                        recalcOutbox,
+                        formulaTables > 0 ? Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow)
+                            : calculation is not null ? Calculations.RecalcIntents.ForDocumentPeriods(projectId, rowChanges) : null,
+                        innerCt)
+                    .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1398,7 +1396,8 @@ public sealed class MigrateDocumentVersionHandler(
         }
         else if (result is not null && rowChanges.Count > 0 && calculation is not null)
         {
-            // Only without an outbox (a directly built handler): otherwise the intent above holds these months.
+            // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
+            // so they are queued. The project job above covers the rows too: never both.
             await MigrationRecalculation
                 .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
                 .ConfigureAwait(false);
@@ -1556,7 +1555,7 @@ public sealed class MigrateDocumentVersionHandler(
         var pair = await UsePairAsync(documentId, ct).ConfigureAwait(false);
         var current = await versions.GetAsync(pair.CurrentVersionId, ct).ConfigureAwait(false);
         var all = await templates
-            .ListVersionsForTemplatesAsync([current.TemplateId], MaxTargets, ct)
+            .ListVersionsForTemplatesAsync([current.TemplateId], int.MaxValue, ct)
             .ConfigureAwait(false);
 
         var targets = all.GetValueOrDefault(current.TemplateId, [])

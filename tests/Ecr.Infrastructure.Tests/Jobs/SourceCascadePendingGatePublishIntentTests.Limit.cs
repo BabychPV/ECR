@@ -12,6 +12,36 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>Mutation: ignore the configured value - red.</remarks>
 public sealed partial class SourceCascadePendingGatePublishIntentTests
 {
+    /// <summary>
+    /// The same limit for a part of a publish that cannot be read: it never becomes a job either. The refusal names the record, and a
+    /// document it does not concern is not held.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Unreadable_part_of_a_publish_holds_its_document_for_a_limited_time()
+    {
+        var bound = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: March);
+        var other = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: March);
+        var id = await InsertAsync(
+            new RecalcIntent(RecalcIntents.MethodologyDocument, RecalcIntents.MethodologyDocumentKeyStart(bound.DocumentId, Year) + "03", "not json"), Intent.Waiting);
+        await ExecuteAsync(
+            sql.ConnectionString, string.Create(CultureInfo.InvariantCulture, $"UPDATE itg.RecalcOutbox SET CreatedAt = '2099-03-01T10:00:00' WHERE Id = {id};"));
+        var stored = new DateTime(2099, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal((CascadePendingReason.NotQueued, (long?)id), await AskAsync(bound, stored.AddMinutes(SourceCascadePendingGate.DefaultHoldMinutes - 1)));
+        Assert.Equal((CascadePendingReason.NotQueuedOverdue, (long?)id), await AskAsync(bound, stored.AddMinutes(SourceCascadePendingGate.DefaultHoldMinutes)));
+        Assert.Equal((CascadePendingReason.None, null), await AskAsync(other, stored));
+
+        async Task<(CascadePendingReason, long?)> AskAsync(TestDocument document, DateTime now)
+        {
+            await using var db = Context(sql.ConnectionString);
+            var gate = new SourceCascadePendingGate(db, clock: new TestClock(now));
+            var reason = await gate.GetPendingReasonAsync(document.DocumentId, March, CancellationToken.None);
+            return (reason, (await gate.GetWaitingAsync(document.DocumentId, March, CancellationToken.None))?.IntentId);
+        }
+    }
+
     [Theory]
     [InlineData("2", 2)]
     [InlineData("60", 60)]

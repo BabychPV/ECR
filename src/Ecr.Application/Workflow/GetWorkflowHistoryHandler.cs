@@ -67,7 +67,7 @@ public sealed class GetWorkflowHistoryHandler(
     /// </remarks>
     public const string Permission = ListDocumentsHandler.Permission;
 
-    /// <summary>Стеля відповіді: журнал читають очима, не вивантажують.</summary>
+    /// <summary>The most events of a whole year in one answer (<c>OlderOmitted</c> says there are more); a month has no limit.</summary>
     public const int MaxEvents = 200;
 
     /// <summary>Підпис виконавця для системного переходу (<c>ByUserId = null</c>).</summary>
@@ -109,7 +109,7 @@ public sealed class GetWorkflowHistoryHandler(
             return await YearAsync(documentId, document.ProjectId, months, sheetCopyId, ct).ConfigureAwait(false);
         }
 
-        var events = await workflow.GetHistoryAsync(documentId, key, MaxEvents, ct, sheetCopyId).ConfigureAwait(false);
+        var events = await workflow.GetHistoryAsync(documentId, key, int.MaxValue, ct, sheetCopyId).ConfigureAwait(false);
 
         // ⛔ L1-18 (D-214, ФВ-6.6): подія називає аркуш, виконавця й текст причини повернення чи
         // відмови — це дані аркуша; закритого користувачу аркуша подій немає. Межі — для

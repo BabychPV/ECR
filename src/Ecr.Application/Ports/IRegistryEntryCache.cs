@@ -5,22 +5,30 @@ using Ecr.Domain.Entities.Dictionaries;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Кеш резолвлених списків довідника. Ключ несе <c>DataRevision</c>, тому
-/// інвалідація не потрібна — так само, як із метаданими (D-16).
+/// Cache of the resolved entry lists of registries. The key carries the data revision, so a changed registry is never served
+/// from it; the cache is bounded by the number of rows it holds.
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий порт, а не <c>IMemoryCache</c> у хендлері: застосунок не повинен
-/// залежати від <c>Microsoft.Extensions.Caching</c>, і архітектурний тест це
-/// перевіряє. Порт вузький навмисно — кешується рівно одна річ.
+/// ⚠ A port of its own, not <c>IMemoryCache</c> in the handler: the application must not depend on
+/// <c>Microsoft.Extensions.Caching</c>, and an architecture test checks that. Narrow on purpose - exactly one thing is cached.
 /// </remarks>
 public interface IRegistryEntryCache
 {
-    /// <summary>Віддає збережений список або будує і зберігає новий.</summary>
-    /// <param name="key">Ключ, що вже містить ревізію даних і дату.</param>
-    /// <param name="factory">Побудова списку, якщо в кеші його немає.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Gives the kept list or builds and keeps a new one.</summary>
+    /// <param name="key">What the list is of.</param>
+    /// <param name="factory">Builds the list when the cache does not have it.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<RegistryEntry>> GetOrAddAsync(
-        string key,
+        RegistryEntryListKey key,
         Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>> factory,
         CancellationToken ct);
 }
+
+/// <summary>Key of a resolved entry list.</summary>
+/// <param name="Scope">The registry together with the others the list depends on, without their revisions.</param>
+/// <param name="Revision">
+/// The data revisions of everything in <paramref name="Scope"/> added up. Each of them only grows, so a greater number is a
+/// later state, and the lists of the smaller ones are of no use to anybody.
+/// </param>
+/// <param name="Slice">Which list of that state: the date or window, the parent entry.</param>
+public sealed record RegistryEntryListKey(string Scope, long Revision, string Slice);

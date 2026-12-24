@@ -139,26 +139,42 @@ public static partial class MethodologyPublishRecalculation
         try
         {
             var plan = await PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
-            var queued = await DocumentYearRecalculation
-                .EnqueueAsync(
-                    trigger, [.. plan.SelectMany(p => p.PeriodKeys.Select(k => new CalculationTarget(p.DocumentId, new PeriodKey(k))))],
-                    (ex, documentId, year) =>
-                    {
-                        if (log is not null)
+            var failedPeriods = 0;
+
+            // One document failing to enqueue (race, transient DB error) does not stop the rest.
+            var queued = (await SourceCascadeRequests
+                    .RequestAsync(
+                        trigger, [.. plan.Select(p => new SourceCascadeRequest(p.DocumentId, p.Year, p.PeriodKeys))], SourceHop,
+                        CascadeOrigins.SettingsChanged,
+                        (part, ex) =>
                         {
-                            LogDocumentFailed(log, ex, methodology.Id, version.Id, documentId, year);
-                        }
-                    },
-                    ct)
-                .ConfigureAwait(false);
+                            failedPeriods += part.PeriodKeys.Count;
+                            if (log is not null)
+                            {
+                                LogDocumentFailed(log, ex, methodology.Id, version.Id, part.DocumentId, part.Year);
+                            }
+                        },
+                        (count, ex) =>
+                        {
+                            if (log is not null)
+                            {
+                                LogPortionFailed(log, ex, methodology.Id, version.Id, count);
+                            }
+                        },
+                        ct)
+                    .ConfigureAwait(false))
+                .Where(q => q.JobId is not null)
+                .ToList();
+            var jobs = queued.Count;
+            var queuedPeriods = queued.Sum(q => q.Periods.Count);
 
             if (log is not null && RangeOf(methodology, version) is { } range)
             {
                 var targets = plan.Sum(p => p.PeriodKeys.Count);
-                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets, queued.QueuedJobs);
+                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets, jobs);
             }
 
-            return queued;
+            return new PublishRecalculationOutcome(queuedPeriods, jobs, failedPeriods, Failed: false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -183,6 +199,10 @@ public static partial class MethodologyPublishRecalculation
         Message = "Methodology {MethodologyId} version {VersionId} published, but the recalculation of document {DocumentId} year {Year} was not queued.")]
     private static partial void LogDocumentFailed(
         ILogger logger, Exception exception, int methodologyId, int versionId, long documentId, int year);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Methodology {MethodologyId} version {VersionId} published: {Count} recalculations could not be queued together; they are queued one by one.")]
+    private static partial void LogPortionFailed(ILogger logger, Exception exception, int methodologyId, int versionId, int count);
 
     [LoggerMessage(EventId = 7342, Level = LogLevel.Error,
         Message = "Methodology {MethodologyId} version {VersionId} published, but its range recalculation was not queued.")]
