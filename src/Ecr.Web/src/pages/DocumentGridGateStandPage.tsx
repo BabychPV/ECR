@@ -291,6 +291,12 @@ function installStandServer(): void {
 
         return json({ from, page: { ...page, slice: { ...page.slice, columns: [] } }, ...rowset, rowsetChanged: false });
       }
+      // The list of problems asks for the rows of a lost reference of the whole table (`lostRows.ts`): the stand has none.
+      if (/\/tables\/\d+\/rows\/lost-references$/.test(path)) {
+        const page = part(0, 0);
+
+        return json({ total: 0, positions: [], page: { from: null, page: { ...page, slice: { ...page.slice, columns: [] } }, ...rowset, rowsetChanged: false } });
+      }
       if (/\/tables\/\d+\/totals$/.test(path)) return json({ columns: {}, watermark: 'AAAAAAAAAAk=', ...rowset });
       if (/\/tables\/\d+\/rows\/by-keys$/.test(path)) {
         const wanted = (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys;

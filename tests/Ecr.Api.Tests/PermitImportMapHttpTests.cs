@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
 using Ecr.Application.Permits.AirLimits;
+using Ecr.Application.Registries;
 using Ecr.Application.Registries.Nae;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
@@ -211,6 +212,65 @@ public sealed partial class PermitImportMapHttpTests(SqlServerFixture sql)
         var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName = name, password = Password });
         Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
         return client;
+    }
+
+    /// <summary>
+    /// A tree from before the roles were given on save may have none on its number. Mutation: skip the numbers without the role - every number
+    /// is answered <c>unknown</c> with 200, as if the sources were missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task Tree_whose_number_has_no_role_is_refused_with_what_to_do()
+    {
+        var world = await SeedAsync(withRole: false);
+        using var app = App(world);
+        using var client = await SystemHealthControllerTests.SignedInAsync(sql, app, AllRights);
+        var table = await PublishAsync(client, world);
+
+        var response = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/permit-tables/{table}/import/lookups", UriKind.Relative),
+            new { columns = new[] { new { column = "NAE", values = new[] { $"0036{_tag}" } } }, derive = true });
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}");
+        var problem = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("err.ECR-REG-0422.fieldRoleMissing", problem.GetProperty("messageKey").GetString());
+        Assert.Contains(world.NaeRegistry, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Contains(RegistryFieldRoles.NaeCode, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The same tree without the role, a file without an NAE column: mapping, sheet and region/area values work as before. Mutation: ask
+    /// for the role before the columns are looked at - 422 for a file that never reads the tree.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task File_without_an_nae_column_doesnt_need_the_role_of_the_number()
+    {
+        var world = await SeedAsync(withRole: false);
+        using var app = App(world);
+        using var client = await SystemHealthControllerTests.SignedInAsync(sql, app, AllRights);
+        var table = await PublishAsync(client, world);
+
+        using var mapping = await client.GetAsync(new Uri($"/api/v1/permit-tables/{table}/import-mapping", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, mapping.StatusCode);
+        using var sheet = await Upload(client, table, Workbook(), "Sources");
+        Assert.Equal(HttpStatusCode.OK, sheet.StatusCode);
+
+        // The dialog always asks to derive; without sources there is nothing to derive.
+        var result = await LookupsAsync(client, table, new
+        {
+            columns = new[]
+            {
+                new { column = "REGION", values = new[] { $"RATY{_tag}" } },
+                new { column = "AREA", values = new[] { $"AOFF{_tag}" } },
+            },
+            derive = true,
+        });
+        Assert.Equal(world.RegionAty, Values(result, "REGION")[$"RATY{_tag}"].EntryId);
+        Assert.Equal(world.AreaOff, Values(result, "AREA")[$"AOFF{_tag}"].EntryId);
+        Assert.Empty(result.GetProperty("derived").EnumerateArray());
     }
 
     [Fact]
@@ -432,7 +492,8 @@ public sealed partial class PermitImportMapHttpTests(SqlServerFixture sql)
     /// R1 (RegionCode ATY…) → A1 (AreaCode OFF…) → S1 → N1 (NaeCode 0036…, «Boiler…»/«Котёл…»), Twin×2;
     /// R2 (код R_MAN…, «Mangystau…», без районів) → S2 → N2; R3 (RegionCode DUP…) → N3; N4 без предків і RegionCode.
     /// </summary>
-    private async Task<World> SeedAsync()
+    /// <param name="withRole">The number of the tree has its role, as the provisioning and the migration FR01 give it to every tree.</param>
+    private async Task<World> SeedAsync(bool withRole = true)
     {
         await using var db = sql.CreateContext();
         var tree = new RegistryDef(EcrCode.Create($"NAEIM{_tag}"), Text($"NAE import map {_tag}"), isTemporal: false);
@@ -448,6 +509,8 @@ public sealed partial class PermitImportMapHttpTests(SqlServerFixture sql)
             fields[name] = new RegistryFieldDef(tree.Id, EcrCode.Create(name), Text(name), CellDataType.String, ordinal);
             db.RegistryFieldDefs.Add(fields[name]);
         }
+
+        fields[NaeTreeSchema.NaeCodeField].AssignSystemRole(withRole ? RegistryFieldRoles.NaeCode : null);
 
         var levels = new Dictionary<string, RegistryLevelDef>();
         string[] spec = [NaeTreeSchema.LevelRegion, NaeTreeSchema.LevelArea, NaeTreeSchema.LevelSite, NaeTreeSchema.LevelSource];

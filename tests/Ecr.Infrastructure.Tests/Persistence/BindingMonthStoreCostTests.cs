@@ -59,7 +59,7 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
     /// <summary>
     /// Few documents are looked up, many are read with the whole index: the answer is the same. A later month of a year whose table stands in
     /// the first month only, two templates at once, and a document that names no template yet. The month of the first document is approved; in
-    /// the two others the sheet has a copy, and only one of the two is approved: that month is still open.
+    /// two others the sheet has a copy, and only one of the two is approved: that month is still open. In the last one both are approved.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -72,7 +72,8 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         var openCopy = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
         await NameTemplatesAsync();
         var unnamed = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
-        TestDocument[] all = [named, openCopy, unnamed];
+        var bothApproved = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
+        TestDocument[] all = [named, openCopy, unnamed, bothApproved];
         foreach (var chain in all)
         {
             await builder.AddPeriodAsync(chain, new PeriodKey(later));
@@ -87,14 +88,19 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             await db.TableInstances.Where(i => i.PeriodKeyValue == later && ids.Contains(i.DocumentId)).ExecuteDeleteAsync();
             _ = await CopySheetAsync(db, openCopy);
             db.ApprovalStates.AddRange(
-                Approved(named, later), Approved(openCopy, later), Approved(unnamed, later, await CopySheetAsync(db, unnamed)));
+                Approved(named, later), Approved(openCopy, later), Approved(unnamed, later, await CopySheetAsync(db, unnamed)),
+                Approved(bothApproved, later), Approved(bothApproved, later, await CopySheetAsync(db, bothApproved)));
             await db.SaveChangesAsync();
 
             var months = await new BindingMonthStore(db)
                 .ListCalculatedAsync([.. all.Select(d => d.TableDefId)], byDocument, CancellationToken.None);
 
             Assert.Equal(
-                new[] { (named.DocumentId, later, true), (openCopy.DocumentId, later, false), (unnamed.DocumentId, later, false) }.Order(),
+                new[]
+                {
+                    (named.DocumentId, later, true), (openCopy.DocumentId, later, false), (unnamed.DocumentId, later, false),
+                    (bothApproved.DocumentId, later, true),
+                }.Order(),
                 months.Select(m => (m.DocumentId, m.PeriodKey, m.Approved)));
         }
         finally

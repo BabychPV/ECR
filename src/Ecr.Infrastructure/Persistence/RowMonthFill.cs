@@ -203,28 +203,6 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
         return filled;
     }
 
-    /// <summary><see cref="SaveAsync"/> within the time of the start: out of time the table stays as it is.</summary>
-    private async Task<string?> SaveInTimeAsync(
-        int versionId, int tableDefId, List<RowDef> rows, IReadOnlyDictionary<int, byte> months, CancellationToken budget, CancellationToken ct)
-    {
-        string? doubt;
-        try
-        {
-            doubt = await SaveAsync(versionId, tableDefId, rows, months, budget).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or SqlException && budget.IsCancellationRequested && !ct.IsCancellationRequested)
-        {
-            return "the start has no more time to compare its months";
-        }
-
-        if (doubt is null)
-        {
-            await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
-        }
-
-        return doubt;
-    }
-
     /// <summary>Decides and saves in one transaction, with the documents of the table held: nobody types or approves in between.</summary>
     /// <returns>Why the table is left as it is; <c>null</c> - it got its months.</returns>
     /// <remarks>The revision of the version goes with the months: every process then reads the version again.</remarks>
@@ -261,6 +239,31 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
                 await transaction.CommitAsync(token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
+        return doubt;
+    }
+
+    /// <summary><see cref="SaveAsync"/> within the time of the start: out of time the table stays as it is.</summary>
+    /// <remarks>The cache is cleared after the commit; cleared before, a reader in between would fill it with the old layout.</remarks>
+    private async Task<string?> SaveInTimeAsync(
+        int versionId, int tableDefId, List<RowDef> rows, IReadOnlyDictionary<int, byte> months, CancellationToken budget, CancellationToken ct)
+    {
+        string? doubt;
+        try
+        {
+            doubt = await SaveAsync(versionId, tableDefId, rows, months, budget).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or SqlException && budget.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            // The time may have ended while the server was committing: whoever read the version meanwhile reads it again.
+            await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
+            return "the start has no more time to compare its months";
+        }
+
+        if (doubt is null)
+        {
+            await metadata.InvalidateAsync(versionId, ct).ConfigureAwait(false);
+        }
+
         return doubt;
     }
 

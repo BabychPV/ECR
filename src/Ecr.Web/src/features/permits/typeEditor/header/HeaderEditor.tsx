@@ -25,6 +25,8 @@ export interface HeaderEditorProps {
   readonly onChange: (next: PermitTypeColumn[]) => void;
   /** Whether the field exists only in this draft (a tag in the list). */
   readonly isNew?: ((code: string) => boolean) | undefined;
+  /** The line under "Type" in the inspector; `null` - nothing to say about the field. */
+  readonly typeHint?: ((column: PermitTypeColumn) => string | null) | undefined;
   /** "Remove field…": the owner removes it or says why it stays. Without it there is no button. */
   readonly onRemove?: ((code: string) => void) | undefined;
   /** Another type was chosen. Without it the type is only shown. */
@@ -80,6 +82,7 @@ export function HeaderEditor({
   onSelect,
   onChange,
   isNew,
+  typeHint,
   onRemove,
   onRetype,
 }: HeaderEditorProps): JSX.Element {
@@ -112,6 +115,8 @@ export function HeaderEditor({
 
   const choose = (roleCode: string, fieldCode: string | null): void => {
     if (readOnly || sameCode(holderOf(columns, roleCode)?.code, fieldCode)) return;
+    // A strip that opened by itself (something needed attention) does not fold up under the person who has just solved it.
+    setOpen(true);
     const was = publishedRoles?.[roleCode];
     if (was !== undefined && !sameCode(fieldCode, was)) setPending({ roleCode, to: fieldCode });
     else onChange(withRole(columns, roleCode, fieldCode));
@@ -130,6 +135,7 @@ export function HeaderEditor({
   const undo = (roleCode: string): void => {
     const was = publishedRoles?.[roleCode];
     if (was === undefined) return;
+    setOpen(true);
     onChange(withRole(columns, roleCode, findColumn(columns, was)?.code ?? null));
     setFocusRole(roleCode);
   };
@@ -171,6 +177,7 @@ export function HeaderEditor({
           column={selected}
           roles={roles}
           readOnly={readOnly}
+          typeHint={typeHint?.(selected)}
           onChange={(next) => onChange(columns.map((column) => (column === selected ? next : column)))}
           onClose={() => onSelect(null)}
           onChangeRole={jumpToRole}
