@@ -25,7 +25,8 @@ public sealed partial class ReaderMonthMarkWritersGuardTests
         [Infrastructure + "Persistence/DocumentSheetCopyStore.cs"] = "Removes a copy of a sheet; a copy keeps its months apart, nothing is shared.",
         [Infrastructure + "Persistence/FormulaOverrideStore.cs"] = "Only says again that a value is calculated; the caller journals the value.",
         [Infrastructure + "Persistence/BulkCellLoader.cs"] = "First load of cells; no writer of the product calls it.",
-        [Infrastructure + "Persistence/DocumentVersionMigrationStore.cs"] = "All months are marked with the move, see the test below.",
+        [Infrastructure + "Persistence/DocumentVersionMigrationStore.cs"] = "The open calculated months are marked when the move is to a year (it gives the first month values of others, see the test below) "
+            + "or changes a formula or a binding; another move keeps the values of common columns.",
     };
 
     [Fact]
@@ -43,7 +44,7 @@ public sealed partial class ReaderMonthMarkWritersGuardTests
         Assert.Empty(NoOtherMonthReadsAnotherValue.Keys.Except(past));
     }
 
-    /// <summary>The move from pages per month to a year gives the first month values of others: every month is marked, whatever else changed.</summary>
+    /// <summary>The move from pages per month to a year gives the first month values of others: every open calculated month is marked, whatever else changed.</summary>
     [Fact]
     public void A_move_to_a_year_marks_every_month()
     {

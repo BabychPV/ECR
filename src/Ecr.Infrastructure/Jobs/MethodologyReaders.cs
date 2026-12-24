@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs
 using System.Globalization;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,18 @@ internal sealed class ChangedNames
 
     /// <summary>Nothing changed that a script could read.</summary>
     public bool IsEmpty => Codes.Count == 0 && MonthBases.Count == 0;
+
+    /// <summary>Adds a column that a script reads by its own code.</summary>
+    /// <param name="snapshot">Template version of the column.</param>
+    /// <param name="column">Column.</param>
+    public void AddCode(TemplateVersionSnapshot snapshot, ColumnDef column)
+    {
+        Codes.Add(column.Code);
+        if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
+        {
+            Tables.Add(table.Code);
+        }
+    }
 }
 
 /// <summary>
@@ -124,6 +137,9 @@ internal sealed class MethodologyReaders
             fields.Select(f => new Field(f.MethodologyVersionId, f.FieldCode, f.OtherMonths)),
             tables.Select(t => (t.MethodologyVersionId, t.TableCode)));
     }
+
+    /// <summary>No methodology is bound to a table of the document.</summary>
+    public bool IsEmpty => _versions.Count == 0;
 
     /// <summary>The methodologies that read one of the changed columns.</summary>
     /// <param name="changed">Changed columns.</param>

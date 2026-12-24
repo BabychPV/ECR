@@ -1,6 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs
 using Ecr.Application.Ports;
-using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -50,7 +49,7 @@ public sealed partial class EditAutoRecalculation(
     // ✎ D-577 (річна розкладка): правка загальних (не-місячних) даних якоря будить місяці-читачі. Без реєстру — лише
     // періоди правки, як доти.
     ITemplateLayoutRegistry? layouts = null,
-    // fx-common-column-freshness: the months whose results the edit made out of date; without it nothing is marked.
+    // fx-common-column-freshness: what the methodologies read, already loaded for the marks of the same edit.
     ReaderMonthMarks? readerMonths = null)
 {
     /// <summary>Ключ аварійного вимикача.</summary>
@@ -100,8 +99,7 @@ public sealed partial class EditAutoRecalculation(
     {
         ArgumentNullException.ThrowIfNull(edit);
         ArgumentNullException.ThrowIfNull(edit.PeriodKeys);
-        var enabled = configuration?.GetValue(EnabledKey, true) != false;
-        if (documentId == 0 || edit.PeriodKeys.Count == 0 || (!enabled && readerMonths is null))
+        if (documentId == 0 || edit.PeriodKeys.Count == 0 || configuration?.GetValue(EnabledKey, true) == false)
         {
             return 0;
         }
@@ -145,15 +143,7 @@ public sealed partial class EditAutoRecalculation(
                 }
             }
 
-            // Read once per year and edit, for the marks and for the automatic recalculation.
-            var readers = new Dictionary<int, MethodologyReaders>();
-            await MarkReaderMonthsAsync(documentId, keys, edit, readers, ct).ConfigureAwait(false);
-            if (!enabled)
-            {
-                return 0;
-            }
-
-            var periods = await WithReaderMonthsAsync(documentId, keys, edit.TemplateVersionIds, edit.ChangedColumns, readers, ct)
+            var periods = await WithReaderMonthsAsync(documentId, keys, edit.TemplateVersionIds, edit.ChangedColumns, ct)
                 .ConfigureAwait(false);
 
             // ✎ Огляд H1: період, у який хук документа-джерела вже поставив ВЛАСНИЙ перерахунок (з місяцями правки, D-572), —
@@ -231,19 +221,14 @@ public sealed partial class EditAutoRecalculation(
     /// постановка (<see cref="ICalculationTrigger.RequestAfterEditAsync(long, PeriodKey, CancellationToken)"/>). Звернення до бази — лише коли правка справді
     /// зачепила не-місячну колонку версії річної розкладки (рідко), не на кожну правку.
     /// </remarks>
-    internal Task<List<int>> WithReaderMonthsAsync(
+    internal async Task<List<int>> WithReaderMonthsAsync(
         long documentId, List<int> keys, IReadOnlySet<int>? templateVersionIds,
         IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns, CancellationToken ct)
-        => WithReaderMonthsAsync(documentId, keys, templateVersionIds, changedColumns, [], ct);
-
-    private async Task<List<int>> WithReaderMonthsAsync(
-        long documentId, List<int> keys, IReadOnlySet<int>? templateVersionIds,
-        IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns, Dictionary<int, MethodologyReaders> readers, CancellationToken ct)
     {
         var result = keys.ToHashSet();
-        foreach (var (year, names) in await YearlyNamesAsync(keys, templateVersionIds, changedColumns, written: null, ct).ConfigureAwait(false))
+        foreach (var (year, names) in await YearlyNamesAsync(keys, templateVersionIds, changedColumns, ct).ConfigureAwait(false))
         {
-            if (names.IsEmpty || (await ReadersAsync(documentId, year, readers, ct).ConfigureAwait(false)).Of(names).Count == 0)
+            if (names.IsEmpty || (await ReadersAsync(documentId, year, ct).ConfigureAwait(false)).Of(names).Count == 0)
             {
                 continue;
             }
@@ -267,59 +252,8 @@ public sealed partial class EditAutoRecalculation(
         return result.Count == keys.Count ? keys : [.. result.Order()];
     }
 
-    /// <summary>
-    /// fx-common-column-freshness: the months whose results the formulas of the edit made out of date (<see cref="ReaderMonthMarks"/>),
-    /// also when nothing is recalculated. Common columns that were WRITTEN are marked with the edit already (<see cref="AuditWriter"/>).
-    /// </summary>
-    private async Task MarkReaderMonthsAsync(
-        long documentId, List<int> keys, EditedPeriods edit, Dictionary<int, MethodologyReaders> readers, CancellationToken ct)
-    {
-        if (readerMonths is null || edit.ChangedColumns is not { } changed)
-        {
-            return;
-        }
-
-        try
-        {
-            // The month of the edit has the edit in its own journal; a month where only a formula wrote has nothing there.
-            HashSet<int> edited = edit.SeedColumns?.Keys.ToHashSet() ?? [];
-            foreach (var (year, names) in await YearlyNamesAsync(keys, edit.TemplateVersionIds, changed, edit.SeedColumns, ct).ConfigureAwait(false))
-            {
-                if (!names.IsEmpty)
-                {
-                    await readerMonths
-                        .MarkYearAsync(documentId, year, await ReadersAsync(documentId, year, readers, ct).ConfigureAwait(false), names, edited, ct)
-                        .ConfigureAwait(false);
-                }
-            }
-
-            foreach (var key in keys.Where(k => !edited.Contains(k)))
-            {
-                var names = await NamesInMonthAsync(edit.TemplateVersionIds, changed.GetValueOrDefault(key), ct).ConfigureAwait(false);
-                if (!names.IsEmpty)
-                {
-                    await readerMonths
-                        .MarkMonthAsync(documentId, key, await ReadersAsync(documentId, key / 100, readers, ct).ConfigureAwait(false), names, ct)
-                        .ConfigureAwait(false);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            LogMarkFailed(_logger, documentId, ex);
-        }
-    }
-
-    private async Task<MethodologyReaders> ReadersAsync(
-        long documentId, int year, Dictionary<int, MethodologyReaders> readers, CancellationToken ct)
-    {
-        if (!readers.TryGetValue(year, out var loaded))
-        {
-            readers[year] = loaded = await MethodologyReaders.LoadAsync(db, documentId, year, ct).ConfigureAwait(false);
-        }
-
-        return loaded;
-    }
+    private Task<MethodologyReaders> ReadersAsync(long documentId, int year, CancellationToken ct)
+        => readerMonths?.ReadersAsync(documentId, year, ct) ?? MethodologyReaders.LoadAsync(db, documentId, year, ct);
 
     /// <summary>
     /// What an edit changed for the OTHER months of each year (year layout only): common columns by code and ✎ огляд M6 - month columns
@@ -328,11 +262,10 @@ public sealed partial class EditAutoRecalculation(
     /// <param name="keys">Months written.</param>
     /// <param name="templateVersionIds">Template versions.</param>
     /// <param name="changedColumns">Changed columns by month.</param>
-    /// <param name="written">Common columns to leave out, by month; <c>null</c> - none.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<Dictionary<int, ChangedNames>> YearlyNamesAsync(
         List<int> keys, IReadOnlySet<int>? templateVersionIds, IReadOnlyDictionary<int, IReadOnlySet<int>>? changedColumns,
-        IReadOnlyDictionary<int, IReadOnlySet<int>>? written, CancellationToken ct)
+        CancellationToken ct)
     {
         var yearly = new Dictionary<int, ChangedNames>();
         if (layouts is not { HasAny: true } || metadata is null || changedColumns is null || templateVersionIds is null)
@@ -361,51 +294,15 @@ public sealed partial class EditAutoRecalculation(
                     {
                         names.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
                     }
-                    else if (written?.GetValueOrDefault(key)?.Contains(columnId) != true)
+                    else
                     {
-                        AddCode(names, snapshot, column);
+                        names.AddCode(snapshot, column);
                     }
                 }
             }
         }
 
         return yearly;
-    }
-
-    /// <summary>The names under which the scripts of the month itself read the changed columns, in any layout.</summary>
-    private async Task<ChangedNames> NamesInMonthAsync(
-        IReadOnlySet<int>? templateVersionIds, IReadOnlySet<int>? columnIds, CancellationToken ct)
-    {
-        var names = new ChangedNames();
-        if (metadata is null || templateVersionIds is null || columnIds is null)
-        {
-            return names;
-        }
-
-        foreach (var versionId in templateVersionIds)
-        {
-            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-            foreach (var columnId in columnIds)
-            {
-                if (snapshot.ColumnsById.TryGetValue(columnId, out var column))
-                {
-                    AddCode(names, snapshot, column);
-                    names.Codes.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
-                }
-            }
-        }
-
-        return names;
-    }
-
-    private static void AddCode(
-        ChangedNames names, TemplateVersionSnapshot snapshot, ColumnDef column)
-    {
-        names.Codes.Add(column.Code);
-        if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
-        {
-            names.Tables.Add(table.Code);
-        }
     }
 
     private async Task<int> EnqueueAsync(
@@ -468,11 +365,6 @@ public sealed partial class EditAutoRecalculation(
         Level = LogLevel.Information,
         Message = "Автоперерахунок після правки документа {DocumentId} за період {Period} пропущено: рядків понад {Max} (огляд H2).")]
     private static partial void LogHeavySkipped(ILogger logger, long documentId, int period, int max);
-
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "The months of document {DocumentId} whose results are out of date after an edit were not marked.")]
-    private static partial void LogMarkFailed(ILogger logger, long documentId, Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

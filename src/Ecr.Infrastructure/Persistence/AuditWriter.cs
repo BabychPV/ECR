@@ -229,6 +229,12 @@ public sealed class AuditWriter(
                         .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId)),
                     ct)
                 .ConfigureAwait(false);
+            await readerMonths
+                .OnFormulasWrittenAsync(
+                    changes.Where(c => c.Origin == CellChangeOrigins.Recalculation)
+                        .Select(c => (c.DocumentId, c.Address.PeriodKey.Value, c.Address.ColumnDefId)),
+                    ct)
+                .ConfigureAwait(false);
         }
     }
 
