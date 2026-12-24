@@ -316,6 +316,15 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
                 $"/api/v1/documents/{Num(s.Document.DocumentId)}/calc-status?periodKey={Num(Month)}", UriKind.Relative)).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.NotFound, september.StatusCode);
 
+            // fx-year-card: the card says the same as the chip - not worked out, and why - and not that something in the year is stale.
+            var card = await CardAsync(deputy, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.Equal(JsonValueKind.Null, card.GetProperty("resultsStale").ValueKind);
+            Assert.Equal(JsonValueKind.Null, card.GetProperty("resultsStaleSince").ValueKind);
+            Assert.Equal("PartiallyHidden", card.GetProperty("resultsStaleUndetermined").GetString());
+            Assert.Equal("PartiallyHidden", narrowed.GetProperty("resultsStaleUndetermined").GetString());
+            var ownerCard = await CardAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
+            Assert.True(ownerCard.GetProperty("resultsStale").GetBoolean());
+
             // AC-3: власник — обидва застарілі місяці й час найновішого прогону року.
             var full = await StatusAsync(owner, s.Document.DocumentId, Anchor).ConfigureAwait(true);
             Assert.Equal(
@@ -418,6 +427,15 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
     {
         var response = await client.GetAsync(new Uri(
             $"/api/v1/documents/{Num(documentId)}/calc-status?periodKey={Num(periodKey)}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    private static async Task<JsonElement> CardAsync(HttpClient client, long documentId, int periodKey)
+    {
+        var response = await client.GetAsync(new Uri(
+            $"/api/v1/documents/{Num(documentId)}?periodKey={Num(periodKey)}", UriKind.Relative)).ConfigureAwait(true);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {body}");
         return JsonDocument.Parse(body).RootElement.Clone();
