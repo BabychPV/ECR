@@ -138,7 +138,10 @@ for (const width of [1366, 1100]) {
     await page.screenshot({ path: `${Shots}/reading-${String(width)}.png` });
 
     refresh = { state: 'Failed', percent: 0, sources: 'Meters', failedAt: new Date().toISOString() };
-    await open();
+    // Nothing is reloaded by the person: the page asks for the state itself, and when the refresh has ended, for the table on the screen.
+    const table = page.waitForRequest((r) => r.method() === 'GET' && /\/api\/v1\/documents\/\d+\/tables\/\d+\/(compact|rows)/.test(r.url()), { timeout: 30_000 });
+    await expect(line).toHaveAttribute('data-state', 'Failed', { timeout: 30_000 });
+    await table;
     await expect(line).toContainText('Meters');
     expect(await tableTop(page), 'the table when the values did not come').toBe(top);
     await expect(approve).not.toHaveAttribute('aria-disabled', 'true');

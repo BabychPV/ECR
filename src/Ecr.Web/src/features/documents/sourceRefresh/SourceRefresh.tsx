@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
+import { invalidateSlicesForPeriods } from '@/features/grid/sliceCache';
 import { formatPeriodKey } from '@/shared/format';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
@@ -95,17 +96,20 @@ export function SourceRefreshItem(props: SourceRefreshProps): JSX.Element {
  * did not come and from whom. It takes no place of its own (`docHead.css`).
  */
 export function SourceRefreshLine(props: SourceRefreshProps): JSX.Element | null {
-  const { documentId } = props;
+  const { documentId, periodKey, statusPeriodKey } = props;
   const refresh = useRefreshState(props);
   const start = useStart(props);
   const running = refreshRuns(refresh);
   const queryClient = useQueryClient();
   const ran = useRef(false);
   useEffect(() => {
-    // The values are written: the tables, the history and the list of issues are read again.
-    if (ran.current && !running) void refreshAfterDataChange(queryClient, documentId, { kind: 'document' });
+    if (ran.current && !running) {
+      // The values are written: the tables, the history and the list of issues are read again.
+      void invalidateSlicesForPeriods(queryClient, documentId, [statusPeriodKey, periodKey]);
+      void refreshAfterDataChange(queryClient, documentId, { kind: 'document' });
+    }
     ran.current = running;
-  }, [running, queryClient, documentId]);
+  }, [running, queryClient, documentId, statusPeriodKey, periodKey]);
   if (refresh == null) return null;
 
   const text = running

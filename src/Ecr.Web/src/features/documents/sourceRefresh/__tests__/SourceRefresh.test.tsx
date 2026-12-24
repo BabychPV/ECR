@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider, Menu } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { queryKeys } from '@/api/queryKeys';
 import { testTheme } from '@/test/render';
 import { calcStatusKey, calcStatusPollMs } from '../../calcStatus/useDocumentCalcStatus';
 import type { DocumentCalcStatus } from '../../calcStatus/calcStatusModel';
@@ -81,10 +82,14 @@ describe('the newest values of the source', () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
   });
 
-  it('ends: the document is read again', async () => {
+  it('ends: the document and its open tables are read again', async () => {
+    const table = queryKeys.slices.frame(5, 202605);
+    client.setQueryData(table, { columns: [] });
     show(refreshOf('Writing'));
+    expect(client.getQueryState(table)?.isInvalidated).toBe(false);
     const again = vi.spyOn(client, 'invalidateQueries');
     client.setQueryData(calcStatusKey(7, 202601), statusOf(null));
     await waitFor(() => expect(again).toHaveBeenCalledWith({ queryKey: ['document', 7] }));
+    await waitFor(() => expect(client.getQueryState(table)?.isInvalidated).toBe(true));
   });
 });
