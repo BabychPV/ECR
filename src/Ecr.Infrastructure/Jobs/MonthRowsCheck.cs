@@ -102,18 +102,18 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing, int compareS
                    FROM cfg.TableDef AS t
                    JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                    JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}
-                  CROSS APPLY (SELECT x.Id, x.ProjectId FROM doc.Document AS x WHERE x.TemplateId = v.TemplateId
+                  CROSS APPLY (SELECT x.Id, x.ProjectId FROM doc.Document AS x WITH (FORCESEEK) WHERE x.TemplateId = v.TemplateId
                                UNION ALL
                                SELECT x.Id, x.ProjectId
                                  FROM cfg.TemplateVersion AS main
                                  JOIN doc.Project AS project ON project.TemplateVersionId = main.Id
-                                 JOIN doc.Document AS x ON x.ProjectId = project.Id AND x.TemplateId IS NULL
+                                 JOIN doc.Document AS x WITH (FORCESEEK) ON x.ProjectId = project.Id AND x.TemplateId IS NULL
                                 WHERE main.TemplateId = v.TemplateId) AS d
-                   JOIN doc.Period AS month ON month.ProjectId = d.ProjectId
-                   JOIN doc.TableInstance AS i ON i.PeriodKey = month.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
+                   JOIN doc.Period AS month WITH (FORCESEEK) ON month.ProjectId = d.ProjectId
+                   JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = month.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
                   WHERE t.LayoutKind = {(byte)TableLayoutKind.PerPeriodInstance}
                     AND EXISTS (SELECT 1 FROM cfg.RowDef AS m WHERE m.TableDefId = t.Id AND m.IsDeleted = 0 AND m.MonthNumber IS NOT NULL)
-                    AND EXISTS (SELECT 1 FROM doc.Period AS p
+                    AND EXISTS (SELECT 1 FROM doc.Period AS p WITH (FORCESEEK)
                                  WHERE p.ProjectId = d.ProjectId AND p.PeriodKey / 100 = i.PeriodKey / 100 AND p.PeriodKey < i.PeriodKey)
                     AND EXISTS (SELECT 1 FROM doc.TableRow AS r
                                   JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0 AND c.IsEmpty = 0

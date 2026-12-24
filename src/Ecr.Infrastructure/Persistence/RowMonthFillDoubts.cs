@@ -122,7 +122,8 @@ internal static class RowMonthFillDoubts
     /// <para>
     /// One command. It begins with the documents of the template and goes to their copies by month and document, so the documents of others cost
     /// nothing. Each copy is read once: what is the same is grouped, and a group has to hold every month of the document (a bit each). A document
-    /// that differs ends the reading. A copy of the sheet keeps its months apart and does not count.
+    /// that differs ends the reading. A copy of the sheet keeps its months apart and does not count. FORCESEEK: while a table is small the server
+    /// reads all of it instead, and keeps that plan when the table has grown.
     /// </para>
     /// <para>
     /// A month without a copy is no difference while it and the first month are open: it was never opened. When one of them is submitted or approved
@@ -157,20 +158,20 @@ internal static class RowMonthFillDoubts
                            JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                            JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
                           WHERE t.Id = {tableDefId}) AS own
-                  CROSS APPLY (SELECT x.Id, x.ProjectId FROM doc.Document AS x WHERE x.TemplateId = own.TemplateId
+                  CROSS APPLY (SELECT x.Id, x.ProjectId FROM doc.Document AS x WITH (FORCESEEK) WHERE x.TemplateId = own.TemplateId
                                UNION ALL
                                SELECT x.Id, x.ProjectId
                                  FROM cfg.TemplateVersion AS main
                                  JOIN doc.Project AS project ON project.TemplateVersionId = main.Id
-                                 JOIN doc.Document AS x ON x.ProjectId = project.Id AND x.TemplateId IS NULL
+                                 JOIN doc.Document AS x WITH (FORCESEEK) ON x.ProjectId = project.Id AND x.TemplateId IS NULL
                                 WHERE main.TemplateId = own.TemplateId) AS d
-                   JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
-                  CROSS APPLY (SELECT MIN(f.PeriodKey) AS PeriodKey FROM doc.Period AS f
+                   JOIN doc.Period AS p WITH (FORCESEEK) ON p.ProjectId = d.ProjectId
+                  CROSS APPLY (SELECT MIN(f.PeriodKey) AS PeriodKey FROM doc.Period AS f WITH (FORCESEEK)
                                 WHERE f.ProjectId = d.ProjectId AND f.PeriodKey / 100 = p.PeriodKey / 100) AS first
-                   LEFT JOIN doc.TableInstance AS i
+                   LEFT JOIN doc.TableInstance AS i WITH (FORCESEEK)
                      ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = {tableDefId} AND i.SheetCopyId IS NULL
                   WHERE i.Id IS NOT NULL OR p.PeriodKey = first.PeriodKey
-                     OR EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                     OR EXISTS (SELECT 1 FROM wf.ApprovalState AS a WITH (FORCESEEK)
                                  WHERE a.DocumentId = d.Id AND a.SheetDefId = own.SheetDefId AND a.PeriodKey IN (p.PeriodKey, first.PeriodKey)
                                    AND a.SheetCopyId IS NULL AND a.Status IN ({(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved}))
                  OPTION (FORCE ORDER, LOOP JOIN);
@@ -187,7 +188,7 @@ internal static class RowMonthFillDoubts
                  INSERT INTO @found
                  SELECT TOP (1) {Manual}, c.PeriodKey, 0, 0
                    FROM @copies AS c
-                   JOIN doc.CellFormulaOverride AS o ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
+                   JOIN doc.CellFormulaOverride AS o WITH (FORCESEEK) ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
                    JOIN cfg.ColumnDef AS typed ON typed.Id = o.ColumnDefId
                   WHERE typed.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated})
                  OPTION (FORCE ORDER, LOOP JOIN);
@@ -210,13 +211,13 @@ internal static class RowMonthFillDoubts
                          UNION ALL
                          SELECT c.FirstKey, c.Bit, r.RowKey, o.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'manual:' + o.Reason
                            FROM @copies AS c
-                           JOIN doc.CellFormulaOverride AS o ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
+                           JOIN doc.CellFormulaOverride AS o WITH (FORCESEEK) ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
                            JOIN doc.TableRow AS r ON r.PeriodKey = o.PeriodKey AND r.Id = o.TableRowId AND r.IsDeleted = 0
                           WHERE c.DocumentId = @document
                          UNION ALL
                          SELECT c.FirstKey, c.Bit, e.RowKey, e.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, e.Kind + N':' + e.ErrorCode
                            FROM @copies AS c
-                           JOIN calc.FormulaError AS e ON e.DocumentId = c.DocumentId AND e.PeriodKey = c.PeriodKey AND e.SheetCopyId IS NULL
+                           JOIN calc.FormulaError AS e WITH (FORCESEEK) ON e.DocumentId = c.DocumentId AND e.PeriodKey = c.PeriodKey AND e.SheetCopyId IS NULL
                           WHERE c.DocumentId = @document AND e.TableDefId = {tableDefId}
                      )
                      INSERT INTO @found
