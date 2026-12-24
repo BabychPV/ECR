@@ -445,8 +445,9 @@ CREATE OR ALTER FUNCTION rpt.fn_ViewBranchSources (@Text nvarchar(max), @Archive
 RETURNS nvarchar(max)
 AS
 BEGIN
+    -- Binary comparison: the marks are of one case. By the rules of the database the same replacements took ten times as long (template of 86 tables: 10 s, not 1).
     IF @Archive = 1
-        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
+        RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
                    N' WITH (FORCESEEK (1 (PeriodKey, TableRowId)))', N''),
                    N'rpt.fn_LateRow(0,', N'rpt.fn_LateRow(1,'),
                    N'doc.TableInstance', N'arc.TableInstance'),
@@ -459,7 +460,7 @@ BEGIN
                    N'{BPKb}', N' AND b.PeriodKey = CASE WHEN b.SetId = 0 THEN ti.PeriodKey ELSE 0 END'),
                    N'{BPKcol}', N', bb.PeriodKey'),
                    N'{BPKoi}', N' AND b.PeriodKey = CASE WHEN b.SetId = 0 THEN oi.PeriodKey ELSE 0 END');
-    RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text,
+    RETURN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Text COLLATE Latin1_General_BIN2,
                N'{CR}', N'calc.CalculationResult'),
                N'{RUN}', N'calc.CalculationRun'),
                N'{BND}', N'cfg.v_ResultBinding'),
@@ -1037,13 +1038,13 @@ BEGIN
     DECLARE @h nvarchar(60) = N'CAST(NULLIF(SUBSTRING(', @t nvarchar(80) = N', ' + CAST(@at * 20 + 1 AS nvarchar(5)) + N', 20), 0x00) AS decimal(34, 16))';
     DECLARE @p nvarchar(300) = N'CASE WHEN SUBSTRING(#, ' + CAST(@at * 25 + 5 AS nvarchar(5)) + N', 1) = 0x01 THEN CAST(SUBSTRING(#, '
                              + CAST(@at * 25 + 6 AS nvarchar(5)) + N', 20) AS decimal(34, 16)) END';
-    SET @Text = REPLACE(@Text, N'orv.rv' + @c, REPLACE(@p, N'#', N'orv.b' + @b));
-    SET @Text = REPLACE(@Text, N'rv.rv' + @c, @h + N'rv.b' + @b + @t);
-    SET @Text = REPLACE(@Text, N'r.rv' + @c, REPLACE(@p, N'#', N'r.b' + @b));
-    SET @Text = REPLACE(@Text, N'fam.v' + @c, @h + N'fam.b' + @b + @t);
-    SET @Text = REPLACE(@Text, N'sc.cv' + @c, @h + N'sc.b' + @b + @t);
-    SET @Text = REPLACE(@Text, N'pc.v' + @c, @h + N'pc.b' + @b + @t);
-    RETURN REPLACE(@Text, N'pc.t' + @c, @h + N'pc.y' + @b + @t);
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'orv.rv' + @c, REPLACE(@p, N'#', N'orv.b' + @b));
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'rv.rv' + @c, @h + N'rv.b' + @b + @t);
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'r.rv' + @c, REPLACE(@p, N'#', N'r.b' + @b));
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'fam.v' + @c, @h + N'fam.b' + @b + @t);
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'sc.cv' + @c, @h + N'sc.b' + @b + @t);
+    SET @Text = REPLACE(@Text COLLATE Latin1_General_BIN2, N'pc.v' + @c, @h + N'pc.b' + @b + @t);
+    RETURN REPLACE(@Text COLLATE Latin1_General_BIN2, N'pc.t' + @c, @h + N'pc.y' + @b + @t);
 END;
 GO
 
@@ -2743,7 +2744,8 @@ BEGIN
     -- ✎ PERF (B-rpt 23.11): фрагменти тексту колонки - рядком на колонку (Seq), склеюються ОДИН раз після циклу (FOR XML PATH,
     -- D-101). Дописування до nvarchar(max) у циклі копіює весь рядок щоразу: 1036 колонок - 16,6 с, 2000 - хвилини (квадратично+).
     -- Порядок і байти тексту ті самі: фрагменти йдуть за Seq, як і раніше йшли дописування.
-    DECLARE @acc TABLE (Seq int NOT NULL PRIMARY KEY, Info nvarchar(max) NULL, Sel nvarchar(max) NOT NULL, SelText nvarchar(max) NOT NULL, SelRv nvarchar(max) NOT NULL,
+    DECLARE @acc TABLE (Seq int NOT NULL PRIMARY KEY, N int NOT NULL, Raw1 nvarchar(32) NOT NULL, IsNum bit NOT NULL, HasText bit NOT NULL,
+                        Typed bit NOT NULL, HasId bit NOT NULL, Sel nvarchar(max) NOT NULL, SelText nvarchar(max) NOT NULL, SelRv nvarchar(max) NOT NULL,
                         SelTextRv nvarchar(max) NOT NULL, PlainAgg nvarchar(max) NOT NULL, PlainAggS nvarchar(max) NOT NULL,
                         ScAggS nvarchar(max) NOT NULL, FamAgg nvarchar(max) NOT NULL, RvIds nvarchar(max) NOT NULL, RvAgg nvarchar(max) NOT NULL,
                         RvPack nvarchar(max) NOT NULL, RvExprs nvarchar(max) NOT NULL, OrvIds nvarchar(max) NOT NULL, OrvSlots nvarchar(max) NOT NULL,
@@ -2766,7 +2768,7 @@ BEGIN
                            MapDiff bit NOT NULL, MonthCodes nvarchar(max) NULL);
     DECLARE @changeSlot TABLE (ViewName sysname NOT NULL, ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL,
                                PRIMARY KEY (ViewName, ColumnDefId, Slot, Scope));
-    DECLARE @changeNo int, @info nvarchar(max);
+    DECLARE @changeNo int;
 
     DECLARE cur_views CURSOR LOCAL FAST_FORWARD FOR
         SELECT GroupId, Header, ViewName FROM @groups ORDER BY GroupId;
@@ -3138,26 +3140,26 @@ N' AND a.PeriodKey = ti.PeriodKey
        ' + @valueColRv + N' AS ' + QUOTENAME(@colCode + N'_Id');
                 SET @extra = @extra + 1;
             END
-            -- rpt-wide-view-row-size: what rpt.fn_ViewRowBytes and rpt.fn_ViewBlockLists need of the column (@conflict - text made of several).
-            SET @info = (SELECT @n AS n, CASE WHEN @conflict = 1 THEN N'' ELSE @raw1 END AS w, CAST(CASE WHEN @conflict = 0 AND @raw1 = N'ValueNumeric' THEN 1 ELSE 0 END AS bit) AS u,
-                                CAST(CASE WHEN @famAgg <> N'' THEN 1 ELSE 0 END AS bit) AS f, CAST(CASE WHEN @scAggS <> N'' THEN 1 ELSE 0 END AS bit) AS c, @hasText AS s,
-                                CAST(CASE WHEN @typedAgg <> N'' THEN 1 ELSE 0 END AS bit) AS t, CAST(CASE WHEN @rvAgg <> N'' THEN 1 ELSE 0 END AS bit) AS r,
-                                CAST(CASE WHEN @orvPack <> N'' THEN 1 ELSE 0 END AS bit) AS o, @hasId AS i,
-                                CASE WHEN @conflict = 1 OR @raw1 <> N'ValueNumeric' THEN @famAgg END AS fa, CASE WHEN @conflict = 1 OR @raw1 <> N'ValueNumeric' THEN @plainAggS END AS pa,
-                                CASE WHEN @conflict = 1 OR @raw1 <> N'ValueNumeric' THEN @scAggS END AS ca, @rvAgg AS ra
-                            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
-            INSERT INTO @acc (Seq, Info, Sel, SelText, SelRv, SelTextRv, PlainAgg, PlainAggS, ScAggS, FamAgg, RvIds, RvAgg, RvPack, RvExprs,
+            -- N .. HasId: what rpt.fn_ViewRowBytes and rpt.fn_ViewBlockLists need of the column (@conflict - text made of several numbers or types).
+            INSERT INTO @acc (Seq, N, Raw1, IsNum, HasText, Typed, HasId, Sel, SelText, SelRv, SelTextRv, PlainAgg, PlainAggS, ScAggS, FamAgg, RvIds, RvAgg, RvPack, RvExprs,
                               OrvIds, OrvSlots, OrvPack, OrvExprs, RcSlots, ConflictCodes)
-            VALUES (@seq, @info, @select, @selectText, @selectRv, @selectTextRv, @plainAgg, @plainAggS, @scAggS, @famAgg, @rvIds, @rvAgg, @rvPack,
+            VALUES (@seq, @n, CASE WHEN @conflict = 1 THEN N'' ELSE @raw1 END, CASE WHEN @conflict = 0 AND @raw1 = N'ValueNumeric' THEN 1 ELSE 0 END,
+                    @hasText, CASE WHEN @typedAgg <> N'' THEN 1 ELSE 0 END, @hasId, @select, @selectText, @selectRv, @selectTextRv, @plainAgg, @plainAggS, @scAggS, @famAgg, @rvIds, @rvAgg, @rvPack,
                     @rvExprs, @orvIds, @orvSlots, @orvPack, @orvExprs, @rcSlots, @conflictCodes);
             SET @seq = (SELECT TOP (1) Seq FROM @cols WHERE Seq > @seq ORDER BY Seq);   -- ✎ PERF: TOP (1) - пошук першого, не діапазон до кінця
         END
         -- rpt-wide-view-row-size: does the row fit; if not, the numbers go in blocks (below, once the lists are joined). Slot @n = the order of @acc.
-        SET @vc = N'[' + STUFF((SELECT N',' + a.Info FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']';
+        -- One text for the whole view: made for every column by itself it cost a third of the loop above (template of 86 tables: 20 s of 60).
+        SET @vc = COALESCE((SELECT a.N AS n, a.Raw1 AS w, a.IsNum AS u, CAST(CASE WHEN a.FamAgg <> N'' THEN 1 ELSE 0 END AS bit) AS f,
+                                   CAST(CASE WHEN a.ScAggS <> N'' THEN 1 ELSE 0 END AS bit) AS c, a.HasText AS s, a.Typed AS t,
+                                   CAST(CASE WHEN a.RvAgg <> N'' THEN 1 ELSE 0 END AS bit) AS r, CAST(CASE WHEN a.OrvPack <> N'' THEN 1 ELSE 0 END AS bit) AS o,
+                                   a.HasId AS i, CASE WHEN a.IsNum = 0 THEN a.FamAgg END AS fa, CASE WHEN a.IsNum = 0 THEN a.PlainAggS END AS pa,
+                                   CASE WHEN a.IsNum = 0 THEN a.ScAggS END AS ca, a.RvAgg AS ra
+                              FROM @acc AS a ORDER BY a.Seq FOR JSON PATH), N'[]');
         DECLARE @no TABLE (Seq int NOT NULL PRIMARY KEY, N int NOT NULL);
         DELETE FROM @no;
         INSERT INTO @no (Seq, N)
-        SELECT a.Seq, CAST(JSON_VALUE(a.Info, N'$.n') AS int) FROM @acc AS a WHERE JSON_VALUE(a.Info, N'$.u') = N'true';
+        SELECT a.Seq, a.N FROM @acc AS a WHERE a.IsNum = 1;
         DECLARE @rowBytes int = 0, @outBytes int = 0, @fit int = 8060, @outFit int = 6600;
         SELECT @rowBytes = w.Bytes, @outBytes = w.OutBytes, @fit = w.Limit, @outFit = w.OutLimit FROM rpt.fn_ViewRowBytes(@vc) AS w;
         IF @rowBytes > @fit AND EXISTS (SELECT 1 FROM @no)
@@ -3527,7 +3529,7 @@ UNION ALL
                            ROW_NUMBER() OVER (PARTITION BY x.Mo, x.Comp ORDER BY k.Seq) AS Rn
                       FROM @no AS k JOIN @cols AS c ON c.Seq = k.Seq JOIN @acc AS a ON a.Seq = k.Seq
                      CROSS APPLY (SELECT CASE WHEN c.LastIsMonth = 1 THEN COALESCE(c.LastMonthNo, 0) ELSE 0 END AS Mo,
-                                         CASE WHEN JSON_VALUE(a.Info, N'$.t') = N'true' THEN 2 WHEN c.LastType IN (6, 8) THEN 1 ELSE 0 END AS Comp) AS x) AS g;
+                                         CASE WHEN a.Typed = 1 THEN 2 WHEN c.LastType IN (6, 8) THEN 1 ELSE 0 END AS Comp) AS x) AS g;
             SET @besideSel = COALESCE((SELECT CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS [text()] FROM @acc AS a
                                         WHERE a.Seq NOT IN (SELECT k.Seq FROM @no AS k) ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
                            + CASE WHEN @rvIds <> N'' THEN @selectTextRv ELSE @selectText END
