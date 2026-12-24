@@ -113,7 +113,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueUnitId ELSE oc.ValueUnitId END AS ValueUnitId,
        vu.Code AS ValueUnitCode,
        cu.Code AS ColumnUnitCode,
-       cv.IsCalculated,
+       CASE WHEN oc.IsCalculated IS NOT NULL THEN oc.IsCalculated ELSE cv.IsCalculated END AS IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        -- ⛔ RS (копії аркушів, людина 03.11): SheetCopyOrdinal — номер у групі (1 — оригінал, 2… — копія); SheetDisplayName —
        -- «<Назва> N»: назва групи (в документі або з шаблону, мова en, інакше код аркуша), з номером лише коли в групі є
@@ -137,7 +137,7 @@ JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
 -- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
 CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
-OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM doc.TableInstance AS oi
                JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
                JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
@@ -172,7 +172,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueUnitId ELSE oc.ValueUnitId END AS ValueUnitId,
        vu.Code AS ValueUnitCode,
        cu.Code AS ColumnUnitCode,
-       cv.IsCalculated,
+       CASE WHEN oc.IsCalculated IS NOT NULL THEN oc.IsCalculated ELSE cv.IsCalculated END AS IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        -- ⛔ RS (копії аркушів, людина 03.11): SheetCopyOrdinal — номер у групі (1 — оригінал, 2… — копія); SheetDisplayName —
        -- «<Назва> N»: назва групи (в документі або з шаблону, мова en, інакше код аркуша), з номером лише коли в групі є
@@ -196,7 +196,7 @@ JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
 -- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
 CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
-OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM arc.TableInstance AS oi
                JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
                JOIN arc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
@@ -1105,8 +1105,9 @@ LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                                      JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
                                     WHERE oi.TableDefId = ' + CAST(@id AS nvarchar(10))
                 -- ✎ L5: з маршрутизованими обчислюваними власник - лише ОРИГІНАЛ аркуша (MonthRoutedCellStore: OriginalOnly), рядки копії
-                -- з тим самим RowKey не змішуються з ним у MAX. Без них текст як до L5.
-                + CASE WHEN @rcSlots <> N'' THEN N' AND oi.SheetCopyId IS NULL' ELSE N'' END + N') AS c
+                -- з тим самим RowKey не змішуються з ним у MAX. Без них текст як до L5. fx-one-cell-two-numbers: the same for a year layout
+                -- with entered columns only.
+                + CASE WHEN @rcSlots <> N'' OR @rc = 1 THEN N' AND oi.SheetCopyId IS NULL' ELSE N'' END + N') AS c
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
@@ -2552,7 +2553,8 @@ LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                                      JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
                                     WHERE oi.TableDefId IN (' + @tids + N')'
                     -- ✎ L5: with routed computed columns the owner is the sheet ORIGINAL only (API: OriginalOnly); otherwise as before.
-                    + CASE WHEN @rcSlots <> N'' THEN N' AND oi.SheetCopyId IS NULL' ELSE N'' END + N') AS c
+                    -- fx-one-cell-two-numbers: the same for a year layout with entered columns only (@rcTids: tables of such versions).
+                    + CASE WHEN @rcSlots <> N'' OR @rcTids IS NOT NULL THEN N' AND oi.SheetCopyId IS NULL' ELSE N'' END + N') AS c
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))' + @scopeC + N'
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
@@ -3139,7 +3141,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        pp.PartNo, pp.DayFrom, pp.DayTo,
        CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric
             WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueNumeric ELSE oc.ValueNumeric END AS ValueNumeric,
-       cv.IsCalculated,
+       CASE WHEN oc.IsCalculated IS NOT NULL THEN oc.IsCalculated ELSE cv.IsCalculated END AS IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(0 AS bit) AS IsArchived
 FROM doc.CellValue          AS cv
@@ -3153,7 +3155,7 @@ JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 -- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
 CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
-OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM doc.TableInstance AS oi
                JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
                JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
@@ -3260,7 +3262,7 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        pp.PartNo, pp.DayFrom, pp.DayTo,
        CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric
             WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueNumeric ELSE oc.ValueNumeric END AS ValueNumeric,
-       cv.IsCalculated,
+       CASE WHEN oc.IsCalculated IS NOT NULL THEN oc.IsCalculated ELSE cv.IsCalculated END AS IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(1 AS bit) AS IsArchived
 FROM arc.CellValue          AS cv
@@ -3274,7 +3276,7 @@ JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 -- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
 CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
-OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM arc.TableInstance AS oi
                JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
                JOIN arc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
