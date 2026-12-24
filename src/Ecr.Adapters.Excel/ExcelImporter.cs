@@ -298,6 +298,10 @@ public sealed class ExcelImporter(
         // thousands of import cells fits no budget and that is exactly why
         // it tempts one to skip it.
         // ⛔ P8 (perf audit): and not slice by slice, but with one call for the WHOLE
+        // The defaults the export wrote into cells nobody filled. Beside the slices, not in them: those are what is stored.
+        var defaults = await new Ecr.Application.Recalculation.ColumnDefaultValues(metadata, registries)
+            .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
+
         // workbook. Before that `CanEditSliceAsync` per table cost ~5-7
         // calls, i.e. ~91 × 6 for a typical template; now a constant number,
         // independent of the number of tables (`ImportPreviewAccessQueryCountTests`).
@@ -349,7 +353,8 @@ public sealed class ExcelImporter(
                 unusableLookups,
                 ambiguousLookups,
                 hiddenLookups,
-                elsewhere);
+                elsewhere,
+                defaults);
             notCompared |= ChangesNotCompared(block, table, diff, elsewhere);
 
             if (permitLocked.TryGetValue(table.Id, out var lockedCodes))
