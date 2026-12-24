@@ -70,14 +70,16 @@ public sealed partial class DocumentVersionMigrationTests
     /// calculated again. Neither stops the move, and the move queues the recalculation: other bindings give other numbers.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData("approved")]
+    [InlineData("submitted")]
+    [InlineData("not signed")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-binding-change-marks-months")]
-    public async Task Other_bindings_move_a_submitted_month_and_an_approval_that_holds_its_bindings(bool approved)
+    public async Task Other_bindings_move_the_month_and_queue_its_recalculation(string month)
     {
-        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, approved: approved).ConfigureAwait(true);
+        var approved = month == "approved";
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: month != "not signed", approved: approved).ConfigureAwait(true);
         await BindBothVersionsAsync(s, BindingDifference.Extra, yearLayout: false).ConfigureAwait(true);
         if (approved)
         {
