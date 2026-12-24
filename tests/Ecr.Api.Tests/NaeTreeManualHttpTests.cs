@@ -44,8 +44,8 @@ public sealed class NaeTreeManualHttpTests(SqlServerFixture sql)
 
     private static readonly string?[][] Standard =
     [
-        ["Atyrau", "Offshore", "Island_A", null, "1085", "Gen 1085", "Ген 1085", null, null],
-        ["Atyrau", "Offshore", "Island_A", null, "1086", null, null, null, null],
+        ["Atyrau", "Offshore", "Islet_X", null, "1085", "Gen 1085", "Ген 1085", null, null],
+        ["Atyrau", "Offshore", "Islet_X", null, "1086", null, null, null, null],
         ["Mangistau", null, "ZPK 1", null, "1085", "ZPK 1085", null, null, null],
     ];
 
@@ -180,7 +180,7 @@ public sealed class NaeTreeManualHttpTests(SqlServerFixture sql)
 
         var changed = Book(
         [
-            ["Atyrau", "Offshore", "Island_A", null, "1085", "Generator 1085", "Ген 1085", null, null],   // existing, other English name
+            ["Atyrau", "Offshore", "Islet_X", null, "1085", "Generator 1085", "Ген 1085", null, null],   // existing, other English name
             ["Atyrau", "Offshore", "Island_B", null, "1086", null, null, null, null],                     // moved: conflict
             ["Atyrau", "Onshore", "GTP", null, "2001", null, null, null, null],                           // new
         ]);
@@ -202,7 +202,7 @@ public sealed class NaeTreeManualHttpTests(SqlServerFixture sql)
         Assert.Equal(before.Count, (await TreeAsync(client, code)).Count);
 
         // A name difference alone is only a warning: the apply goes through and keeps the stored name.
-        var renamed = Book([["Atyrau", "Offshore", "Island_A", null, "1085", "Generator 1085", null, null, null], ["Atyrau", "Onshore", "GTP", null, "2001", null, null, null, null]]);
+        var renamed = Book([["Atyrau", "Offshore", "Islet_X", null, "1085", "Generator 1085", null, null, null], ["Atyrau", "Onshore", "GTP", null, "2001", null, null, null, null]]);
         var ok = await ReadAsync(await PostFileAsync(client, "preview", renamed, new { }));
         Assert.True(ok.GetProperty("canApply").GetBoolean());
         await ReadAsync(await PostFileAsync(client, "apply", renamed, new { expectedFingerprint = ok.GetProperty("fingerprint").GetString() }));

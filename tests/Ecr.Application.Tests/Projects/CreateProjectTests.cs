@@ -153,8 +153,8 @@ public sealed class CreateProjectTests
 
         await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
             .HandleAsync(
-                "KASH_2026",
-                new Dictionary<string, string> { ["en"] = "Kashagan" },
+                "NORD_2026",
+                new Dictionary<string, string> { ["en"] = "Nordfield" },
                 "Asia/Atyrau",
                 PeriodKind.Monthly,
                 year: null,
@@ -226,8 +226,8 @@ public sealed class CreateProjectTests
 
         await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
             .HandleAsync(
-                "KASH_2026",
-                new Dictionary<string, string> { ["en"] = "Kashagan" },
+                "NORD_2026",
+                new Dictionary<string, string> { ["en"] = "Nordfield" },
                 "Asia/Atyrau",
                 PeriodKind.Monthly,
                 year: 2026,
@@ -307,7 +307,7 @@ public sealed class CreateProjectTests
         var error = await Assert.ThrowsAsync<NotFoundException>(
             () => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
                 .HandleAsync(
-                    "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau",
+                    "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau",
                     PeriodKind.Monthly, year: 2026, templateVersionId: 42, periodPolicyId: 999,
                     CancellationToken.None));
 
@@ -322,7 +322,7 @@ public sealed class CreateProjectTests
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
                 .HandleAsync(
-                    "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau",
+                    "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau",
                     PeriodKind.Monthly, year: 2026, templateVersionId: 0, periodPolicyId: PolicyId,
                     CancellationToken.None));
 
@@ -342,7 +342,7 @@ public sealed class CreateProjectTests
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
                 .HandleAsync(
-                    "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau",
+                    "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau",
                     PeriodKind.Monthly, year: 2026, templateVersionId: 42, periodPolicyId: 0,
                     CancellationToken.None));
 
@@ -365,7 +365,7 @@ public sealed class CreateProjectTests
         var error = await Assert.ThrowsAsync<DomainException>(
             () => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
                 .HandleAsync(
-                    "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau",
+                    "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau",
                     PeriodKind.Custom, year: 2026, templateVersionId: 42, periodPolicyId: PolicyId,
                     CancellationToken.None, customPeriodCount: customCount));
 
@@ -379,7 +379,7 @@ public sealed class CreateProjectTests
     {
         await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
             .HandleAsync(
-                "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau",
+                "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau",
                 PeriodKind.Custom, year: 2026, templateVersionId: 42, periodPolicyId: PolicyId,
                 CancellationToken.None, customPeriodCount: 6);
 
@@ -398,7 +398,7 @@ public sealed class CreateProjectTests
         // означає нічого і не має зберігатися як властивість проєкту.
         await new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
             .HandleAsync(
-                "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau",
+                "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau",
                 PeriodKind.Monthly, year: 2026, templateVersionId: 42, periodPolicyId: PolicyId,
                 CancellationToken.None, customPeriodCount: 5);
 
@@ -531,7 +531,7 @@ public sealed class CreateProjectTests
     {
         Task<int> With(DocumentAccessMode? mode) => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
             .HandleAsync(
-                "KASH_2026", new Dictionary<string, string> { ["en"] = "Kashagan" }, "Asia/Atyrau", PeriodKind.Monthly,
+                "NORD_2026", new Dictionary<string, string> { ["en"] = "Nordfield" }, "Asia/Atyrau", PeriodKind.Monthly,
                 year: 2026, templateVersionId: 42, periodPolicyId: PolicyId, CancellationToken.None, documentAccessMode: mode);
         Project Last() => (Project)_periods.ReceivedCalls()
             .Last(c => c.GetMethodInfo().Name == nameof(IPeriodStore.AddProjectAsync)).GetArguments()[0]!;
@@ -559,8 +559,8 @@ public sealed class CreateProjectTests
 
         return new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock, versions)
             .HandleAsync(
-                "KASH_2026",
-                new Dictionary<string, string> { ["en"] = "Kashagan" },
+                "NORD_2026",
+                new Dictionary<string, string> { ["en"] = "Nordfield" },
                 "Asia/Atyrau",
                 kind,
                 year: 2026,
@@ -572,8 +572,8 @@ public sealed class CreateProjectTests
     private Task<int> Create(string timeZoneId)
         => new CreateProjectHandler(_periods, _access, _users, _audit, _uow, _user, _clock)
             .HandleAsync(
-                "KASH_2026",
-                new Dictionary<string, string> { ["en"] = "Kashagan" },
+                "NORD_2026",
+                new Dictionary<string, string> { ["en"] = "Nordfield" },
                 timeZoneId,
                 PeriodKind.Monthly,
                 year: 2026,

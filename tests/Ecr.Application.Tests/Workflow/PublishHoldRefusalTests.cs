@@ -130,6 +130,66 @@ public sealed class PublishHoldRefusalTests
         }
     }
 
+    /// <summary>
+    /// The queue failed after a version migration or a change of a source: the refusal does not say that something runs, it says when the
+    /// next attempt is. While a job lives, the gate knows no failed attempt, and the old text stays.
+    /// </summary>
+    [Theory]
+    [InlineData(CascadePendingReason.OwnRecalculation, SourceCascadePendingCheck.QueueFailingMessageKey, SourceCascadePendingCheck.OwnRecalculationMessageKey)]
+    [InlineData(CascadePendingReason.SourceCascade, SourceCascadePendingCheck.QueueSourceFailingMessageKey, SourceCascadePendingCheck.MessageKey)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Recalculation_that_could_not_be_queued_is_not_called_running(CascadePendingReason reason, string failing, string running)
+    {
+        var gate = Substitute.For<ISourceCascadePendingGate>();
+        gate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(reason);
+        gate.GetQueueHoldAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns((QueueHold?)null);
+        async Task<IReadOnlyDictionary<string, object?>> DetailsAsync()
+            => (await SourceCascadePendingCheck.FindAsync(gate, DocumentId, Period, "Submit", CancellationToken.None))!.Details!;
+
+        Assert.Equal(running, (await DetailsAsync())["messageKey"]);
+
+        gate.GetQueueHoldAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new QueueHold(7, 5, new DateTime(2026, 5, 4, 10, 0, 0, DateTimeKind.Utc), 10));
+        var refusal = await DetailsAsync();
+        Assert.Equal(
+            (failing, "5", "10", "2026-05-04T10:00:00Z", "7"),
+            (refusal["messageKey"], refusal["attempts"], refusal["minutes"], refusal["nextAttemptAt"], refusal["intentId"]));
+
+        // It may last for hours: read anew every time, and counted in the document list.
+        Assert.Contains(failing, SheetMonthState.TransientGateKeys);
+        Assert.DoesNotContain(failing, SheetMonthState.ShortLivedGateKeys);
+
+        var texts = Texts();
+        foreach (var language in new[] { "en", "ru", "kz" })
+        {
+            Assert.Equal("attempts,minutes", Names(texts[(failing, language)]));
+            Assert.Contains(texts[("nav.health", language)], texts[(failing, language)], StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A job of many documents: the refusal says which one it is and how far, in every language.</summary>
+    [Theory]
+    [InlineData(false, SourceCascadePendingCheck.ProjectPendingMessageKey)]
+    [InlineData(true, SourceCascadePendingCheck.RegistryPendingMessageKey)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Job_of_many_documents_is_named_with_its_progress(bool registry, string key)
+    {
+        var gate = Substitute.For<ISourceCascadePendingGate>();
+        gate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(CascadePendingReason.OwnRecalculation);
+        gate.GetQueueHoldAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns((QueueHold?)null);
+        gate.GetSharedJobAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(new SharedJobHold(registry, 40, 12, 3));
+
+        var refusal = (await SourceCascadePendingCheck.FindAsync(gate, DocumentId, Period, "Submit", CancellationToken.None))!.Details!;
+
+        Assert.Equal((key, "40", "12", "3"), (refusal["messageKey"], refusal["percent"], refusal["ahead"], refusal["minutes"]));
+        Assert.Contains(key, SheetMonthState.ShortLivedGateKeys);
+        var texts = Texts();
+        foreach (var language in new[] { "en", "ru", "kz" })
+        {
+            Assert.Equal("ahead,minutes,percent", Names(texts[(key, language)]));
+        }
+    }
+
     private static string Names(string text)
         => string.Join(',', Regex.Matches(text, "\\{(\\w+)\\}", RegexOptions.None, TimeSpan.FromSeconds(1)).Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal));
 

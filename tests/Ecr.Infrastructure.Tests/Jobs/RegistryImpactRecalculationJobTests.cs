@@ -121,6 +121,60 @@ public sealed class RegistryImpactRecalculationJobTests(SqlServerFixture sql)
         Assert.Contains("\"skipped\":\"0\"", done, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// "Recalculate affected" of any reference list: a document that reads it only by a formula of its template is offered, and its job asks
+    /// for the recalculation. Once a run that began after the change is current, the document is not offered any more.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.19")]
+    public async Task A_reader_by_a_template_formula_is_offered_until_it_is_recalculated()
+    {
+        var registryId = await NewRegistryAsync();
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        var bystander = await builder.BuildAsync();
+        await builder.OpenPeriodAsync(document);
+        await builder.OpenPeriodAsync(bystander);
+        await using var db = Context();
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(document.ColumnDefIds[1]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registryId, "X"));
+        await db.SaveChangesAsync();
+        var trigger = Trigger();
+
+        var row = Assert.Single(await OfferedAsync());
+        await RunAsync(trigger, registryId, document.DocumentId, bystander.DocumentId);
+
+        Assert.Equal((document.DocumentId, document.PeriodKey.Value, string.Empty), (row.DocumentId, row.PeriodKey, row.MethodologyCode));
+        Assert.StartsWith(document.SheetCode + ".", row.FormulaTable, StringComparison.Ordinal);
+        await trigger.Received(1).RequestDependentsAsync(document.DocumentId, document.PeriodKey, Arg.Any<CancellationToken>());
+        await trigger.DidNotReceive().RequestDependentsAsync(bystander.DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+
+        await CurrentRunAsync(Now);
+        Assert.Single(await OfferedAsync());
+        await db.CalculationRuns.Where(r => r.DocumentId == document.DocumentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
+        await CurrentRunAsync(Now.AddHours(2));
+        Assert.Empty(await OfferedAsync());
+
+        Task<IReadOnlyList<RegistryImpactRow>> OfferedAsync()
+            => new RegistryImpactStore(db).ListImpactedAsync(registryId, null, 100, CancellationToken.None);
+
+        async Task CurrentRunAsync(DateTime startedAt)
+        {
+            var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, startedAt, document.DocumentId);
+            db.CalculationRuns.Add(run);
+            await db.SaveChangesAsync();
+            run.Complete("Succeeded", startedAt, null, null);
+            run.MakeCurrent();
+            await db.SaveChangesAsync();
+        }
+    }
+
     private static ICalculationTrigger Trigger()
     {
         var trigger = Substitute.For<ICalculationTrigger>();

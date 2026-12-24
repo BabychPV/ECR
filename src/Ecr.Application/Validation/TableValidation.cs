@@ -1,3 +1,4 @@
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
@@ -282,7 +283,7 @@ internal static class TableValidation
                 }
 
                 // T2-04/T2-07: ключ + підстановки (читання локалізує мовою читача); текст — мовою запиту.
-                var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["column"] = column.Code.ToString() };
+                var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["column"] = MessageNames.Text(column.HeaderL10n, language, column.Code) };
                 messages.Add(new ValidationMessage(
                     Domain.Enums.ValidationSeverity.Error,
                     "ECR-CELL-0422",

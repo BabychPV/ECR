@@ -48,6 +48,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
+    private static readonly int[] NeighbourMonths = [1, 3];
     private static readonly DateTime Now = new(2026, 11, 22, 8, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -132,6 +133,64 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
 
         await AssertPassesAsync(world, scheduler, 1, 3);
+    }
+
+    /// <summary>
+    /// fx-one-cell-two-numbers: a formula may also write into ENTERED month columns. A script of another month reads the owner's number, so it
+    /// is run again like the reader of a formula column. Without a formula nobody works the column out: no pass.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_reader_of_an_entered_column_that_a_formula_writes_is_run_again(bool alias, bool formula)
+    {
+        var world = await ArrangeAsync(alias ? Reader.Alias : Reader.OwnOtherMonths);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var months = world.Doc.MonthColumnDefIds.ToList();
+            await db.ColumnDefs.Where(c => months.Contains(c.Id))
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.DataType, CellDataType.Decimal));
+            foreach (var column in formula ? months : [])
+            {
+                var writer = new FormulaDef(world.Doc.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+                writer.AssignColumn(column);
+                db.FormulaDefs.Add(writer);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
+
+        var queued = scheduler.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<RecalculationRequest>())
+            .Where(request => request.ForeignOwnerPass)
+            .Select(request => request.PeriodKey!.Value % 100)
+            .Order();
+        Assert.Equal(formula ? NeighbourMonths : [], queued);
+    }
+
+    /// <summary>ms-bindings-month-metadata: the reader of another month is found by the links of the template, not by the codes.</summary>
+    [Theory]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData(MonthNames.LinkedOtherCode, true)]
+    [InlineData(MonthNames.LinkedOtherName, false)]
+    public async Task A_reader_of_another_month_is_found_by_the_links(MonthNames names, bool wakes)
+    {
+        var world = await ArrangeAsync(Reader.OwnOtherMonths, names);
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+
+        await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
+
+        var queued = scheduler.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<RecalculationRequest>())
+            .Where(request => request.ForeignOwnerPass)
+            .Select(request => request.PeriodKey!.Value % 100)
+            .Order();
+        Assert.Equal(wakes ? NeighbourMonths : [], queued);
     }
 
     [Fact]
@@ -430,6 +489,19 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
 
     // ───── стенд ─────
 
+    /// <summary>How the month columns say which name they hold.</summary>
+    public enum MonthNames
+    {
+        /// <summary>By their codes.</summary>
+        ByCode,
+
+        /// <summary>By links of the template; the codes follow another scheme.</summary>
+        LinkedOtherCode,
+
+        /// <summary>Links give the columns to another name; the codes still look like the name the script reads.</summary>
+        LinkedOtherName,
+    }
+
     private enum Reader
     {
         Alias,
@@ -494,7 +566,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     /// Документ річної розкладки, періоди 1–3: місячні колонки M1..M12 — <c>Formula</c>, звичайна колонка — <c>Calculated</c>
     /// (вихід методології-читача).
     /// </summary>
-    private async Task<World> ArrangeAsync(Reader reader)
+    private async Task<World> ArrangeAsync(Reader reader, MonthNames names = MonthNames.ByCode)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -518,7 +590,14 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.DataType, CellDataType.Formula));
         foreach (var column in await db.ColumnDefs.AsNoTracking().Where(c => monthColumns.Contains(c.Id)).ToListAsync())
         {
-            var code = $"{field}_M{column.MonthNumber!.Value:00}";
+            var month = column.MonthNumber!.Value;
+            var code = names == MonthNames.LinkedOtherCode ? $"M{month}_{field}" : $"{field}_M{month:00}";
+            if (names != MonthNames.ByCode)
+            {
+                db.MonthInputAliases.Add(new MonthInputAlias(
+                    doc.TableDefId, names == MonthNames.LinkedOtherCode ? field : "OTHER", month, column.Id));
+            }
+
             await db.ColumnDefs.Where(c => c.Id == column.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Code, code));
         }
         var output = doc.ColumnDefIds.First(id => !monthColumns.Contains(id));

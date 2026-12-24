@@ -154,6 +154,12 @@ public sealed partial class ExceptionHandlingMiddleware(
         var strings = new CatalogOnce(
             context, skip: status == StatusCodes.Status503ServiceUnavailable && IsTransientDatabaseFailure(exception));
 
+        // fx-names-in-refusals: the names of sheets, tables and columns in the language of the person, once for the text and the extensions.
+        if (details is not null && details.Values.Any(v => v is Ecr.Domain.ValueObjects.LocalizedText))
+        {
+            details = MessageNames.InLanguage(details, (await strings.GetAsync().ConfigureAwait(false))?.LanguageCode);
+        }
+
         var problem = new EcrProblemDetails
         {
             Status = status,
@@ -489,7 +495,7 @@ public sealed partial class ExceptionHandlingMiddleware(
                             messageKey,
                             UiStringResolver.WithLocalizedWhat(
                                 strings,
-                                UiStringResolver.WithLocalizedReason(strings, UiStringResolver.Parameters(details))))),
+                                UiStringResolver.WithLocalizedReason(strings, MessageNames.ForSentence(UiStringResolver.Parameters(details)))))),
                     strings.LanguageCode,
                     strings));
         }

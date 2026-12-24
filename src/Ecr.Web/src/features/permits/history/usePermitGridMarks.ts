@@ -32,31 +32,36 @@ export interface GridPermitMarks {
   readonly withSeenParts: (edit: PendingEdit) => PendingEdit;
 }
 
-/** `null` — nothing to mark in this table (or the history has not arrived). `tableDefId === undefined` — no permit column. */
+/**
+ * `marks: null` — nothing to mark in this table (or the history has not arrived). `tableDefId === undefined` — no permit column.
+ * `ready: false` — the code of the marks is still loading: nobody can say yet which cells are shared.
+ */
 export function usePermitGridMarks(
   history: DocumentPermitHistory | undefined,
   tableDefId: number | undefined,
   sheetCopyId: number | null,
-): GridPermitMarks | null {
+): { readonly marks: GridPermitMarks | null; readonly ready: boolean } {
   const [marks, setMarks] = useState(loaded);
   const needed = tableDefId !== undefined;
   useEffect(() => {
     if (needed && marks === null) void loadMarks().then(setMarks);
   }, [needed, marks]);
 
-  return useMemo(() => {
+  const found = useMemo<GridPermitMarks | null>(() => {
     if (marks === null || tableDefId === undefined) return null;
-    const found = marks.permitGridMarksOf(history, tableDefId, sheetCopyId);
-    if (found.rows.size === 0) return null;
+    const cells = marks.permitGridMarksOf(history, tableDefId, sheetCopyId);
+    if (cells.rows.size === 0) return null;
 
     return {
-      mark: (columns, slice, rowKeyOf) => marks.withPermitMarks(columns, slice, found, rowKeyOf),
-      splitTarget: (detail, table, rowKeyOf) => marks.splitTargetOfEditStart(found, detail, table, rowKeyOf),
+      mark: (columns, slice, rowKeyOf) => marks.withPermitMarks(columns, slice, cells, rowKeyOf),
+      splitTarget: (detail, table, rowKeyOf) => marks.splitTargetOfEditStart(cells, detail, table, rowKeyOf),
       withSeenParts: (edit) => {
-        const cell = found.cells.get(marks.cellKey(edit.rowKey, edit.columnCode))?.cell;
+        const cell = cells.cells.get(marks.cellKey(edit.rowKey, edit.columnCode))?.cell;
 
         return cell == null ? edit : { ...edit, beforeParts: cell.parts.map(marks.wireDecimal) };
       },
     };
   }, [marks, history, tableDefId, sheetCopyId]);
+
+  return { marks: found, ready: marks !== null };
 }

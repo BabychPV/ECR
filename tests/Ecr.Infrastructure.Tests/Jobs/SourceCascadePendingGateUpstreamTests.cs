@@ -25,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>UpstreamPends</c> без перевірки шаблону-споживача (усі ребра графа) — червоний парний «не-споживач».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
+public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
 {
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -71,6 +71,138 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         {
             await SetStateAsync(approved, "Succeeded");
             await SetStateAsync(otherYear, "Succeeded");
+        }
+    }
+
+    /// <summary>
+    /// The job of a project that will queue the SOURCE document holds the consumer, as the job of the source itself does. A source it
+    /// does not name, another year and a template that is no consumer are not held.
+    /// </summary>
+    /// <param name="state">State of the job.</param>
+    [Theory]
+    [InlineData("Queued")]
+    [InlineData("Running")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Job_of_a_project_that_names_the_source_holds_the_consumer(string state)
+    {
+        var w = await ArrangeAsync();
+        Assert.True(await HoldsAsync(w.Source.DocumentId, w.Source.PeriodKey.Value, w.Consumer));
+        Assert.False(await HoldsAsync(w.Source.DocumentId, w.Source.PeriodKey.Value, w.Other));
+        Assert.False(await HoldsAsync(w.Source.DocumentId + 1_000_000, w.Source.PeriodKey.Value, w.Consumer));
+        Assert.False(await HoldsAsync(w.Source.DocumentId, w.Source.PeriodKey.Value + 100, w.Consumer));
+
+        async Task<bool> HoldsAsync(long named, int period, TestDocument document)
+        {
+            var request = Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                w.Source.ProjectId, [new CalculationTarget(named, new Ecr.Domain.ValueObjects.PeriodKey(period))]));
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.Of(request));
+            await InsertAsync(target, state, documentId: null, System.Text.Json.JsonSerializer.Serialize(request, System.Text.Json.JsonSerializerOptions.Web));
+            try
+            {
+                return await ReasonAsync(w, document) == CascadePendingReason.SourceCascade;
+            }
+            finally
+            {
+                await SetStateAsync(target, "Succeeded");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The recalculation of a whole project after a migration names no documents: it holds every document of the project and the
+    /// consumers of these documents. The same job of a project with a common number prefix holds nothing.
+    /// </summary>
+    /// <param name="state">State of the job.</param>
+    [Theory]
+    [InlineData("Queued")]
+    [InlineData("Running")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Recalculation_of_a_migrated_project_holds_its_documents_and_their_consumers(string state)
+    {
+        var w = await ArrangeAsync();
+        Assert.Equal((CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade), await HeldAsync(w.Source.ProjectId));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync((w.Source.ProjectId * 10) + 2));
+
+        async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync(int project)
+        {
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(
+                Ecr.Application.Documents.VersionMigration.MigrationRecalculation.TargetOf(project));
+            await InsertAsync(target, state, documentId: null, "{}");
+            try
+            {
+                return (await ReasonAsync(w, w.Source), await ReasonAsync(w, w.Consumer));
+            }
+            finally
+            {
+                await SetStateAsync(target, "Succeeded");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The keys of the live jobs of a project are a range of the index, from the start of the key with the number of the project.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Live_keys_are_sought_by_the_start_of_the_key()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SET SHOWPLAN_XML ON;";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = "DECLARE @projects nvarchar(max) = N'[1]';\n" + ProjectMonthsJobs.LiveKeysSql;
+        var plan = System.Xml.Linq.XDocument.Parse((string)(await command.ExecuteScalarAsync())!);
+        command.CommandText = "SET SHOWPLAN_XML OFF;";
+        await command.ExecuteNonQueryAsync();
+
+        var ranges = plan.Descendants().Where(e => e.Name.LocalName == "StartRange").Select(e => e.ToString()).ToList();
+        Assert.Equal(4, ranges.Count);
+        Assert.All(ranges, r => Assert.Contains("Column=\"TargetKey\"", r, StringComparison.Ordinal));
+        var text = plan.ToString();
+        Assert.Contains("IRecalculationJob~project", text, StringComparison.Ordinal);
+        Assert.Contains("IProjectMonthsRecalculationJob~project", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(plan.Descendants(), e => e.Attribute("PhysicalOp")?.Value is "Index Scan" or "Clustered Index Scan" or "Table Scan");
+    }
+
+    /// <summary>
+    /// Projects whose numbers share a prefix (1 and 12): the job of a project is found for its own document and for the consumer of its
+    /// document, the jobs of the other two projects are not, even when they name the same document.
+    /// </summary>
+    /// <param name="attempt">Repeated attempt: its target has a suffix.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Jobs_of_projects_with_a_common_number_prefix_are_not_mixed(int attempt)
+    {
+        var w = await ArrangeAsync();
+        var project = w.Source.ProjectId;
+        Assert.Equal((CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade), await HeldAsync(project));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync((project * 10) + 2));
+        if (project >= 10)
+        {
+            Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync(project / 10));
+        }
+
+        async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync(int jobProject)
+        {
+            var request = Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                jobProject, [new CalculationTarget(w.Source.DocumentId, w.Source.PeriodKey)])) with { Attempt = attempt };
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.Of(request));
+            await InsertAsync(target, "Queued", documentId: null, System.Text.Json.JsonSerializer.Serialize(request, System.Text.Json.JsonSerializerOptions.Web));
+            try
+            {
+                return (await ReasonAsync(w, w.Source), await ReasonAsync(w, w.Consumer));
+            }
+            finally
+            {
+                await SetStateAsync(target, "Succeeded");
+            }
         }
     }
 
@@ -337,7 +469,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
     /// <summary>✎ b11 (огляд координатора 24.11): причина утримання — ланка джерела дає ключ D-567, не «власний перерахунок».</summary>
     private async Task<CascadePendingReason> ReasonAsync(
         World w, TestDocument document, IReadOnlyCollection<int>? autoBindings = null, IReadOnlyList<TemplateDependency>? edges = null,
-        IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null)
+        IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null, Ecr.Domain.Abstractions.IClock? clock = null)
     {
         // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік (вибір документа року); за замовчуванням — документ-джерело світу.
         chosen ??= new Dictionary<(int, int), long> { [(w.EdgeKey, w.Year)] = w.Source.DocumentId };
@@ -350,7 +482,7 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var bindings = autoBindings ?? [w.EdgeKey];
-        var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
+        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: clock)
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(

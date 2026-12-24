@@ -164,6 +164,7 @@ public static class DependencyInjection
             1, Application.Integration.SourceCatalogPolicy.MaxTimeoutSeconds))));
         // no-hardcode-sources AC-1: імена колонок для підказок ролей майстра — з конфігурації, типово стандарт RTQP.
         services.AddSingleton(Application.Integration.SourceColumnHints.From(key => configuration[key]));
+        services.AddSingleton(Domain.Services.MonthColumnCodes.From(configuration[Domain.Services.MonthColumnCodes.Key]));
         // source-test-hang: дедлайн перевірки з'єднання поверх драйвера, 1–90 с (стеля — клієнт чекає 90 + 15 с).
         services.AddSingleton(new Application.Integration.SourceTestPolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, Application.Integration.SourceTestPolicy.TimeoutSecondsKey, Application.Integration.SourceTestPolicy.DefaultTimeoutSeconds),
@@ -200,6 +201,9 @@ public static class DependencyInjection
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
+        services.AddScoped<IApprovedContentStore, ApprovedContentStore>();
+        services.AddSingleton(new ApprovedBindingSetCache(
+            Math.Max(0, ReadInt(configuration, ApprovedBindingSetCache.LimitKey, ApprovedBindingSetCache.DefaultMaxItems))));
         services.AddScoped<ISheetEditGate, SheetEditGate>();
         services.AddSingleton(new SheetEditGatePolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Database:SheetLockTimeoutSeconds", SheetEditGatePolicy.DefaultLockTimeoutSeconds),
@@ -376,7 +380,8 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<EcrDbContext>(),
             sp.GetRequiredService<CacheLifetimes>(),
-            sp.GetRequiredService<Caching.SingleFlight<TemplateVersionSnapshot>>()));
+            sp.GetRequiredService<Caching.SingleFlight<TemplateVersionSnapshot>>(),
+            sp.GetRequiredService<Domain.Services.MonthColumnCodes>()));
 
         // ✎ RPT-STABLE Part B: часова шкала версій проєкту — ЄДИНА відповідь «яка версія за період».
         services.AddScoped<IProjectVersionTimeline>(sp => new ProjectVersionTimelineService(
@@ -641,7 +646,8 @@ public static class DependencyInjection
         services.AddScoped<ISourceCascadePendingGate>(sp => new Jobs.SourceCascadePendingGate(
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
             sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>(), sp.GetRequiredService<IClock>(),
-            sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+            sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>(),
+            sp.GetRequiredService<IBackgroundJobScheduler>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
         services.AddSingleton<Jobs.PublishPlanProblems>();
         // ✎ Прогноз каскаду — окремий екземпляр задачі (кеш читачів не ділиться з прогоном у тій самій області).
         services.AddScoped<Jobs.ISourceCascadePlanner>(sp => ActivatorUtilities.CreateInstance<Jobs.RecalculationJob>(sp));
@@ -667,6 +673,8 @@ public static class DependencyInjection
         // ✎ D-575: перерахунок документів періоду, що вийшов зі Scheduled — `PeriodStateJob` і зміна політики зсувів.
         services.AddScoped<Jobs.OpenedPeriodRecalculation>();
         services.AddScoped<IOpenedPeriodRecalculation>(sp => sp.GetRequiredService<Jobs.OpenedPeriodRecalculation>());
+        services.AddScoped<IUnlockedMonthRecalculation, Jobs.UnlockedMonthRecalculation>();
+        services.AddScoped<IProjectMonthsRecalculationJob, Jobs.ProjectMonthsRecalculationJob>();
         services.AddScoped<Jobs.ArchiveJob>();
         services.AddScoped<Jobs.ConsistencyCheckJob>();
         services.AddScoped<Jobs.PartitionCheckJob>();

@@ -107,7 +107,8 @@ public sealed class RptDocumentCellsSheetNameTests(SqlServerFixture sql, ITestOu
         output.WriteLine(raw.ToString());
         output.WriteLine($"cells={names.Count} DocumentSheet scans={scans} reads={reads} gsnJoins={joins}");
 
-        Assert.Equal(2, joins);
+        // Hot and archived, each in two parts (fx-one-cell-two-numbers: stored cells, computed copies of other months): one join per part.
+        Assert.Equal(4, joins);
         Assert.DoesNotContain("FROM doc.DocumentSheet AS g WHERE g.DocumentId = d.Id", text, StringComparison.Ordinal);
         Assert.Equal(docs.Count, names.Count);
         var sheetNames = new Dictionary<int, string>();

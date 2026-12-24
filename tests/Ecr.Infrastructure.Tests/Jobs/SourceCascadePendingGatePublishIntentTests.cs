@@ -252,8 +252,11 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         {
             await using var db = Context(target.ConnectionString);
 
-            // The two tables of the statement with their indexes (and the sequence of the queue) as the model has them.
+            // The two tables of the statement with their indexes (and the sequence of the queue) as the model has them; of the document
+            // the statement reads only its project.
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA itg;");
+            await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA doc;");
+            await ExecuteAsync(target.ConnectionString, "CREATE TABLE doc.Document (Id bigint NOT NULL PRIMARY KEY, ProjectId int NOT NULL);");
             foreach (var batch in SqlBatches.Split(db.Database.GenerateCreateScript())
                          .Where(b => b.Contains("[itg].[RecalcOutbox]", StringComparison.Ordinal)
                                      || b.Contains("[itg].[JobProgress", StringComparison.Ordinal)))
@@ -269,6 +272,11 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
             Assert.Equal(CascadePendingReason.SourceCascade, await gate.GetPendingReasonAsync(doc, March, CancellationToken.None));
             await SetAsync(id, Intent.Claimed, target.ConnectionString);
             Assert.Equal(CascadePendingReason.SourceCascade, await gate.GetPendingReasonAsync(doc, March, CancellationToken.None));
+
+            await ExecuteAsync(target.ConnectionString, "DELETE FROM itg.RecalcOutbox; INSERT INTO doc.Document (Id, ProjectId) VALUES (7, 70);");
+            Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(7, March, CancellationToken.None));
+            await InsertAsync(ProjectIntent("rows", 70, 7, March), Intent.Waiting, target.ConnectionString);
+            Assert.Equal(CascadePendingReason.OwnRecalculation, await gate.GetPendingReasonAsync(7, March, CancellationToken.None));
         }
         finally
         {
@@ -396,7 +404,13 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
             """));
     }
 
-    private async Task ClearAsync() => await ExecuteAsync(sql.ConnectionString, "DELETE FROM itg.RecalcOutbox;");
+    /// <summary>The bindings of <see cref="PublishedAsync"/> go too: how many are left changes the plan of the statement a later test measures.</summary>
+    private async Task ClearAsync() => await ExecuteAsync(
+        sql.ConnectionString,
+        """
+        DELETE FROM itg.RecalcOutbox;
+        DELETE b FROM cfg.CalculationBinding AS b JOIN calc.Methodology AS m ON m.Id = b.MethodologyId WHERE m.Code LIKE N'PI[_]%';
+        """);
 
     private static async Task ExecuteAsync(string connectionString, string text)
     {

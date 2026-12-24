@@ -69,7 +69,7 @@ public sealed partial class DenyLeakGuardTests
             "виробник: вимоги по всіх рядках зрізу; GetRequiredInputsHandler відсіює сховані колонки (CanReadAt), подання — HiddenValidationIssues.ForViewer, «Перевірити» — фільтр читання результату",
         ["src/Ecr.Application/Documents/RequiredInputs/GetDocumentRequiredInputsHandler.cs"] =
             "✎ perf-missing-inputs-panel: перелік документа лише тримає в пам'яті нефільтровані переліки сканера (спільний кеш з таблицею); назовні — через GetRequiredInputsHandler.ToDto (CanReadAt), таблиці — за CanReadTable; доказ — DocumentRequiredInputsEquivalenceTests (схована таблиця і колонка)",
-        ["src/Ecr.Application/Validation/RequiredHeaderCheck.cs"] = "виробник: порожні обов'язкові поля шапки (D-PS); лише коди, без значень",
+        ["src/Ecr.Application/Validation/RequiredHeaderCheck.cs"] = "producer: empty required header fields (D-PS); codes and labels only, no values",
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = "виробник: зв'язки Check (джерело — правило 1)",
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] =
             "виробник (rule h4): дозвіл рядка/шапки не покриває місяців з даними; адреса — таблиця/рядок/колонка дозволу, назовні лише через ValidateDocumentHandler (HiddenValidationIssues.ForViewer)",
@@ -142,6 +142,14 @@ public sealed partial class DenyLeakGuardTests
             (2, "⚠ ВІДОМИЙ ВИТІК: «RowMode» іде ДО RequireCreateAllowedAsync; «межа рядків» — після доступу"),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs | деталь tableCode | table.Code"] =
             (2, "⚠ ВІДОМИЙ ВИТІК: те саме, що текст (rowsFromTemplate до доступу, rowLimitReached після)"),
+        ["src/Ecr.Application/Documents/CreateRowHandler.cs | деталь tableName | table.NameL10n"] =
+            (2, "fx-names-in-refusals: the name of the table the person adds a row to; a table that is hidden from the person is a 404 before both"),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.cs | деталь tableName | table.NameL10n"] =
+            (2, "fx-names-in-refusals: the name of the table the person writes to; a hidden table is a 404 before that"),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.FormulaOverride.cs | деталь columnName | columnName"] =
+            (1, "fx-names-in-refusals: the column of a manual value; the reason is asked for after the access decision about the cell"),
+        ["src/Ecr.Adapters.Excel/ImportDiffBuilder.cs | деталь tableName | table.NameL10n"] =
+            (1, "fx-names-in-refusals: ExcelImporter gives the builder only tables with CanReadTable; a hidden one is refused before (S6), as if it did not exist"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | change.Code"] =
             (1, "поле шапки з запиту, якого немає у версії (ехо вводу); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | change.Code"] =
@@ -174,10 +182,12 @@ public sealed partial class DenyLeakGuardTests
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =
             (1, "те саме, що текст"),
-        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь fields | emptyCodes"] =
-            (1, "D-PS: коди порожніх обов'язкових полів ШАПКИ (не Column/Table, видимості у шапки немає); значень немає"),
-        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | текст | emptyCodes.Count"] =
-            (1, "D-PS: число порожніх обов'язкових полів шапки, не колонка і не значення"),
+        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь headerFieldCodes | Validation.RequiredHeaderCheck.Codes(emptyFields)"] =
+            (1, "D-PS: codes of the empty required fields of the HEADER (not a column or a table: the header has no visibility rules); no values"),
+        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь headerFieldNames | Validation.RequiredHeaderCheck.Names(emptyFields)"] =
+            (1, "D-PS: the labels of the same fields"),
+        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь fields | emptyFields.Select(f => f.Code).ToList()"] =
+            (1, "D-PS: the same codes as a list"),
         ["src/Ecr.Application/Documents/SlicePermissionMaps.cs | текст | code"] =
             (2, "перф зрізу: ключ «рядок:колонка» причин/підтверджень, винесений з GetTableSliceHandler; лише колонки, що пройшли CanReadColumn (S6)"),
         ["src/Ecr.Application/Documents/CellStyleAccessPolicy.cs | текст | cell.ColumnCode"] =
@@ -214,6 +224,8 @@ public sealed partial class DenyLeakGuardTests
             (1, "SplitNotReplaceable: echo of the cell the person marked in the request (overwriteRows), not data; a cell that is not in the preview is refused with the same text whether it exists or not"),
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь columnCode | columnCode"] =
             (1, "the same echo of the request as tableCode"),
+        ["src/Ecr.Adapters.Excel/ExcelImporter.cs | деталь columnName | columnName"] =
+            (1, "only the name the preview already showed this person at a divided cell (ShownName); otherwise null"),
         ["src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs | текст | chat.Key.StateCode"] =
             (1, "ETag стрічки чату: ПІСЛЯ ResolveAsync (без доступу до таблиці — 404); код таблиці й аркуша читач назвав сам у запиті"),
         ["src/Ecr.Application/Documents/RecalculateDocumentHandler.cs | текст | periodKey.Value"] =

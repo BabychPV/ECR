@@ -1,4 +1,5 @@
 // src/Ecr.Application/Documents/CalculationRejectionReasons.cs
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
@@ -80,7 +81,8 @@ internal sealed class CalculationRejectionReasons(
     IFormulaEngine formulaEngine,
     IColumnPathMapper? columnMapper,
     ICalculationResultStore? results = null,
-    IMonthColumnRouter? monthRouter = null)
+    IMonthColumnRouter? monthRouter = null,
+    IUiStringCatalog? texts = null)
 {
     /// <summary>Скільки відхилених рядків читається одним зверненням до комірок (рядки × колонки таблиці).</summary>
     internal const int ReadChunkRows = 200;
@@ -290,20 +292,39 @@ internal sealed class CalculationRejectionReasons(
         IReadOnlyDictionary<(long TableInstanceId, string RowKey, int? MethodologyId), IReadOnlyList<string>>? runArguments = null;
 
         // AN-164b: місячна колонка іншого місяця, ніж період, людині не потрібна — прогін її не читав.
-        // AN-164c: місяць колонки — прив'язка (IsMonthColumn) або сам код-назва місяця (T7b_00: January…December).
+        // AN-164c + months-by-data: the month of a column is its binding. The code as the name of a month (January…December) is the last
+        // fallback of the message, only for a table that binds no column to a month.
         var month = period.Value % 100;
+        var monthNames = await MonthNamesAsync(snapshotsOf.Values, ct).ConfigureAwait(false);
+        var bound = new Dictionary<int, bool>();
+        bool BindsMonths(ColumnDef column)
+        {
+            if (!bound.TryGetValue(column.TableDefId, out var binds))
+            {
+                binds = tablesOf.GetValueOrDefault(column.TableDefId)?.Columns.Any(c => !c.IsDeleted && c is { IsMonthColumn: true, MonthNumber: not null }) == true;
+                bound[column.TableDefId] = binds;
+            }
+
+            return binds;
+        }
+
+        int? MonthOf(ColumnDef column)
+            => BindsMonths(column) ? (column.IsMonthColumn ? column.MonthNumber : null) : MonthByName(column.Code, monthNames);
+
         bool OtherMonth(ColumnDef column)
             => MonthOf(column) is { } number && month is >= 1 and <= 12 && number != month;
 
         // ⚠ Колонка без заголовка — підпис кодом: порожній заголовок у відповіді означає «вхід поза колонками».
-        // Колонка, чий код — назва місяця, уже називає місяць заголовком: без другої назви місяця.
+        // Заголовок, що вже називає місяць, другої назви не дістає.
         LocalizedText LabelOf(ColumnDef column)
             => column.HeaderL10n.Values.Count == 0
                 ? new LocalizedText(new Dictionary<string, string> { ["en"] = column.Code })
-                : column.IsMonthColumn && MonthByName(column.Code) is null && month is >= 1 and <= 12
+                : column.IsMonthColumn && month is >= 1 and <= 12
                 ? new LocalizedText(column.HeaderL10n.Values.ToDictionary(
                     v => v.Key,
-                    v => $"{v.Value} · {Permits.Validity.PermitMonthCoverage.MonthName(month, v.Key)}",
+                    v => NamesMonth(v.Value, month, v.Key, monthNames)
+                        ? v.Value
+                        : $"{v.Value} · {Permits.Validity.PermitMonthCoverage.MonthName(month, v.Key)}",
                     StringComparer.OrdinalIgnoreCase))
                 : column.HeaderL10n;
 
@@ -449,7 +470,8 @@ internal sealed class CalculationRejectionReasons(
                         continue;
                     }
 
-                    if (OtherMonth(column) || (onlyEmpty && TextOf(column).Length > 0))
+                    // ms-bindings-month-metadata: a result of another methodology is calculated, nobody can fill it.
+                    if (column.DataType == CellDataType.Calculated || OtherMonth(column) || (onlyEmpty && TextOf(column).Length > 0))
                     {
                         continue;
                     }
@@ -553,23 +575,62 @@ internal sealed class CalculationRejectionReasons(
             : predicates.Select(p => display.TryGetValue(p.Code, out var text) ? p with { Code = text } : p);
     }
 
-    private static readonly string[] MonthNames =
-    [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
-    ];
+    /// <summary>Language of the codes: a column code is Latin.</summary>
+    private const string CodeLanguage = "en";
 
-    /// <summary>Місяць колонки: прив'язка <see cref="ColumnDef.MonthNumber"/>, інакше код — назва місяця (AN-164c).</summary>
-    private static int? MonthOf(ColumnDef column)
-        => column.IsMonthColumn && column.MonthNumber is { } number ? number : MonthByName(column.Code);
-
-    /// <summary>Номер місяця за кодом колонки — повна англійська назва або перші три літери; інакше <c>null</c>.</summary>
-    private static int? MonthByName(string code)
+    /// <summary>
+    /// Names of the months from the language resources (<c>periods.month.N</c>, in memory) in the languages of the headers and in the
+    /// language of the codes; without resources there are none.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, string[]>> MonthNamesAsync(
+        IEnumerable<TemplateVersionSnapshot> snapshots, CancellationToken ct)
     {
-        for (var i = 0; i < MonthNames.Length; i++)
+        var result = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        if (texts is null)
         {
-            if (string.Equals(code, MonthNames[i], StringComparison.OrdinalIgnoreCase)
-                || string.Equals(code, MonthNames[i][..3], StringComparison.OrdinalIgnoreCase))
+            return result;
+        }
+
+        var languages = snapshots.Distinct()
+            .SelectMany(s => s.Sheets).SelectMany(s => s.Tables).SelectMany(t => t.Columns)
+            .Where(c => c.IsMonthColumn)
+            .SelectMany(c => c.HeaderL10n.Values.Keys)
+            .Append(CodeLanguage)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var language in languages)
+        {
+            var strings = (await texts.GetAsync(language, ct).ConfigureAwait(false)).Strings;
+            result[language] =
+            [
+                .. Enumerable.Range(1, 12).Select(
+                    m => strings.GetValueOrDefault(string.Create(CultureInfo.InvariantCulture, $"periods.month.{m}")) ?? string.Empty),
+            ];
+        }
+
+        return result;
+    }
+
+    /// <summary>Whether the header already has the month as a word, full or short.</summary>
+    private static bool NamesMonth(string header, int month, string language, IReadOnlyDictionary<string, string[]> monthNames)
+    {
+        var full = monthNames.GetValueOrDefault(language)?[month - 1];
+        var brief = Permits.Validity.PermitMonthCoverage.MonthName(month, language);
+        return new string([.. header.Select(ch => char.IsLetter(ch) ? ch : ' ')])
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Any(word => string.Equals(word, full, StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(word, brief, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Month by the column code: the name of the month or its first three letters; otherwise <c>null</c>.</summary>
+    private static int? MonthByName(string code, IReadOnlyDictionary<string, string[]> monthNames)
+    {
+        var names = monthNames.GetValueOrDefault(CodeLanguage) ?? [];
+        for (var i = 0; i < names.Length; i++)
+        {
+            if (names[i].Length >= 3
+                && (string.Equals(code, names[i], StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(code, names[i][..3], StringComparison.OrdinalIgnoreCase)))
             {
                 return i + 1;
             }
@@ -714,7 +775,7 @@ internal sealed class CalculationRejectionReasons(
         return new OwnerReadPlan(
             foreign.Select(f => f.Column.Id).ToHashSet(),
             byRow,
-            routesComputed ? foreign.Where(f => f.Column.IsComputed).Select(f => f.Column.Id).ToHashSet() : []);
+            routesComputed ? foreign.Where(f => f.OwnerComputes).Select(f => f.Column.Id).ToHashSet() : []);
     }
 
     /// <summary>

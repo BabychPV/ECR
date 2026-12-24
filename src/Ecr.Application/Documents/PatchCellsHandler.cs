@@ -1501,6 +1501,7 @@ public sealed partial class PatchCellsHandler(
                     {
                         ["messageKey"] = "err.ECR-ROW-0409.fixedRowMode",
                         ["tableCode"] = table.Code,
+                        ["tableName"] = table.NameL10n,
                         ["rowMode"] = table.RowMode.ToString(),
                         // ⚠ Самі ключі лишаються СПИСКОМ і в шаблон каталогу не
                         // підставляються: перелік довільної довжини в реченні
@@ -1551,6 +1552,7 @@ public sealed partial class PatchCellsHandler(
             {
                 ["messageKey"] = "err.ECR-ROW-0409.dynamicRowLimit",
                 ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n,
                 ["existing"] = existing.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["adding"] = adding.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["max"] = maxRows.ToString(System.Globalization.CultureInfo.InvariantCulture),

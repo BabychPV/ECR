@@ -25,8 +25,8 @@ public sealed class NaeSheetTreeBuilderTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]    public void Rows_build_the_same_codes_and_business_key_as_the_af_load()
     {
         var plan = NaeSheetTreeBuilder.Build(Sheet(
-            Row("Atyrau", "Offshore", "Island_A", null, "85", "Gen 85", "Ген 85"),
-            Row("Atyrau", "Offshore", "Island_A", "Comp 1", "1086"),
+            Row("Atyrau", "Offshore", "Islet_X", null, "85", "Gen 85", "Ген 85"),
+            Row("Atyrau", "Offshore", "Islet_X", "Comp 1", "1086"),
             Row("Mangistau", null, "ZPK 1", null, "1085")));
 
         Assert.True(plan.HeaderFound);
@@ -35,7 +35,7 @@ public sealed class NaeSheetTreeBuilderTests
 
         var byCode = plan.Nodes.ToDictionary(n => n.Code);
         Assert.Equal(
-            ["A_ATYRAU_OFFSHORE", "G_ATYRAU_OFFSHORE_ISLAND_A_COMP_1", "N_ATYRAU_OFFSHORE_0085", "N_ATYRAU_OFFSHORE_1086", "N_MANGISTAU_NA_1085", "R_ATYRAU", "R_MANGISTAU", "S_ATYRAU_OFFSHORE_ISLAND_A", "S_MANGISTAU_NA_ZPK_1"],
+            ["A_ATYRAU_OFFSHORE", "G_ATYRAU_OFFSHORE_ISLET_X_COMP_1", "N_ATYRAU_OFFSHORE_0085", "N_ATYRAU_OFFSHORE_1086", "N_MANGISTAU_NA_1085", "R_ATYRAU", "R_MANGISTAU", "S_ATYRAU_OFFSHORE_ISLET_X", "S_MANGISTAU_NA_ZPK_1"],
             byCode.Keys.Order(StringComparer.Ordinal).ToArray());
 
         var src = byCode["N_ATYRAU_OFFSHORE_0085"];
@@ -44,7 +44,7 @@ public sealed class NaeSheetTreeBuilderTests
         Assert.Equal("OFFSHORE", src.Fields[NaeTreeSchema.AreaField]);
         Assert.Equal("Gen 85", src.Display["en"]);
         Assert.Equal("Ген 85", src.Display["ru"]);
-        Assert.Equal("S|ATYRAU|OFFSHORE|ISLAND_A", src.ParentKey);
+        Assert.Equal("S|ATYRAU|OFFSHORE|ISLET_X", src.ParentKey);
 
         // A region without areas: the no-area marker in the key, the site straight under the region.
         Assert.Equal("-", byCode["N_MANGISTAU_NA_1085"].Fields[NaeTreeSchema.AreaField]);
@@ -76,7 +76,7 @@ public sealed class NaeSheetTreeBuilderTests
     [InlineData("offshore", "OFFSHORE", "OFFSHORE")]
     public void Area_wins_and_on_offshore_is_the_fallback(string? area, string? onOff, string expected)
     {
-        var plan = NaeSheetTreeBuilder.Build(Sheet(Row("Atyrau", area, "Island_A", null, "1085", onOff: onOff)));
+        var plan = NaeSheetTreeBuilder.Build(Sheet(Row("Atyrau", area, "Islet_X", null, "1085", onOff: onOff)));
 
         Assert.Empty(plan.Issues);
         Assert.Equal(expected, plan.Nodes.Single(n => n.LevelCode == NaeTreeSchema.LevelSource).Fields[NaeTreeSchema.AreaField]);
@@ -97,9 +97,9 @@ public sealed class NaeSheetTreeBuilderTests
 
     public static TheoryData<string?[], string> BadRows => new()
     {
-        { Row(null, "Offshore", "Island_A", null, "1085"), "regionRequired" },
-        { Row("Atyrau", "Offshore", "Island_A", null, "1.5"), "badCode" },
-        { Row("Atyrau", "Offshore", "Island_A", null, "1085", onOff: "Onshore"), "areaMismatch" },
+        { Row(null, "Offshore", "Islet_X", null, "1085"), "regionRequired" },
+        { Row("Atyrau", "Offshore", "Islet_X", null, "1.5"), "badCode" },
+        { Row("Atyrau", "Offshore", "Islet_X", null, "1085", onOff: "Onshore"), "areaMismatch" },
     };
 
     [Theory]
@@ -119,7 +119,7 @@ public sealed class NaeSheetTreeBuilderTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]    public void The_same_business_key_twice_is_an_error_but_the_same_code_in_another_area_is_not()
     {
         var plan = NaeSheetTreeBuilder.Build(Sheet(
-            Row("Atyrau", "Offshore", "Island_A", null, "1085"),
+            Row("Atyrau", "Offshore", "Islet_X", null, "1085"),
             Row("Atyrau", "Onshore", "GTP", null, "1085"),
             Row("Atyrau", "Offshore", "Island_B", null, "1085")));
 

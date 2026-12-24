@@ -13,7 +13,7 @@ import type {
 import { queryKeys } from '@/api/queryKeys';
 import { InfiniteListFooter } from '@/features/common/infiniteList/InfiniteListFooter';
 import { mergePages, nextCursorOf } from '@/features/common/infiniteList/mergePages';
-import { formatNumber } from '@/shared/format';
+import { formatMonthName, formatNumber } from '@/shared/format';
 import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -34,7 +34,7 @@ interface KindText {
   readonly next: string;
 }
 
-function kindText(state: BindingState): KindText {
+function kindText(state: BindingState, months: readonly number[] = []): KindText {
   switch (state) {
     case 'Automatic':
       return { title: t('methodologies.bindKind.automatic'), next: '' };
@@ -46,6 +46,11 @@ function kindText(state: BindingState): KindText {
       return { title: t('methodologies.bindKind.outputWithoutColumn'), next: t('methodologies.bindNext.outputWithoutColumn') };
     case 'NotConnected':
       return { title: t('methodologies.bindKind.notConnected'), next: t('methodologies.bindNext.notConnected') };
+    case 'MonthNotLinked':
+      return {
+        title: t('methodologies.bindKind.monthNotLinked'),
+        next: t('methodologies.bindNext.monthNotLinked', { months: months.map(formatMonthName).join(', ') }),
+      };
     case 'SwitchedOff':
       return { title: t('methodologies.bindKind.switchedOff'), next: t('methodologies.bindNext.switchedOff') };
     case 'Condition':
@@ -67,7 +72,11 @@ const Problems: ReadonlySet<BindingState> = new Set<BindingState>([
   'OutputMissing',
   'OutputWithoutColumn',
   'NotConnected',
+  'MonthNotLinked',
 ]);
+
+/** Kinds that are about a result without a binding: there are no rows to show. */
+const WithoutRows: ReadonlySet<BindingState> = new Set<BindingState>(['OutputWithoutColumn', 'NotConnected', 'MonthNotLinked']);
 
 /** «9 tables × 6 outputs», or the plain counts when not every table has every output. */
 function sizeText(counts: BindingCountsDto): string {
@@ -105,7 +114,7 @@ function Names({ codes, total }: { readonly codes: readonly string[]; readonly t
 
 /** Equal problems with equal outputs are one line, so the kind and the codes name it. */
 function issueKey(issue: BindingIssueDto): string {
-  return [issue.state, ...issue.tableCodes, '|', ...issue.outputCodes].join(' ');
+  return [issue.state, ...issue.tableCodes, '|', ...issue.outputCodes, '|', ...issue.months].join(' ');
 }
 
 /** The part of the full list a line stands for. */
@@ -121,8 +130,7 @@ interface IssuesProps {
 }
 
 function ShowButton({ version, issue, onShow }: IssuesProps & { readonly issue: BindingIssueDto }): JSX.Element | null {
-  // An output without a column and a column without a binding have no rows to show.
-  if (issue.state === 'OutputWithoutColumn' || issue.state === 'NotConnected') return null;
+  if (WithoutRows.has(issue.state)) return null;
   const { title } = kindText(issue.state);
   const name = versionName(version);
 
@@ -154,7 +162,7 @@ function IssuesTable({ version, onShow }: IssuesProps): JSX.Element {
         </Table.Thead>
         <Table.Tbody>
           {version.issues.map((issue) => {
-            const text = kindText(issue.state);
+            const text = kindText(issue.state, issue.months);
             const problem = Problems.has(issue.state);
 
             return (
@@ -273,7 +281,7 @@ function OtherVersions({
                       ? '—'
                       : version.issues.map((issue) => (
                           <Group key={issueKey(issue)} gap="xs">
-                            <Text size="sm" title={kindText(issue.state).next}>
+                            <Text size="sm" title={kindText(issue.state, issue.months).next}>
                               {`${kindText(issue.state).title}: ${sizeText(issue.counts)}`}
                             </Text>
                             <ShowButton version={version} issue={issue} onShow={onShow} />

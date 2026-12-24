@@ -100,7 +100,7 @@ describe('PermitsPage: дані', () => {
     stub();
     show();
 
-    expect(await screen.findByText('KZ06VCZ14825472')).toBeTruthy();
+    expect(await screen.findByText('KZ01TST00000001')).toBeTruthy();
     expect(calls[0]).toEqual({ method: 'GET', url: '/api/v1/permits?limit=500' });
     expect(bodyRows()).toHaveLength(4);
     expect(headers()).toEqual([
@@ -134,7 +134,7 @@ describe('PermitsPage: дані', () => {
   it('смуга показників: усі, чинні, закінчуються, ніким не читаються', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     const strip = screen.getByRole('group', { name: 'permits.list.stats.aria' });
     expect(within(strip).queryByRole('button', { name: /permits\.list\.stat\.all/ })).toBeNull();
@@ -146,7 +146,7 @@ describe('PermitsPage: дані', () => {
   it('показник «ending» лишає один дозвіл і пише ?stat=ending; повторний клік знімає', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     fireEvent.click(screen.getByRole('button', { name: /permits\.list\.stat\.ending/ }));
     await waitFor(() => expect(bodyRows()).toHaveLength(1));
@@ -160,7 +160,7 @@ describe('PermitsPage: дані', () => {
   it('фільтри з адреси: тип, стан, пошук', async () => {
     stub();
     show('/admin/permits?type=WaterDischarge');
-    expect(await screen.findByText('KZ14VCZ14523270')).toBeTruthy();
+    expect(await screen.findByText('KZ02TST00000002')).toBeTruthy();
     expect(bodyRows()).toHaveLength(1);
     cleanup();
 
@@ -170,14 +170,14 @@ describe('PermitsPage: дані', () => {
     cleanup();
 
     show('/admin/permits?q=offshore');
-    expect(await screen.findByText('KZ14VCZ14523270')).toBeTruthy();
+    expect(await screen.findByText('KZ02TST00000002')).toBeTruthy();
     expect(bodyRows()).toHaveLength(1);
   });
 
   it('фільтри в панелі: стан пропонує Active/Draft/Expired, тип — лише ті, що є в переліку', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     fireEvent.click(screen.getByRole('textbox', { name: 'permits.list.filter.state' }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
@@ -213,7 +213,7 @@ describe('PermitsPage: навігація', () => {
   it('клік по рядку відкриває сторінку дозволу (перехід, не шухляда)', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     fireEvent.click(within(bodyRows()[1]!).getByText('Offshore complex'));
     await waitFor(() => expect(where()).toBe('/admin/permits/2'));
@@ -223,7 +223,7 @@ describe('PermitsPage: навігація', () => {
   it('номер — посилання (клавіатурою), без подвійного переходу', async () => {
     stub();
     show();
-    const link = await screen.findByRole('link', { name: 'KZ06VCZ14825472' });
+    const link = await screen.findByRole('link', { name: 'KZ01TST00000001' });
     expect(link.getAttribute('href')).toBe('/admin/permits/1');
 
     fireEvent.click(link);
@@ -236,7 +236,7 @@ describe('PermitsPage: стани', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
     show();
 
-    expect(screen.queryByText('KZ06VCZ14825472')).toBeNull();
+    expect(screen.queryByText('KZ01TST00000001')).toBeNull();
     expect(screen.queryByRole('group', { name: 'permits.list.stats.aria' })).toBeNull();
   });
 
@@ -265,7 +265,7 @@ describe('PermitsPage: стани', () => {
     expect(await screen.findByText('Unavailable')).toBeTruthy();
     expect(screen.queryByText('permits.empty.title')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
-    expect(await screen.findByText('KZ06VCZ14825472')).toBeTruthy();
+    expect(await screen.findByText('KZ01TST00000001')).toBeTruthy();
   });
 });
 
@@ -273,7 +273,7 @@ describe('PermitsPage: права', () => {
   it('з правом запису: «New permit» в шапці відкриває майстер (лінивим чанком)', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     fireEvent.click(screen.getByRole('button', { name: 'permits.empty.new' }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
@@ -284,7 +284,7 @@ describe('PermitsPage: права', () => {
     session.permissions = ['Registry.View'];
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     expect(screen.queryByRole('button', { name: 'permits.empty.new' })).toBeNull();
     expect(headers()).not.toContain('permits.list.col.actions');
@@ -304,7 +304,7 @@ describe('PermitsPage: права', () => {
     session.isSimulation = true;
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     expect(screen.queryByRole('button', { name: 'permits.empty.new' })).toBeNull();
     expect(headers()).not.toContain('permits.list.col.actions');
@@ -323,7 +323,7 @@ describe('PermitsPage: меню дій рядка', () => {
   it('дії за станом: чернетка, чинний, закінчений', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     expect(await openMenu(2)).toEqual(['activate', 'delete']);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
@@ -331,20 +331,20 @@ describe('PermitsPage: меню дій рядка', () => {
 
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
     expect(await openMenu(0)).toEqual(['renew', 'end']);
     cleanup();
 
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
     expect(await openMenu(3)).toEqual(['renew']);
   });
 
   it('меню не відкриває рядок', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     await openMenu(0);
     expect(where()).toBe('/admin/permits');
@@ -353,7 +353,7 @@ describe('PermitsPage: меню дій рядка', () => {
   it('«End…» з меню рядка: Esc повертає фокус на кнопку меню рядка, а не на BODY (P3-F2)', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     await openMenu(0);
     const item = screen.getByRole('menuitem', { name: 'permits.list.action.end' });
@@ -372,7 +372,7 @@ describe('PermitsPage: меню дій рядка', () => {
   it('«Activate…» з меню чернетки: діалог, підтвердження, POST і повторне читання переліку', async () => {
     stub();
     show();
-    await screen.findByText('KZ06VCZ14825472');
+    await screen.findByText('KZ01TST00000001');
 
     await openMenu(2);
     fireEvent.click(screen.getByRole('menuitem', { name: 'permits.list.action.activate' }));

@@ -475,6 +475,12 @@ public sealed class CalculationBindingConfiguration : IEntityTypeConfiguration<C
         builder.HasIndex(x => new { x.ColumnDefId, x.MethodologyId, x.OutputCode })
                .IsUnique().HasDatabaseName("UQ_CalculationBinding");
 
+        // R4: every final approval, grid and run reads the bindings of a few tables; without the index each reads the bindings of
+        // all versions. Covering, or the server goes back to the scan for a large sheet.
+        builder.HasIndex(x => x.TableDefId)
+               .IncludeProperties(x => new { x.IsActive, x.ColumnDefId, x.MethodologyId, x.OutputCode, x.MatchJson })
+               .HasDatabaseName("IX_CalculationBinding_Table");
+
         // ⛔ Q-222: були в 02a-db-schema.md (FK_CalcBind_Table/_Column), ніколи
         // не потрапили в цю конфігурацію. MethodologyId навмисно без FK — так
         // само в 02a-db-schema.md.

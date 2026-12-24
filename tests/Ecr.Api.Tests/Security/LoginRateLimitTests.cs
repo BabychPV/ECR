@@ -37,7 +37,7 @@ namespace Ecr.Api.Tests.Security;
 [Collection("SqlServer")]
 public sealed class LoginRateLimitTests(SqlServerFixture sql)
 {
-    private const string Password = "Kashagan-2026-Winter!";
+    private const string Password = "Nordfield-2026-Winter!";
     private const string ProblemJson = "application/problem+json";
     private const string ForwardedFor = "X-Forwarded-For";
 

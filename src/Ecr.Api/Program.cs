@@ -26,6 +26,14 @@ var builder = WebApplication.CreateBuilder(args);
 // вмикає цю поведінку лише тоді, коли процес і справді піднятий SCM.
 builder.Host.UseWindowsService();
 
+// Startup:SeedOnly ends the process after the seed: under the service manager that is a service that cannot stay up, with no reason shown.
+if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService()
+    && StartupSequence.IsSeedOnly(builder.Configuration))
+{
+    throw new InvalidOperationException(
+        $"{StartupSequence.SeedOnlyKey} is set, but this process is a Windows service. The key is for tools\\setup-dev-db.ps1 -Upgrade only: remove it (environment ECR_Startup__SeedOnly or the configuration file).");
+}
+
 // ⛔ U15 (R-03): журнал подій — під джерелом, яке реєструє MSI (`ECR`), а не під
 // ім'ям застосунку. Пояснення — в `EventLogSource`.
 builder.Services.AddEcrEventLogSource();
@@ -297,12 +305,15 @@ builder.Services.AddHealthChecks()
     // Вʼюхи rpt.v_* для SSRS: збій генерації (>250 колонок, зіткнення імен) — жовтий, публікацію не відкочує.
     .AddCheck<Ecr.Api.Health.ReportViewsHealthCheck>("reportviews", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.ManualMarksHealthCheck>("manualmarks", tags: ["ready"])
+    .AddCheck<Ecr.Api.Health.ApprovedContentHealthCheck>("approvedcontent", tags: ["ready"])
     // Вʼюхи звітних наборів rpt.ds_*: опублікована редакція без своєї вʼюхи — жовтий (звіт читає попередню або нічого).
     .AddCheck<Ecr.Api.Health.ReportDatasetsHealthCheck>("reportdatasets", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.TimeZoneDatabaseHealthCheck>("tzdata", tags: ["ready"])
     // Нічне прибирання прогонів (D-560), що зупинилось на журналі чи з іншої причини, — жовтим (fx-purge-logfull-degraded).
     .AddCheck<Ecr.Api.Health.CalcPurgeHealthCheck>("calcpurge", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.SnapshotPurgeHealthCheck>("snapshotpurge", tags: ["ready"])
+    // The consistency check starts by itself only at night; overdue (the service is down every night) - yellow.
+    .AddCheck<Ecr.Api.Health.ConsistencyCheckHealthCheck>("consistency", tags: ["ready"])
     // Стирання з кошика джерел зупинене блоком (напівстерте теж) — жовтим (fx-source-delete-followups AC-1).
     .AddCheck<Ecr.Api.Health.SourceTrashHealthCheck>("sourcetrash", tags: ["ready"])
     // integ-recalc-self-heal: recalculations stored with their change that cannot be queued.
@@ -337,6 +348,13 @@ app.ReportTransport();
 // 4) ідемпотентний seed   5) валідація метаданих
 // 6) прогрів кешу         7) перевірка запасу партицій
 await app.RunEcrStartupSequenceAsync();
+
+// The hosted services (job queues, schedules) start in app.Run(): a process for the seed only ends before it.
+if (StartupSequence.IsSeedOnly(app.Configuration))
+{
+    await app.DisposeAsync();
+    return;
+}
 
 /*
  * ⛔ `ExceptionHandlingMiddleware` — НАЙЗОВНІШНІЙ (`S-23`). Доти зовні стояв

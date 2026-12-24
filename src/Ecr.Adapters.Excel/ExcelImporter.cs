@@ -354,7 +354,9 @@ public sealed class ExcelImporter(
 
             // ✎ B20/B27: every preview row comes with its instance (an overwrite marks exactly it) and, in a group with
             // copies, with the name of the copy sheet.
-            diffs.Add(WithSource(diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId)));
+            diffs.Add(WithSource(
+                diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId),
+                ImportColumnNames.Of(table, readable.CanReadColumn)));
         }
 
         diffs = await SetSplitsAsideAsync(
@@ -375,7 +377,7 @@ public sealed class ExcelImporter(
         // the dialog says "the file matches the sheet".
         foreach (var sheet in validBlocks.GroupBy(v => v.Block.SheetName, StringComparer.OrdinalIgnoreCase))
         {
-            rejected.AddRange(StrayValueDetector.Find(workbook.Worksheet(sheet.Key), [.. sheet]));
+            rejected.AddRange(StrayValueDetector.Find(workbook.Worksheet(sheet.Key), [.. sheet], readable.CanReadColumn));
         }
 
         var token = Guid.NewGuid().ToString("N");
@@ -512,7 +514,7 @@ public sealed class ExcelImporter(
     private static ImportSplitCell Shown(SplitChange split) => new(
         split.Change.RowKey, split.Change.ColumnCode, split.Change.OldValue, split.Change.NewValue, split.CanReplace, split.Parts,
         split.Change.TableCode, split.Change.TableNameL10n, split.Change.SheetNameL10n, split.Change.TableInstanceId,
-        split.TableDefId, split.SheetCopyId, split.PartsHidden, split.ExcelCell);
+        split.TableDefId, split.SheetCopyId, split.PartsHidden, split.ExcelCell, split.Change.ColumnNameL10n);
 
     /// <summary>Where the person finds a change in the workbook.</summary>
     private static Func<ImportChange, string?> AddressesOf(ExcelTableBlock block)
@@ -589,16 +591,17 @@ public sealed class ExcelImporter(
 
     /// <summary>
     /// ✎ B20/B27: every table diff row (changes, refusals, overwritable) carries its table instance and the name
-    /// of the copy sheet (<c>null</c> - a sheet without copies).
+    /// of the copy sheet (<c>null</c> - a sheet without copies), and the name of its column.
     /// </summary>
-    private static TableDiff WithSource(TableDiff diff, long tableInstanceId, LocalizedText? sheetName) => diff with
+    private static TableDiff WithSource(
+        TableDiff diff, long tableInstanceId, LocalizedText? sheetName, Func<string, LocalizedText?> columnName) => diff with
     {
         Changes = diff.Changes
-            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
+            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName, ColumnNameL10n = columnName(c.ColumnCode) }).ToList(),
         Rejected = diff.Rejected
-            .Select(r => r with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
+            .Select(r => r with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName, ColumnNameL10n = columnName(r.ColumnCode) }).ToList(),
         Overwritable = diff.Overwritable?
-            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
+            .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName, ColumnNameL10n = columnName(c.ColumnCode) }).ToList(),
     };
 
     /// <summary>Table → codes of its mapped columns, for tables with an effective "rows from permit" binding.</summary>
@@ -1093,7 +1096,8 @@ public sealed class ExcelImporter(
         {
             throw stray.ColumnCode is null
                 ? OverwriteNotConflict(stray.TableCode, stray.RowKey)
-                : SplitNotReplaceable(stray.TableCode, stray.RowKey, stray.ColumnCode);
+                : SplitNotReplaceable(
+                    stray.TableCode, stray.RowKey, stray.ColumnCode, ShownName(plan, stray.ColumnCode, stray.TableInstanceId));
         }
 
         return (plan with { Tables = tables }, overwritten);
@@ -1111,8 +1115,20 @@ public sealed class ExcelImporter(
                 ["rowKey"] = rowKey ?? string.Empty,
             });
 
+    /// <summary>
+    /// The name of the column as the preview showed it at a divided cell; <c>null</c> - it showed none there, and then only the code
+    /// the client sent is repeated: the column may be one this person must not see.
+    /// </summary>
+    private static LocalizedText? ShownName(ImportPlan plan, string columnCode, long? tableInstanceId)
+        => plan.Tables
+            .Where(t => t.TableInstanceId == tableInstanceId)
+            .SelectMany(t => t.Splits ?? [])
+            .Select(s => s.Change)
+            .FirstOrDefault(c => string.Equals(c.ColumnCode, columnCode, StringComparison.Ordinal))?.ColumnNameL10n;
+
     /// <summary>Refusal: the marked cell is not a divided one the workbook leaves empty.</summary>
-    private static BusinessRuleException SplitNotReplaceable(string tableCode, string rowKey, string columnCode)
+    private static BusinessRuleException SplitNotReplaceable(
+        string tableCode, string rowKey, string columnCode, LocalizedText? columnName)
         => new(
             "ECR-IMP-0422",
             "Only a divided cell that is empty in the workbook can be replaced.",
@@ -1122,6 +1138,7 @@ public sealed class ExcelImporter(
                 ["tableCode"] = tableCode,
                 ["rowKey"] = rowKey,
                 ["columnCode"] = columnCode,
+                ["columnName"] = columnName,
             });
 
     /// <summary>

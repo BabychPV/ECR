@@ -172,7 +172,10 @@ public sealed class ReportDatasetCoverageRulesTests
         // Land_RunningHoursMonthly зник як окрема колонка, але родина _M01.._M12 є: вʼюха «місяць — рядок» віддає її однією колонкою.
         var history = History(
             Version("1", ("Hours", CellDataType.Decimal), ("Hours_M01", CellDataType.Decimal)),
-            Version("2", ("Hours_M01", CellDataType.Decimal), ("Hours_M12", CellDataType.Decimal)));
+            Version("2") with
+            {
+                Columns = [new TemplateTableColumn("Hours_M01", CellDataType.Decimal, 1), new TemplateTableColumn("Hours_M12", CellDataType.Decimal, 12)],
+            });
         var monthRows = Source(("Volume", "Hours")) with { Shape = ReportDatasetSourceShape.MonthRows };
         var wide = Source(("Volume", "Hours"));
 

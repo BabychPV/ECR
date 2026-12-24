@@ -48,8 +48,8 @@ const slice = {
 };
 
 const entries = [
-  { id: 11, code: 'KZ29VCZ14622425', display: 'KZ29VCZ14622425', validFrom: '2021-02-15', validTo: '2026-02-14' },
-  { id: 12, code: 'KZ46VCZ14622410', display: 'KZ46VCZ14622410', validFrom: '2026-02-15', validTo: '2031-02-14' },
+  { id: 11, code: 'KZ04TST00000004', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2026-02-14' },
+  { id: 12, code: 'KZ05TST00000005', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
 ];
 
 function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false): void {
@@ -129,8 +129,8 @@ describe('RowPermitSection (j1)', () => {
 
     expect(screen.queryByRole('button', { name: 'permits.history.undo' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'permits.history.add' }));
-    pickPermit(/KZ46VCZ14622410/);
-    expect(screen.queryByRole('option', { name: /KZ29VCZ14622425/ })).toBeNull();
+    pickPermit(/KZ05TST00000005/);
+    expect(screen.queryByRole('option', { name: /KZ04TST00000004/ })).toBeNull();
     expect(document.querySelector('[data-add-keeps]')?.textContent).toContain('"until":"14.02.2026","from":"15.02.2026"');
     fireEvent.click(screen.getByRole('button', { name: 'permits.history.addSubmit' }));
 
@@ -153,13 +153,13 @@ describe('RowPermitSection (j1)', () => {
         status: 422,
         errorCode: 'ECR-CELL-4223',
         correlationId: 'c',
-        extensions2: { messageKey: 'err.ECR-CELL-4223.permitGap', next: 'KZ46VCZ14622410', days: '10.02–14.02.2026', suggestedFrom: '10.02.2026' },
+        extensions2: { messageKey: 'err.ECR-CELL-4223.permitGap', next: 'KZ05TST00000005', days: '10.02–14.02.2026', suggestedFrom: '10.02.2026' },
       }),
     );
     addRowPermit.mockResolvedValueOnce(seaWaterRow());
     show({}, []);
     fireEvent.click(screen.getByRole('button', { name: 'permits.history.add' }));
-    pickPermit(/KZ46VCZ14622410/);
+    pickPermit(/KZ05TST00000005/);
     fireEvent.click(screen.getByRole('button', { name: 'permits.history.addSubmit' }));
 
     const alert = await screen.findByRole('alert');
@@ -184,12 +184,12 @@ describe('RowPermitSection (j1)', () => {
         errorCode: 'ECR-CELL-4223',
         correlationId: 'c',
         detail: 'Not saved: 10.02–14.02.2026 have no valid permit for this row. Add a permit for those days.',
-        extensions2: { messageKey: 'err.ECR-CELL-4223.permitGapNoMove', next: 'KZ46VCZ14622410', days: '10.02–14.02.2026', suggestedFrom: null },
+        extensions2: { messageKey: 'err.ECR-CELL-4223.permitGapNoMove', next: 'KZ05TST00000005', days: '10.02–14.02.2026', suggestedFrom: null },
       }),
     );
     show({}, []);
     fireEvent.click(screen.getByRole('button', { name: 'permits.history.add' }));
-    pickPermit(/KZ46VCZ14622410/);
+    pickPermit(/KZ05TST00000005/);
     fireEvent.click(screen.getByRole('button', { name: 'permits.history.addSubmit' }));
 
     const gap = await waitFor(() => {

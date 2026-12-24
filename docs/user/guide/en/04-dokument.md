@@ -187,17 +187,17 @@ Close the panel with the cross in its top right corner.
 
 ![The document header, expanded](img/user/document-header-expanded.webp)
 
-- The “Month: …” button opens a list of months with the state of each. The selected month decides what you submit or approve.
+- The strip of months under the name of the document shows the state of each month; select a month to open it. The selected month decides what you submit or approve.
 
 ![Choosing a month](img/user/month-picker.webp)
 
-- Selecting “Sent … · March 2026” shows who submitted the month and when.
+- The status line below the strip shows the state of the month, who submitted it and when.
 
-![The submission hint](img/user/submit-info-popover.webp)
+![Who submitted the month and when](img/user/submit-info-popover.webp)
 
 - Selecting “Calculated with issues …” shows the calculation state: when it ran, which months are not recalculated (approved, closed, not open yet) and what started the recalculation (“automatic after your edits”, “scheduled”, “after a source document changed”). If it failed, there is a “Retry” button.
 
-![The calculation state](img/user/calc-status-popover.webp)
+Picture follows: The calculation state.
 
 ## 4.20. Working with the table: hints and helper windows
 

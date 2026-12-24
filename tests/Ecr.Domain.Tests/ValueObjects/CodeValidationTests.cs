@@ -9,7 +9,7 @@ namespace Ecr.Domain.Tests.ValueObjects;
 /// Недопустимий код — це помилка **введення**, а не збій сервера.
 /// </summary>
 /// <remarks>
-/// ⛔ Знайдено при написанні тесту клонування проєкту: код «KASH-2026»
+/// ⛔ Знайдено при написанні тесту клонування проєкту: код «NORD-2026»
 /// відхилявся <c>ArgumentException</c>. Конвеєр обробки помилок такого типу не
 /// знає, тому відповідав <c>500</c> із «Внутрішня помилка, зверніться до
 /// адміністратора» — а код є ПЕРШИМ полем кожної форми створення: проєкту,
@@ -20,11 +20,11 @@ public sealed class CodeValidationTests
 {
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    [InlineData("KASH-2027")]
-    [InlineData("2027KASH")]
+    [InlineData("NORD-2027")]
+    [InlineData("2027NORD")]
     [InlineData("")]
     [InlineData("код")]
-    [InlineData("KASH 2027")]
+    [InlineData("NORD 2027")]
     public void Недопустимий_код_дає_доменну_відмову_а_не_збій(string value)
     {
         var ex = Assert.Throws<DomainException>(() => EcrCode.Create(value));
@@ -42,7 +42,7 @@ public sealed class CodeValidationTests
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    [InlineData("KASH_2027")]
+    [InlineData("NORD_2027")]
     [InlineData("Water")]
     [InlineData("T1")]
     public void Допустимий_код_приймається(string value)

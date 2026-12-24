@@ -76,11 +76,11 @@ describe('RowChangesPanel — what the new table replaces', () => {
 
   it('a row of ANOTHER permit the confirmed replace takes names that permit', () => {
     const withOther = body();
-    const rows = [...(withOther.preview.rows ?? []), { kind: 'Removed' as const, key: '9301', childKey: null, scope: null, fields: [], ownerLabel: 'KZ46VCZ' }];
+    const rows = [...(withOther.preview.rows ?? []), { kind: 'Removed' as const, key: '9301', childKey: null, scope: null, fields: [], ownerLabel: 'KZ05TST' }];
     render(<RowChangesPanel preview={{ ...withOther, preview: { ...withOther.preview, rows } }} />, { wrapper: TestProviders });
 
     const note = screen.getByTestId('air-row-change-other-permit');
-    expect(note.textContent).toContain('KZ46VCZ');
+    expect(note.textContent).toContain('KZ05TST');
     expect(note.closest('tr')?.getAttribute('data-kind')).toBe('Removed');
   });
 

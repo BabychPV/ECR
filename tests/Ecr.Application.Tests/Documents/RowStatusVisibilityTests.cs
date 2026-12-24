@@ -100,7 +100,7 @@ public sealed class RowStatusVisibilityTests
         methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).ReturnsForAnyArgs([]);
 
         var required = await new RowStatusVisibility(methodologies, Substitute.For<IRowExclusion>())
-            .RequiredColumnsAsync([(Version, table.Id)], CancellationToken.None);
+            .RequiredColumnsAsync(1, [202601], [(Version, table.Id)], CancellationToken.None);
 
         Assert.True(scope.CanReadTable(table.Id));
         Assert.False(RowStatusVisibility.CanSee(required, scope, scope, table.Id));
@@ -167,11 +167,63 @@ public sealed class RowStatusVisibilityTests
     [InlineData("none", 202609, true)]
     public async Task The_status_of_a_row_follows_the_month_of_its_status_column(string ofJanuary, int readsFrom, bool visible)
     {
+        var (status, inWorkbook) = await StatusOfSeptemberAsync(ofJanuary, readsFrom, (table, result, _) =>
+        {
+            var methodologies = Substitute.For<IMethodologyStore>();
+            methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                .ReturnsForAnyArgs([new ColumnResultBinding(table, result, 7, "Total", "{}", [71])]);
+            return methodologies;
+        });
+
+        // The year workbook of the same reader names the same rows.
+        Assert.Equal(visible ? "NotCalculatedInactive" : null, status);
+        Assert.Equal(visible ? ["R1"] : [], inWorkbook);
+    }
+
+    /// <summary>
+    /// Both rules together: the approval says WHICH columns the status of the month was made of (R4), the month a column belongs to
+    /// says who may see it (Q-17). September was approved with a methodology that reads the status column of January; since then
+    /// another one is bound that reads no status column.
+    /// </summary>
+    /// <remarks>
+    /// Mutations: the present bindings in <c>RequiredColumnsAsync</c> - the first case shows the status to a reader of September alone;
+    /// the read limits of the opened month for the status columns - the same.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "Q-17")]
+    [InlineData(true, 202609, false)]
+    [InlineData(true, 202601, true)]
+    [InlineData(false, 202609, true)]
+    public async Task An_approved_month_asks_a_reader_for_the_columns_of_its_approval_in_their_own_month(bool approved, int readsFrom, bool visible)
+    {
+        var (status, inWorkbook) = await StatusOfSeptemberAsync("status", readsFrom, (table, result, other) =>
+        {
+            var methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+            ((IApprovedResultBindings)methodologies)
+                .GetResultBindingsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), true, Arg.Any<CancellationToken>())
+                .Returns(call => new ResultBindings(
+                    [new ColumnResultBinding(table, other, 8, "Later", "{}", [81])],
+                    approved && call.ArgAt<IReadOnlyCollection<int>>(1).Contains(202609)
+                        ? [new ApprovedTableBindings(202609, null, table, [new ColumnResultBinding(table, result, 7, "Total", "{}", [71])])]
+                        : []));
+            return methodologies;
+        });
+
+        Assert.Equal(visible ? "NotCalculatedInactive" : null, status);
+        Assert.Equal(visible ? ["R1"] : [], inWorkbook);
+    }
+
+    /// <summary>What reader 9 learns about row R1 in September: the status in the row inspector and the rows of the year workbook.</summary>
+    private static async Task<(string? Status, IReadOnlyList<string?> InWorkbook)> StatusOfSeptemberAsync(
+        string ofJanuary, int readsFrom, Func<int, int, int, IMethodologyStore> store)
+    {
         const int September = 202609;
         var template = new TemplateBuilder { TemplateVersionId = Version };
         var table = template.Table(template.Sheet("S03"), "T3_00");
         var status = template.Column(table, "Land_Status", CellDataType.String);
         var result = template.Column(table, "Total", CellDataType.Decimal);
+        var other = template.Column(table, "Later", CellDataType.Decimal);
         var snapshot = template.Build();
 
         var access = Substitute.For<IAccessDecisionService>();
@@ -185,12 +237,12 @@ public sealed class RowStatusVisibilityTests
         var rows = Substitute.For<IRowStore>();
         rows.ResolveTableInstanceAsync(Instance, Arg.Any<CancellationToken>())
             .Returns(new TableInstanceRef(Instance, Document, table.Id, Version, September));
-        var methodologies = Substitute.For<IMethodologyStore>();
-        methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .ReturnsForAnyArgs([new ColumnResultBinding(table.Id, result.Id, 7, "Total", "{}", [71])]);
+        var methodologies = store(table.Id, result.Id, other.Id);
         var exclusion = Substitute.For<IRowExclusion>();
         exclusion.ForVersionsAsync(Version, table.Id, Arg.Any<IReadOnlyCollection<RowExclusionVersion>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, RowExclusionRule> { [71] = new StatusRule(status.Id) });
+            .Returns(call => call.Arg<IReadOnlyCollection<RowExclusionVersion>>().Any(v => v.MethodologyVersionId == 71)
+                ? new Dictionary<int, RowExclusionRule> { [71] = new StatusRule(status.Id) }
+                : new Dictionary<int, RowExclusionRule>());
         var statuses = Substitute.For<ICalculationRowStatusStore>();
         statuses.ReadCurrentAsync(Document, September, Instance, "R1", Arg.Any<CancellationToken>())
             .Returns([new RowStatusRow(Instance, "R1", 7, "METHOD", RowCalculationReason.ExcludedInactive, 5)]);
@@ -213,15 +265,12 @@ public sealed class RowStatusVisibilityTests
                 statuses, rows, services.GetRequiredService<RowStatusVisibility>(), access, user)
             .HandleAsync(Document, September, Instance, "R1", CancellationToken.None);
 
-        Assert.Equal(visible ? "NotCalculatedInactive" : null, dto.Status);
-
-        // The year workbook of the same reader names the same rows.
         statuses.ReadYearAsync(Document, September / 100, Arg.Any<CancellationToken>())
             .Returns([new RowStatusYearLine(
                 September, table.Id, null, "S03", "T3_00", "R1", "METHOD", RowCalculationReason.ExcludedInactive, Version)]);
         var sheet = await StatusSheetOfTheYearAsync(
             access, metadata, methodologies, statuses, services.GetRequiredService<RowStatusVisibility>(), September / 100);
-        Assert.Equal(visible ? ["R1"] : [], sheet.Rows.Select(r => r[4]));
+        return (dto.Status, [.. sheet.Rows.Select(r => r[4])]);
     }
 
     /// <summary>The sheet of row statuses that the export job writes for reader 9; the overview itself is empty.</summary>

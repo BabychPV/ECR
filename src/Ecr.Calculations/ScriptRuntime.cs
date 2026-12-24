@@ -6,6 +6,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 
@@ -79,7 +80,7 @@ public sealed class ScriptRuntime
     private readonly Lazy<Task<IReadOnlyList<TableInstanceRef>>> _documentInstances;
     private readonly Dictionary<string, long> _entries;
     private readonly HashSet<string> _wantedNames;
-    private readonly List<string> _monthlyPrefixes;
+    private readonly HashSet<string> _monthlyNames;
     private long _aliasCells;
     private MethodologyPhaseReadCache? _phaseReads;
     private MethodologyResolver? _tables;
@@ -119,7 +120,7 @@ public sealed class ScriptRuntime
                 : _data.Rows.GetTableInstancesAsync(_documentId, _periodKey, CancellationToken.None));
 
         _wantedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _monthlyPrefixes = [];
+        _monthlyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in AllScripts(program))
         {
             foreach (var field in script.RowFields)
@@ -127,7 +128,7 @@ public sealed class ScriptRuntime
                 _wantedNames.Add(field.Name);
                 if (field.IsMonthly)
                 {
-                    _monthlyPrefixes.Add(field.Name + "_M");
+                    _monthlyNames.Add(field.Name);
                 }
             }
 
@@ -245,13 +246,14 @@ public sealed class ScriptRuntime
 
         var codes = new HashSet<string>(columns.Select(c => c.Code), StringComparer.OrdinalIgnoreCase);
 
-        // §13.2: спершу псевдонім cfg.MonthInputAlias, потім колонка `<X>_M<mm>`; псевдонім має перевагу.
+        // §13.2: псевдонім cfg.MonthInputAlias; звичайний код місяця - лише для імені й колонки без псевдоніма.
+        var monthNames = MonthColumnNames.Of(snapshot, reference.TableDefId);
         var months = new Dictionary<(string Name, int Month), string>();
         for (var month = 1; month <= 12; month++)
         {
             foreach (var alias in snapshot.MonthInputAliasesFor(reference.TableDefId, month))
             {
-                if (snapshot.ColumnsById.TryGetValue(alias.ColumnDefId, out var aliased))
+                if (snapshot.ColumnsById.TryGetValue(alias.ColumnDefId, out var aliased) && !aliased.IsDeleted)
                 {
                     months.TryAdd((alias.Alias.ToUpperInvariant(), month), aliased.Code);
                 }
@@ -260,25 +262,36 @@ public sealed class ScriptRuntime
 
         foreach (var column in columns.Where(c => c is { IsMonthColumn: true, MonthNumber: not null }))
         {
-            var month = column.MonthNumber!.Value;
-            var suffix = "_M" + month.ToString("00", CultureInfo.InvariantCulture);
-            if (column.Code.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && column.Code.Length > suffix.Length)
+            foreach (var name in monthNames.NamesOf(column))
             {
-                months.TryAdd((column.Code[..^suffix.Length].ToUpperInvariant(), month), column.Code);
+                months.TryAdd((name.ToUpperInvariant(), column.MonthNumber!.Value), column.Code);
             }
         }
 
         var table = structure.Table(reference.TableDefId);
-        var calculated = await LoadCalculatedAsync(reference, table, columns, ct).ConfigureAwait(false);
+        var calculated = await LoadCalculatedAsync(reference, table, columns, snapshot, ct).ConfigureAwait(false);
         return new InstanceData(reference, tableCode, codes, months, calculated);
     }
 
     internal static string TableCodeOf(TemplateVersionSnapshot snapshot, int tableDefId)
         => TemplateStructureIndex.For(snapshot).Table(tableDefId)?.Code ?? string.Empty;
 
-    private bool IsWanted(string columnCode)
-        => _wantedNames.Contains(columnCode)
-           || _monthlyPrefixes.Any(p => columnCode.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// Whether the script reads the column: by its code, or by the name whose month it holds (<c>row.X[m]</c>). The name comes from the
+    /// links of the template, without a link from the naming of month columns (<see cref="MonthColumnNames"/>).
+    /// </summary>
+    /// <param name="column">Column.</param>
+    /// <param name="snapshot">Template version with its links.</param>
+    /// <param name="names">Fields the script reads.</param>
+    /// <param name="monthlyNames">Fields the script reads with a month.</param>
+    internal static bool IsRead(
+        ColumnDef column,
+        TemplateVersionSnapshot snapshot,
+        IReadOnlySet<string> names,
+        IReadOnlySet<string> monthlyNames)
+        => names.Contains(column.Code)
+           || (monthlyNames.Count > 0
+               && MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column).Any(monthlyNames.Contains));
 
     /// <summary>
     /// Результати ІНШИХ методологій для колонок <c>Calculated</c>, які читає скрипт (§13.9): значення за правилом
@@ -291,24 +304,27 @@ public sealed class ScriptRuntime
     /// інший прогін, тож поточний прогін його не рахує: «в прогоні» для такої колонки не буває.
     /// </remarks>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<CalculationArgument>>> LoadCalculatedAsync(
-        TableInstanceRef reference, TableDef? table, IReadOnlyList<ColumnDef> columns, CancellationToken ct)
+        TableInstanceRef reference, TableDef? table, IReadOnlyList<ColumnDef> columns, TemplateVersionSnapshot snapshot, CancellationToken ct)
     {
         var wanted = columns
-            .Where(c => c.DataType == CellDataType.Calculated && IsWanted(c.Code))
+            .Where(c => c.DataType == CellDataType.Calculated
+                        && IsRead(c, snapshot, _wantedNames, _monthlyNames))
             .ToDictionary(c => c.Id);
         if (wanted.Count == 0)
         {
             return EmptyCalculated;
         }
 
-        var bindings = (await _data.Methodologies
-                .GetColumnResultBindingsAsync([reference.TableDefId], ct)
-                .ConfigureAwait(false))
-            .Where(b => b.TableDefId == reference.TableDefId
-                        && wanted.ContainsKey(b.ColumnDefId)
-                        && b.MethodologyId != _descriptor.MethodologyId)
-            .ToList();
-        if (bindings.Count == 0)
+        // R4: a script that reads an approved month gets the numbers this month was approved with. Which months own a column is known
+        // only below, so all months of the year are asked for: that is the same one command.
+        IReadOnlyCollection<int> months = _data.MonthRouter is { Enabled: true }
+            ? [.. Enumerable.Range(1, 12).Select(m => (reference.PeriodKey / 100 * 100) + m).Append(reference.PeriodKey).Distinct()]
+            : [reference.PeriodKey];
+        var read = await ResultBindings
+            .ReadAsync(_data.Methodologies, reference.DocumentId, months, [reference.TableDefId], ct)
+            .ConfigureAwait(false);
+        bool OfOthers(ColumnResultBinding b) => wanted.ContainsKey(b.ColumnDefId) && b.MethodologyId != _descriptor.MethodologyId;
+        if (!read.OfAnyMonth(reference.TableDefId).Any(OfOthers))
         {
             return EmptyCalculated;
         }
@@ -320,6 +336,13 @@ public sealed class ScriptRuntime
                 .OwnerPeriodsAsync(_data.MonthRouter, reference.DocumentId, reference, table, wanted.Keys.ToHashSet(), ct)
                 .ConfigureAwait(false);
         bool IsForeign(ColumnResultBinding binding) => owners?.ContainsKey(binding.ColumnDefId) == true;
+
+        // The order inside a column stays: the largest id is the last.
+        var bindings = wanted.Keys
+            .GroupBy(c => owners is not null && owners.TryGetValue(c, out var owner) ? owner : reference.PeriodKey)
+            .SelectMany(columns => read.Of(columns.Key, reference.SheetCopyId, reference.TableDefId)
+                .Where(b => OfOthers(b) && columns.Contains(b.ColumnDefId)))
+            .ToList();
         var ownBindings = bindings.Where(b => !IsForeign(b)).ToList();
         var foreignBindings = bindings.Where(IsForeign).ToList();
 

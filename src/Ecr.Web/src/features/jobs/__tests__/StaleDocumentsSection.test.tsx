@@ -69,7 +69,7 @@ describe('StaleDocumentsSection', () => {
 
     const section = await screen.findByTestId('my-tasks-stale');
     expect(section.textContent).toContain('AIR-2026-10');
-    expect(section.querySelector('a')?.getAttribute('href')).toBe('/documents/5?periodKey=202610');
+    expect(section.querySelector('a')?.getAttribute('href')).toBe('/documents/5?periodKey=202610&focusMonth=10');
 
     const listCalls = calls.filter((url) => url.includes('/documents'));
     expect(listCalls).toHaveLength(1);

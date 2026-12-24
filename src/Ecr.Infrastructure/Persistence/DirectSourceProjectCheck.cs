@@ -93,7 +93,7 @@ internal static partial class DirectSourceProjectCheck
         // періодів: 113 520 викликів і 4,9 с на кожну панель проблем). Без періодів чи текстів звернень більше немає.
         var owners = await OwnersQuery(db, documentId, keys).ToListAsync(ct).ConfigureAwait(false);
         var read = owners.Select(o => new OwnTemplate(o.PeriodKey, o.TemplateId, o.PeriodKind, o.ProjectId)).ToList();
-        foreach (var (owner, absent) in await MissingAsync(db, owners, mentions, revision, ct).ConfigureAwait(false))
+        foreach (var (owner, absent) in await MissingAsync(db, owners, mentions, revision, ct, (documentId, keys)).ConfigureAwait(false))
         {
             result.TryAdd(owner.PeriodKey, (owner.ProjectCode, absent));
         }
@@ -110,8 +110,10 @@ internal static partial class DirectSourceProjectCheck
     /// <param name="mentions">Cache of version texts; <c>null</c> — no cache.</param>
     /// <param name="revision">Revision of the dependency graph: allows the cache of methodology texts; <c>null</c> — no cache.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="approvals">Document and months whose approvals name their own methodologies (R4); <c>null</c> — not read.</param>
     internal static async Task<List<(Owner Owner, IReadOnlyList<string> Missing)>> MissingAsync(
-        EcrDbContext db, IReadOnlyCollection<Owner> owners, FormulaMentionCache? mentions, string? revision, CancellationToken ct)
+        EcrDbContext db, IReadOnlyCollection<Owner> owners, FormulaMentionCache? mentions, string? revision, CancellationToken ct,
+        (long DocumentId, List<int> Keys)? approvals = null)
     {
         if (owners.Count == 0)
         {
@@ -127,8 +129,22 @@ internal static partial class DirectSourceProjectCheck
                      where b.IsActive
                      join v in db.MethodologyVersions.AsNoTracking() on b.MethodologyId equals v.MethodologyId
                      where v.Status == TemplateVersionStatus.Published
-                     select new { s.TemplateVersionId, v.Id })
-            .Distinct();
+                     select new { s.TemplateVersionId, v.Id });
+        if (approvals is { } own)
+        {
+            // R4: and the methodologies the approved months of the document were approved with.
+            var (documentId, keys) = own;
+            bound = bound.Concat(
+                from a in db.ApprovalStates.AsNoTracking()
+                where a.DocumentId == documentId && keys.Contains(a.PeriodKey) && a.Status == DocumentStatus.Approved
+                join s in db.SheetDefs.AsNoTracking() on a.SheetDefId equals s.Id
+                join f in db.ApprovedBindingSetItems.AsNoTracking() on a.ApprovedBindingSetId equals (int?)f.SetId
+                join v in db.MethodologyVersions.AsNoTracking() on f.MethodologyId equals v.MethodologyId
+                where v.Status == TemplateVersionStatus.Published
+                select new { s.TemplateVersionId, v.Id });
+        }
+
+        bound = bound.Distinct();
         // ⚠ Формули незмінних версій — з кешу; чернетка незмінною не є, і її тексти йдуть тим самим запитом, що й методології
         // (стеля звернень `SubmissionTargetQueryCountTests`).
         var drafts = owners.Where(o => o.Status == TemplateVersionStatus.Draft).Select(o => o.VersionId).Distinct().ToList();

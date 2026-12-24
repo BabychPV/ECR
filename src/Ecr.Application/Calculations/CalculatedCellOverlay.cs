@@ -79,9 +79,15 @@ public sealed partial class CalculatedCellOverlay(
         var fromSnapshot = snapshot is not null
                            && await snapshot.IsSnapshotPeriodAsync(periodKey, ct).ConfigureAwait(false);
         IReadOnlyCollection<int> tableDefIds = [.. withCalculated.Select(t => t.TableDefId).Distinct()];
-        var bindings = fromSnapshot
-            ? await snapshot!.GetColumnResultBindingsAsync(periodKey, tableDefIds, ct).ConfigureAwait(false)
-            : await methodologies.GetColumnResultBindingsAsync(tableDefIds, ct).ConfigureAwait(false);
+
+        // R4: an approved month keeps the bindings of its approval. A month column follows the approval of the month that OWNS it.
+        IReadOnlyCollection<int> months =
+            [periodKey, .. withCalculated.SelectMany(t => t.CalculatedOwnerPeriods?.Values ?? []).Distinct().Where(p => p != periodKey)];
+        var read = fromSnapshot
+            ? await ResultBindings.ReadArchivedAsync(methodologies, snapshot!, documentId, periodKey, months, tableDefIds, ct).ConfigureAwait(false)
+            : await ResultBindings.ReadAsync(methodologies, documentId, months, tableDefIds, ct).ConfigureAwait(false);
+        var bindingsOf = withCalculated.ToDictionary(t => t.TableInstanceId, t => Bindings(read, periodKey, t));
+        var bindings = bindingsOf.Values.SelectMany(b => b).ToList();
 
         if (bindings.Count == 0)
         {
@@ -145,9 +151,7 @@ public sealed partial class CalculatedCellOverlay(
 
         foreach (var table in withCalculated)
         {
-            var tableBindings = bindings
-                .Where(b => b.TableDefId == table.TableDefId && table.CalculatedColumnIds.Contains(b.ColumnDefId))
-                .ToList();
+            var tableBindings = bindingsOf[table.TableInstanceId];
 
             if (tableBindings.Count == 0)
             {
@@ -269,6 +273,23 @@ public sealed partial class CalculatedCellOverlay(
     }
 
     /// <summary>
+    /// R4: bindings of the calculated columns of one table: own columns by the viewed month, a month column by the month that owns
+    /// it. The order inside a column stays: the largest id is the last.
+    /// </summary>
+    private static List<ColumnResultBinding> Bindings(ResultBindings read, int periodKey, OverlayTable table)
+    {
+        var result = new List<ColumnResultBinding>();
+        foreach (var columns in table.CalculatedColumnIds.GroupBy(c =>
+                     table.CalculatedOwnerPeriods is { } owners && owners.TryGetValue(c, out var owner) ? owner : periodKey))
+        {
+            var ids = columns.ToHashSet();
+            result.AddRange(read.Of(columns.Key, table.SheetCopyId, table.TableDefId).Where(b => ids.Contains(b.ColumnDefId)));
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// ✎ P6: звуження читання знімка — те саме, що й живого (<see cref="ICurrentResultFilterReader"/>): екземпляри
     /// виклику, виходи й версії прив'язок власних (не чужих власників) колонок.
     /// </summary>
@@ -346,7 +367,8 @@ public sealed partial class CalculatedCellOverlay(
                 i.TableDefId,
                 rowIds.GetValueOrDefault(i.TableInstanceId) ?? noRows,
                 slices.GetValueOrDefault(i.TableInstanceId) ?? [],
-                calculatedByTable.GetValueOrDefault(i.TableDefId) ?? none))],
+                calculatedByTable.GetValueOrDefault(i.TableDefId) ?? none,
+                SheetCopyId: i.SheetCopyId))],
             ct);
     }
 
@@ -367,10 +389,12 @@ public sealed partial class CalculatedCellOverlay(
 /// колонка m → період m, <see cref="IMonthColumnRouter.ForeignColumnsAsync"/>). Число такої колонки — з актуального
 /// прогону періоду-власника і його екземпляра цієї таблиці. <c>null</c>/порожньо — усі колонки свої (як до L2).
 /// </param>
+/// <param name="SheetCopyId">Sheet copy the instance belongs to (it is approved on its own); <c>null</c> - the original.</param>
 public sealed record OverlayTable(
     long TableInstanceId,
     int TableDefId,
     IReadOnlyDictionary<string, long> RowIdsByKey,
     IReadOnlyList<CellRecord> Cells,
     IReadOnlySet<int> CalculatedColumnIds,
-    IReadOnlyDictionary<int, int>? CalculatedOwnerPeriods = null);
+    IReadOnlyDictionary<int, int>? CalculatedOwnerPeriods = null,
+    long? SheetCopyId = null);

@@ -1,10 +1,13 @@
 // tests/Ecr.Application.Tests/Calculations/CalculationTriggerBatchTests.cs
+using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 
@@ -136,6 +139,50 @@ public sealed partial class CalculationTriggerBatchTests
         await periods.DidNotReceiveWithAnyArgs().DocumentsWithArchivedProjectAsync(default!, default);
         await workflow.DidNotReceiveWithAnyArgs().GetSheetsOfDocumentsAsync(default!, default, default);
         await documents.DidNotReceiveWithAnyArgs().GetIncludedSheetIdsOfDocumentsAsync(default!, default);
+    }
+
+    /// <summary>
+    /// Row changes of a version migration (#1449): one job per document and set of months of a year, not one per month. A document
+    /// with one changed month keeps its usual job; months that may not be recalculated are not in the set.
+    /// </summary>
+    [Fact]
+    public async Task Row_changes_of_many_months_queue_one_job_per_document()
+    {
+        var world = new World();
+        foreach (var month in PeriodKeys)
+        {
+            world.Add(1, month, PeriodState.Open);
+        }
+
+        world.Add(2, 202601, PeriodState.Open);
+        world.Add(2, 202602, PeriodState.Open);
+        world.Add(2, 202603, PeriodState.Scheduled);
+        world.Add(3, 202602, PeriodState.Open);
+        var queued = new List<string>();
+        var jobs = world.Jobs(queued);
+        jobs.MergesCascadePeriods.Returns(true);
+        jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns(ci =>
+            {
+                using var payload = JsonDocument.Parse(JsonSerializer.Serialize(ci.ArgAt<object?>(1), JsonSerializerOptions.Web));
+                queued.Add($"{ci.ArgAt<string>(0)}|{payload.RootElement.GetProperty("cascadePeriods").GetRawText()}");
+                return Task.FromResult("job");
+            });
+        var trigger = new CalculationTrigger(jobs, world.Periods(), world.Workflow(), world.Documents(), world.Copies());
+
+        await MigrationRecalculation.EnqueueRowChangesAsync(
+            jobs, trigger, NullLogger.Instance, projectId: 7,
+            [.. from d in new long[] { 1, 2, 3 } from m in PeriodKeys where d != 3 || m == 202602 select new CalculationTarget(d, new PeriodKey(m))],
+            CancellationToken.None);
+
+        Assert.Equal(
+            [
+                $"{CalculationTrigger.SourceCascadeTargetOf(1, 2026)}|[202601,202602,202603]",
+                $"{CalculationTrigger.SourceCascadeTargetOf(2, 2026)}|[202601,202602]",
+                CalculationTrigger.AutoTargetOf(3, new PeriodKey(202602)),
+            ],
+            queued.Select(q => q.Contains("-auto|", StringComparison.Ordinal) ? q.Split('|')[0] : q).Order(StringComparer.Ordinal));
     }
 
     private static ApprovalState Sheet(long documentId, int sheetDefId, long? copyId, bool approve, int periodKey = 202601)

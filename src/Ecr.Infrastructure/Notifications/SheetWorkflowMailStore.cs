@@ -264,7 +264,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
         // ⚠ The same route as the approval queue link (`useApprovalQueue.ts`).
         var path = string.Create(
             CultureInfo.InvariantCulture,
-            $"/documents/{documentId}?periodKey={periodKey.Value}&sheet={Uri.EscapeDataString(sheetCode)}");
+            $"/documents/{documentId}?periodKey={periodKey.Value}&focusMonth={periodKey.Sequence}&sheet={Uri.EscapeDataString(sheetCode)}");
 
         var baseUrl = configuration[PublicBaseUrlKey];
 

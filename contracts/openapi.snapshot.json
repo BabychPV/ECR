@@ -2455,6 +2455,14 @@
             "$ref": "#/components/schemas/BindingCountsDto",
             "description": "Full counts."
           },
+          "months": {
+            "description": "Months (1 to 12) without a link; empty for the other kinds.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "outputCodes": {
             "description": "The first outputs.",
             "items": {
@@ -2478,7 +2486,8 @@
           "state",
           "tableCodes",
           "outputCodes",
-          "counts"
+          "counts",
+          "months"
         ],
         "type": "object"
       },
@@ -2523,6 +2532,7 @@
           "OutputMissing",
           "OutputWithoutColumn",
           "NotConnected",
+          "MonthNotLinked",
           "SwitchedOff",
           "Condition",
           "OtherTable",
@@ -14385,7 +14395,7 @@
           },
           "lockedSheetsCarried": {
             "default": 0,
-            "description": "LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення\nй журнал погодження лишаються. Формульні колонки таких аркушів не перераховуються до повернення в роботу.",
+            "description": "LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення\nй журнал погодження лишаються. Числа затверджених не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються.",
             "format": "int32",
             "type": "integer"
           },
@@ -17808,6 +17818,17 @@
             "description": "Колонка.",
             "type": "string"
           },
+          "columnNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the column with the header groups above it, as over the column in the table; `null` - a refusal of the whole table."
+              }
+            ]
+          },
           "newValue": {
             "description": "Значення з файлу; `null` — порожньо."
           },
@@ -18403,6 +18424,17 @@
             "description": "Колонка; для відмови цілої таблиці — її код.",
             "type": "string"
           },
+          "columnNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the column with the header groups above it, as over the column in the table; `null` - a refusal of the whole table."
+              }
+            ]
+          },
           "excelCell": {
             "description": "Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);\nдля значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.\n`null` — відмова цілої таблиці.",
             "type": [
@@ -18549,6 +18581,17 @@
           "columnCode": {
             "description": "Column.",
             "type": "string"
+          },
+          "columnNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the column with the header groups above it, as over the column in the table."
+              }
+            ]
           },
           "excelCell": {
             "description": "Address of the cell in the workbook: rows that people added have no name of their own.",
@@ -19927,7 +19970,7 @@
             "type": "integer"
           },
           "sheetCode": {
-            "description": "Код аркуша вихідної версії.",
+            "description": "Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`.",
             "type": "string"
           },
           "status": {
@@ -32374,7 +32417,7 @@
             "type": "string"
           },
           "via": {
-            "description": "Через що: `methodology:&lt;код&gt;`, впорядковано.",
+            "description": "What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template.",
             "items": {
               "type": "string"
             },

@@ -284,13 +284,13 @@ public sealed class NaeTreeHttpTests(SqlServerFixture sql)
     private static NaeAfElement El(string relative, string? region, string? area, string? en = null)
         => new($@"{Root}\{relative}", relative.Split('\\')[^1], en, null, null, region, area);
 
-    /// <summary>Atyrau/Offshore/Island_A/1085 and /1086, Mangistau/ZPK_1/1085 (same code, other region), plus group elements.</summary>
+    /// <summary>Atyrau/Offshore/Islet_X/1085 and /1086, Mangistau/ZPK_1/1085 (same code, other region), plus group elements.</summary>
     private static List<NaeAfElement> Standard() =>
     [
         El(@"Atyrau_Air", null, null),
-        El(@"Atyrau_Air\Offshore\Island_A", null, null),
-        El(@"Atyrau_Air\Offshore\Island_A\1085", "Atyrau", "Offshore", "Gen 1085"),
-        El(@"Atyrau_Air\Offshore\Island_A\1086", "Atyrau", "Offshore", "Gen 1086"),
+        El(@"Atyrau_Air\Offshore\Islet_X", null, null),
+        El(@"Atyrau_Air\Offshore\Islet_X\1085", "Atyrau", "Offshore", "Gen 1085"),
+        El(@"Atyrau_Air\Offshore\Islet_X\1086", "Atyrau", "Offshore", "Gen 1086"),
         El(@"Mangistau_Air\ZPK_1\1085", "Mangistau", null, "ZPK 1085"),
     ];
 

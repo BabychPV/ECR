@@ -135,6 +135,8 @@ public sealed partial class ConsistencyCheckJobDetectionTests(SqlServerFixture s
             await connection.OpenAsync(CancellationToken.None);
             await ExecuteAsync(connection,
                 $"DELETE FROM doc.TableRow WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {orphanRowId};");
+            // The database is shared: an untrusted key left behind changes what the check reads in every later test.
+            await TrustInstanceKeyAsync();
         }
     }
 
