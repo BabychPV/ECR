@@ -277,7 +277,7 @@ public interface ISheetEditGate
     }
 
     /// <summary>
-    /// <see cref="EnterSheetsAsync"/>, but the sheets that get new rows are locked exclusively, as <see cref="EnterSubmitOfAsync"/> does it.
+    /// <see cref="EnterSheetsAsync"/>, but the sheets that get new rows are locked exclusively, as <see cref="EnterSubmitAsync"/> does it.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="sheets">Sheets in the order of locking.</param>
