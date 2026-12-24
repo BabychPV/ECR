@@ -87,6 +87,49 @@ public sealed class ReportViewMonthRowYearlyTests(SqlServerFixture sql)
         Assert.Equal(202601, rows.Single(r => r.Month == 7).Period);   // місяць без періоду - у першому періоді року
     }
 
+    /// <summary>
+    /// rpt-month-rows-by-field: the month of a column is its own field (<c>ColumnDef.MonthNumber</c>), whatever its code. A table whose columns
+    /// are called January and February is split into the same rows as one with QTY_M01 and QTY_M02.
+    /// </summary>
+    [Theory]
+    [InlineData("QTY_M01", "QTY_M02")]
+    [InlineData("January", "February")]
+    [InlineData("M01", "M02")]
+    [Trait("Requirement", "rpt-month-rows-by-field")]
+    public async Task Month_rows_follow_the_month_of_the_column_not_its_code(string january, string february)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns);
+        string view;
+        await using (var db = sql.CreateContext())
+        {
+            db.Database.SetCommandTimeout(120);
+            byte month = 0;
+            foreach (var code in new[] { january, february })
+            {
+                var column = new ColumnDef(doc.TableDefId, EcrCode.Create(code), Text(code), 100 + ++month, CellDataType.Decimal);
+                column.SetMonth(true, month);
+                db.ColumnDefs.Add(column);
+            }
+
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = 1 WHERE Id = {doc.TemplateVersionId}");
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+            version.Publish(publishedByUserId: 1, new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc));
+            await db.SaveChangesAsync();
+
+            var generator = new ReportViewGenerator(db);
+            await generator.GenerateVersionViewsAsync(doc.TemplateVersionId, CancellationToken.None);
+            await generator.GenerateStableViewsAsync(doc.TemplateId, doc.TemplateVersionId, CancellationToken.None);
+            var template = await db.Templates.SingleAsync(t => t.Id == doc.TemplateId);
+            var table = await db.TableDefs.SingleAsync(t => t.Id == doc.TableDefId);
+            view = System.Text.RegularExpressions.Regex.Replace($"v_{template.Code}_{doc.SheetCode}_{table.Code}_m", "[^A-Za-z0-9_]", "_");
+        }
+
+        var months = (await ReadAsync($"SELECT _Month, _PeriodKey FROM rpt.[{view}] ORDER BY _Month")).Select(r => (int)r.Month);
+
+        Assert.Equal([0, 1, 2], months);
+    }
+
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
     private async Task<int> CountAsync(string query)
