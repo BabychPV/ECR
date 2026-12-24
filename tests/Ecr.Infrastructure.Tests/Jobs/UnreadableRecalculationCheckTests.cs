@@ -26,8 +26,11 @@ public sealed class UnreadableRecalculationCheckTests(SqlServerFixture sql)
         var key = Guid.NewGuid().ToString("N");
         long[] broken = [await StoreAsync(RecalcIntents.DocumentPeriods, "a" + key, "not json"), await StoreAsync(RecalcIntents.DocumentPeriods, "b" + key, "{}"),
             await StoreAsync(RecalcIntents.SourceApproval, "c" + key, "not json")];
-        var readable = await StoreAsync(RecalcIntents.DocumentPeriods, "d" + key, """{"projectId":1,"documents":[]}""");
-        long[] all = [.. broken, readable];
+        long[] readable = [await StoreAsync(RecalcIntents.DocumentPeriods, "d" + key, """{"projectId":1,"documents":[]}"""),
+
+            // Another kind names no documents: that is how it is written, not a fault.
+            await StoreAsync(RecalcIntents.SourceApproval, "e" + key, """{"documentId":1}""")];
+        long[] all = [.. broken, .. readable];
         try
         {
             await RunJobAsync(day: 18);
