@@ -92,6 +92,17 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
         var live = target.LivePeriods.ToHashSet();
         List<CalculationTarget> months =
             [.. from d in p.Documents from key in d.PeriodKeys where live.Contains(key) select new CalculationTarget(d.DocumentId, new PeriodKey(key))];
+        if (p.ClosedEdit == true)
+        {
+            var asked = 0;
+            foreach (var (documentId, periodKey) in months)
+            {
+                asked += await trigger.RequestAfterClosedEditAsync(documentId, periodKey, null, ct).ConfigureAwait(false) is null ? 0 : 1;
+            }
+
+            return new RecalcIntentOutcome(true, asked);
+        }
+
         var queued = jobs.EnlistsInCallerTransaction
             ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, p.ProjectId, months, ct).ConfigureAwait(false)
             : await MigrationRecalculation.RequestMonthsAsync(trigger, months, ct).ConfigureAwait(false);

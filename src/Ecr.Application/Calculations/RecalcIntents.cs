@@ -101,8 +101,12 @@ public static class RecalcIntents
     /// </remarks>
     /// <param name="projectId">Project of the documents.</param>
     /// <param name="targets">Pairs; duplicates are merged.</param>
+    /// <param name="closedEdit">
+    /// An administrator has written into these closed months (AC-45): they are recalculated although they are closed. An intent of its
+    /// own, so that no other change of the same months takes the permission over or takes it away.
+    /// </param>
     /// <returns>The intent; <c>null</c> — no pairs, nothing to recalculate.</returns>
-    public static RecalcIntent? ForDocumentPeriods(int projectId, IEnumerable<CalculationTarget> targets)
+    public static RecalcIntent? ForDocumentPeriods(int projectId, IEnumerable<CalculationTarget> targets, bool closedEdit = false)
     {
         ArgumentNullException.ThrowIfNull(targets);
         DocumentPeriodsItem[] documents = [.. targets
@@ -113,8 +117,11 @@ public static class RecalcIntents
             ? null
             : Create(
                 DocumentPeriods,
-                ProjectKey(projectId, string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))),
-                new DocumentPeriodsPayload(projectId, documents));
+                ProjectKey(
+                    projectId,
+                    (closedEdit ? "closed;" : "")
+                    + string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))),
+                new DocumentPeriodsPayload(projectId, documents, closedEdit ? true : null));
     }
 
     /// <summary>Intent of <see cref="SourceState"/>.</summary>
@@ -164,7 +171,10 @@ public static class RecalcIntents
     public sealed record SourceStatePayload(string Target, RegistryImpactRecalculationRequest Request, int UserId);
 
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
-    public sealed record DocumentPeriodsPayload(int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents);
+    public sealed record DocumentPeriodsPayload(
+        int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        bool? ClosedEdit = null);
 
     /// <summary>Periods of one document.</summary>
     public sealed record DocumentPeriodsItem(long DocumentId, IReadOnlyList<int> PeriodKeys);
