@@ -127,7 +127,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
         }
 
         _ = await ExpectAsync(
-                app, HttpStatusCode.NoContent,
+                app, HttpStatusCode.OK,
                 client.PostAsJsonAsync(
                     new Uri(
                         string.Create(CultureInfo.InvariantCulture, $"/api/v1/template-versions/{s.Document.TemplateVersionId}/publish"),
