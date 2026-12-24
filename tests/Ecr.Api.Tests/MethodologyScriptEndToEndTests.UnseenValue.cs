@@ -94,6 +94,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         /// <summary>It was asked for another sheet only; this one was never calculated.</summary>
         CalculatedForAnotherSheetOnly,
 
+        /// <summary>The same twice: the second one follows a run that wasn't full either.</summary>
+        CalculatedTwiceForAnotherSheetOnly,
+
         /// <summary>This sheet was calculated, then changed; the last calculation was asked for the other sheet only.</summary>
         ChangedBeforeACalculationOfAnotherSheet,
     }
@@ -103,6 +106,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Theory]
     [InlineData(Overlooked.RowTakenAfterACalculationWithoutNumbers)]
     [InlineData(Overlooked.CalculatedForAnotherSheetOnly)]
+    [InlineData(Overlooked.CalculatedTwiceForAnotherSheetOnly)]
     [InlineData(Overlooked.ChangedBeforeACalculationOfAnotherSheet)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -127,6 +131,11 @@ public sealed partial class MethodologyScriptEndToEndTests
             default:
                 var unread = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
                 await RecalculateAsync(app, u.Worker, s, unread.Document.SheetDefId).ConfigureAwait(true);
+                if (overlooked == Overlooked.CalculatedTwiceForAnotherSheetOnly)
+                {
+                    await RecalculateAsync(app, u.Worker, s, unread.Document.SheetDefId).ConfigureAwait(true);
+                }
+
                 break;
         }
 
@@ -137,7 +146,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (status, body) = await WorkflowAsync(
             author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
 
-        var key = overlooked == Overlooked.CalculatedForAnotherSheetOnly
+        var key = overlooked is Overlooked.CalculatedForAnotherSheetOnly or Overlooked.CalculatedTwiceForAnotherSheetOnly
             ? SubmitBlockChecks.NeverCalculatedMessageKey
             : SubmitBlockChecks.StaleMethodologyMessageKey;
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}; the numbers: {numbers}");
@@ -170,6 +179,43 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s, b.Document.SheetDefId).ConfigureAwait(true);
 
         Assert.Equal(number, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
+        var submitted = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
+    /// <summary>
+    /// A sheet changed and calculated stays calculated when another sheet is calculated after it. So does a month whose last runs are from
+    /// before the moments of the sheets were recorded: the update stops nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_calculated_sheet_is_submitted_after_a_calculation_of_another_one(bool runsFromBeforeTheUpdate)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var other = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
+        if (runsFromBeforeTheUpdate)
+        {
+            await using var db = s.Builder.CreateContext();
+            Assert.True(await db.Database.ExecuteSqlAsync($"""
+                UPDATE calc.CalculationRun
+                   SET ModulesProfileJson = JSON_MODIFY(JSON_MODIFY(ModulesProfileJson, '$.sheets', NULL), '$.inputsScope', NULL), FullAsOfUtc = NULL
+                 WHERE DocumentId = {s.Document.DocumentId} AND Status = N'Current'
+                """).ConfigureAwait(true) > 0);
+        }
+
+        await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
+
+        Assert.Equal(80m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
         var submitted = await WorkflowAsync(
             author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
