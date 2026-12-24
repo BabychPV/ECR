@@ -27,7 +27,7 @@ namespace Ecr.Api.Tests.Security;
 /// власної ротації, через справжні ендпоінти, а не правку штампа в БД.
 ///
 /// ⚠ «Інший вузол» — <see cref="SecondNodeApiFactory"/> на тій самій базі.
-/// На вузлі A кеш штампа 5 с: саме в цьому вікні стара cookie ще проходить
+/// На вузлі A кеш штампа довший за тест (300 с, у продукті 5): саме в цьому вікні стара cookie ще проходить
 /// перевірку, і лише тут обхід можливий. Відкликання на самому вузлі A кеш
 /// скидає (<c>SecurityStampCacheInvalidator</c>) і діри не відкриває.
 ///
@@ -89,9 +89,9 @@ public sealed class RevokedCookieSelfRotationMatrixTests(SqlServerFixture sql)
         var ids = await ArrangeAsync().ConfigureAwait(true);
 
         // ⚠ Порядок підняття важливий: фабрики задають кеш штампа змінною
-        // оточення процесу, а хост читає її під час збирання. Вузол A (5 с)
+        // оточення процесу, а хост читає її під час збирання. Вузол A (300 с)
         // збирається першим, вузол B (0 с) — після нього.
-        using var nodeA = new EcrApiFactory(sql, stampCacheSeconds: 5);
+        using var nodeA = new EcrApiFactory(sql, stampCacheSeconds: 300);
         using var stolen = await SignedInAsync(nodeA.CreateClient(), $"own_{_tag}", Password, nodeA.ErrorsText).ConfigureAwait(true);
 
         using var nodeB = new SecondNodeApiFactory(sql);

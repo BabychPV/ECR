@@ -47322,8 +47322,8 @@ export interface components {
              */
             id: number;
             /**
-             * @description `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the source
-             *     changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
+             * @description The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the
+             *     source changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
              */
             issuesAtLeast?: null | boolean;
             /**

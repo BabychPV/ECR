@@ -51,6 +51,21 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         Assert.True(project.Added <= page.Added * 1.1, numbers);
     }
 
+    /// <summary>The counter «With issues» of the year reads every document of the project: it grows with them, but not faster.</summary>
+    [Fact]
+    public async Task Year_counter_costs_the_same_per_document_whatever_the_project_holds()
+    {
+        var small = await MeasureAsync(documents: 200, page: 0);
+        var large = await MeasureAsync(documents: 2000, page: 0);
+        var numbers = $"counter of 200: {small}\ncounter of 2000: {large}";
+        output.WriteLine(numbers);
+
+        Assert.True(small.With.Commands == large.With.Commands, numbers);
+        Assert.True(large.Added / 2000.0 <= small.Added / 200.0 * 1.1, numbers);
+    }
+
+    /// <param name="documents">Documents of the project.</param>
+    /// <param name="page">Documents of the page; 0 — the counter instead of the page.</param>
     private async Task<Pair> MeasureAsync(int documents, int page)
     {
         var land = await ArrangeAsync(documents);
@@ -79,16 +94,29 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         {
             var before = await SessionAsync(db);
             statements.Start();
+            if (page == 0)
+            {
+                _ = await (source ? new DocumentListSummaryStore(db, graph: graph, mentions: mentions) : new DocumentListSummaryStore(db)).SummarizeYearAsync(
+                    projectId, Year, [projectId], restrictions: null, currentUserId: null, CancellationToken.None);
+                best = await BetterAsync(best);
+                continue;
+            }
+
             var items = (await store.ListAsync(
                 projectId, new PeriodKeyFilter(null), new DocumentListFilter(null, null, Year: Year), new CursorRequest(page), [projectId],
                 CancellationToken.None)).Items;
-            var (commands, dearest) = statements.Stop();
-            var after = await SessionAsync(db);
+            best = await BetterAsync(best);
 
             Assert.Equal(page, items.Count);
             Assert.True(items.Count(i => i.IssuesAtLeast == true) >= (source ? page - 1 : 0), "the runs were not compared");
-            var cost = new Cost(commands, after.Reads - before.Reads, after.Cpu - before.Cpu, dearest);
-            best = cost.Reads < best.Reads ? cost : best;
+
+            async Task<Cost> BetterAsync(Cost known)
+            {
+                var (commands, dearest) = statements.Stop();
+                var after = await SessionAsync(db);
+                var cost = new Cost(commands, after.Reads - before.Reads, after.Cpu - before.Cpu, dearest);
+                return cost.Reads < known.Reads ? cost : known;
+            }
         }
 
         return best;

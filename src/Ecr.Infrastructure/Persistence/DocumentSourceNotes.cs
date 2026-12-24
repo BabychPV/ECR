@@ -46,7 +46,10 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
     public async Task<IReadOnlyList<SourceNote>> OfListAsync(
         IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months, bool withState, CancellationToken ct)
     {
+        // A template that reads a source only through its approvals is one too: the panel shows what is missing there.
+        var held = await DirectSourceProjectCheck.HeldAsync(db, versionIds: null, ct).ConfigureAwait(false);
         var consumers = await ConsumersAsync(ct).ConfigureAwait(false);
+        consumers.UnionWith(held.Select(h => h.TemplateId));
         if (consumers.Count == 0)
         {
             return [];
@@ -59,7 +62,7 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
                 db.Documents.AsNoTracking()
                     .Where(d => (allProjects || projects.Contains(d.ProjectId) || documents.Contains(d.Id))
                                 && (d.TemplateId == null || consumers.Contains(d.TemplateId.Value))),
-                consumers, months, withState, ct)
+                consumers, held, months, withState, ct)
             .ConfigureAwait(false);
     }
 
@@ -82,7 +85,7 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
         }
 
         var note = (await OfAsync(
-                    db.Documents.AsNoTracking().Where(d => d.Id == documentId), consumers, IssueMonths.Month(periodKey), withState: true, ct)
+                    db.Documents.AsNoTracking().Where(d => d.Id == documentId), consumers, held: null, IssueMonths.Month(periodKey), withState: true, ct)
                 .ConfigureAwait(false))
             .FirstOrDefault();
         if (note?.State is not { } state)
@@ -107,8 +110,15 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
     private async Task<HashSet<int>> ConsumersAsync(CancellationToken ct)
         => (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Select(d => d.ConsumerTemplateId).ToHashSet();
 
+    /// <param name="documents">Documents.</param>
+    /// <param name="consumers">Templates that read a source.</param>
+    /// <param name="held">Sources of approvals; <c>null</c> — only the state is asked, not what is missing.</param>
+    /// <param name="months">Months.</param>
+    /// <param name="withState">Also the state.</param>
+    /// <param name="ct">Cancellation token.</param>
     private async Task<List<SourceNote>> OfAsync(
-        IQueryable<Domain.Entities.Documents.Document> documents, HashSet<int> consumers, IssueMonths months, bool withState, CancellationToken ct)
+        IQueryable<Domain.Entities.Documents.Document> documents, HashSet<int> consumers,
+        IReadOnlyCollection<DirectSourceProjectCheck.HeldSources>? held, IssueMonths months, bool withState, CancellationToken ct)
     {
         var (first, last) = (months.From, months.To);
         var owners = (await (
@@ -137,12 +147,7 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
             return [];
         }
 
-        var revision = (await graph.GetAsync(ct).ConfigureAwait(false)).Revision;
-        var missing = (await DirectSourceProjectCheck
-                .MissingAsync(db, [.. owners.Select(o => o.Owner)], mentions, revision, ct).ConfigureAwait(false))
-            .Where(m => m.Missing.Count > 0)
-            .Select(m => m.Owner)
-            .ToHashSet();
+        var missing = held is null ? [] : await MissingAsync(documents, [.. owners.Select(o => o.Owner)], held, months, ct).ConfigureAwait(false);
         var found = await new DocumentSourceIssues(db, graph)
             .OfOwnersAsync([.. owners.Select(o => new OwnTemplate(o.Owner.PeriodKey, o.Owner.TemplateId, o.Owner.PeriodKind, o.Owner.ProjectId))], withState, ct)
             .ConfigureAwait(false);
@@ -153,6 +158,32 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
                 var own = found.GetValueOrDefault((o.Owner.ProjectId, o.Owner.TemplateId, o.Owner.PeriodKey));
                 return new SourceNote(o.Owner.ProjectId, o.Own, o.Owner.PeriodKey, own.NotApproved, missing.Contains(o.Owner) ? 1 : 0, own.State);
             }),
+            .. missing.Where(m => m.DocumentId is not null)
+                .Select(m => new SourceNote(m.ProjectId, m.TemplateId, m.PeriodKey, 0, 1, null) { DocumentId = m.DocumentId }),
+        ];
+    }
+
+    /// <summary>Owners without a source document, and single documents whose approval alone still reads one that is not there.</summary>
+    private async Task<HashSet<DirectSourceProjectCheck.Owner>> MissingAsync(
+        IQueryable<Domain.Entities.Documents.Document> documents, List<DirectSourceProjectCheck.Owner> owners,
+        IReadOnlyCollection<DirectSourceProjectCheck.HeldSources> held, IssueMonths months, CancellationToken ct)
+    {
+        var approvals = held.Count == 0
+            ? []
+            : await DirectSourceProjectCheck.ApprovalsAsync(db, documents, held, months.From, months.To, ct).ConfigureAwait(false);
+        var byMonth = owners.ToLookup(o => (o.ProjectId, o.PeriodKey, o.VersionId));
+        owners.AddRange([
+            .. approvals
+                .GroupBy(a => (a.DocumentId, Month: (a.ProjectId, a.PeriodKey, a.Set.VersionId)))
+                .SelectMany(g => byMonth[g.Key.Month].Take(1).Select(o => o.Of(g.Key.DocumentId, [.. g.SelectMany(a => a.Set.Codes)]))),
+        ]);
+
+        var revision = (await graph.GetAsync(ct).ConfigureAwait(false)).Revision;
+        return
+        [
+            .. (await DirectSourceProjectCheck.MissingAsync(db, owners, mentions, revision, ct).ConfigureAwait(false))
+                .Where(m => m.Missing.Count > 0)
+                .Select(m => m.Owner),
         ];
     }
 }
@@ -172,6 +203,11 @@ internal sealed record SourceNote(
     [property: JsonPropertyName("ms")] int Missing,
     [property: JsonPropertyName("st")] string? State)
 {
+    /// <summary>Set: only «no source document», and only for this document (its approval reads a source of its own).</summary>
+    [JsonPropertyName("d")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? DocumentId { get; init; }
+
     /// <summary>Notes as the parameter of the query.</summary>
     public static string Json(IReadOnlyList<SourceNote> notes) => JsonSerializer.Serialize(notes);
 }
