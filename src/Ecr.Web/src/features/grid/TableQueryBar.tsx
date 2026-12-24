@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type JSX, type
 import { createPortal } from 'react-dom';
 import { Button, Checkbox, Group, NativeSelect, Popover, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 import type { ColumnDistinctDto } from './paging/serverQuery';
@@ -561,7 +562,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
                       {...(option.count === 0 ? { className: 'ecr-tq-zero', 'data-tq-zero': '' } : {})}
-                      label={option.count === null ? option.label : `${option.label} (${String(option.count)})`}
+                      label={option.count === null ? option.label : `${option.label} (${formatNumber(option.count)})`}
                       onChange={(event) => {
                         const on = event.currentTarget.checked;
                         setDraft({ ...draft, vs: on ? [...draft.vs, option.value] : draft.vs.filter((value) => value !== option.value) });

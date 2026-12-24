@@ -7,7 +7,7 @@
  * right cells.
  */
 
-import { formatLocale } from '@/shared/format';
+import { numberLocale } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { readNumber } from './numberReading';
 import type { ReadCell } from './pastedIdentifier';
@@ -104,7 +104,7 @@ export function planPaste(
   anchor: { rowIndex: number; columnIndex: number },
   guard: CellGuard,
   isNumericColumn: (columnCode: string) => boolean = () => true,
-  locale: string = formatLocale(),
+  locale: string = numberLocale(),
   /** The text of the buffer (its row and column there) → what is stored: for a list column the entry. */
   read: (value: string, columnCode: string, row: number, column: number) => ReadCell = (value) => ({ value }),
 ): PastePlan {

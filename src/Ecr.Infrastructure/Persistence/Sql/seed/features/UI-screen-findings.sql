@@ -30,3 +30,43 @@ SELECT v.[Key], v.Lang, v.Val
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
+
+-- The scope of the colour tools stood in the toolbar without the word colour, so "Whole column" was read as a selection of the column.
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'grid.cellColor.scope.selection', N'en', N'Selection', N'Colour: selection'),
+    (N'grid.cellColor.scope.selection', N'ru', N'Выделение', N'Цвет: выделение'),
+    (N'grid.cellColor.scope.selection', N'kz', N'Белгіленген', N'Түс: белгіленген'),
+    (N'grid.cellColor.scope.row', N'en', N'Whole row', N'Colour: whole row'),
+    (N'grid.cellColor.scope.row', N'ru', N'Вся строка', N'Цвет: вся строка'),
+    (N'grid.cellColor.scope.row', N'kz', N'Бүкіл жол', N'Түс: бүкіл жол'),
+    (N'grid.cellColor.scope.column', N'en', N'Whole column', N'Colour: whole column'),
+    (N'grid.cellColor.scope.column', N'ru', N'Весь столбец', N'Цвет: весь столбец'),
+    (N'grid.cellColor.scope.column', N'kz', N'Бүкіл баған', N'Түс: бүкіл баған'),
+    (N'grid.cellColor.scope.table', N'en', N'Whole table', N'Colour: whole table'),
+    (N'grid.cellColor.scope.table', N'ru', N'Вся таблица', N'Цвет: вся таблица'),
+    (N'grid.cellColor.scope.table', N'kz', N'Бүкіл кесте', N'Түс: бүкіл кесте')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+
+-- "Rejected" on a month that is called "Returned"; "1 rows".
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'document.banner.rejectedBy', N'en', N'Rejected {date} by {name}', N'Returned for corrections {date} by {name}'),
+    (N'document.banner.rejectedBy', N'ru', N'Отклонено {date}, {name}', N'Возвращено на доработку {date}, {name}'),
+    (N'document.banner.rejectedBy', N'kz', N'{date} қабылданбады, {name}', N'{date} түзетуге қайтарылды, {name}'),
+    (N'permits.page.totals.rows', N'en', N'{count} rows', N'Rows: {count}'),
+    (N'permits.page.table.note', N'en', N'{name} has {columns} columns and {rows} rows. Click a row to edit it.', N'{name}: columns {columns}, rows {rows}. Click a row to edit it.'),
+    (N'permits.page.table.sumAll', N'en', N'Sum of all {count} rows', N'Sum of all rows: {count}'),
+    (N'permits.page.paste.summary', N'en', N'{rows} rows can be added to {table}; {bad} need fixing before anything is added.', N'Rows that can be added to {table}: {rows}. To be fixed before anything is added: {bad}.'),
+    (N'permits.page.paste.add', N'en', N'Add {count} rows', N'Add rows: {count}'),
+    (N'permits.page.paste.done', N'en', N'{count} rows added', N'Rows added: {count}'),
+    (N'permits.air.import.replace.counts', N'en', N'{parents} NAE · {rows} rows', N'{parents} NAE · rows: {rows}'),
+    (N'permits.air.import.replace.owner', N'en', N'{label}: {parents} NAE · {rows} rows', N'{label}: {parents} NAE · rows: {rows}'),
+    (N'permits.sheetBinding.doc.kept', N'en', N'{count} rows are no longer in the permit and were kept: {keys}.', N'Rows no longer in the permit, kept here: {count} ({keys}).')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
