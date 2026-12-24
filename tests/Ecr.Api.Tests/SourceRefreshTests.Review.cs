@@ -30,25 +30,15 @@ public sealed partial class SourceRefreshTests
     {
         var w = window ? await RowsWorldAsync(events: false) : await WorldAsync(monthsInColumns: false);
         var busy = new BusyRow();
-        using var app = new EcrApiFactory(sql)
-        {
-            Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
-            ExtraServices = services =>
-            {
-                services.RemoveAll<IExternalDataSource>();
-                services.AddSingleton<IExternalDataSource>(new RowsSource(w.SourceName, refuses: false));
-                services.RemoveAll<ICollectionRunner>();
-                services.AddScoped<ICollectionRunner>(sp => new Runner(new Source { Value = 7m }, sp.GetRequiredService<EcrDbContext>()));
-                var real = services.Last(s => s.ServiceType == typeof(ICellPatcher));
-                services.AddScoped(sp => BusyPatcher.Over(
-                    (ICellPatcher)(real.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, real.ImplementationType!)), busy));
-            },
-        };
+        using var app = BusyHost(w, busy);
         using var approver = await SignInAsync(app, w.Approver);
         await PostAsync(approver, w, HttpStatusCode.Accepted);
         await UntilAsync(() => Task.FromResult(busy.Met == 1));
-        using (var refused = await ApproveAsync(approver, w))
+        Assert.NotNull(await StateAsync(approver, w));
+        if (!window)
         {
+            // The sheet of the row windows is not submitted: there the state above is what submitting looks at.
+            using var refused = await ApproveAsync(approver, w);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         }
 
@@ -65,6 +55,77 @@ public sealed partial class SourceRefreshTests
         Assert.True(numbers.Contains(window ? 8m : 7m), $"The refresh is over, the numbers are: {string.Join("; ", numbers)}");
         Assert.Null(await StateAsync(approver, w));
     }
+
+    /// <summary>
+    /// The repeat of the write fails, dies with its worker, or never gets a turn: the refresh ends by itself, in the last case at the limit of the
+    /// hold, writes the value it has read and lets the sheet be approved.
+    /// </summary>
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("dead")]
+    [InlineData("never")]
+    [Trait("AC", "AC-2")]
+    public async Task Refresh_ends_when_the_repeat_of_the_write_does_not_come(string repeat)
+    {
+        var w = await WorldAsync(monthsInColumns: false);
+        using var app = BusyHost(w, new BusyRow());
+        using var approver = await SignInAsync(app, w.Approver);
+        await PostAsync(approver, w, HttpStatusCode.Accepted);
+        await using var db = Context();
+        var again = FormattableString.Invariant($"%conflict-e{w.SourceId}-%");
+        var refresh = FormattableString.Invariant($"ISourceRefreshJob~doc{w.Doc.DocumentId}-%");
+        await UntilAsync(async () => await db.Database.ExecuteSqlAsync(repeat switch
+        {
+            "failed" => (FormattableString)$"UPDATE itg.JobProgress SET [State] = 'Failed' WHERE [State] = 'Queued' AND TargetKey LIKE {again}",
+            "dead" => $"""
+                UPDATE itg.JobProgress
+                SET [State] = 'Running', ClaimToken = NEWID(), LeaseUntil = DATEADD(SECOND, -5, SYSUTCDATETIME()), ReclaimCount = {JobQueueLimits.MaxReclaims}
+                WHERE [State] = 'Queued' AND TargetKey LIKE {again}
+                """,
+            _ => $"""
+                UPDATE itg.JobProgress SET AvailableAt = DATEADD(DAY, 1, SYSUTCDATETIME()) WHERE [State] = 'Queued' AND TargetKey LIKE {again}
+                """,
+        }) == 1);
+        if (repeat == "never")
+        {
+            await Task.Delay(TimeSpan.FromSeconds(8));
+            using (var early = await ApproveAsync(approver, w))
+            {
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
+            }
+
+            await UntilAsync(async () => await db.Database.ExecuteSqlAsync($"""
+                UPDATE itg.JobProgress
+                SET CreatedAt = DATEADD(MINUTE, -121, SYSUTCDATETIME()),
+                    Payload = JSON_MODIFY(Payload, '$.requestedAt', CONVERT(varchar(30), DATEADD(MINUTE, -121, SYSUTCDATETIME()), 126) + 'Z')
+                WHERE [State] = 'Queued' AND TargetKey LIKE {refresh}
+                """) == 1);
+        }
+
+        await UntilAsync(async () => await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM itg.JobProgress WHERE TargetKey LIKE {refresh} AND [State] IN ('Queued', 'Running')")
+            .SingleAsync() == 0);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE [State] = 'Queued' AND TargetKey LIKE {again}");
+        await EndedAsync(db, w);
+        Assert.Equal(7m, await NumberAsync(db, w));
+        using var approved = await ApproveAsync(approver, w);
+        Assert.True(approved.StatusCode == HttpStatusCode.NoContent, await approved.Content.ReadAsStringAsync());
+    }
+
+    private EcrApiFactory BusyHost(World w, BusyRow busy) => new(sql)
+    {
+        Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
+        ExtraServices = services =>
+        {
+            services.RemoveAll<IExternalDataSource>();
+            services.AddSingleton<IExternalDataSource>(new RowsSource(w.SourceName, refuses: false));
+            services.RemoveAll<ICollectionRunner>();
+            services.AddScoped<ICollectionRunner>(sp => new Runner(new Source { Value = 7m }, sp.GetRequiredService<EcrDbContext>()));
+            var real = services.Last(s => s.ServiceType == typeof(ICellPatcher));
+            services.AddScoped(sp => BusyPatcher.Over(
+                (ICellPatcher)(real.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, real.ImplementationType!)), busy));
+        },
+    };
 
     /// <summary>Whether a write has met the row that is being edited.</summary>
     private sealed class BusyRow
