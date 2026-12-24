@@ -255,6 +255,57 @@ public sealed partial class YearResultInApprovedMonthTests
             (Value(await RowAsync(writer, w, w.Results[5], w.RowKey), "ZRES"), Value(await RowAsync(writer, w, w.Results[5], "ADDED"), "ZRES")));
     }
 
+    /// <summary>
+    /// The first month is approved: its sheet is left out of every run, so the results of the year of a row added later wait until the month
+    /// is reopened. The number does not come by itself; the empty cell is named with its column and the month to reopen.
+    /// </summary>
+    [Fact]
+    public async Task A_row_added_after_the_first_month_was_approved_says_why_it_has_no_result()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns, rowMode: TableRowMode.Mixed);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        Assert.Empty(await HeldAsync(writer, w));
+
+        await AddMayRowAsync(app, writer, w, "ADDED", 7m);
+        await RecalculateAsync(app, writer, w);
+
+        Assert.Null(Value(await RowAsync(writer, w, w.Results[5], "ADDED"), "ZRES"));
+        var held = Assert.Single(await HeldAsync(writer, w));
+        Assert.Equal(
+            ("ADDED", "100000000000", "ZRES"),
+            (held.GetProperty("rowKey").GetString(), held.GetProperty("errorCode").GetString(), held.GetProperty("stepCode").GetString()));
+
+        await WorkflowAsync(app, approver, w, "reopen", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), reason = "correction" });
+        Assert.Equal(14m, Value(await RowAsync(writer, w, w.Results[5], "ADDED"), "ZRES"));
+        Assert.Empty(await HeldAsync(writer, w));
+    }
+
+    private static async Task AddMayRowAsync(EcrApiFactory app, HttpClient writer, World w, string rowKey, decimal value)
+    {
+        using var added = await writer.PatchAsJsonAsync(Uri(w, "cells"), new
+        {
+            tableInstanceId = w.Inputs[5],
+            periodKey = Period(5),
+            origin = "UserEdit",
+            rows = new[]
+            {
+                new
+                {
+                    rowKey, baseVersion = (string?)null,
+                    cells = new[] { new { columnCode = "IN_M05", value = (object)value.ToString(CultureInfo.InvariantCulture) } },
+                },
+            },
+        });
+        await AssertOkAsync(app, "new row", added);
+        await DrainAsync(app, w);
+    }
+
     private static async Task<(decimal? Shared, decimal? January, decimal? May)> WithReadersAsync(HttpClient client, World w)
         => (await ShownAsync(client, w, 5), await ResultAsync(client, w, 1, "Y_M01"), await ResultAsync(client, w, 5, "Y_M05"));
 

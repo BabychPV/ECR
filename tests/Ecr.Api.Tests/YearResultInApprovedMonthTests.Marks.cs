@@ -252,7 +252,7 @@ public sealed partial class YearResultInApprovedMonthTests
     private static async Task<List<JsonElement>> HeldAsync(HttpClient client, World w)
     {
         var issues = await client.GetFromJsonAsync<JsonElement>(Uri(w, $"calculation-issues?periodKey={Period(5)}&year=true"));
-        return [.. issues.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "YearResultHeld")];
+        return [.. issues.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() is "YearResultHeld" or "YearResultMissing")];
     }
 
     private static async Task<int> JournalOfMarchAsync(World w, string operation)
