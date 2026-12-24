@@ -69,12 +69,10 @@ public sealed partial class PermitTypeDefinitionValidatorTests
         Refused2("headerRoleRequired", () => PermitTypeDefinitionValidator.ValidateForPublish(content));
     }
 
-    /// <summary>The form of a permit fills fields by role: a required field without one would stop every new permit.</summary>
+    /// <summary>The form of a permit shows and fills it by its name.</summary>
     [Fact]
-    public void Required_field_without_a_role_is_not_published()
-        => Refused2(
-            "headerRequiredWithoutRole",
-            () => PermitTypeDefinitionValidator.ValidateForPublish(WithHeader([.. Header, Col("Note", "String") with { Required = true }])));
+    public void Required_field_without_a_role_is_published()
+        => PermitTypeDefinitionValidator.ValidateForPublish(WithHeader([.. Header, Col("Note", "String") with { Required = true }]));
 
     private static PermitTypeContent WithHeader(PermitTypeColumnDto[] header) => Content(Table("T", Key("A"))) with { HeaderFields = header };
 }

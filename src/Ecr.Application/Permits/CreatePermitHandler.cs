@@ -103,6 +103,7 @@ public sealed class CreatePermitHandler(
         await EnsureNoTwinAsync(ct).ConfigureAwait(false);
 
         var values = PermitInput.HeaderValues(view.Header, number, location, request.IssueDate, null, request.ReportingFlags, clearEmpty: false);
+        PermitFurtherFields.AddTo(view.Header, request.Fields, new Dictionary<int, RegistryRowValue>(), takeOver: false, values);
         long createdId = 0;
 
         await uow.ExecuteInTransactionAsync(async innerCt =>

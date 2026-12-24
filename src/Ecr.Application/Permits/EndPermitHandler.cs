@@ -86,6 +86,9 @@ public sealed class EndPermitHandler(
                 throw PermitErrors.EndDateOutOfRange(endDate, from, current.Entry.ValidTo);
             }
 
+            var values = new Dictionary<string, object?> { [actualEndCode] = endDate };
+            PermitFurtherFields.AddTo(view.Header, requested: null, current.Further, takeOver: false, values);
+
             var old = current.Entry.Window;
             entry.SetValidity(current.Entry.ValidFrom, endDate);
             var changes = new List<RegistryValueFieldChange>
@@ -93,7 +96,7 @@ public sealed class EndPermitHandler(
                 new(RegistryEntryWriter.ValidityFieldCode, PermitWindowText.Of(old), PermitWindowText.Of(entry.Window)),
             };
             changes.AddRange(await writer.ApplyValuesAsync(
-                view.Header, entry, new Dictionary<string, object?> { [actualEndCode] = endDate }, prefetch: null, innerCt).ConfigureAwait(false));
+                view.Header, entry, values, prefetch: null, innerCt).ConfigureAwait(false));
             await writer.SaveEntryAsync(view.Header, entry, changes, userId, innerCt).ConfigureAwait(false);
 
             await audit.WriteStructureChangeAsync(

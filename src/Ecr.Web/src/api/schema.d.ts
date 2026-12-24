@@ -45728,6 +45728,10 @@ export interface components {
         };
         /** @description Запит на заведення дозволу (чернеткою). */
         CreatePermitRequest: {
+            /** @description Values of the header fields without a role by code, written as in the answer. */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Дата видачі.
@@ -53076,6 +53080,8 @@ export interface components {
              * @description Днів до закінчення; лише для `Active`.
              */
             endsInDays: null | number;
+            /** @description Header fields without a header role, in the order of the type, with their values. */
+            fields: components["schemas"]["PermitHeaderFieldDto"][];
             /**
              * Format: int64
              * @description Ідентифікатор дозволу (запис шапки).
@@ -53180,6 +53186,24 @@ export interface components {
             nameL10n: {
                 [key: string]: string;
             };
+        };
+        /**
+         * @description A header field of a permit that has none of the header roles: the application knows only what its type says about it, so it is
+         *     shown and filled by its own name (integ-permit-header-further-fields).
+         */
+        PermitHeaderFieldDto: {
+            /** @description Code of the field in the type. */
+            code: string;
+            /** @description `String`, `Int`, `Decimal`, `Date` or `Bool`. */
+            dataType: string;
+            /** @description Name in the languages of the catalogue. */
+            nameL10n: {
+                [key: string]: string;
+            };
+            /** @description The permit isn't saved while the field is empty. */
+            required: boolean;
+            /** @description The value as text: a number invariant and without loss, a date `yyyy-MM-dd`, a flag `true` / `false`; `null` - empty. */
+            value: null | string;
         };
         /** @description A published header field and how many permits have a value in it. */
         PermitHeaderFieldUsageDto: {
@@ -57043,6 +57067,13 @@ export interface components {
         };
         /** @description Необовʼязкові параметри поновлення дозволу. */
         RenewPermitRequest: {
+            /**
+             * @description Values of the header fields without a role by code, over the ones of the renewed permit: a field that became required after that
+             *     permit was made is filled here, because an ended permit can't be changed.
+             */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Кінець нового дозволу; `null` - рівно на рік після його початку.
@@ -63627,6 +63658,13 @@ export interface components {
              * @description Фактична дата закінчення; `null` - не задана.
              */
             actualEnd: null | string;
+            /**
+             * @description Values of the header fields without a role by code, written as in the answer: `null` or an empty
+             *     text clears the field; a field that isn't named, or `null` for all of them, stays as it is.
+             */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Дата видачі.

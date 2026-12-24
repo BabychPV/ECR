@@ -90,6 +90,7 @@ public sealed class RenewPermitHandler(
         EnsureNoTwin(all);
 
         var values = PermitInput.HeaderValues(view.Header, source.Number, source.Location, null, null, source.Flags, clearEmpty: false);
+        PermitFurtherFields.AddTo(view.Header, request?.Fields, source.Further, takeOver: true, values);
         long createdId = 0;
         var copied = 0;
 
