@@ -71,8 +71,15 @@ public sealed class IntegrationCellPatcher(
     // ✎ recalc-window (decision 9-A, "project window" plan §6 item 8): the effective month state FOR THE DOCUMENT (template rule,
     // window, document exception) — the same one the write handler gates on. `null` (a direct constructor in tests) —
     // the saved project period state, as before.
-    IPeriodStore? periods = null) : ICellPatcher
+    IPeriodStore? periods = null,
+
+    // The recalculation of the written documents, in the transaction of the write (RecalcIntentsAtCommit). `null` (a direct
+    // constructor in tests) - the caller queues it itself.
+    IRecalcOutbox? outbox = null) : ICellPatcher
 {
+    /// <inheritdoc />
+    public bool QueuesRecalculation => outbox is not null;
+
     /// <summary>How many times to try a write if the row was changed between reading and writing.</summary>
     public const int MaxAttempts = 3;
 
@@ -236,6 +243,8 @@ public sealed class IntegrationCellPatcher(
 
         public long DocumentId { get; set; }
 
+        public int ProjectId { get; set; }
+
         public int TableDefId { get; set; }
 
         public Dictionary<int, ColumnDef> ColumnById { get; set; } = [];
@@ -301,6 +310,8 @@ public sealed class IntegrationCellPatcher(
                     return;
                 }
 
+                using var intents = RecalcIntentsAtCommit.Begin(
+                    db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))));
                 outcomes = await patch
                     .HandleManyAsync(
                         [.. writing.Select(t => new PatchCellsRequest(
@@ -380,17 +391,17 @@ public sealed class IntegrationCellPatcher(
     /// </remarks>
     private async Task ResolveTargetsAsync(List<Target> targets, CancellationToken ct)
     {
-        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey)> found;
+        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey, int ProjectId)> found;
         if (targets.Count == 1)
         {
             var only = targets[0];
             var one = await db.TableInstances
                 .AsNoTracking()
                 .Where(t => t.Id == only.TableInstanceId && t.PeriodKeyValue == only.PeriodKey.Value)
-                .Select(t => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue })
+                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, d.ProjectId })
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
-            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue) };
+            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue, one.ProjectId) };
         }
         else
         {
@@ -399,8 +410,8 @@ public sealed class IntegrationCellPatcher(
             found = await db.TableInstances
                 .AsNoTracking()
                 .Where(t => periods.Contains(t.PeriodKeyValue) && ids.Contains(t.Id))
-                .Select(t => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue })
-                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue), ct)
+                .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, d.ProjectId })
+                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue, t.ProjectId), ct)
                 .ConfigureAwait(false);
         }
 
@@ -424,6 +435,7 @@ public sealed class IntegrationCellPatcher(
 
             target.TableDefId = instance.TableDefId;
             target.DocumentId = instance.DocumentId;
+            target.ProjectId = instance.ProjectId;
         }
 
         var live = targets.Where(t => t.Pending).ToList();

@@ -17,6 +17,12 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICellPatcher
 {
+    /// <summary>
+    /// The recalculation of the written documents is asked for in the transaction of the write (<c>RecalcIntents.DocumentPeriods</c>):
+    /// the caller queues nothing for them.
+    /// </summary>
+    public bool QueuesRecalculation => false;
+
     /// <summary>Записує згорнуті значення збору в комірки.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="tableInstanceId">Екземпляр таблиці.</param>

@@ -466,7 +466,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // скасовує того, що їх треба перерахувати. Нуль записаного — нуль задач.
         // Закритий період сюди не доходить (гілка стану вище), а тригер
         // перевіряє правило вдруге (`RecalculationWritePolicy`).
-        if (written.Applied > 0 && recalculation is not null)
+        if (written.Applied > 0 && recalculation is not null && !patcher.QueuesRecalculation)
         {
             await recalculation.RequestAsync(task.DocumentId, periodKey, ct).ConfigureAwait(false);
         }
