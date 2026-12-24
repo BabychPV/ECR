@@ -7016,6 +7016,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Origin")
                         .HasColumnType("tinyint");
 
+                    b.Property<byte[]>("BlockersHash")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("binary(32)")
+                        .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', [BlockersJson]) AS binary(32))", true);
+
                     b.Property<string>("BlockersJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -7061,6 +7067,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId", "Origin")
                         .HasName("PK_WaitingCellValue");
+
+                    b.HasIndex("DocumentId", "BlockersHash")
+                        .HasDatabaseName("IX_WaitingCellValue_Undecided")
+                        .HasFilter("[LeftAt] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "BlockersHash"), new[] { "TableDefId", "LastSeenAt" });
 
                     b.HasIndex("SourceEntityId", "MapId")
                         .HasDatabaseName("IX_WaitingCellValue_Source");
@@ -8921,6 +8933,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DocumentId", "PeriodKey")
+                        .HasDatabaseName("IX_ApprovalState_Document");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "PeriodKey"), new[] { "SheetDefId", "SheetCopyId", "Status", "ReopenedAt" });
 
                     b.HasIndex("DocumentId", "SheetDefId", "PeriodKey", "SheetCopyId")
                         .IsUnique()

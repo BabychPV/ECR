@@ -6,6 +6,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -49,11 +50,41 @@ public sealed partial class WaitingValueSweep(
             OR (w.Origin = 3 AND NOT EXISTS (SELECT 1 FROM ext.RowWindowMap AS m WHERE m.Id = w.MapId AND m.IsActive = 1));
         """;
 
+    /// <summary>
+    /// Ends the decisions to leave an approved value that are over: the value is another, whatever changed it, or no month holds it back and
+    /// it has not come in time after the reopening. The list of documents counts only values nobody has decided about.
+    /// </summary>
+    public const string EndDecisionsSql = $"""
+        UPDATE w
+           SET LeftAt = NULL, LeftByUserId = NULL, LeftApproved = NULL
+          FROM ext.WaitingCellValue AS w
+         WHERE w.LeftAt IS NOT NULL
+           AND (NOT {WaitingValueStore.StillLeft}
+                OR NOT EXISTS (
+                    SELECT 1
+                      FROM OPENJSON(w.BlockersJson) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) AS b
+                     CROSS APPLY OPENJSON(b.periods) AS q
+                      JOIN wf.ApprovalState AS a
+                        ON a.DocumentId = w.DocumentId AND a.SheetDefId = b.s AND a.PeriodKey = CAST(q.value AS int)
+                       AND ISNULL(a.SheetCopyId, 0) = ISNULL(b.c, 0)
+                     WHERE a.Status = 2 OR a.ReopenedAt >= DATEADD(SECOND, -@within, @now)));
+        """;
+
     /// <summary>One pass.</summary>
     /// <param name="ct">Cancellation token.</param>
     public async Task<WaitingSweepResult> RunAsync(CancellationToken ct)
     {
         var deleted = await db.Database.ExecuteSqlRawAsync(DeleteGoneSql, ct).ConfigureAwait(false);
+
+        _ = await db.Database
+            .ExecuteSqlRawAsync(
+                EndDecisionsSql,
+                [
+                    new SqlParameter("@within", (int)WaitingBlockers.WriteWithin.TotalSeconds),
+                    new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = clock.UtcNow },
+                ],
+                ct)
+            .ConfigureAwait(false);
 
         // States that hold a value back by either rule: of the cell's own month, or of a month that reads a shared value.
         List<DocumentStatus> keeping = [.. Enum.GetValues<DocumentStatus>().Where(s => SourceMonthRule.Keeps(s) || DependentMonthsRule.Blocks(s))];

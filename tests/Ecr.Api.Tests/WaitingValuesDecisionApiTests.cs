@@ -126,6 +126,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             Assert.True(issue.GetProperty("left").GetBoolean());
             await RefusedAsync(await DecideAsync(deciding, stamp, left: true), "waitingAlreadyDecided");
             Assert.Equal(decider.Name, issue.GetProperty("leftBy").GetString());
+            Assert.InRange(issue.GetProperty("leftAt").GetDateTime().ToUniversalTime(), DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1));
             Assert.Contains(await CountInListAsync(), new int?[] { null, 0 });
             Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, month));
 
@@ -315,6 +316,97 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// Values held back by two sheets: whoever may reopen one of them may leave the approved values for both. It stays in the document who
+    /// decided and when, the history of both sheets says it, and whoever may reopen the other sheet may take it back while it is approved.
+    /// The number is not written while one of the sheets is still approved.
+    /// </summary>
+    [Fact]
+    public async Task One_of_several_approvers_may_leave_the_values_and_another_may_take_it_back()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        try
+        {
+            var rowKey = await PrepareAsync(builder, doc, yearLayout: true, shared: true, Later);
+            int otherSheet;
+            await using (var db = builder.CreateContext())
+            {
+                var other = new SheetDef(
+                    doc.TemplateVersionId, EcrCode.Create($"WVO{Guid.NewGuid():N}"[..14]),
+                    new LocalizedText(new Dictionary<string, string> { ["en"] = "test other sheet" }), 2);
+                db.SheetDefs.Add(other);
+                await db.SaveChangesAsync();
+                otherSheet = other.Id;
+                db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, otherSheet));
+                var state = new ApprovalState(doc.DocumentId, otherSheet, Later);
+                state.Submit(userId: 1, Approved.AddHours(-1));
+                state.Approve(userId: 1, Approved);
+                db.ApprovalStates.Add(state);
+                await db.SaveChangesAsync();
+            }
+
+            await ObserveAsync(
+                builder, doc, rowKey, "7.5", new WaitingBlocker(doc.SheetDefId, null, [Later], true), new WaitingBlocker(otherSheet, null, [Later], true));
+            var first = await AddUserAsync(builder, doc, GrantLevel.Read, mayReopen: true, approvesSheet: doc.SheetDefId);
+            var second = await AddUserAsync(builder, doc, GrantLevel.Read, mayReopen: true, approvesSheet: otherSheet);
+            using var app = CreateApp(routing: false);
+            using var ofFirst = await SignInAsync(app, first);
+            using var ofSecond = await SignInAsync(app, second);
+
+            async Task<JsonElement> IssueAsync(HttpClient client)
+                => Assert.Single(
+                    (await GetJsonAsync(app, client, $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={First}&year=true"))
+                    .GetProperty("waitingValues").EnumerateArray());
+            async Task<HttpStatusCode> DecideAsync(HttpClient client, int sheet, string stamp, bool left)
+                => (await client.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{doc.DocumentId}/waiting-values/decision", UriKind.Relative),
+                    new { sheetDefId = sheet, periodKey = Later, stamp, left })).StatusCode;
+
+            var issue = await IssueAsync(ofFirst);
+            Assert.Equal(2, issue.GetProperty("blocking").GetArrayLength());
+            var stamp = issue.GetProperty("stamp").GetString()!;
+            Assert.Equal(HttpStatusCode.Forbidden, await DecideAsync(ofFirst, otherSheet, stamp, left: true));
+            Assert.Equal(HttpStatusCode.NoContent, await DecideAsync(ofFirst, doc.SheetDefId, stamp, left: true));
+
+            // Everybody still sees it, as decided.
+            issue = await IssueAsync(ofSecond);
+            Assert.Equal((true, first.Name), (issue.GetProperty("left").GetBoolean(), issue.GetProperty("leftBy").GetString()));
+            Assert.NotEqual(JsonValueKind.Null, issue.GetProperty("leftAt").ValueKind);
+            Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, Later));
+
+            Assert.Equal(HttpStatusCode.NoContent, await DecideAsync(ofSecond, otherSheet, issue.GetProperty("stamp").GetString()!, left: false));
+            issue = await IssueAsync(ofFirst);
+            Assert.Equal(("Waiting", false), (issue.GetProperty("state").GetString(), issue.GetProperty("left").GetBoolean()));
+            await using (var db = builder.CreateContext())
+            {
+                var history = await db.ApprovalEvents.AsNoTracking()
+                    .Where(e => e.DocumentId == doc.DocumentId && e.Action == ApprovalAction.WaitingValuesDecided)
+                    .Select(e => new { e.SheetDefId, e.Reason }).ToListAsync();
+                Assert.Equal(
+                    new[] { doc.SheetDefId, otherSheet }.SelectMany(s => new[] { (s, "leftAsApproved=1"), (s, "leftTakenBack=1") }).Order(),
+                    history.Select(e => (e.SheetDefId, e.Reason!)).Order());
+
+                // One sheet reopened is not enough for the number of the source: the other one still holds it.
+                await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && a.SheetDefId == doc.SheetDefId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft).SetProperty(a => a.ReopenedAt, DateTime.UtcNow)
+                        .SetProperty(a => a.ReopenedByUserId, 1).SetProperty(a => a.ReopenReason, "test"));
+            }
+
+            issue = await IssueAsync(ofFirst);
+            Assert.Equal(
+                ("Waiting", otherSheet),
+                (issue.GetProperty("state").GetString(), Assert.Single(issue.GetProperty("blocking").EnumerateArray()).GetProperty("sheetDefId").GetInt32()));
+        }
+        finally
+        {
+            await using var db = builder.CreateContext();
+            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
     private static async Task RefusedAsync(HttpResponseMessage response, string why)
     {
         var text = await response.Content.ReadAsStringAsync();
@@ -322,13 +414,14 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         Assert.Contains($"err.ECR-DOC-0409.{why}", text, StringComparison.Ordinal);
     }
 
-    /// <summary>The month was reopened, given this number and approved again.</summary>
+    /// <summary>The month was reopened, given this number and approved again (the approval ends decisions, see ApproveSheetHandler).</summary>
     private static async Task ApprovedAgainAsync(TestDocumentBuilder builder, TestDocument doc, decimal number, DateTime at)
     {
         await using var db = builder.CreateContext();
         await db.CellValues.Where(v => v.PeriodKeyValue == First && v.TableRowId == doc.RowIds[0] && v.ColumnDefId == doc.ColumnDefIds[0])
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.ValueNumeric, number));
         await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ApprovedAt, at));
+        await new WaitingValueStore(db).EndDecisionsAsync(doc.DocumentId, CancellationToken.None);
     }
 
     private static async Task<string> PrepareAsync(TestDocumentBuilder builder, TestDocument doc, bool yearLayout, bool shared, int month)
@@ -368,7 +461,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
     }
 
     /// <summary>What a run of a source records when the month holds the value back.</summary>
-    private static async Task ObserveAsync(TestDocumentBuilder builder, TestDocument doc, string rowKey, string number, WaitingBlocker blocker)
+    private static async Task ObserveAsync(TestDocumentBuilder builder, TestDocument doc, string rowKey, string number, params WaitingBlocker[] blockers)
     {
         await using var db = builder.CreateContext();
         var stored = await db.WaitingCellValues.AsNoTracking().Where(w => w.DocumentId == doc.DocumentId).ToListAsync();
@@ -379,7 +472,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
                 [
                     new WaitingCellOutcome(
                         new WaitingCellAddress(rowKey, doc.ColumnDefIds[0]), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, number,
-                        [blocker], 7001, 7002),
+                        blockers, 7001, 7002),
                 ]),
             DateTime.UtcNow);
         await new WaitingValueStore(db).SaveAsync(plan, CancellationToken.None);
@@ -395,7 +488,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
     }
 
     private static async Task<(string Name, string Password)> AddUserAsync(
-        TestDocumentBuilder builder, TestDocument doc, GrantLevel level, bool mayReopen, bool wholeProject = false)
+        TestDocumentBuilder builder, TestDocument doc, GrantLevel level, bool mayReopen, bool wholeProject = false, int? approvesSheet = null)
     {
         var name = $"test_wv_{Guid.NewGuid():N}"[..24];
         var password = $"T{Guid.NewGuid():N}!a1";
@@ -423,6 +516,11 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
 
         db.RoleAssignments.Add(assignment);
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, level));
+        if (approvesSheet is { } sheet)
+        {
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Sheet, sheet, GrantLevel.Approve));
+        }
+
         await db.SaveChangesAsync();
         return (name, password);
     }

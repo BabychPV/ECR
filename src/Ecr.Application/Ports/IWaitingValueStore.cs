@@ -67,6 +67,14 @@ public interface IWaitingValueStore
     /// <returns>How many lines were changed.</returns>
     public Task<int> LeaveAsync(IReadOnlyCollection<WaitingDecidedCell> cells, int userId, DateTime? leftAt, CancellationToken ct);
 
+    /// <summary>
+    /// Ends the decisions of a document to leave approved values that are others by now. Called with an approval, in its transaction: the
+    /// list of documents counts what nobody has decided about and never compares values itself.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EndDecisionsAsync(long documentId, CancellationToken ct);
+
     /// <summary>What waits in the document in the given periods, by period, table, row and column; the reader's rights are the caller's.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKeys">Periods of the instances.</param>

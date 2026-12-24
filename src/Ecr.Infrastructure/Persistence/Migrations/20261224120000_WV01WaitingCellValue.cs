@@ -33,7 +33,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     LeftAt = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
                     LeftByUserId = table.Column<int>(type: "int", nullable: true),
                     LeftApproved = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
+                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false),
+                    BlockersHash = table.Column<byte[]>(type: "binary(32)", nullable: false, computedColumnSql: "CAST(HASHBYTES('SHA2_256', [BlockersJson]) AS binary(32))", stored: true)
                 },
                 constraints: table =>
                 {
@@ -54,11 +55,31 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "ext",
                 table: "WaitingCellValue",
                 columns: new[] { "SourceEntityId", "MapId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WaitingCellValue_Undecided",
+                schema: "ext",
+                table: "WaitingCellValue",
+                columns: new[] { "DocumentId", "BlockersHash" },
+                filter: "[LeftAt] IS NULL")
+                .Annotation("SqlServer:Include", new[] { "TableDefId", "LastSeenAt" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ApprovalState_Document",
+                schema: "wf",
+                table: "ApprovalState",
+                columns: new[] { "DocumentId", "PeriodKey" })
+                .Annotation("SqlServer:Include", new[] { "SheetDefId", "SheetCopyId", "Status", "ReopenedAt" });
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "IX_ApprovalState_Document",
+                schema: "wf",
+                table: "ApprovalState");
+
             migrationBuilder.DropTable(
                 name: "WaitingCellValue",
                 schema: "ext");

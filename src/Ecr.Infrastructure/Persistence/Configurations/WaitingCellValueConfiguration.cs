@@ -32,10 +32,17 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.Property(x => x.LastSeenAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.LeftAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.RowVersion).IsRowVersion();
+        builder.Property<byte[]>("BlockersHash").HasColumnType("binary(32)").IsRequired()
+            .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', [BlockersJson]) AS binary(32))", stored: true);
 
         // Whether a table of a document has anything waiting (asked for every instance written) and what waits in a document; what a
         // source has waiting (the job asks before it reads).
         builder.HasIndex(x => new { x.DocumentId, x.TableDefId, x.PeriodKey }).HasDatabaseName("IX_WaitingCellValue_Document");
+
+        // The number of waiting values in the list of documents (DocumentIssueCounts): only those nobody has decided about, by blockers.
+        builder.HasIndex("DocumentId", "BlockersHash")
+            .HasDatabaseName("IX_WaitingCellValue_Undecided").HasFilter("[LeftAt] IS NULL")
+            .IncludeProperties("TableDefId", "LastSeenAt");
         builder.HasIndex(x => new { x.SourceEntityId, x.MapId }).HasDatabaseName("IX_WaitingCellValue_Source");
     }
 }

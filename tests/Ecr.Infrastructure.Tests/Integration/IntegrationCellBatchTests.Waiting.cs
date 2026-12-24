@@ -286,6 +286,66 @@ public sealed partial class IntegrationCellBatchTests
         }
     }
 
+    /// <summary>
+    /// The nightly check ends a decision to leave the approved value when the value is another now, or when no month holds it back and it has
+    /// not come two days after the reopening; until then the decision stays.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Nightly_check_ends_decisions_that_are_over()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            _ = await WriteFromSourceAsync(stand);
+            // The mapping 7002 does not exist: a line of a permit instead, which is not a mapping of a source.
+            await ExecuteAsync(
+                $"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {stand.Chain.DocumentId} AND PeriodKey <> {OwnerPeriod}; "
+                + $"UPDATE ext.WaitingCellValue SET Origin = 4, SourceEntityId = NULL WHERE DocumentId = {stand.Chain.DocumentId}");
+            var scheduler = Substitute.For<IMaterializationScheduler>();
+
+            async Task<bool> LeftAfterNightAsync()
+            {
+                await SweepAsync(scheduler);
+                return Assert.Single(await WaitingAsync(stand)).LeftAt is not null;
+            }
+
+            await DecideAsync(stand, "N'another'");
+            Assert.False(await LeftAfterNightAsync());
+
+            await DecideAsync(stand, InCell);
+            Assert.True(await LeftAfterNightAsync());
+            await ReturnAsync(stand);
+            await ReopenedAsync(stand, days: 1);
+            Assert.True(await LeftAfterNightAsync());
+            await ReopenedAsync(stand, days: 3);
+            Assert.False(await LeftAfterNightAsync());
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>What stands in the cell of the waiting value <c>w</c>, a number.</summary>
+    private const string InCell = """
+        (SELECT CAST(v.ValueNumeric AS nvarchar(60))
+           FROM doc.TableRow AS r JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.IsEmpty = 0
+          WHERE r.PeriodKey = w.PeriodKey AND r.TableInstanceId = w.TableInstanceId AND r.RowKey = w.RowKey AND r.IsDeleted = 0
+            AND v.ColumnDefId = w.ColumnDefId)
+        """;
+
+    private Task DecideAsync(Stand stand, string approved)
+        => ExecuteAsync(
+            $"UPDATE w SET LeftAt = SYSUTCDATETIME(), LeftByUserId = 1, LeftApproved = {approved} "
+            + $"FROM ext.WaitingCellValue AS w WHERE w.DocumentId = {stand.Chain.DocumentId}");
+
+    private Task ReopenedAsync(Stand stand, int days)
+        => ExecuteAsync(
+            $"UPDATE wf.ApprovalState SET ReopenedAt = DATEADD(DAY, -{days}, SYSUTCDATETIME()), ReopenedByUserId = 1, ReopenReason = N'test' "
+            + $"WHERE DocumentId = {stand.Chain.DocumentId}");
+
     private async Task SweepAsync(IMaterializationScheduler scheduler)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();

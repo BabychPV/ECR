@@ -23,7 +23,8 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     /// <summary>The waiting values of the asked cells, each by its key.</summary>
     public const string ReadSql = $"""
         SELECT w.PeriodKey, w.TableInstanceId, w.RowKey, w.ColumnDefId, w.Origin, w.DocumentId, w.TableDefId, w.Value, w.Reason,
-               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.LeftAt, w.LeftByUserId, w.LeftApproved, w.RowVersion
+               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.LeftAt, w.LeftByUserId, w.LeftApproved, w.RowVersion,
+               w.BlockersHash
           FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
           JOIN ext.WaitingCellValue AS w
             ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
@@ -218,6 +219,40 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The approved value a person has left (<c>w.LeftApproved</c>) still stands in the cell, by the rules of <c>WaitingValueText</c>.
+    /// </summary>
+    internal const string StillLeft = """
+        EXISTS (
+            SELECT 1
+            FROM (SELECT 1 AS one) o
+            LEFT JOIN (doc.TableRow lr
+                       JOIN doc.CellValue lv ON lv.PeriodKey = lr.PeriodKey AND lv.TableRowId = lr.Id AND lv.IsEmpty = 0)
+                   ON lr.PeriodKey = w.PeriodKey AND lr.TableInstanceId = w.TableInstanceId AND lr.RowKey = w.RowKey AND lr.IsDeleted = 0
+                      AND lv.ColumnDefId = w.ColumnDefId
+            WHERE (lv.TableRowId IS NULL AND w.LeftApproved IS NULL)
+               OR lv.ValueRegistryEntryId = TRY_CAST(w.LeftApproved AS bigint)
+               OR (lv.ValueRegistryEntryId IS NULL
+                   AND (lv.ValueNumeric = TRY_CAST(w.LeftApproved AS decimal(34, 16))
+                        OR lv.ValueDate = TRY_CONVERT(datetime2(3), w.LeftApproved, 126)
+                        OR lv.ValueBool = CASE w.LeftApproved WHEN N'True' THEN 1 WHEN N'False' THEN 0 END
+                        OR lv.ValueString = w.LeftApproved COLLATE Latin1_General_BIN2)))
+        """;
+
+    /// <summary>Ends the decisions of a document whose approved value is another now.</summary>
+    public const string EndDecisionsSql = $"""
+        UPDATE w
+           SET LeftAt = NULL, LeftByUserId = NULL, LeftApproved = NULL
+          FROM ext.WaitingCellValue AS w
+         WHERE w.DocumentId = @document AND w.LeftAt IS NOT NULL AND NOT {StillLeft};
+        """;
+
+    /// <inheritdoc />
+    public async Task EndDecisionsAsync(long documentId, CancellationToken ct)
+        => _ = await db.Database
+            .ExecuteSqlRawAsync(EndDecisionsSql, [new SqlParameter("@document", SqlDbType.BigInt) { Value = documentId }], ct)
+            .ConfigureAwait(false);
 
     /// <summary>The decision of a person about the values he saw; a line whose value is another by now is not touched.</summary>
     public const string LeaveSql = $"""

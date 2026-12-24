@@ -2000,8 +2000,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             piText,
             sortDirs,
             groupCounts ?? NoGroupCounts,
-            waitingCells,
             changedSince,
+            waitingCells,
           ),
     [
       data,
@@ -4509,10 +4509,10 @@ export function gridColumns(
   // ✎ integ-table-filter-sort AC-1: group row → "k of n" shown rows (only with an active filter).
   groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
 
-  // Cells whose source has another value than the approved one (`waitingMarks`).
-  waitingCells: ReadonlySet<string> = new Set(),
   // Cells of a submitted month whose value isn't the submitted one any more (`sinceSubmissionMarks`).
   changedSince?: SinceSubmissionCells,
+  // Cells whose source has another value than the approved one (`waitingMarks`).
+  waitingCells: ReadonlySet<string> = new Set(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
