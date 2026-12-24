@@ -129,7 +129,7 @@ public sealed partial class PermitFieldRoleTests
 
         await using var remove = await h.NextRequestAsync();
         var removed = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => remove.Replace.HandleAsync(TypeCode, Request(opened, [.. opened.HeaderFields.Skip(1)]), default));
+            () => remove.Replace.HandleAsync(TypeCode, Request(opened, [.. opened.HeaderFields.Where(f => f.SystemRole != "permit.location")]), default));
         Assert.Equal("err.ECR-PRM-0422.headerFieldRemoved", removed.Details!["messageKey"]);
 
         await using var put = await h.NextRequestAsync();
