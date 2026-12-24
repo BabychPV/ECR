@@ -85,6 +85,24 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
+    /// <summary>A person who may submit and not recalculate is told whom to ask, not to press a button that refuses them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_person_who_may_not_recalculate_is_told_whom_to_ask()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, _) = await UnseenStandAsync(app, calculate: false).ConfigureAwait(true);
+        using var author = await SignInAsync(app, [], s, GrantLevel.Submit).ConfigureAwait(true);
+
+        var submitted = await WorkflowAsync(
+            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, submitted.Status);
+        Assert.Contains($"\"{SubmitBlockChecks.NeverCalculatedNoRightMessageKey}\"", submitted.Body, StringComparison.Ordinal);
+    }
+
     /// <summary>A sheet no methodology writes to asks for no calculation.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
