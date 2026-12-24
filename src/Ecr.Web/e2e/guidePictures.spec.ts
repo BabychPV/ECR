@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { waitsForRecalculation } from './calcIdle';
 import { openDocumentMore } from './documentMore';
 import { openNoticeDetails } from './notices';
 import { overSeen, type SeenRow } from './seenCell';
@@ -46,7 +47,7 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
 async function postRetry(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) {
+    if (response.status() !== 422 || !waitsForRecalculation(await response.text())) {
       await ok(response, what);
 
       return;
