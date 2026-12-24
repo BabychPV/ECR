@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,9 +19,16 @@ internal static class ArchivedEntryUsage
     /// <summary>An entry and a document that uses it.</summary>
     internal sealed record EntryDocument(long EntryId, long DocumentId);
 
-    /// <summary>A place: a cell (<c>Kind</c> 0), a part of a month (1) or a permit of the history of a row in one month (2).</summary>
+    /// <summary>How many cells (<c>IsPart</c> false) or parts of a month of a document name the entry.</summary>
+    internal sealed record DocumentPlaces(bool IsPart, long DocumentId, int Places);
+
+    /// <summary>A cell or a part of a month with the entry; <c>ValidFrom</c> is the first day of the part.</summary>
     internal sealed record Place(
-        byte Kind, long Id, long DocumentId, int PeriodKey, int TableDefId, string RowKey, int Ordinal, int ColumnDefId, DateOnly? ValidFrom);
+        bool IsPart, long Id, long DocumentId, string DocumentKey, int ProjectId, string ProjectCode, int PeriodKey, int TableDefId,
+        string SheetCode, string TableCode, string RowKey, int Ordinal, int ColumnDefId, string FieldCode, DateOnly? ValidFrom);
+
+    /// <summary>A permit of the history of a row in an archived month in which it is in force and the row stands.</summary>
+    internal sealed record SegmentMonth(int SegmentId, int PeriodKey);
 
     /// <summary>Values in the archive that name one of the entries, deleted rows included: they hold the entry as a live cell does.</summary>
     public static Task<int> CountAsync(EcrDbContext db, IReadOnlyCollection<long> entryIds, CancellationToken ct)
@@ -69,6 +77,88 @@ internal static class ArchivedEntryUsage
                                           AND n.ColumnDefId = s.ColumnDefId AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= pe.PeriodStart)
                     """)
                 .ToListAsync(ct);
+
+    /// <summary>{0} entry, {1} projects as JSON or NULL for all, {2} month or NULL for all.</summary>
+    private const string Places = """
+        (SELECT CAST(0 AS bit) AS IsPart, c.TableRowId AS Id, i.DocumentId, c.PeriodKey, i.TableDefId, r.RowKey, r.Ordinal, c.ColumnDefId,
+                CAST(NULL AS date) AS ValidFrom
+           FROM arc.CellValue AS c
+           JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
+           JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+          WHERE c.ValueRegistryEntryId = {0} AND ({2} IS NULL OR c.PeriodKey = {2})
+          UNION ALL
+         SELECT CAST(1 AS bit), p.Id, p.DocumentId, p.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
+           FROM arc.CellPermitPart AS p
+           JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
+                                      AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0)
+           JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
+          WHERE p.RegistryEntryId = {0} AND ({2} IS NULL OR p.PeriodKey = {2})) AS u
+          JOIN doc.Document AS d ON d.Id = u.DocumentId
+           AND ({1} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({1}) AS j))
+        """;
+
+    /// <summary>The documents of the places of an entry, with the number of places.</summary>
+    public static Task<List<DocumentPlaces>> CountPlacesAsync(
+        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, CancellationToken ct)
+        => db.Database
+            .SqlQuery<DocumentPlaces>(FormattableStringFactory.Create(
+                $"SELECT u.IsPart, u.DocumentId, COUNT(*) AS Places FROM {Places} GROUP BY u.IsPart, u.DocumentId OPTION (RECOMPILE)",
+                entryId, Json(projects), periodKey))
+            .ToListAsync(ct);
+
+    /// <summary>The first places of one kind, in the order of the page of a permit.</summary>
+    public static Task<List<Place>> ListPlacesAsync(
+        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, bool parts, int take, CancellationToken ct)
+        => db.Database
+            .SqlQuery<Place>(FormattableStringFactory.Create(
+                $$"""
+                SELECT TOP ({3}) u.IsPart, u.Id, u.DocumentId, d.BusinessKey AS DocumentKey, d.ProjectId, pr.Code AS ProjectCode, u.PeriodKey,
+                       u.TableDefId, sd.Code AS SheetCode, td.Code AS TableCode, u.RowKey, u.Ordinal, u.ColumnDefId, cd.Code AS FieldCode, u.ValidFrom
+                  FROM {{Places}}
+                  JOIN doc.Project AS pr ON pr.Id = d.ProjectId
+                  JOIN cfg.TableDef AS td ON td.Id = u.TableDefId
+                  JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                  JOIN cfg.ColumnDef AS cd ON cd.Id = u.ColumnDefId
+                 WHERE u.IsPart = {4}
+                 ORDER BY u.DocumentId, u.PeriodKey, u.ValidFrom, CASE WHEN u.IsPart = 1 THEN u.Id END, sd.Code, td.Code, u.Ordinal, u.RowKey, cd.Code, u.Id
+                OPTION (RECOMPILE)
+                """,
+                entryId, Json(projects), periodKey, take, parts))
+            .ToListAsync(ct);
+
+    /// <summary>The archived months of the permits of the history of rows.</summary>
+    public static Task<List<SegmentMonth>> SegmentMonthsAsync(EcrDbContext db, long entryId, int? periodKey, CancellationToken ct)
+        => db.Database
+            .SqlQuery<SegmentMonth>($"""
+                SELECT DISTINCT s.Id AS SegmentId, pe.PeriodKey AS PeriodKey
+                  FROM doc.PermitSegment AS s
+                  JOIN doc.Document AS d ON d.Id = s.DocumentId
+                  JOIN doc.Period AS pe ON pe.ProjectId = d.ProjectId AND s.ValidFrom <= pe.PeriodEnd
+                  JOIN arc.TableInstance AS i ON i.PeriodKey = pe.PeriodKey AND i.DocumentId = s.DocumentId AND i.TableDefId = s.TableDefId
+                                             AND ISNULL(i.SheetCopyId, 0) = ISNULL(s.SheetCopyId, 0)
+                  JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
+                 WHERE s.RegistryEntryId = {entryId} AND s.HeaderFieldDefId IS NULL AND ({periodKey} IS NULL OR pe.PeriodKey = {periodKey})
+                   AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS n
+                                    WHERE n.DocumentId = s.DocumentId AND n.HeaderFieldDefId IS NULL AND n.TableDefId = s.TableDefId
+                                      AND ISNULL(n.SheetCopyId, 0) = ISNULL(s.SheetCopyId, 0) AND n.RowKey = s.RowKey
+                                      AND n.ColumnDefId = s.ColumnDefId AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= pe.PeriodStart)
+                """)
+            .ToListAsync(ct);
+
+    /// <summary>Documents that name the entry in the header (or its history) and have the month in the archive.</summary>
+    public static Task<List<long>> HeaderDocumentsAsync(EcrDbContext db, long entryId, int periodKey, CancellationToken ct)
+        => db.Database
+            .SqlQuery<long>($"""
+                SELECT h.DocumentId AS Value
+                  FROM (SELECT v.DocumentId FROM doc.DocumentHeaderValue AS v WHERE v.ValueRegistryEntryId = {entryId}
+                         UNION
+                        SELECT s.DocumentId FROM doc.PermitSegment AS s
+                         WHERE s.RegistryEntryId = {entryId} AND s.HeaderFieldDefId IS NOT NULL) AS h
+                 WHERE EXISTS (SELECT 1 FROM arc.TableInstance AS i WHERE i.PeriodKey = {periodKey} AND i.DocumentId = h.DocumentId)
+                """)
+            .ToListAsync(ct);
+
+    private static string? Json(IReadOnlyCollection<int>? ids) => ids is null ? null : JsonSerializer.Serialize(ids);
 
     /// <summary>Whether a cell of the archive holds a value of the column.</summary>
     public static async Task<bool> HasCellsAsync(EcrDbContext db, int tableDefId, int columnDefId, CancellationToken ct)

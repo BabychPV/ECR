@@ -54,6 +54,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     {
         var projects = projectIds?.ToList();
 
+        // An archived month is not in the live tables: its cells, parts and rows are asked for in arc.* and added below.
+        var archivedMonths = await ArchivedEntryUsage.SegmentMonthsAsync(db, permitId, periodKey, ct).ConfigureAwait(false);
+        var archivedSegments = archivedMonths.Select(m => m.SegmentId).Distinct().ToList();
+        List<long> archivedHeaders = periodKey is { } archivedKey
+            ? await ArchivedEntryUsage.HeaderDocumentsAsync(db, permitId, archivedKey, ct).ConfigureAwait(false)
+            : [];
+        var archivedPlaces = await ArchivedEntryUsage.CountPlacesAsync(db, permitId, projects, periodKey, ct).ConfigureAwait(false);
+
         // Шапка: поле Lookup документа з дозволом. Періоду в шапки немає - з фільтром періоду беруться документи, що мають у ньому таблиці.
         var headerQuery =
             from v in db.DocumentHeaderValues.AsNoTracking()
@@ -62,6 +70,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
             where periodKey == null
+                  || EF.Parameter(archivedHeaders).Contains(d.Id)
                   || db.TableInstances.Any(t => t.DocumentId == d.Id && t.PeriodKeyValue == periodKey)
             join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
             select new
@@ -120,12 +129,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             ? PermitHistoryUsage.LiveSegmentsIn(db, period)
             : PermitHistoryUsage.LiveSegments(db);
         var segmentRows =
-            from s in liveSegments
+            from s in liveSegments.Union(db.PermitSegments.Where(a => EF.Parameter(archivedSegments).Contains(a.Id)))
             where s.RegistryEntryId == permitId
             join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
             where periodKey == null
-                  || (db.TableInstances.Any(t => t.DocumentId == d.Id && t.PeriodKeyValue == periodKey)
+                  || EF.Parameter(archivedSegments).Contains(s.Id)
+                  || ((db.TableInstances.Any(t => t.DocumentId == d.Id && t.PeriodKeyValue == periodKey)
+                       || (s.HeaderFieldDefId != null && EF.Parameter(archivedHeaders).Contains(d.Id)))
                       && db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue == periodKey
                           && s.ValidFrom <= p.PeriodEnd
                           && !db.PermitSegments.Any(n =>
@@ -171,14 +182,16 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var historyDocuments = segmentRows.Select(x => x.DocumentId).Union(partRows.Select(x => x.DocumentId));
 
         var headerCount = await headerQuery.CountAsync(ct).ConfigureAwait(false);
-        var cellCount = await cellQuery.CountAsync(ct).ConfigureAwait(false);
-        var documentCount = await headerQuery.Select(x => x.DocumentId)
-            .Union(cellQuery.Select(x => x.DocumentId))
-            .Union(historyDocuments)
-            .CountAsync(ct).ConfigureAwait(false);
-        var historyDocumentCount = await historyDocuments.CountAsync(ct).ConfigureAwait(false);
+        var cellCount = await cellQuery.CountAsync(ct).ConfigureAwait(false)
+                        + archivedPlaces.Where(a => !a.IsPart).Sum(a => a.Places);
+        var documentCount = await CountWithAsync(
+            headerQuery.Select(x => x.DocumentId).Union(cellQuery.Select(x => x.DocumentId)).Union(historyDocuments),
+            [.. archivedPlaces.Select(a => a.DocumentId).Distinct()], ct).ConfigureAwait(false);
+        var historyDocumentCount = await CountWithAsync(
+            historyDocuments, [.. archivedPlaces.Where(a => a.IsPart).Select(a => a.DocumentId).Distinct()], ct).ConfigureAwait(false);
         var historyLinkCount = await segmentRows.CountAsync(ct).ConfigureAwait(false)
-                               + await partRows.CountAsync(ct).ConfigureAwait(false);
+                               + await partRows.CountAsync(ct).ConfigureAwait(false)
+                               + archivedPlaces.Where(a => a.IsPart).Sum(a => a.Places);
 
         var headers = await headerQuery
             .OrderBy(x => x.DocumentId).ThenBy(x => x.FieldCode)
@@ -187,6 +200,35 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.SheetCode).ThenBy(x => x.TableCode)
             .ThenBy(x => x.RowOrdinal).ThenBy(x => x.RowKey).ThenBy(x => x.FieldCode)
             .Take(take).ToListAsync(ct).ConfigureAwait(false);
+        if (archivedPlaces.Exists(a => !a.IsPart))
+        {
+            var places = await ArchivedEntryUsage.ListPlacesAsync(db, permitId, projects, periodKey, parts: false, take, ct).ConfigureAwait(false);
+            var tableIds = places.Select(a => a.TableDefId).Distinct().ToList();
+            var columnIds = places.Select(a => a.ColumnDefId).Distinct().ToList();
+            var tables = await (from table in db.TableDefs.AsNoTracking()
+                                where tableIds.Contains(table.Id)
+                                join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                                select new { table.Id, TableName = table.NameL10n, SheetName = sheet.NameL10n })
+                .ToDictionaryAsync(t => t.Id, ct).ConfigureAwait(false);
+            var labels = await db.ColumnDefs.AsNoTracking().Where(c => columnIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.HeaderL10n }).ToDictionaryAsync(c => c.Id, c => c.HeaderL10n, ct).ConfigureAwait(false);
+            cells.AddRange(places.Select(a => new
+            {
+                a.DocumentId,
+                a.DocumentKey,
+                a.ProjectId,
+                a.ProjectCode,
+                a.PeriodKey,
+                a.SheetCode,
+                tables[a.TableDefId].SheetName,
+                a.TableCode,
+                tables[a.TableDefId].TableName,
+                a.RowKey,
+                RowOrdinal = a.Ordinal,
+                a.FieldCode,
+                FieldLabel = labels[a.ColumnDefId],
+            }));
+        }
 
         // ⛔ B128c: рядки історії — сторінка з кожного джерела (як шапка й комірки), підписи — трьома пакетними запитами за
         // Id полів/колонок/таблиць сторінки (без N+1).
@@ -197,6 +239,25 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.ValidFrom).ThenBy(x => x.Id)
                 .Take(take).ToListAsync(ct).ConfigureAwait(false))
             .ToList();
+        if (archivedPlaces.Exists(a => a.IsPart))
+        {
+            history.AddRange((await ArchivedEntryUsage.ListPlacesAsync(db, permitId, projects, periodKey, parts: true, take, ct).ConfigureAwait(false))
+                .Select(a => new
+                {
+                    a.Id,
+                    a.DocumentId,
+                    a.DocumentKey,
+                    a.ProjectId,
+                    a.ProjectCode,
+                    PeriodKey = (int?)a.PeriodKey,
+                    HeaderFieldDefId = (int?)null,
+                    TableDefId = (int?)a.TableDefId,
+                    RowKey = (string?)a.RowKey,
+                    ColumnDefId = (int?)a.ColumnDefId,
+                    ValidFrom = a.ValidFrom!.Value,
+                }));
+        }
+
         var historyFieldIds = history.Where(x => x.HeaderFieldDefId != null).Select(x => x.HeaderFieldDefId!.Value).Distinct().ToList();
         var historyColumnIds = history.Where(x => x.ColumnDefId != null).Select(x => x.ColumnDefId!.Value).Distinct().ToList();
         var historyTableIds = history.Where(x => x.TableDefId != null).Select(x => x.TableDefId!.Value).Distinct().ToList();
@@ -251,6 +312,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             foreach (var x in inForce)
             {
                 segmentPeriods[x.Id].Add(x.Period);
+            }
+
+            foreach (var month in archivedMonths)
+            {
+                if (segmentPeriods.TryGetValue(month.SegmentId, out var months) && !months.Contains(month.PeriodKey))
+                {
+                    months.Add(month.PeriodKey);
+                }
             }
         }
 
@@ -420,6 +489,15 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Distinct()
             .GroupBy(x => x.Type)
             .ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>How many documents the query and the archive name together; a document of both counts once.</summary>
+    private static async Task<int> CountWithAsync(IQueryable<long> live, List<long> archived, CancellationToken ct)
+    {
+        var count = await live.CountAsync(ct).ConfigureAwait(false);
+        return archived.Count == 0
+            ? count
+            : count + archived.Count - await live.CountAsync(id => EF.Parameter(archived).Contains(id), ct).ConfigureAwait(false);
     }
 
     /// <summary>Documents of the visible projects whose archived months use the permits.</summary>
