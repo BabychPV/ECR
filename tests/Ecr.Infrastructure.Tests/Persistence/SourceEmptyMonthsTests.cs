@@ -113,6 +113,11 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
             expected,
             (await ListAsync(await ArrangeAsync(new Options { MonthBridgeCode = code, MonthBridgeLink = link }))).Count);
 
+    /// <summary>A fuel entry made after the NAME field was retired has no NAME value.</summary>
+    [Fact]
+    public async Task A_lookup_fuel_entry_without_the_name_value_still_gives_the_warning()
+        => Assert.Single(await ListAsync(await ArrangeAsync(new Options { FuelAsLookup = true, FuelWithoutName = true })));
+
     /// <summary>Паливо Lookup-коміркою — за полем NAME запису, а не за ідентифікатором.</summary>
     [Fact]
     public async Task Паливо_Lookup_за_назвою_запису()
@@ -458,6 +463,8 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         public bool FuelAsLookup { get; init; }
 
+        public bool FuelWithoutName { get; init; }
+
         public bool FuelInJanuary { get; init; }
 
         public bool VolumeInJanuary { get; init; }
@@ -622,7 +629,12 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
         var fuelEntry = new RegistryEntry(fuel.Id, EcrCode.Create("F1"), Text("F1"), 1, Stamp);
         db.RegistryEntries.AddRange(entry, fuelEntry);
         await db.SaveChangesAsync();
-        db.RegistryValues.AddRange(Value(entry.Id, text.Id, Gas), Value(entry.Id, prefix.Id, "FG_Internal"), Value(fuelEntry.Id, name.Id, Gas));
+        db.RegistryValues.AddRange(Value(entry.Id, text.Id, Gas), Value(entry.Id, prefix.Id, "FG_Internal"));
+        if (!o.FuelWithoutName)
+        {
+            db.RegistryValues.Add(Value(fuelEntry.Id, name.Id, Gas));
+        }
+
 
         // Land: паливо, обсяг березня й квітня.
         var land = world.Land;
