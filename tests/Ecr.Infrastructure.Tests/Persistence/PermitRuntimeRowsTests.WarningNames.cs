@@ -15,7 +15,7 @@ public sealed partial class PermitRuntimeRowsTests
 {
     /// <summary>
     /// The warning of "Update from permit" about approved months: a sheet the person may see is called by its name, another one stays
-    /// a code; a person with no right to either sheet is refused and told nothing about them.
+    /// a code; for a person with no right to either sheet the document is not there, and nothing is told about them.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -70,7 +70,7 @@ public sealed partial class PermitRuntimeRowsTests
 
         if (hidden == 2)
         {
-            var refusal = await Assert.ThrowsAsync<AccessDeniedException>(() => HandleAsync(scene, profile, Jobs()));
+            var refusal = await Assert.ThrowsAsync<NotFoundException>(() => HandleAsync(scene, profile, Jobs()));
             var told = refusal.Message + string.Join(' ', refusal.Details?.Values.Select(v => v?.ToString()) ?? []);
             Assert.All(secrets, secret => Assert.DoesNotContain(secret, told, StringComparison.Ordinal));
             return;
