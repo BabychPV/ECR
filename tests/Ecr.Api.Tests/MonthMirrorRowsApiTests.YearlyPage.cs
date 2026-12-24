@@ -138,25 +138,26 @@ public sealed partial class MonthMirrorRowsApiTests
     [InlineData(false)]
     [InlineData(true)]
     public Task Month_returned_to_work_with_an_added_row_queues_its_recalculation(bool earlierJobWaits)
-        => OnYearlyPageAsync([11], async (s, app, client, page) =>
+        => OnYearlyPageAsync(earlierJobWaits ? [] : [11], async (s, app, client, page) =>
         {
             var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(
                 CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, new PeriodKey(202611)));
-            await ExpectAsync(app, HttpStatusCode.Created, page.PostRowAsync(client, "LATER")).ConfigureAwait(true);
             await using var db = s.Builder.CreateContext();
             if (earlierJobWaits)
             {
                 // An edit and at once the approval: the job was asked for while the month was open, an approved one gets none.
-                await SetStatusAsync(db, DocumentStatus.Draft).ConfigureAwait(true);
                 using (var scope = app.Services.CreateScope())
                 {
                     await scope.ServiceProvider.GetRequiredService<ICalculationTrigger>()
                         .RequestAfterEditAsync(s.Doc.DocumentId, new PeriodKey(202611), CancellationToken.None).ConfigureAwait(true);
                 }
 
-                await SetStatusAsync(db, DocumentStatus.Approved).ConfigureAwait(true);
+                await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
                 Assert.Equal(1, await WaitingAsync(db).ConfigureAwait(true));
             }
+
+            await ExpectAsync(app, HttpStatusCode.Created, page.PostRowAsync(client, "LATER")).ConfigureAwait(true);
+            Assert.Equal([Jan, Oct], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period));
 
             var asked = new List<string>();
             using (new SqlClientCommandCounter(new CommandTally(), c =>
@@ -183,10 +184,6 @@ public sealed partial class MonthMirrorRowsApiTests
             Assert.Equal([Jan, Oct, 202611], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period));
             Assert.Contains(asked, a => a.Contains(target, StringComparison.Ordinal));
             Assert.Equal(1, await WaitingAsync(db).ConfigureAwait(true));
-
-            async Task SetStatusAsync(EcrDbContext context, DocumentStatus status)
-                => Assert.NotEqual(0, await context.ApprovalStates.Where(a => a.DocumentId == s.Doc.DocumentId && a.PeriodKey == 202611)
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, status)).ConfigureAwait(false));
 
             async Task<int> WaitingAsync(EcrDbContext context) => (await context.Database.SqlQuery<int>(
                 $"SELECT COUNT(*) AS Value FROM itg.JobProgress WHERE TargetKey = {target} AND State = 'Queued'").ToListAsync().ConfigureAwait(false)).Single();
