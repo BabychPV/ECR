@@ -1,0 +1,171 @@
+// tests/Ecr.Api.Tests/DependentMonthsApiTests.OneNumber.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// fx-one-cell-two-numbers: a formula may write into a column of ENTERED values (one cell of a balance). In a year sheet such a cell
+/// was kept in every month, each month read its own copy, and an approved month kept the old number while the others showed a new one.
+/// The number of a month is the one kept in that month, wherever it is read.
+/// </summary>
+public sealed partial class DependentMonthsApiTests
+{
+    private const int November = View + 1;
+
+    /// <summary>The November column opened in October shows what approved November holds.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task An_approved_month_has_one_number_seen_from_every_month()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+
+        Assert.Equal(5m, await KeptAsync(s, "M11", November).ConfigureAwait(true));
+        var row = (await SliceAsync(client, s).ConfigureAwait(true)).GetProperty("rows").EnumerateArray()
+            .Single(r => r.GetProperty("rowKey").GetString() == s.RowKeys[0]).GetRawText();
+        Assert.True(NumberIn(row, s, "M10") == 7m, row);
+        Assert.True(NumberIn(row, s, "M11") == 5m, $"approved November is 5 in its own month, October shows: {row}");
+    }
+
+    /// <summary>The file exported from October holds the same number.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task An_export_from_another_month_holds_the_number_of_the_approved_month()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.RolePermissions.Add(new RolePermission(roleId, "Document.Export"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+
+        var text = await ExportJsonAsync(app, client, s).ConfigureAwait(true);
+        Assert.True(NumberIn(text, s, "M10") == 7m, text);
+        Assert.True(NumberIn(text, s, "M11") == 5m, $"approved November is 5, the file from October holds: {text}");
+    }
+
+    /// <summary>
+    /// A shared column (a total of the year, kept in January) that reads November: it follows November while that is open, and after the
+    /// approval it reads the approved number, not one worked out again in January.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task A_total_of_the_year_reads_the_number_of_the_approved_month()
+    {
+        var s = await YearSheetAsync(withTotal: true).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 4m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(4m, await KeptAsync(s, "M11", November).ConfigureAwait(true));
+        Assert.Equal(4m, await KeptAsync(s, Free, Anchor).ConfigureAwait(true));
+
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+
+        Assert.Equal(5m, await KeptAsync(s, "M11", November).ConfigureAwait(true));
+        Assert.Equal(5m, await KeptAsync(s, Free, Anchor).ConfigureAwait(true));
+    }
+
+    /// <summary>October 5, November takes it over and is approved, October becomes 7.</summary>
+    private static async Task ApproveNovemberThenEditOctoberAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(false);
+        await SettledAsync(app, s).ConfigureAwait(false);
+        Assert.Equal(5m, await KeptAsync(s, "M11", November).ConfigureAwait(false));
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(false);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 7m))).ConfigureAwait(false);
+        await SettledAsync(app, s).ConfigureAwait(false);
+        Assert.Equal(7m, await KeptAsync(s, "M10", View).ConfigureAwait(false));
+    }
+
+    /// <summary>A year sheet whose November takes over October; with a total also FREE = November.</summary>
+    private async Task<Scenario> YearSheetAsync(bool withTotal = false)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(false);
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        foreach (var (target, source) in withTotal ? new[] { ("M11", "M10"), (Free, "M11") } : [("M11", "M10")])
+        {
+            var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes[source]}]", ExpressionDialect.Template);
+            formula.AssignColumn(s.ColumnIds[target]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds[source],
+                filterJson: null, periodOffset: null, sortOrder: 0));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
+            .ConfigureAwait(false);
+        return s;
+    }
+
+    /// <summary>The number the instance of a month holds in the first row.</summary>
+    private static async Task<decimal?> KeptAsync(Scenario s, string alias, int period)
+        => (await StoredAsync(s, alias).ConfigureAwait(false)).Where(v => v.Period == period).Select(v => (decimal?)v.Value).SingleOrDefault();
+
+    /// <summary>Waits until the worker of the host has done what the edits queued, in every month.</summary>
+    private static async Task SettledAsync(EcrApiFactory app, Scenario s)
+    {
+        foreach (var month in Enumerable.Range(1, 12))
+        {
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, (Year * 100) + month).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The first number after the code of the column.</summary>
+    private static decimal? NumberIn(string json, Scenario s, string alias)
+    {
+        var found = Regex.Match(
+            json, "\"" + Regex.Escape(s.ColumnCodes[alias]) + "\"\\s*:\\s*[^,}]*?(?<n>-?[0-9]+(\\.[0-9]+)?)", RegexOptions.IgnoreCase);
+        return found.Success ? decimal.Parse(found.Groups["n"].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    private static async Task<string> ExportJsonAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        var root = $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/export";
+        using var start = await client.PostAsJsonAsync(
+            new Uri(root, UriKind.Relative),
+            new { includeFormulas = false, includeStyles = false, language = "en", periodKey = View, format = "json" }).ConfigureAwait(false);
+        Assert.True(start.StatusCode == HttpStatusCode.Accepted, $"export: {start.StatusCode}: {app.ErrorsText}");
+        var jobId = (await start.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false)).GetProperty("jobId").GetString()!;
+        JsonElement job = default;
+        for (var deadline = DateTime.UtcNow.AddSeconds(60); DateTime.UtcNow < deadline; await Task.Delay(200).ConfigureAwait(false))
+        {
+            job = await client.GetFromJsonAsync<JsonElement>(
+                new Uri($"/api/v1/jobs/{Uri.EscapeDataString(jobId)}", UriKind.Relative)).ConfigureAwait(false);
+            if (job.GetProperty("state").GetString() is not ("Queued" or "Running"))
+            {
+                break;
+            }
+        }
+
+        Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"{job.GetRawText()}\n{app.ErrorsText}");
+        using var file = await client.GetAsync(new Uri($"{root}/{job.GetProperty("message").GetString()}", UriKind.Relative)).ConfigureAwait(false);
+        Assert.True(file.StatusCode == HttpStatusCode.OK, $"file: {file.StatusCode}: {app.ErrorsText}");
+        return await file.Content.ReadAsStringAsync().ConfigureAwait(false);
+    }
+}
