@@ -16,6 +16,7 @@ public sealed partial class ReportViewYearComputedTests
     public async Task A_condition_of_a_binding_is_read_once_for_the_year()
     {
         const int added = 298;
+        var numbers = $"SELECT TOP ({added}) ROW_NUMBER() OVER (ORDER BY o.object_id, o.column_id) + 2 AS [value] FROM sys.all_columns AS o ORDER BY 1";
         try
         {
             var (templateId, tpl) = await NewTemplateAsync();
@@ -35,7 +36,7 @@ public sealed partial class ReportViewYearComputedTests
                 await ExecuteAsync($"""
                     INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
                     SELECT ti.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, ti.Id, CONCAT(N'X', n.[value]), n.[value], SYSUTCDATETIME()
-                      FROM doc.TableInstance AS ti CROSS JOIN GENERATE_SERIES(3, {added + 2}) AS n
+                      FROM doc.TableInstance AS ti CROSS JOIN ({numbers}) AS n
                      WHERE ti.DocumentId = {asked} AND ti.PeriodKey BETWEEN 209901 AND 209912;
                     INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
                     SELECT r.PeriodKey, r.Id, {v.Cols["A"]}, {v.TableId}, 7, 0
@@ -45,7 +46,7 @@ public sealed partial class ReportViewYearComputedTests
                         (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
                     SELECT cr.PeriodKey, NEXT VALUE FOR calc.CalculationResultSeq, cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
                            cr.TableInstanceId, CONCAT(N'X', n.[value]), cr.OutputCode, cr.Value, cr.UnitId, cr.Kind
-                      FROM calc.CalculationResult AS cr CROSS JOIN GENERATE_SERIES(3, {added + 2}) AS n
+                      FROM calc.CalculationResult AS cr CROSS JOIN ({numbers}) AS n
                      WHERE cr.DocumentId = {asked} AND cr.PeriodKey IN (209903, 209909);
                     """);
             }
