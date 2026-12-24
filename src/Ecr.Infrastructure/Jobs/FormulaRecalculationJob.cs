@@ -40,7 +40,9 @@ public sealed partial class FormulaRecalculationJob(
     // B179 L2: зміна документа-джерела (правка комірки дає лише цю задачу) — перерахунок залежних.
     IRecalculationCompletionHook? completionHook = null,
     // ✎ D-577 (Q2): автоперерахунок методологій після правки; без нього (ручна збірка в тестах) — як доти.
-    EditAutoRecalculation? editRecalculation = null) : IFormulaRecalculationJob
+    EditAutoRecalculation? editRecalculation = null,
+    // fx-common-column-freshness: the months that read what the edit changed; without it they are not marked.
+    ReaderMonthMarks? readerMonths = null) : IFormulaRecalculationJob
 {
     /// <summary>Ключ каталогу відмови спільного блокування аркуша (<c>SheetEditGate.Busy</c>).</summary>
     private const string SheetBeingSubmittedKey = "err.ECR-DOC-4091.sheetBeingSubmitted";
@@ -166,6 +168,9 @@ public sealed partial class FormulaRecalculationJob(
 
         // L2: спільні читання проходу — екземпляри/залежності не перечитуються на кожен період і ланку.
         using var shared = recalculation.NewSharedLoad();
+        using var followed = seedPeriods.Count > 0
+            ? readerMonths?.FollowFormulas(seedPeriods, () => shared.TemplateVersionsOf(documentId, seedPeriods))
+            : null;
 
         // ⛔ Прохід за зростанням періоду: беремо НАЙМЕНШИЙ зачеплений. Читач РАНІШЕ за джерело (абсолютне
         // `[Period:#k]`, k пізніше) дописується в перелік і береться наступним — як і раніше, коли це була окрема
@@ -453,6 +458,12 @@ public sealed partial class FormulaRecalculationJob(
             await DependentsNotQueued
                 .ReportAsync(progress, summary, await RecalculationJob.DocumentNameAsync(db, documentId, ct).ConfigureAwait(false), ct)
                 .ConfigureAwait(false);
+        }
+
+        // A failure here fails the job: the next attempt has the same cells. Swallowed, it would leave the months without the mark.
+        if (readerMonths is not null)
+        {
+            await readerMonths.OnMonthInputsAsync(seedCells.Select(c => (documentId, c.Period, c.Column)), ct).ConfigureAwait(false);
         }
 
         // ✎ D-577 (Q2): прохід із НАСІННЯМ (правка людини) — тихий автоперерахунок методологій документа за періоди правки

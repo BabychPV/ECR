@@ -26,8 +26,16 @@ public sealed partial class DocumentStaleResultsStoreTests
     private const string RegistryFingerprintMarker = "CHECKSUM(Id, DataChangedAt)";
 
     /// <summary>Рахує запити карти й запити відбитка довідників; може провалювати запит відбитка.</summary>
-    private sealed class WarmProbe : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    /// <param name="ownMonth">
+    /// The month of the test. The shared database holds the months of other tests, some with many thousands of rows, and the warm-up asks for
+    /// all of them. Their maps are asked for too and counted, but of a month without data: the tests look at which months are asked for,
+    /// not at what is in the months of others.
+    /// </param>
+    private sealed class WarmProbe(int ownMonth) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
+        private const int EmptyMonth = 190001;
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<int> months = new();
         private int maps;
         private int deltas;
         private int authorMaps;
@@ -37,6 +45,9 @@ public sealed partial class DocumentStaleResultsStoreTests
 
         /// <summary>Повні запити карти «*» (без вузьких запитів накладки й згрупованого запиту авторів).</summary>
         public int Maps => Volatile.Read(ref maps);
+
+        /// <summary>The months of these maps, in the order they were asked for.</summary>
+        public IReadOnlyList<int> Months => [.. months];
 
         /// <summary>Вузькі запити накладки «брудних документів» (<c>StaleMap:delta</c>).</summary>
         public int Deltas => Volatile.Read(ref deltas);
@@ -67,6 +78,15 @@ public sealed partial class DocumentStaleResultsStoreTests
             else if (command.CommandText.Contains("MIN(t.At)", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref maps);
+
+                var name = System.Text.RegularExpressions.Regex.Match(command.CommandText, @"\bPeriodKey = @(\w+)").Groups[1].Value;
+                var month = command.Parameters.Cast<System.Data.Common.DbParameter>().Single(p => p.ParameterName.TrimStart('@') == name);
+                months.Enqueue((int)month.Value!);
+                if (!ownMonth.Equals(month.Value))
+                {
+                    month.Value = EmptyMonth;
+                }
+
                 if (Interlocked.Exchange(ref failMap, 0) == 1)
                 {
                     throw new InvalidOperationException("Warm probe: збій запиту карти");
@@ -97,7 +117,7 @@ public sealed partial class DocumentStaleResultsStoreTests
     private async Task<WarmRig> WarmRigAsync()
     {
         var r = await RigAsync(WarmPeriod);
-        var probe = new WarmProbe();
+        var probe = new WarmProbe(r.Period);
         var clock = new MovableClock(Now.AddHours(2));
         var services = new ServiceCollection();
         services.AddDbContext<EcrDbContext>(o => o.UseSqlServer(sql.ConnectionString).AddInterceptors(probe));
@@ -313,7 +333,7 @@ public sealed partial class DocumentStaleResultsStoreTests
     public async Task Відбиток_довідників_власна_правка_довідника_скидає_кеш_одразу_без_TTL()
     {
         var (registryId, r) = await RegistryRigAsync(Now.AddHours(-1), withEdge: true);
-        var probe = new WarmProbe();
+        var probe = new WarmProbe(r.Period);
         var clock = new MovableClock(Now.AddHours(2));
         using var _ = r.Cache;
 
@@ -425,7 +445,7 @@ public sealed partial class DocumentStaleResultsStoreTests
         var warmed = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: true);
 
         Assert.Equal(all.Order(), warmed.Order());
-        Assert.Equal(all.Count, w.Probe.Maps);
+        Assert.Equal(all.Order(), w.Probe.Months.Order());
 
         // Другий прохід у межах TTL - лише попадання; після TTL - кожен ключ оновлено рівно раз.
         _ = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: true);
