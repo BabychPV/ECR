@@ -1,6 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentMoveSqlTests.cs
 using System.Data;
-using System.Diagnostics;
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -31,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "b14-document-move-T1")]
-public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed class DocumentMoveSqlTests(SqlServerFixture sql, PowerShellHost powerShell) : IClassFixture<PowerShellHost>, IAsyncLifetime
 {
     /// <summary>Бокові бази pre-image цього тесту — прибираються в <see cref="DisposeAsync"/>.</summary>
     private readonly HashSet<string> _preImages = [];
@@ -1519,7 +1518,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     /// <summary>Текст скрипта — з <c>DocumentMove.Lib.ps1</c> (те саме складання, що й у <c>Move-Document.ps1</c>).</summary>
-    private static async Task<string> ComposeAsync(string mode, World w, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000, int userId = 1, string? reverseReason = null, int? expectedLost = null)
+    private async Task<string> ComposeAsync(string mode, World w, string? target = null, string reason = "b14 test: one project (human 25.11)", int lockTimeoutMs = 60000, int userId = 1, string? reverseReason = null, int? expectedLost = null)
     {
         var dir =Directory.CreateTempSubdirectory("ecr-move-");
         try
@@ -1534,8 +1533,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             };
             var script = Path.Combine(dir.FullName, "compose.ps1");
             await File.WriteAllTextAsync(script, $". '{ToolPath("DocumentMove.Lib.ps1")}'\n[IO.File]::WriteAllText('{output}', ({call}))\n");
-            var (code, log) = await PowerShellAsync(script);
-            Assert.True(code == 0, log);
+            Assert.Null(await powerShell.RunAsync(script));
             return await File.ReadAllTextAsync(output);
         }
         finally
@@ -1598,27 +1596,6 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     private static string ToolPath(string file) => Path.Combine(Root(), "tools", "document-move", file);
 
     private static string Q17Path() => Path.Combine(Root(), "tools", "q17", "Preview-MonthColumnConsolidation.sql");
-
-    private static async Task<(int ExitCode, string Output)> PowerShellAsync(string script)
-    {
-        var psi = new ProcessStartInfo(OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script })
-        {
-            psi.ArgumentList.Add(a);
-        }
-
-        using var process = Process.Start(psi)!;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return (process.ExitCode, await stdout + await stderr);
-    }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 }
