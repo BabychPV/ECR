@@ -481,7 +481,7 @@ public sealed class DocumentStore(
         // BE-09b: ідентифікатори для фільтра `hasLateEdits` — ОДИН раз на запит, лише серед документів, видимих читачеві.
         var lateIds = filter.HasLateEdits is null
             ? []
-            : (await LateEditDocumentsAsync(VisibleDocuments(projectId, 0, filter, allowedProjects), period, filter, ct)
+            : (await LateEditDocumentsAsync(VisibleDocuments(projectId, 0, filter, allowedProjects), period, filter, few: false, ct)
                 .ConfigureAwait(false)).ToArray();
 
         // b25: видимі рядки складу для фільтра стану — теж один раз на запит (без меж читача — без звернення).
@@ -2718,8 +2718,15 @@ public sealed class DocumentStore(
     /// різними парами. Доти схованість (три пошуки й шість розборів <c>OPENJSON</c>) рахувалась на КОЖЕН рядок журналу:
     /// ~1 с навіть без меж, 60 с і 503 — для виконавця передачі, де схована майже вся структура.
     /// </remarks>
-    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period, bool distinct)
+    /// <param name="period">The month; without it, any.</param>
+    /// <param name="distinct">Each pair once, for a reader with bounds.</param>
+    /// <param name="seek">For the few documents asked about: always a seek in the index of the late edits.</param>
+    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period, bool distinct, bool seek)
     {
+        // ⛔ perf-doc-card: without the hint a plan made for a document whose edits are a large part of the journal expects to meet one at
+        // once and walks the whole journal by time. The plan is kept, and a document without late edits walks it to the end.
+        var hint = seek ? "WITH (INDEX(IX_CellChange_LateEdit), FORCESEEK)" : string.Empty;
+
         // ⚠ P1-05 (AN-109): два тексти запиту замість «catch-all» `(@any = 1 OR c.PeriodKey = @p)`. Один кешований
         // план мусив годитися для обох значень `@any`, тож `PeriodKey` у ньому був лише залишковим фільтром, а
         // позначка за період ділила план із позначкою «за будь-який період». Тепер запит за період несе
@@ -2739,7 +2746,7 @@ public sealed class DocumentStore(
         var sql = System.Runtime.CompilerServices.FormattableStringFactory.Create(
             $$"""
             SELECT {{(distinct ? "DISTINCT " : string.Empty)}}c.DocumentId, c.ColumnDefId
-              FROM aud.CellChange AS c
+              FROM aud.CellChange AS c {{hint}}
              WHERE c.IsLateEdit = 1
                {{periodPredicate}}
             """,
@@ -2752,6 +2759,7 @@ public sealed class DocumentStore(
     /// <param name="documents">Документи, про які питають.</param>
     /// <param name="period">Період; без нього — будь-який.</param>
     /// <param name="hidden">Що схована від читача; пари «проєкт, Id» / «документ, Id».</param>
+    /// <param name="few">The documents of a card or a page, not all that the reader sees.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ R-7: пізня правка колонки, схованої від читача (аркуш/таблиця/колонка), не дає позначки — інакше вона розкриває,
@@ -2764,10 +2772,10 @@ public sealed class DocumentStore(
     /// з пізніми правками, а рішення — пошуком у множині. Кількість запитів стала.
     /// </remarks>
     private async Task<HashSet<long>> LateEditDocumentsAsync(
-        IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, CancellationToken ct)
+        IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, bool few, CancellationToken ct)
     {
         var bounds = ReaderBounds.Of(hidden);
-        var late = LateEditColumns(period, distinct: bounds is not null);
+        var late = LateEditColumns(period, distinct: bounds is not null, seek: few && bounds is null);
         if (bounds is null)
         {
             // ⛔ perf-doc-card: no DISTINCT here. One late edit is enough for a yes, and DISTINCT reads all of them first (68 631 of one
@@ -2903,7 +2911,7 @@ public sealed class DocumentStore(
         var ids = documentIds.ToArray();
 
         return LateEditDocumentsAsync(
-            db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), period, hidden, ct);
+            db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), period, hidden, few: true, ct);
     }
     /// <summary>
     /// Документи сторінки із застарілими результатами (значення - відколи) - одним запитом;
