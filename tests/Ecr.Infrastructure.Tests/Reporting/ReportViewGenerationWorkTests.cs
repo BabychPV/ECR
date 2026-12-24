@@ -32,10 +32,13 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     private const string LateRowRule = "EXISTS (SELECT 1 FROM rpt.fn_LateRow(";
 
-    /// <summary>Where a month lies, by the log of transfers: a join, a condition of the hot part and a wider one of the archive part.</summary>
+    /// <summary>Where a month lies, by the log of transfers: a join and a condition of each part.</summary>
     private static readonly string[] ArchivedMonthLines = ["LEFT JOIN rpt.fn_ArchivedMonths() AS am ", "AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey"];
 
-    private const string ArchivedMonthCondition = " AND am.PeriodKey IS NULL)";
+    /// <summary>The condition of the archive part now, and the one before it.</summary>
+    private const string ArchivePart = "AND am.PeriodKey = ti.PeriodKey";
+
+    private const string ArchivePartBefore = "AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
 
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
@@ -113,7 +116,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 // month leaves out the rows added after its approval. Golden knows no such conditions; without them the texts are the same.
                 var followsLog = current.Views[name];
                 var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
-                    .Replace(ArchivedMonthCondition, ")", StringComparison.Ordinal);
+                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal);
                 Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
                 var lines = bare.Split('\n');
                 var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));

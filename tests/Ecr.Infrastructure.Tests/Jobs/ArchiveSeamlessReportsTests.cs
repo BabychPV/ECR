@@ -72,6 +72,13 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
             AssertSame(before, archived, "після перенесення");
             AssertFlags(archived, expected: 1, "після перенесення", kit);
 
+            // 1a. The move has emptied doc.* and not closed its run yet: the year is in the archive already.
+            await SetStatusAsync(kit.ProjectId, "ToArchive", "Running");
+            var closing = await CaptureAsync(kit);
+            AssertSame(before, closing, "the move did not close its run");
+            AssertFlags(closing, expected: 1, "the move did not close its run", kit);
+            await SetStatusAsync(kit.ProjectId, "ToArchive", "Completed");
+
             // 2. Прив'язки змінено наживо (інший вихід, вимкнена, нова з предикатом - інша форма rv), вʼюхи перегенеровано:
             //    архівна гілка читає знімок - рядки ті самі; генерація не торкається arc.*.
             await ChangeBindingsAsync(kit);
@@ -104,11 +111,11 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
             restored = true;
 
             // 3b. The return cleared the archive and stopped before it closed its run: the log still names the archive, which is empty.
-            await SetReturnStatusAsync(kit.ProjectId, "Running");
+            await SetStatusAsync(kit.ProjectId, "FromArchive", "Running");
             var unclosed = await CaptureAsync(kit);
             AssertSame(before, unclosed, "the return did not close its run");
             AssertFlags(unclosed, expected: 0, "the return did not close its run", kit);
-            await SetReturnStatusAsync(kit.ProjectId, "Completed");
+            await SetStatusAsync(kit.ProjectId, "FromArchive", "Completed");
             await SetClosedAsync();
             var back = await CaptureAsync(kit);
             AssertSame(before, back, "після повернення");
@@ -608,9 +615,9 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
         VALUES ({projectId}, N'FromArchive', {Period}, {Period}, SYSUTCDATETIME(), N'Running');
         """);
 
-    private Task SetReturnStatusAsync(int projectId, string status) => ExecuteAsync($"""
+    private Task SetStatusAsync(int projectId, string direction, string status) => ExecuteAsync($"""
         UPDATE itg.ArchiveRun SET Status = N'{status}'
-         WHERE Id = (SELECT MAX(r.Id) FROM itg.ArchiveRun AS r WHERE r.ProjectId = {projectId} AND r.Direction = N'FromArchive');
+         WHERE Id = (SELECT MAX(r.Id) FROM itg.ArchiveRun AS r WHERE r.ProjectId = {projectId} AND r.Direction = N'{direction}');
         """);
 
     private Task RestoreAsync(int projectId)

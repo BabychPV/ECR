@@ -6,7 +6,7 @@ namespace Ecr.Architecture.Tests;
 
 /// <summary>
 /// R-1 (аудит 2026-11): архівна гілка статичних сирих вʼюх SSRS — ДОСЛІВНА копія гарячої із заміною таблиць
-/// <c>doc.*</c> на <c>arc.*</c>, позначкою <c>IsArchived = 1</c> і умовою «екземпляра немає в <c>doc.*</c>».
+/// <c>doc.*</c> на <c>arc.*</c>, позначкою <c>IsArchived = 1</c> і умовою «місяць лежить в архіві».
 /// </summary>
 /// <remarks>
 /// ⛔ Дві гілки <c>UNION ALL</c> — це той самий текст двічі. Правка лише однієї (нова колонка, інший JOIN) дала б
@@ -18,8 +18,7 @@ public sealed class ReportArchiveBranchTests
 {
     private const string RptFile = "src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql";
 
-    private const string NotInHot =
-        "\n  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL)";
+    private const string Archived = "\n  AND am.PeriodKey = ti.PeriodKey";
 
     // fx-archive-return-cut-off: a month that the last completed transfer put into the archive gives nothing from doc.*.
     private const string NotArchived = "\n  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey";
@@ -84,12 +83,12 @@ public sealed class ReportArchiveBranchTests
         // The rule of late rows is told in which table the row lies.
         expected = expected.Replace("CAST(0 AS bit) AS IsArchived", "CAST(1 AS bit) AS IsArchived", StringComparison.Ordinal)
                        .Replace("rpt.fn_LateRow(0, ", "rpt.fn_LateRow(1, ", StringComparison.Ordinal)
-                   + NotInHot;
+                   + Archived;
 
         Assert.Equal(expected, archived);
 
-        // Таблиці, що архівуються, у гарячій гілці — лише з doc.*, в архівній — лише з arc.* (окрім умови «немає в doc.*»).
-        var archive = archived[..^NotInHot.Length];
+        // Таблиці, що архівуються, у гарячій гілці — лише з doc.*, в архівній — лише з arc.* (де лежить місяць, каже rpt.fn_ArchivedMonths).
+        var archive = archived[..^Archived.Length];
         foreach (var (from, _) in archivedTables.Select(Mapping))
         {
             Assert.DoesNotContain(from, archive, StringComparison.Ordinal);
@@ -131,7 +130,7 @@ public sealed class ReportArchiveBranchTests
         Assert.Matches(@"rpt\.fn_ViewBranchSources\(@\w+, 0\)", body);
         Assert.Matches(@"rpt\.fn_ViewBranchSources\(@\w+, 1\)", body);
         Assert.Contains("\nUNION ALL\n", body, StringComparison.Ordinal);
-        Assert.Contains(NotInHot.TrimStart('\n'), body, StringComparison.Ordinal);
+        Assert.Contains(Archived.TrimStart('\n'), body, StringComparison.Ordinal);
         Assert.Contains(NotArchived.TrimStart('\n'), body, StringComparison.Ordinal);
         Assert.Contains("LEFT JOIN rpt.fn_ArchivedMonths() AS am ON", body, StringComparison.Ordinal);
     }

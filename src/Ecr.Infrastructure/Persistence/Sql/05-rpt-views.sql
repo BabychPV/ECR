@@ -96,12 +96,14 @@ SELECT added.Late
                     WHERE f.ProjectId = @ProjectId AND f.PeriodKey > (@PeriodKey / 100) * 100 AND f.PeriodKey < @PeriodKey);
 GO
 
--- fx-archive-return-cut-off: the months whose data lie in the archive by the run log: the last COMPLETED run that covers the month moved it
--- there (the same rule as ArchiveAwareCellReader.IsArchivedAsync). While a year is being returned, or after its return was cut off, doc.*
--- holds a part of it, so a row found there proves nothing: such a month is read from arc.* only. The return clears the archive in ONE
--- transaction and closes its run after it; between the two (or if it stops there) nothing is left in arc.*, and the month is in doc.*.
--- A table that is filled once per read, on purpose: written into the views, the log would be searched for every sheet or row. Without
--- an archived year it is empty.
+-- fx-archive-return-cut-off: the months that are read from the archive (arc.*); every other month is read from doc.*. One answer for both
+-- parts of a view, so a month is never in both and never in none. The archive must hold the period, and then either
+--   * the last COMPLETED transfer that covers the month moved it there (ArchiveAwareCellReader.IsArchivedAsync): while a year is being
+--     returned, or after its return was cut off, doc.* holds only a part of it, so a row found there proves nothing;
+--   * or the project has no table of the month in doc.*: the move empties doc.* before it closes its run. No run is needed for that.
+-- The return clears the archive in ONE transaction and closes its run after it: from then on the period isn't held, and the month is in doc.*.
+-- A table that is filled once per part of a view, on purpose: written into the views, the log would be searched for every sheet or row.
+-- Without an archived year it is empty, and so is the archive part.
 CREATE OR ALTER FUNCTION rpt.fn_ArchivedMonths ()
 RETURNS @months TABLE (ProjectId int NOT NULL, PeriodKey int NOT NULL,
                        INDEX IX_ArchivedMonths UNIQUE CLUSTERED (ProjectId, PeriodKey))   -- its own name, see rpt.fn_HiddenRows
@@ -109,14 +111,14 @@ AS
 BEGIN
     INSERT @months (ProjectId, PeriodKey)
     SELECT p.ProjectId, p.PeriodKey
-      FROM itg.ArchiveRun AS moved
-      JOIN doc.Period     AS p ON p.ProjectId = moved.ProjectId AND p.PeriodKey BETWEEN moved.FromPeriodKey AND moved.ToPeriodKey
-     WHERE moved.Direction = N'ToArchive' AND moved.[Status] = N'Completed'
-       AND NOT EXISTS (SELECT 1 FROM itg.ArchiveRun AS later
-                        WHERE later.ProjectId = moved.ProjectId AND later.[Status] = N'Completed'
-                          AND p.PeriodKey BETWEEN later.FromPeriodKey AND later.ToPeriodKey
-                          AND (later.StartedAt > moved.StartedAt OR (later.StartedAt = moved.StartedAt AND later.Id > moved.Id)))
-       AND p.PeriodKey IN (SELECT kept.PeriodKey FROM arc.TableInstance AS kept);
+      FROM doc.Period AS p
+     WHERE EXISTS (SELECT 1 FROM arc.TableInstance AS kept WHERE kept.PeriodKey = p.PeriodKey)
+       AND (N'ToArchive' = (SELECT TOP (1) r.Direction FROM itg.ArchiveRun AS r
+                             WHERE r.ProjectId = p.ProjectId AND r.[Status] = N'Completed'
+                               AND p.PeriodKey BETWEEN r.FromPeriodKey AND r.ToPeriodKey
+                             ORDER BY r.StartedAt DESC, r.Id DESC)
+            OR NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live JOIN doc.Document AS ld ON ld.Id = live.DocumentId
+                            WHERE live.PeriodKey = p.PeriodKey AND ld.ProjectId = p.ProjectId));
     RETURN;
 END;
 GO
@@ -137,8 +139,8 @@ GO
 -- «фільтр у вʼюсі» (ФВ-10.11), яке стосувалося зрізів звітності (прибрані P-1124-3, D-NEW).
 --
 -- ✎ R-1 (рішення PO 11.11, D-498): гаряча гілка (`doc.*`, IsArchived = 0) UNION ALL архівна (`arc.*`, IsArchived = 1) —
--- лише екземпляри, яких немає в `doc.*`. ✎ 2026-12-25 (fx-archive-return-cut-off): місяць, який останній завершений перенос поклав
--- в архів (rpt.fn_ArchivedMonths), читається лише з `arc.*`, навіть коли повернення вже скопіювало частину в `doc.*`.
+-- лише місяці, що лежать в архіві. ✎ 2026-12-25 (fx-archive-return-cut-off): де лежить місяць, каже rpt.fn_ArchivedMonths, а не
+-- наявність таблиць у `doc.*`: під час повернення там лише частина року.
 -- Архівна гілка — ДОСЛІВНО гаряча із заміною `doc.CellValue`/`doc.TableRow`/`doc.TableInstance` на `arc.*` (сторож
 -- ReportArchiveBranchTests). Колонка IsArchived — останньою.
 -- ✎ B138 (B75, D-537): _WorkflowMode — режим погодження версії шаблону РЯДКА (cfg.TemplateVersion.WorkflowMode: 0 SubmitApprove,
@@ -251,7 +253,7 @@ WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL)
+  AND am.PeriodKey = ti.PeriodKey
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -377,7 +379,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);
+  AND am.PeriodKey = ti.PeriodKey;
 GO
 
 -- Q-17.slotmap (P3, ON <= 1,2x OFF): READ MODEL слотів вʼюх із маршрутизацією місяців (@MonthRouting = 1). Рядок = (вʼюха,
@@ -2070,7 +2072,7 @@ AS
   AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
 UNION ALL
 ', REPLACE(rpt.fn_ViewBranchSources(@pcBody, 1), N'{ISARC}', N'1'), N'
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);');
+  AND am.PeriodKey = ti.PeriodKey;');
 
         -- ⚠ Порівнюється текст від позначки, а не весь: заголовок
         -- `CREATE OR ALTER VIEW` сервер не зобов'язаний зберігати дослівно.
@@ -2262,7 +2264,7 @@ GO
 --                  not overlaid with methodology results;
 --   * limits     : more than 1000 columns (SQL Server view limit 1024) -> 50422 for that table, the others are generated;
 --   * names      : a stable name equal to another stable name or to any _vN name is NOT generated (50409 at the end);
---   * archive    : R-1 (D-498) - UNION ALL over arc.* for the instances absent from doc.* (_IsArchived = 1, last column);
+--   * archive    : R-1 (D-498) - UNION ALL over arc.* for the months in the archive (_IsArchived = 1, last column);
 --                  the hot copy wins. ✎ P5: the archive branch reads calculated values from arc.v_Calc*Eff (the snapshot
 --                  of the period), the _vN views have an archive branch too (rpt.usp_GenerateTemplateViews).
 -- Idempotent: the text is a pure function of the structure; an equal existing view is left alone (Unchanged).
@@ -3531,8 +3533,8 @@ WHERE ti.TableDefId IN (', @tids, N')',
         -- R-1 (D-498): the replacement touches the tail only (FROM/JOIN/APPLY/WHERE). It holds no literals with names (view names
         -- in @vnLit are sanitised to [A-Za-z0-9_]), so REPLACE changes table names only. doc.Document, doc.Project, doc.Period,
         -- doc.DocumentSheet, wf.*, calc.*, cfg.*, rpt.ViewSlot are not archived (03-archive-proc.sql). The archive branch takes
-        -- only the instances absent from doc.*, and all of a month that lies in the archive (rpt.fn_ArchivedMonths): there the hot
-        -- branch gives nothing, because a return under way or cut off leaves a part of the year in doc.*.
+        -- the months that lie in the archive (rpt.fn_ArchivedMonths), the hot branch all the others: a return under way or cut off
+        -- leaves a part of the year in doc.*.
         -- AN-163 seeks doc.CellValue through its clustered B-tree (FORCESEEK); arc.CellValue is a clustered columnstore, where
         -- that hint is an error ("cannot be used with the column store index"), so the archive tail drops it.
         -- ✎ P5 (project-window §10.4): the calculation fragment carries {CR}/{RUN}/{BND} placeholders - the hot tail gets the
@@ -3540,7 +3542,7 @@ WHERE ti.TableDefId IN (', @tids, N')',
         -- with a marker: a binding changed after the transfer does not change archived numbers) - rpt.fn_ViewBranchSources.
         SET @tailArc = rpt.fn_ViewBranchSources(@tail, 1)
                      + N'
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL)';
+  AND am.PeriodKey = ti.PeriodKey';
         SET @tail = rpt.fn_ViewBranchSources(@tail, 0) + N'
   AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey';
         SET @sql = CONCAT(
@@ -4231,7 +4233,7 @@ LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.Re
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);
+  AND am.PeriodKey = ti.PeriodKey;
 GO
 
 -- R-4 (аудит 2026-11): розшифрування Id для SSRS (rpt_reader бачить лише rpt.*): записи довідників, одиниці, підписи
@@ -4606,8 +4608,8 @@ GO
 -- The document's own current run wins over the project run (as in the results readers). No XML method (.value): it would
 -- fail with Msg 1934 for a reader with QUOTED_IDENTIFIER OFF; methodology codes (EcrCode) hold nothing XML escapes.
 -- ✎ P5 (project-window §10.4): the hot branch UNION ALL the archive branch - the same text with doc.TableInstance /
--- doc.TableRow -> arc.* and the runs from arc.v_CalcRunEff (the snapshot of the archived period), only the instances absent
--- from doc.* (guard ReportArchiveBranchTests); IsArchived - the LAST column (0 hot, 1 archive). calc.CalculationRowStatus
+-- doc.TableRow -> arc.* and the runs from arc.v_CalcRunEff (the snapshot of the archived period), only the months that lie
+-- in the archive (guard ReportArchiveBranchTests); IsArchived - the LAST column (0 hot, 1 archive). calc.CalculationRowStatus
 -- itself is not transferred.
 CREATE OR ALTER VIEW rpt.v_CalculationRowStatus
 AS
@@ -4703,7 +4705,7 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
   AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
                    WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
-  AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id AND am.PeriodKey IS NULL);
+  AND am.PeriodKey = ti.PeriodKey;
 GO
 
 -- ⛔ Право читання для ОБЛІКОВОГО ЗАПИСУ SSRS — роль бази `rpt_reader`:

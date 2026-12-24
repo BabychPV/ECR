@@ -18,7 +18,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// ⚠ Свій період (202806), якого не торкається жоден інший тест збірки: процедури архіву працюють з партицією цілком.
 /// Без архівної гілки у <c>05-rpt-views.sql</c>: після архівації вʼюхи віддають 0 рядків (і немає колонки
-/// <c>_IsArchived</c>); без <c>NOT EXISTS</c> в архівній гілці стан «обидві схеми» дає два рядки.
+/// <c>_IsArchived</c>); без умови «де лежить місяць» у гілках стан «обидві схеми» дає два рядки.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed partial class ArchivedYearReportViewsTests(SqlServerFixture sql)
