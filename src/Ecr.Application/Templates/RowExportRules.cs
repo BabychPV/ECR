@@ -48,6 +48,12 @@ public static class RowExportRules
                     ["table"] = table.Code,
                 });
         }
+
+        // Until lane fx-month-rows-two-numbers comes in: approving, comparing and calculating such a table isn't complete in this build.
+        throw new BusinessRuleException(
+            ErrorCodes.TemplateInvalid,
+            $"Row {rowKey} cannot have a month yet: this version does not support months in rows.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-TMPL-0422.rowMonthNotYet", ["rowKey"] = rowKey });
     }
 
     /// <summary>Перевіряє назву для розрахунків і запасні імена рядка.</summary>
