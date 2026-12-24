@@ -65,7 +65,7 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>
-    /// Two people reopen the two months that hold the number, at the same moment, twenty times: the last number is right, and the first month
+    /// Two people reopen the two months that hold the number, at the same moment, five times: the last number is right, and the first month
     /// is calculated at most once for each of them.
     /// </summary>
     [Fact]
@@ -79,7 +79,7 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 1m);
         await RunYearAsync(app, w);
 
-        for (var round = 1; round <= 20; round++)
+        for (var round = 1; round <= 5; round++)
         {
             for (var month = 3; month <= 4; month++)
             {

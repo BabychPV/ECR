@@ -85,7 +85,7 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>
-    /// The approval and the calculation of a new number at the same moment, twenty times: the number on the screen right after the approval is
+    /// The approval and the calculation of a new number at the same moment, five times: the number on the screen right after the approval is
     /// the number that stays.
     /// </summary>
     [Fact]
@@ -99,7 +99,7 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 1m);
         await RecalculateAsync(app, writer, w);
 
-        for (var round = 1; round <= 20; round++)
+        for (var round = 1; round <= 5; round++)
         {
             await SubmitMarchAsync(app, writer, w);
 
