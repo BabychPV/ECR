@@ -636,10 +636,13 @@ public sealed class MonthRoutedCellStore(
             }
         }
 
+        IReadOnlyCollection<string>? rowKeys = rowFilter is null
+            ? null
+            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
         if (archived)
         {
             var cells = await ArchivedOwnerCells
-                .CellsAsync(db, documentId, [.. entries.SelectMany(e => e.ForeignColumns.Values)], ct)
+                .CellsAsync(db, documentId, [.. entries.SelectMany(e => e.ForeignColumns.Values)], rowKeys, ct)
                 .ConfigureAwait(false);
             AddComputed(entries, viewRows, result, cells);
             AddInputs(entries, viewRows, result, cells.Where(c => !c.IsCalculated));
@@ -649,9 +652,6 @@ public sealed class MonthRoutedCellStore(
         // ✎ LAND-YEAR L1: записи без чужих ВВЕДЕНИХ колонок у запит введених комірок не йдуть (у спадковому режимі
         // таких записів немає — набір і запит ті самі, що до L1).
         var inputEntries = entries.Where(e => e.ForeignInputs.Count > 0).ToList();
-        IReadOnlyCollection<string>? rowKeys = rowFilter is null
-            ? null
-            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
         var ownerCells = inputEntries.Count == 0
             ? []
             : await LoadOwnerCellsAsync(documentId, inputEntries, ct, rowKeys).ConfigureAwait(false);

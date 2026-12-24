@@ -38,6 +38,11 @@ internal static class ArchivedOwnerCells
            AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
         """;
 
+    private const string OfRowsSql = """
+
+           AND r.RowKey IN (SELECT CAST(j.[value] AS nvarchar(100)) COLLATE DATABASE_DEFAULT FROM OPENJSON(@rowKeys) AS j)
+        """;
+
     /// <summary>Live rows (not deleted) of archived instances.</summary>
     public static Task<List<OwnerViewRow>> RowsAsync(
         EcrDbContext db, IReadOnlyCollection<MonthRoutingInstance> instances, CancellationToken ct)
@@ -54,16 +59,18 @@ internal static class ArchivedOwnerCells
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document of the owners.</param>
     /// <param name="columns">Columns with their owner months, at least one.</param>
+    /// <param name="rowKeys">Only the rows with these keys (a page); <c>null</c> - every row.</param>
     /// <param name="ct">Cancellation token.</param>
     public static Task<List<MonthOwnerCellRow>> CellsAsync(
-        EcrDbContext db, long documentId, IReadOnlyCollection<ForeignColumn> columns, CancellationToken ct)
+        EcrDbContext db, long documentId, IReadOnlyCollection<ForeignColumn> columns, IReadOnlyCollection<string>? rowKeys, CancellationToken ct)
         => db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
-                CellsSql,
+                rowKeys is null ? CellsSql : CellsSql + OfRowsSql,
                 [
                     .. Range(columns.Select(f => f.OwnerPeriod)),
                     new SqlParameter("@documentId", documentId),
                     Json("@columns", columns.Select(f => new { p = f.OwnerPeriod.Value, c = f.Column.Id }).Distinct()),
+                    .. rowKeys is null ? Array.Empty<SqlParameter>() : [Json("@rowKeys", rowKeys)],
                 ])
             .ToListAsync(ct);
 
