@@ -112,6 +112,80 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         Assert.Equal(expected, await OpenAsync(f, month == "closed, window is over" ? Now.AddYears(5) : null));
     }
 
+    /// <summary>
+    /// fx-closed-months-queued: the project is open, a binding is changed. Every state except Approved is recalculated, also a month closed
+    /// for input; an archived project and a month after the window stay out by the real rule of the trigger.
+    /// </summary>
+    /// <param name="month">State of the month.</param>
+    /// <param name="queued">A job is expected.</param>
+    /// <param name="merges">The queue keeps one job for the document and year (in the database); otherwise one for each month.</param>
+    [Theory]
+    [InlineData("open", true, true)]
+    [InlineData("closed", true, true)]
+    [InlineData("closed", true, false)]
+    [InlineData("closed and submitted", true, true)]
+    [InlineData("closed and submitted", true, false)]
+    [InlineData("closed and approved", false, true)]
+    [InlineData("closed, window is over", false, true)]
+    [InlineData("closed, window is over", false, false)]
+    [InlineData("closed, project archived", false, true)]
+    [Trait("Requirement", "fx-closed-months-queued")]
+    public async Task Changed_binding_queues_every_month_that_may_be_recalculated(string month, bool queued, bool merges)
+    {
+        var f = await ArrangeAsync();
+        var other = await PublishedMethodologyAsync(f.Builder, "AB", Now.AddDays(-10));
+        await using var db = f.Builder.CreateContext();
+        await SetStatusAsync(f, month.EndsWith("archived", StringComparison.Ordinal) ? ProjectStatus.Archived : ProjectStatus.Active);
+        if (month != "open")
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.Project SET WindowOffsetDays = 0 WHERE Id = {f.Document.ProjectId};
+                UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {f.Document.ProjectId};
+                """);
+        }
+
+        if (month is "closed and submitted" or "closed and approved")
+        {
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Document.PeriodKey.Value);
+            state.Submit(1, Now.AddMinutes(10));
+            if (month == "closed and approved")
+            {
+                state.Approve(1, Now.AddMinutes(20));
+            }
+
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.MergesCascadePeriods.Returns(merges);
+        var clock = new TestClock(month.EndsWith("over", StringComparison.Ordinal) ? Now.AddYears(5) : Now.AddHours(1));
+        var trigger = new CalculationTrigger(
+            jobs, new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
+        if (month == "closed and approved")
+        {
+            // The approved month has a number of this column, so the change itself is refused.
+            _ = await Assert.ThrowsAsync<BusinessRuleException>(() => SaveBindingAsync(db, f, other, trigger: trigger));
+        }
+        else
+        {
+            await SaveBindingAsync(db, f, other, trigger: trigger);
+            Assert.True((await FreshnessAsync(f)).IsStale || month == "closed, project archived", "The month is not marked.");
+        }
+
+        var targets = jobs.ReceivedCalls().Where(c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal))
+            .Select(c => c.GetArguments()[0] as string).ToList();
+        List<string?> expected = [];
+        if (queued)
+        {
+            expected.Add(merges
+                ? CalculationTrigger.SourceCascadeTargetOf(f.Document.DocumentId, f.Document.PeriodKey.Value / 100)
+                : CalculationTrigger.DependentsTargetOf(f.Document.DocumentId, f.Document.PeriodKey));
+        }
+
+        Assert.Equal(expected, targets);
+    }
+
     /// <summary>Control: nothing changed since the last calculation, so opening the project marks and queues nothing.</summary>
     [Fact]
     public async Task Opening_without_a_change_marks_nothing()
@@ -162,7 +236,8 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
     }
 
     private static async Task SaveBindingAsync(
-        EcrDbContext db, Fixture f, int methodologyId, IMetadataCache? metadata = null, IMonthColumnRouter? router = null)
+        EcrDbContext db, Fixture f, int methodologyId, IMetadataCache? metadata = null, IMonthColumnRouter? router = null,
+        ICalculationTrigger? trigger = null)
     {
         var column = f.Document.ColumnDefIds[1];
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column};");
@@ -176,7 +251,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         _ = await new SaveCalculationBindingHandler(
                 new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), new UnitOfWork(db, clock), access, user,
                 new AuditWriter(db), clock, new TemplateVersionStore(db), new Repository<TableDef, int>(db), new Repository<SheetDef, int>(db),
-                bindingMonths: new BindingMonthStore(db, clock), metadata: metadata, monthRouter: router)
+                bindingMonths: new BindingMonthStore(db, clock), recalculation: trigger, metadata: metadata, monthRouter: router)
             .HandleAsync(methodologyId, column, "E_CH4", "{}", isActive: true, CancellationToken.None);
     }
 
