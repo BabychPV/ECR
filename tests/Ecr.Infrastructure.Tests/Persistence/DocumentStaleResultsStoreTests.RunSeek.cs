@@ -125,6 +125,75 @@ public sealed partial class DocumentStaleResultsStoreTests
     }
 
     /// <summary>
+    /// The rows of the run are read once, however many registries changed after it. Started from the registries, a plan reads them again
+    /// for each one that a methodology uses.
+    /// </summary>
+    /// <param name="several">The freshness of several months.</param>
+    /// <param name="registries">Changed registries the methodology of the document reads; another methodology reads as many more.</param>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, 10)]
+    [InlineData(false, 80)]
+    [InlineData(true, 1)]
+    [InlineData(true, 10)]
+    [InlineData(true, 80)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-stale-results-current-run")]
+    public async Task Freshness_reads_the_run_once_for_all_changed_registries(bool several, int registries)
+    {
+        const int Period = 202609;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await using var db = builder.CreateContext();
+        var chain = await SeekMonthAsync(builder, db, Period, SeekDocuments, rows: 1);
+        var version = await VersionAsync(db);
+        var other = await VersionAsync(db);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var ids = new List<int>();
+        for (var i = 0; i < registries; i++)
+        {
+            ids.Add(await RegistryAsync(db, $"FR{tag}{i}", Now.AddHours(1), version));
+            ids.Add(await RegistryAsync(db, $"FO{tag}{i}", Now.AddHours(1), other));
+        }
+
+        try
+        {
+            var run = await RunAsync(db, chain, version, Now, [], runDocumentId: chain.DocumentId);
+            await ResultsAsync(run.Id, version, Period, chain.DocumentId, SeekRows);
+            await RefreshStatisticsAsync();
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS cfg.RegistryUse; UPDATE STATISTICS cfg.RegistryDef;");
+
+            var capture = new TextCapture("calc.CalculationResult");
+            await using var captured = CapturingContext(capture);
+            var store = new MethodologyStore(captured);
+            var freshness = several
+                ? (await store.GetCalculationFreshnessManyAsync(chain.DocumentId, [Period, Period - 1], null, CancellationToken.None))[Period]
+                : await store.GetCalculationFreshnessAsync(chain.DocumentId, Period, null, CancellationToken.None);
+            Assert.Equal(Math.Min(registries, 50), freshness.ChangedRegistryCodes.Count);
+
+            var faults = new List<string>();
+            foreach (var (command, number) in capture.Commands.Select((c, i) => (c, i + 1)))
+            {
+                foreach (var hint in new[] { "RECOMPILE", "OPTIMIZE FOR UNKNOWN" })
+                {
+                    var cost = await CostAsync(command with { Text = command.Text + $"\nOPTION ({hint})" });
+                    if (cost.ResultRows > SeekRows + 2)
+                    {
+                        faults.Add($"statement {number}, {hint}: {cost}\n{_operators}");
+                    }
+                }
+            }
+
+            Assert.True(faults.Count == 0, string.Join("\n\n", faults));
+        }
+        finally
+        {
+            await db.RegistryUses.Where(u => ids.Contains(u.RegistryDefId)).ExecuteDeleteAsync();
+            await db.RegistryDefs.Where(r => ids.Contains(r.Id)).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
     /// The answer stays the same: no numbers of the document in its newest run, several runs, a run of one sheet,
     /// numbers only in a copy of a sheet, a month without runs, newer runs of another document and of another project.
     /// The map, the freshness of one month and of several months agree with the plain form.
