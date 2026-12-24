@@ -69,8 +69,12 @@ public sealed partial class DocumentVersionMigrationTests
                 Assert.True(outcome?.Done);
             }
 
-            // Now the job holds the sheet, and its end lets it go.
-            await AssertPendingAsync(client, s, action).ConfigureAwait(true);
+            // Now the job holds the sheet, and its end lets it go. Changed formulas recalculate the whole project, and the refusal says so.
+            await AssertPendingAsync(
+                client, s, action,
+                change == "formula"
+                    ? Ecr.Application.Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey
+                    : Ecr.Application.Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey).ConfigureAwait(true);
             await EndMigrationJobsAsync().ConfigureAwait(true);
             await AssertPassesAsync(client, s, action, app).ConfigureAwait(true);
         }
