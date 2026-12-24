@@ -25,7 +25,25 @@ public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<Cal
 /// <param name="SheetDefId">Аркуш вихідної версії.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
-public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status);
+/// <param name="SheetCopyId">The copy of the sheet the state belongs to; <c>null</c> - the original.</param>
+/// <param name="CopyOrdinal">Number of the copy (2, 3 …); <c>null</c> - the original.</param>
+public sealed record VersionMigrationLockedSheet(
+    long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null, short? CopyOrdinal = null);
+
+/// <summary>A month in which a column the target version hides holds a number.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+/// <param name="ColumnDefId">Column of the TARGET version.</param>
+/// <param name="PeriodKey">Month the value is stored in.</param>
+public sealed record VersionMigrationHiddenValue(long DocumentId, long? SheetCopyId, int ColumnDefId, int PeriodKey);
+
+/// <summary>An active binding of a column to a result of a methodology (<c>cfg.CalculationBinding</c>).</summary>
+/// <param name="Id">Id; the largest one wins when two bindings match a cell.</param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="OutputCode">Output.</param>
+/// <param name="MatchJson">Condition; its keys are column ids.</param>
+public sealed record VersionMigrationBinding(int Id, int ColumnDefId, int MethodologyId, string OutputCode, string MatchJson);
 
 /// <summary>An approved month of a sheet or of its copy.</summary>
 /// <param name="DocumentId">Document.</param>
@@ -282,6 +300,40 @@ public interface IDocumentVersionMigrationStore
         int sourceVersionId, IReadOnlyDictionary<int, int> columnMap,
         IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
         => CountUnmappedBindingsAsync(sourceVersionId, columnMap, ct);
+
+    /// <summary>
+    /// A mark of everything <see cref="ReadAnchorFillAsync"/> reads of the documents of the project: equal marks, equal answer. The long
+    /// reading can so be done before the documents are locked; under the lock only the mark is read again. <c>null</c> - the store has
+    /// none (a test), then the reading is done under the lock.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<string?> ReadContentStateAsync(int projectId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// Active bindings of the columns of both versions to results of methodologies, in the order of their ids. A store without them
+    /// (a test) has none.
+    /// </summary>
+    /// <param name="sourceVersionId">The version the documents are on.</param>
+    /// <param name="targetVersionId">The version they move to.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<VersionMigrationBinding>> ListBindingsAsync(int sourceVersionId, int targetVersionId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<VersionMigrationBinding>>([]);
+
+    /// <summary>
+    /// Months in which the columns hold a value: a stored one, or a result of a methodology bound to the column. For an added column that
+    /// is a result another column already had: the month shows it as soon as the version binds the column. A store without them (a test)
+    /// has none.
+    /// </summary>
+    /// <param name="documentIds">Documents with an approved month.</param>
+    /// <param name="columns">Columns the target version hides.</param>
+    /// <param name="added">Columns the target version adds.</param>
+    /// <param name="fromPeriodKey">The first month of the move.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<VersionMigrationHiddenValue>> ListHiddenValuesAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, IReadOnlyList<VersionMigrationAddedColumn> added,
+        int fromPeriodKey, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<VersionMigrationHiddenValue>>([]);
 
     /// <summary>
     /// ✎ LAND-YEAR L3 (B-static): що зробить крок «немісячне значення → якір року» переходу на рік. Для кожної комірки
