@@ -198,7 +198,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
     /// <summary>What holds the source, its consumer and a document that reads no source while the job lives.</summary>
     private async Task<(CascadePendingReason Source, CascadePendingReason Consumer, CascadePendingReason Other)> WhileAsync(
-        World w, string target, string state, object? payload, string? raw = null, int minutesAgo = 0, Type? job = null)
+        World w, string target, string state, object? payload, string? raw = null, int minutesAgo = 0, Type? job = null,
+        Ecr.Domain.Abstractions.IClock? clock = null)
     {
         var project = target.StartsWith("project", StringComparison.Ordinal) || job == typeof(IRecalculationJob);
         var key = project
@@ -210,7 +211,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         {
             await db.Database.ExecuteSqlAsync(
                 $"UPDATE itg.JobProgress SET CreatedAt = DATEADD(minute, -{minutesAgo}, SYSUTCDATETIME()) WHERE TargetKey = {key} AND [State] = {state}");
-            return (await ReasonAsync(w, w.Source), await ReasonAsync(w, w.Consumer), await ReasonAsync(w, w.Other));
+            return (await ReasonAsync(w, w.Source, clock: clock), await ReasonAsync(w, w.Consumer, clock: clock), await ReasonAsync(w, w.Other, clock: clock));
         }
         finally
         {

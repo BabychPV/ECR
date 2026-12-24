@@ -469,7 +469,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
     /// <summary>✎ b11 (огляд координатора 24.11): причина утримання — ланка джерела дає ключ D-567, не «власний перерахунок».</summary>
     private async Task<CascadePendingReason> ReasonAsync(
         World w, TestDocument document, IReadOnlyCollection<int>? autoBindings = null, IReadOnlyList<TemplateDependency>? edges = null,
-        IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null)
+        IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null, Ecr.Domain.Abstractions.IClock? clock = null)
     {
         // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік (вибір документа року); за замовчуванням — документ-джерело світу.
         chosen ??= new Dictionary<(int, int), long> { [(w.EdgeKey, w.Year)] = w.Source.DocumentId };
@@ -482,7 +482,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var bindings = autoBindings ?? [w.EdgeKey];
-        var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
+        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: clock)
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(
