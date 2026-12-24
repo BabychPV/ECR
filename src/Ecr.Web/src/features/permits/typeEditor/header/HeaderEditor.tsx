@@ -115,6 +115,8 @@ export function HeaderEditor({
 
   const choose = (roleCode: string, fieldCode: string | null): void => {
     if (readOnly || sameCode(holderOf(columns, roleCode)?.code, fieldCode)) return;
+    // A strip that opened by itself (something needed attention) does not fold up under the person who has just solved it.
+    setOpen(true);
     const was = publishedRoles?.[roleCode];
     if (was !== undefined && !sameCode(fieldCode, was)) setPending({ roleCode, to: fieldCode });
     else onChange(withRole(columns, roleCode, fieldCode));
@@ -133,6 +135,7 @@ export function HeaderEditor({
   const undo = (roleCode: string): void => {
     const was = publishedRoles?.[roleCode];
     if (was === undefined) return;
+    setOpen(true);
     onChange(withRole(columns, roleCode, findColumn(columns, was)?.code ?? null));
     setFocusRole(roleCode);
   };
