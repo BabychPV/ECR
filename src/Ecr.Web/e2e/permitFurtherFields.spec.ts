@@ -21,6 +21,17 @@ async function signIn(page: Page): Promise<void> {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
 }
 
+/** Switches the theme in the user menu (the page isn't reloaded), so what was typed into the form stays. */
+async function setScheme(page: Page, scheme: 'light' | 'dark'): Promise<void> {
+  const html = page.locator('html');
+  if ((await html.getAttribute('data-mantine-color-scheme')) !== scheme) {
+    await page.getByRole('button', { name: new RegExp(Admin.user, 'i') }).first().click();
+    await page.getByText(scheme === 'dark' ? 'Dark' : 'Light', { exact: true }).first().click();
+    await page.keyboard.press('Escape');
+  }
+  await expect(html).toHaveAttribute('data-mantine-color-scheme', scheme, { timeout: 15_000 });
+}
+
 function column(code: string, name: string, dataType: string, over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     code, nameL10n: { en: name }, dataType, unitId: null, required: false, key: false, group: null, precision: null, scale: null,
@@ -91,8 +102,15 @@ test.describe('Permit header fields without a role', () => {
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(group.getByText('Enter a number.')).toBeVisible();
     await expect(page.getByText('Nothing was saved. Correct the marked fields: 1.')).toBeVisible();
-    expect(await axeViolations(page, 'color-contrast', 'main form'), 'axe: header form').toEqual([]);
-    await test.info().attach('form-error', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    for (const scheme of ['light', 'dark'] as const) {
+      await setScheme(page, scheme);
+      await expect(group.getByText('Enter a number.'), `${scheme}: the message left with the theme`).toBeVisible();
+      for (const rule of ['color-contrast', 'label', 'aria-valid-attr-value']) {
+        expect(await axeViolations(page, rule, 'main form'), `axe ${rule}, ${scheme}: header form`).toEqual([]);
+      }
+      await test.info().attach(`form-error-${scheme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    }
+    await setScheme(page, 'light');
     await group.getByRole('textbox', { name: /^Agreed rate/ }).fill('0.1234567890123456');
     await group.getByRole('checkbox', { name: 'Paper copy' }).check();
     await page.getByRole('textbox', { name: /^Location/ }).fill('E2E facility');
