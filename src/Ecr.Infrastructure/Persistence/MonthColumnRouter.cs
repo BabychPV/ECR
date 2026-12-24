@@ -335,10 +335,8 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
 
             var period = new PeriodKey(row.PeriodKey);
             var calendar = await CalendarAsync(projectId, period.Year, ct).ConfigureAwait(false);
-            if (calendar.Monthly)
+            if (calendar.Monthly && Remember(row.DocumentId, row.PeriodKey, projectId, row.TemplateVersionId) is { } document)
             {
-                var document = new MonthRoutingDocument(row.DocumentId, projectId, row.TemplateVersionId);
-                _periodDocuments.TryAdd((row.DocumentId, row.PeriodKey), document);
                 _instances[row.TableInstanceId] = new MonthRoutingInstance(
                     row.TableInstanceId, document, row.TableDefId, period, Archived: true);
             }
