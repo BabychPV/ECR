@@ -50,14 +50,26 @@ internal static class ApprovedReadsMark
         + "WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId LIKE @head + N'%' GROUP BY c.CorrelationId";
 
     /// <summary>
-    /// The newest journal record of every month before the last approved one of the year: one seek per month. Only those records can
-    /// change the answer, so entering data in the open month does not throw the kept answer away.
+    /// The newest journal record of every month before the last approved one of the year. Only those records can change the
+    /// answer, so entering data in the open month does not throw the kept answer away.
     /// </summary>
+    /// <remarks>
+    /// One seek per month and partition. A plain "newest of the month" is not one: the journal is partitioned by the moment, so the
+    /// server scans it backwards until it meets a record of the month, and for a month without records it reads all of it
+    /// (339,713 pages on a copy with 175,938 records of one document, 110 this way).
+    /// </remarks>
     private const string NewestSql = """
-        SELECT CONCAT(m.v, N'=', CONVERT(nvarchar(33), n.ChangedAt, 126)) AS [Value]
+        SELECT CONCAT(m.v, N'=', CONVERT(nvarchar(33), MAX(n.ChangedAt), 126)) AS [Value]
           FROM (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (v)
-         CROSS APPLY (SELECT TOP (1) c.ChangedAt FROM aud.CellChange AS c
-                       WHERE m.v < @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v ORDER BY c.ChangedAt DESC) AS n
+         CROSS JOIN (SELECT s.partition_number AS P FROM sys.partitions AS s
+                      WHERE s.object_id = OBJECT_ID(N'aud.CellChange') AND s.index_id = 1) AS p
+         CROSS APPLY (SELECT TOP (1) c.ChangedAt
+                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey)))
+                       WHERE m.v < @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v
+                         AND $PARTITION.pf_AuditByMonth(c.ChangedAt) = p.P
+                       ORDER BY c.ChangedAt DESC) AS n
+         GROUP BY m.v
+         ORDER BY m.v
         """;
 
     /// <summary>
