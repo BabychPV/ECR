@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// and "Used by" costs the same number of commands whatever the number of entries and templates.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class RegistryFieldRetirementSqlTests(SqlServerFixture sql)
+public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 12, 24, 9, 0, 0, DateTimeKind.Utc);
 
