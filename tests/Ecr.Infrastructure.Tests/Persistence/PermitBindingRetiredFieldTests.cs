@@ -104,7 +104,7 @@ public sealed class PermitBindingRetiredFieldTests(SqlServerFixture sql)
 
         // The screens can only hide or lock a field they are told about.
         await using var read = await h.NextRequestAsync();
-        var old = await read.GetPermit.HandleAsync(permit.Id, default);
+        var old = await read.GetPermit.HandleAsync(permit.Id, null, default);
         Assert.Equal("kept in the old permit", old.Fields.Single(f => f.Code == "Extra").Value);
         Assert.Contains(
             "\"IsRetired\":true", System.Text.Json.JsonSerializer.Serialize(old.Fields.Single(f => f.Code == "Extra")),
