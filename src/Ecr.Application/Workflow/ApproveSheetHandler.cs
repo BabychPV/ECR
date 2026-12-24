@@ -216,12 +216,16 @@ public sealed class ApproveSheetHandler(
         // (1205) виконує його вдруге; стан, прочитаний до транзакції й уже
         // змінений першою спробою (`ApproveStep`), на повторі дав би
         // `wrongState` замість затвердження.
-        var changesScope = approved && changes is not null
-            ? await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
-            : null;
-        if (changesScope is not null)
+        SubmittedSheetScope? changesScope = null;
+        if (approved && changes is not null)
         {
-            seenChanges ??= await changes!.SeenNowAsync(changesScope, ct).ConfigureAwait(false);
+            changesScope = seenChanges is null
+                ? await changes.ScopeOfApproverAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
+                : await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
+            if (changesScope is not null)
+            {
+                seenChanges ??= await changes.SeenNowAsync(changesScope, ct).ConfigureAwait(false);
+            }
         }
 
         var countedAhead = changesScope is null || seenChanges is null

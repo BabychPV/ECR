@@ -161,13 +161,35 @@ public sealed class SheetChangesSinceSubmission(
             .RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         await DocumentVisibility
             .RequireInDocumentAsync(access, profile, documentId, document.ProjectId, Permission, ct).ConfigureAwait(false);
+        return await ScopeOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, closed, ct).ConfigureAwait(false)
+               ?? throw GetSheetActivityHandler.NotFound(documentId);
+    }
 
+    /// <summary>
+    /// The same for an approval that brings no token: the mark is only compared on the server, so the right to approve is enough and the
+    /// right to open documents (<see cref="Permission"/>), which the list on the screen needs, is not asked for.
+    /// </summary>
+    /// <param name="profile">The approver, whose right to approve this sheet is checked already.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="key">Period.</param>
+    /// <param name="sheetCopyId">Copy of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> — no column of the sheet is readable: there is nothing to compare.</returns>
+    public Task<SubmittedSheetScope?> ScopeOfApproverAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct)
+        => ScopeOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, closed: null, ct);
+
+    private async Task<SubmittedSheetScope?> ScopeOfAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, ICollection<int>? closed,
+        CancellationToken ct)
+    {
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var readable = anyPeriod.InPeriod(key);
         var columns = readable.VisibleColumnIdsOfSheet(sheetDefId);
         if (readable.SheetCodeOf(sheetDefId) is null || columns is null)
         {
-            throw GetSheetActivityHandler.NotFound(documentId);
+            return null;
         }
 
         var owners = await OwnerPeriodColumns
