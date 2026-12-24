@@ -1091,10 +1091,10 @@ public sealed partial class PatchCellsHandler(
         public bool MirrorIsPrepared { get; set; }
 
         /// <summary>
-        /// States read under the locks of the document, when all of them are held already (this attempt); <c>null</c> — the write takes its
-        /// locks step by step.
+        /// What was read under the locks of the document, when all of them are held already (this attempt); <c>null</c> — the write takes
+        /// its locks step by step.
         /// </summary>
-        public IReadOnlyDictionary<SheetPeriod, DocumentStatus>? LockedStatuses { get; set; }
+        public HeldLocks? Held { get; set; }
 
         /// <summary>
         /// The shared values an integration writes, by what protects them: the sheets that read the column and the approvals that
@@ -3648,7 +3648,7 @@ public sealed partial class PatchCellsHandler(
                 item.Applied = null;
                 item.Routed = null;
                 item.Context.MirrorIsPrepared = false;
-                item.Context.LockedStatuses = null;
+                item.Context.Held = null;
             }
 
             var atOnce = DocumentsLockedAtOnce(ordered);
@@ -4023,7 +4023,9 @@ public sealed partial class PatchCellsHandler(
         // версії тримає її винятково, тож запис або йде до переносу цілком, або
         // бачить нову версію і відмовляє, а не пише під старим `ColumnDefId`.
         DocumentStructure.EnsureUnchanged(
-            await sheetGate.EnterStructureForPeriodAsync(context.Instance.DocumentId, exclusive: false, context.Instance.PeriodKey, ct).ConfigureAwait(false),
+            context.Held is { } locks
+                ? locks.StructureVersion
+                : await sheetGate.EnterStructureForPeriodAsync(context.Instance.DocumentId, exclusive: false, context.Instance.PeriodKey, ct).ConfigureAwait(false),
             context.Instance.TemplateVersionId,
             context.Instance.DocumentId);
 
@@ -4039,8 +4041,8 @@ public sealed partial class PatchCellsHandler(
         // ✎ B79 (квіз 16.11): аркуші-ЧИТАЧІ стовпців із залежними — спільні замки за місяці року разом із замками аркуша
         // правки в каноничному порядку (аркуш ↑, копія ↑, період ↑); власні кроки — як були, у своєму місці порядку.
         var plan = LockPlanOf(context);
-        var together = context.LockedStatuses is { } held
-            ? plan.ToDictionary(s => s, s => held[new SheetPeriod(s.SheetDefId, s.CopyId, s.Period)])
+        var together = context.Held is { } held
+            ? plan.ToDictionary(s => s, s => held.Statuses[new SheetPeriod(s.SheetDefId, s.CopyId, s.Period)])
             : new Dictionary<DependentReaderLocks.Step, DocumentStatus>();
         foreach (var (step, locked) in together.Where(s => !s.Key.Reader))
         {

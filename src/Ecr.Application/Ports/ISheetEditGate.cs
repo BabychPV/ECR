@@ -274,6 +274,34 @@ public interface ISheetEditGate
 
         return statuses;
     }
+
+    /// <summary>
+    /// <see cref="EnterSheetsAsync"/>, but the sheets that get new rows are locked exclusively, as <see cref="EnterSubmitOfAsync"/> does it.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheets">Sheets in the order of locking.</param>
+    /// <param name="exclusive">Those of <paramref name="sheets"/> to lock exclusively.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The state of each sheet, read after the last lock, in the order of <paramref name="sheets"/>.</returns>
+    public async Task<IReadOnlyList<DocumentStatus>> EnterSheetsWithRowsAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        ArgumentNullException.ThrowIfNull(exclusive);
+        foreach (var sheet in sheets)
+        {
+            if (exclusive.Contains(sheet))
+            {
+                await EnterSubmitOfAsync(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), sheet.SheetCopyId, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await EnterSheetsAsync(documentId, [sheet], ct).ConfigureAwait(false);
+            }
+        }
+
+        return await EnterSheetsAsync(documentId, sheets, ct).ConfigureAwait(false);   // the locks are held: only the states
+    }
 }
 
 /// <summary>A sheet (or its copy) of a month (<see cref="ISheetEditGate.EnterSheetsAsync"/>).</summary>

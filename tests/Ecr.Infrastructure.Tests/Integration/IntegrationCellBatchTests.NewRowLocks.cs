@@ -47,7 +47,7 @@ public sealed partial class IntegrationCellBatchTests
                 CancellationToken.None);
 
             Assert.All(outcomes, o => Assert.True(o.Written?.Applied == 1, $"{o.Written?.Applied}; {o.Refusal?.Message}"));
-            Assert.Equal(["EnterSheetsAsync"], calls);
+            Assert.Equal(["EnterSheetsWithRowsAsync"], calls);
         }
         finally
         {

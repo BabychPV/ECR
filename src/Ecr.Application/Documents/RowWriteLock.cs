@@ -38,15 +38,28 @@ internal static class RowWriteLock
     /// <param name="periodKey">Період.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="sheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
-    public static async Task EnterAsync(
+    public static Task EnterAsync(
         ISheetEditGate gate, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct,
         long? sheetCopyId = null)
     {
         ArgumentNullException.ThrowIfNull(gate);
+        return ForRowsAsync(async () =>
+        {
+            await gate.EnterSubmitOfAsync(documentId, sheetDefId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+            return true;
+        });
+    }
+
+    /// <summary>Takes locks for new rows; a refusal "busy" is told as one about rows.</summary>
+    /// <typeparam name="T">What the locking returns.</typeparam>
+    /// <param name="enter">Takes the locks.</param>
+    public static async Task<T> ForRowsAsync<T>(Func<Task<T>> enter)
+    {
+        ArgumentNullException.ThrowIfNull(enter);
 
         try
         {
-            await gate.EnterSubmitOfAsync(documentId, sheetDefId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+            return await enter().ConfigureAwait(false);
         }
         catch (ConcurrencyConflictException busy)
             when (busy.ErrorCode == ErrorCodes.SheetBusy

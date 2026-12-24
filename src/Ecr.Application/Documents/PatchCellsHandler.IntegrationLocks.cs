@@ -31,7 +31,7 @@ public sealed partial class PatchCellsHandler
         try
         {
             var documentId = ofDocument[0].Context.Instance.DocumentId;
-            await sheetGate
+            var version = await sheetGate
                 .EnterStructureForPeriodAsync(documentId, exclusive: false, ofDocument.Min(i => i.Context.Instance.PeriodKey), ct)
                 .ConfigureAwait(false);
 
@@ -47,46 +47,15 @@ public sealed partial class PatchCellsHandler
                 }
             }
 
-            // An exclusive lock is taken in its place; what lies between two of them goes in one call.
-            var all = steps.Keys.Select(k => new SheetPeriod(k.SheetDefId, k.CopyId == 0 ? null : k.CopyId, k.Period)).ToList();
-            IReadOnlyList<DocumentStatus> statuses = [];
-            var shared = new List<SheetPeriod>();
-            foreach (var (key, exclusive) in steps)
-            {
-                long? copy = key.CopyId == 0 ? null : key.CopyId;
-                if (!exclusive)
-                {
-                    shared.Add(new SheetPeriod(key.SheetDefId, copy, key.Period));
-                    continue;
-                }
-
-                await EnterSharedAsync().ConfigureAwait(false);
-                await RowWriteLock
-                    .EnterAsync(sheetGate, documentId, key.SheetDefId, new PeriodKey(key.Period), ct, copy)
-                    .ConfigureAwait(false);
-            }
-
-            await EnterSharedAsync().ConfigureAwait(false);
-
-            // The states are read after the last lock. In several calls the first ones were read too early: ask again, the locks are held.
-            if (steps.ContainsValue(true))
-            {
-                statuses = await sheetGate.EnterSheetsAsync(documentId, all, ct).ConfigureAwait(false);
-            }
-
-            var locked = all.Zip(statuses).ToDictionary(s => s.First, s => s.Second);
+            var all = steps.Keys.Select(Of).ToList();
+            var exclusive = steps.Where(s => s.Value).Select(s => Of(s.Key)).ToHashSet();
+            var statuses = await RowWriteLock
+                .ForRowsAsync(() => sheetGate.EnterSheetsWithRowsAsync(documentId, all, exclusive, ct))
+                .ConfigureAwait(false);
+            var held = new HeldLocks(version, all.Zip(statuses).ToDictionary(s => s.First, s => s.Second));
             foreach (var item in ofDocument)
             {
-                item.Context.LockedStatuses = locked;
-            }
-
-            async Task EnterSharedAsync()
-            {
-                if (shared.Count > 0)
-                {
-                    statuses = await sheetGate.EnterSheetsAsync(documentId, shared, ct).ConfigureAwait(false);
-                    shared = [];
-                }
+                item.Context.Held = held;
             }
         }
         catch (EcrException ex) when (isolate)
@@ -97,6 +66,12 @@ public sealed partial class PatchCellsHandler
             }
         }
     }
+
+    /// <summary>The version of the structure and the states of the sheets, read under the locks of the document.</summary>
+    private sealed record HeldLocks(int? StructureVersion, IReadOnlyDictionary<SheetPeriod, DocumentStatus> Statuses);
+
+    private static SheetPeriod Of((int SheetDefId, long CopyId, int Period) key)
+        => new(key.SheetDefId, key.CopyId == 0 ? null : key.CopyId, key.Period);
 
     /// <summary>The locks of the sheets of one table: its own months and the sheets that read its columns.</summary>
     private static IReadOnlyList<DependentReaderLocks.Step> LockPlanOf(RequestContext context)
