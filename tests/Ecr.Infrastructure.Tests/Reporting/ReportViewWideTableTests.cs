@@ -103,13 +103,16 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         }
     }
 
-    /// <summary>Other tables: a row a month and a year in one row, other widths (dates, texts, flags beside the numbers), numbers with a text result.</summary>
+    /// <summary>Other tables: a row a month and a year in one row, other widths (dates, texts, flags beside the numbers), numbers with a text result,
+    /// and bindings with a condition, which the views read in another way.</summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
-    [InlineData(TableLayoutKind.PerPeriodInstance, 0, 209905, 215, 10, 10, 4, 2)]
-    [InlineData(TableLayoutKind.MonthsInColumns, 1, 209901, 300, 60, 40, 30, 10)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, 0, 209905, 215, 10, 10, 4, 2, false)]
+    [InlineData(TableLayoutKind.MonthsInColumns, 1, 209901, 300, 60, 40, 30, 10, false)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, 0, 209905, 215, 10, 10, 4, 2, true)]
+    [InlineData(TableLayoutKind.MonthsInColumns, 1, 209901, 300, 60, 40, 30, 10, true)]
     public async Task A_sheet_of_mixed_columns_gives_all_its_columns_at_once(
-        TableLayoutKind kind, int layout, int period, int calculated, int entered, int dates, int texts, int flags)
+        TableLayoutKind kind, int layout, int period, int calculated, int entered, int dates, int texts, int flags, bool condition)
     {
         var columns = Codes("K", calculated, CellDataType.Calculated).Concat(Codes("E", entered, CellDataType.Decimal)).Concat(Codes("D", dates, CellDataType.Date))
             .Concat(Codes("S", texts, CellDataType.String)).Concat(Codes("B", flags, CellDataType.Bool)).ToList();
@@ -119,6 +122,11 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
         var methodology = await BindAsync(v, columns);
         var expected = columns.ToDictionary(c => c.Code, MixedValue, StringComparer.Ordinal);
+        if (condition)
+        {
+            await ExecuteAsync($"UPDATE cfg.CalculationBinding SET MatchJson = N'{{\"{v.Cols["S001"]}\":\"text 1\"}}' WHERE TableDefId = {v.TableId}");
+        }
+
         expected["K007"] = "not measured";   // a calculation may answer with a text: it stands in K007_Text, the number is empty
         await SeedPeriodAsync(doc, v, methodology, period, columns, expected);
         await GenerateAsync(v.VersionId, routing: false);
@@ -129,7 +137,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var stable = Sanitize($"v_{tpl}_S_T");
         foreach (var view in new[] { stable, stable + "_v1" })
         {
-            Assert.Contains("rpt.ViewSlot AS vm", await DefinitionAsync(view), StringComparison.Ordinal);
+            Assert.Contains("(m.Slot - 1) / 50", await DefinitionAsync(view), StringComparison.Ordinal);
             Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _PeriodKey = {period}")));
         }
     }
