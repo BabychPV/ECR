@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Ecr.Application;
+using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
@@ -62,7 +63,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
     public async Task Step_1_the_real_write()
     {
         var plan = Environment.GetEnvironmentVariable("ECR_PERF_YEARWRITE");
-        if (string.IsNullOrWhiteSpace(plan)) return;
+        if (string.IsNullOrWhiteSpace(plan)) { return; }
 
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         try
@@ -81,7 +82,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
         }
         finally
         {
-            if (Environment.GetEnvironmentVariable("ECR_PERF_YEARWRITE_LOG") is { Length: > 0 } file) await File.AppendAllTextAsync(file, _log.ToString());
+            if (Environment.GetEnvironmentVariable("ECR_PERF_YEARWRITE_LOG") is { Length: > 0 } file) { await File.AppendAllTextAsync(file, _log.ToString()); }
         }
     }
 
@@ -139,10 +140,10 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
 
         var builder = new TestDocumentBuilder(cs);
         var doc = await builder.BuildAsync(periodKey: (Year * 100) + 1, columnCount: 2, rowCount: 1);
-        for (var m = 2; m <= 12; m++) await builder.AddPeriodAsync(doc, new PeriodKey((Year * 100) + m));
+        for (var m = 2; m <= 12; m++) { await builder.AddPeriodAsync(doc, new PeriodKey((Year * 100) + m)); }
 
         await using var db = builder.CreateContext();
-        foreach (var p in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync()) p.AdvanceTo(PeriodState.Open, Now);
+        foreach (var p in await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ToListAsync()) { p.AdvanceTo(PeriodState.Open, Now); }
         await db.SaveChangesAsync();
         var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
 
@@ -183,7 +184,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             db.Methodologies.Add(methodology);
             await db.SaveChangesAsync();
             var text = new StringBuilder($"rows from YWT{t} where row.KIND == \"gas\";\nvar a = row.F1 * 1.01 + row.I6;\nvar b = row.F2 / 7 + row.I7;\nvar c = row.I8 * row.I9;\n");
-            for (var o = 1; o <= Outputs; o++) text.Append(CultureInfo.InvariantCulture, $"output Y{o}: kg = (a * {o} + b) / 3 + c / {o + 1};\n");
+            for (var o = 1; o <= Outputs; o++) { text.Append(CultureInfo.InvariantCulture, $"output Y{o}: kg = (a * {o} + b) / 3 + c / {o + 1};\n"); }
             var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
             version.SetModes(NumericMode.Strict, CalendarMode.Actual, Ecr.Domain.Enums.TraceLevel.Full);
             version.SetScript(text.ToString(), ScriptCompiler.Hash(text.ToString()));
@@ -195,7 +196,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                 var def = new MethodologyOutput(version.Id, EcrCode.Create($"Y{o}"), unit, o);
                 def.SetPerSubstance(false);
                 db.MethodologyOutputs.Add(def);
-                if (o <= results.Count) db.CalculationBindings.Add(new CalculationBinding(table.Id, results[o - 1].Id, methodology.Id, $"Y{o}", "{}"));
+                if (o <= results.Count) { db.CalculationBindings.Add(new CalculationBinding(table.Id, results[o - 1].Id, methodology.Id, $"Y{o}", "{}")); }
             }
 
             await db.SaveChangesAsync();
@@ -222,7 +223,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             db.Documents.AddRange(made);
             await db.SaveChangesAsync();
             documents[shape] = [.. made.Select(d => d.Id)];
-            foreach (var d in documents[shape]) await FillAsync(cs, d, [.. tables.Take(tableCount)], rows);
+            foreach (var d in documents[shape]) { await FillAsync(cs, d, [.. tables.Take(tableCount)], rows); }
         }
 
         var scenario = new Scenario(doc.ProjectId, doc.TemplateVersionId, user.Id, [.. tables], [.. sheets], [.. methodologies], documents);
@@ -274,25 +275,25 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
 
         public async Task StartAsync()
         {
-            if (count) _last = await SessionAsync();
+            if (count) { _last = await SessionAsync(); }
             _watch.Restart();
         }
 
         public async Task MarkAsync(string name)
         {
             var ms = _watch.Elapsed.TotalMilliseconds;
-            var now = count ? await SessionAsync() : default;
+            (long Cpu, long Reads, long Writes) now = count ? await SessionAsync() : default;
             var was = Parts.GetValueOrDefault(name);
             Parts[name] = (was.Ms + ms, was.Cpu + now.Cpu - _last.Cpu, was.Reads + now.Reads - _last.Reads, was.Writes + now.Writes - _last.Writes, was.Times + 1);
             _last = now;
             _watch.Restart();
         }
 
-        private async Task<(long, long, long)> SessionAsync()
+        private async Task<(long Cpu, long Reads, long Writes)> SessionAsync()
         {
             await using var k = c.CreateCommand();
             k.CommandText = "SELECT CAST(cpu_time AS bigint), logical_reads, writes FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            if (Tx is not null) k.Transaction = Tx;
+            if (Tx is not null) { k.Transaction = Tx; }
             await using var r = await k.ExecuteReaderAsync();
             await r.ReadAsync();
             return (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2));
@@ -433,7 +434,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             var (formulas, methodologies) = await CalculateAsync(y);
             var (calculate, calculateCommands) = (watch.Elapsed.TotalMilliseconds, counter.Tally.Snapshot().Total);
             cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu;
-            if (verify) Verify(y);
+            if (verify) { Verify(y); }
             y.Finish(y.Stored.Count == 0 ? -1 : touch, ++_turn);
             counter.Tally.Reset();
             var log = await LogBytesAsync();
@@ -443,7 +444,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             _t.Say($"   run {run} document {document}: cells {y.ByAddress.Count}, results {w.Results}, inputs {w.Inputs}, changed cells {w.Cells} | READ {read:0} ms, {readCommands} commands, {y.BytesHeld / 1048576} MB kept | CALCULATE {calculate:0} ms (formulas {formulas:0}, methodologies {methodologies:0}), own cpu {cpu.TotalMilliseconds:0} ms, live commands {calculateCommands} | WRITE {w.Total:0} ms = invisible {w.Invisible:0} + document lock {w.Lock:0} + purge {w.Purge:0}, {writeCommands} commands, log {logged:0.0} MB | one month held median {Pc(w.Holds, .5):0}, max {Pc(w.Holds, 1):0} ms, retries {w.Retries}");
             if (count || run == 1)
             {
-                foreach (var (n, p) in cost.Parts.Concat(w.Parts)) _t.Say($"      {n,-34} {p.Ms,7:0} ms, sql cpu {p.Cpu,6} ms, pages {p.Reads,8}, writes {p.Writes,6}, times {p.Times}");
+                foreach (var (n, p) in cost.Parts.Concat(w.Parts)) { _t.Say($"      {n,-34} {p.Ms,7:0} ms, sql cpu {p.Cpu,6} ms, pages {p.Reads,8}, writes {p.Writes,6}, times {p.Times}"); }
                 _t.Say($"      answered by the product store during the calculation: {string.Join(", ", y.Fell.OrderByDescending(f => f.Value).Take(8).Select(f => $"{f.Key} {f.Value}"))}");
             }
         }
@@ -507,7 +508,6 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             using var stop = new CancellationTokenSource();
             var edits = new ConcurrentBag<(double Ms, string Error)>();
             var submits = new ConcurrentBag<(double Ms, string Error)>();
-            var alone = (Edit: 0d, Submit: 0d);
             Task people = Task.CompletedTask;
             if (editEveryMs > 0)
             {
@@ -516,7 +516,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                 _t.Say($"   people alone: {Text(edits)}; submission lock {Text(submits)}");
                 edits.Clear();
                 submits.Clear();
-                foreach (var y in years) y.Watermark = Convert.ToInt64(await ScalarAsync("SELECT CAST(IDENT_CURRENT('aud.CellChange') AS bigint)"), CultureInfo.InvariantCulture);
+                foreach (var y in years) { y.Watermark = Convert.ToInt64(await ScalarAsync("SELECT CAST(IDENT_CURRENT('aud.CellChange') AS bigint)"), CultureInfo.InvariantCulture); }
                 people = PeopleAsync(documents[..writers], editEveryMs, edits, submits, stop.Token);
             }
 
@@ -527,7 +527,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             var wall = Stopwatch.StartNew();
             await Task.WhenAll(Enumerable.Range(0, writers).Select(_ => Task.Run(async () =>
             {
-                while (queue.TryDequeue(out var y)) done.Add(await WriteAsync(y, batch, false, editEveryMs > 0 ? y.Watermark : null));
+                while (queue.TryDequeue(out var y)) { done.Add(await WriteAsync(y, batch, false, editEveryMs > 0 ? y.Watermark : null)); }
             })));
             wall.Stop();
             await stop.CancelAsync();
@@ -536,7 +536,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             var all = done.ToList();
             _t.Say($"   {writers} writers, {all.Count} documents: wall {wall.Elapsed.TotalMilliseconds:0} ms = {wall.Elapsed.TotalMilliseconds / all.Count:0} per document | per document total median {Pc(all.Select(w => w.Total), .5):0}, max {Pc(all.Select(w => w.Total), 1):0} | invisible median {Pc(all.Select(w => w.Invisible), .5):0} | document lock median {Pc(all.Select(w => w.Lock), .5):0}, max {Pc(all.Select(w => w.Lock), 1):0} | purge median {Pc(all.Select(w => w.Purge), .5):0} | one month held median {Pc(all.SelectMany(w => w.Holds), .5):0}, p95 {Pc(all.SelectMany(w => w.Holds), .95):0}, max {Pc(all.SelectMany(w => w.Holds), 1):0} | retries {all.Sum(w => w.Retries)}, months left because an input changed {all.Sum(w => w.Left)} of {all.Count * 12} | log {(await LogBytesAsync() - log) / 1048576.0:0.0} MB");
             _t.Say($"      waits, ms: {string.Join(", ", after.Select(a => (a.Key, Ms: a.Value - waits.GetValueOrDefault(a.Key))).Where(a => a.Ms > 20).OrderByDescending(a => a.Ms).Take(8).Select(a => $"{a.Key} {a.Ms}"))}");
-            if (editEveryMs > 0) _t.Say($"   people during the write: {Text(edits)}; submission lock {Text(submits)}");
+            if (editEveryMs > 0) { _t.Say($"   people during the write: {Text(edits)}; submission lock {Text(submits)}"); }
         }
 
         private static string Text(IEnumerable<(double Ms, string Error)> all)
@@ -555,7 +555,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                 while (!stop.IsCancellationRequested)
                 {
                     long d;
-                    lock (random) d = documents[random.Next(documents.Length)];
+                    lock (random) { d = documents[random.Next(documents.Length)]; }
                     try { into.Add((await act(d), null)); }
                     catch (Exception e) { into.Add((0, $"{e.GetType().Name}: {e.Message[..Math.Min(110, e.Message.Length)]}")); }
                     try { await Task.Delay(everyMs, stop); } catch (OperationCanceledException) { return; }
@@ -568,7 +568,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                     long instance;
                     string row, version;
                     int n;
-                    lock (random) n = random.Next(1, 9);
+                    lock (random) { n = random.Next(1, 9); }
                     await using (var c = new SqlConnection(Cs))
                     {
                         await c.OpenAsync(CancellationToken.None);
@@ -594,7 +594,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                     var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
                     var gate = scope.ServiceProvider.GetRequiredService<ISheetEditGate>();
                     int month, sheet;
-                    lock (random) (month, sheet) = (random.Next(1, 13), _s.Sheets[random.Next(_s.Sheets.Length)]);
+                    lock (random) { (month, sheet) = (random.Next(1, 13), _s.Sheets[random.Next(_s.Sheets.Length)]); }
                     var watch = Stopwatch.StartNew();
                     await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
                     {
@@ -618,7 +618,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             await using var k = c.CreateCommand();
             k.CommandText = "SELECT wait_type, wait_time_ms FROM sys.dm_os_wait_stats WHERE wait_type LIKE 'LCK%' OR wait_type LIKE 'PAGEIOLATCH%' OR wait_type LIKE 'PAGELATCH%' OR wait_type IN ('WRITELOG','RESOURCE_SEMAPHORE','LOGBUFFER','SOS_SCHEDULER_YIELD','LATCH_EX')";
             await using var r = await k.ExecuteReaderAsync();
-            while (await r.ReadAsync()) all[r.GetString(0)] = r.GetInt64(1);
+            while (await r.ReadAsync()) { all[r.GetString(0)] = r.GetInt64(1); }
             return all;
         }
 
@@ -628,15 +628,15 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
         private static DataTable Table(params (string Name, Type Type)[] columns)
         {
             var t = new DataTable();
-            foreach (var (name, type) in columns) t.Columns.Add(name, type);
+            foreach (var (name, type) in columns) { t.Columns.Add(name, type); }
             return t;
         }
 
         private static async Task BulkAsync(SqlConnection c, SqlTransaction tx, string to, DataTable t, int batch)
         {
-            if (t.Rows.Count == 0) return;
+            if (t.Rows.Count == 0) { return; }
             using var b = new SqlBulkCopy(c, SqlBulkCopyOptions.CheckConstraints, tx) { DestinationTableName = to, BulkCopyTimeout = 300, BatchSize = batch };
-            foreach (DataColumn d in t.Columns) b.ColumnMappings.Add(d.ColumnName, d.ColumnName);
+            foreach (DataColumn d in t.Columns) { b.ColumnMappings.Add(d.ColumnName, d.ColumnName); }
             await b.WriteToServerAsync(t);
         }
 
@@ -674,7 +674,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                 k.Parameters.AddWithValue("@w", y.Watermark);
                 k.Parameters.AddWithValue("@p", JsonSerializer.Serialize(months));
                 await using var r = await k.ExecuteReaderAsync();
-                while (await r.ReadAsync()) ids[r.GetInt32(0)] = r.GetInt64(1);
+                while (await r.ReadAsync()) { ids[r.GetInt32(0)] = r.GetInt64(1); }
             }
 
             await cost.MarkAsync("runs");
@@ -685,13 +685,13 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                 await using var tx = (SqlTransaction)await c.BeginTransactionAsync();
                 cost.Tx = tx;
                 var id = mine.Count > 0 ? await RangeAsync(c, tx, mine.Count) : 0;
-                foreach (var x in mine.OrderBy(x => x.Kind).ThenBy(x => x.T)) results.Rows.Add(p, id++, ids[p], x.V, y.Doc, N(x.Row), x.Code, x.Val, x.Unit, DBNull.Value, x.Kind, N(x.T));
+                foreach (var x in mine.OrderBy(x => x.Kind).ThenBy(x => x.T)) { results.Rows.Add(p, id++, ids[p], x.V, y.Doc, N(x.Row), x.Code, x.Val, x.Unit, DBNull.Value, x.Kind, N(x.T)); }
                 var inputs = Table(("Id", typeof(long)), ("PeriodKey", typeof(int)), ("CalculationRunId", typeof(long)), ("DocumentId", typeof(long)), ("SourceRowKey", typeof(string)), ("ArgumentCode", typeof(string)), ("Value", typeof(decimal)), ("ValueString", typeof(string)), ("UnitId", typeof(int)), ("TableInstanceId", typeof(long)));
                 var arguments = y.Inputs.Where(i => i.P == p).ToList();
                 id = arguments.Count > 0 ? await RangeAsync(c, tx, arguments.Count) : 0;
-                foreach (var i in arguments) inputs.Rows.Add(id++, p, ids[p], y.Doc, N(i.Row), i.Code, N(i.Val), N(i.Text), N(i.Unit), N(i.T));
+                foreach (var i in arguments) { inputs.Rows.Add(id++, p, ids[p], y.Doc, N(i.Row), i.Code, N(i.Val), N(i.Text), N(i.Unit), N(i.T)); }
                 var statuses = Table(("CalculationRunId", typeof(long)), ("TableInstanceId", typeof(long)), ("RowKey", typeof(string)), ("MethodologyId", typeof(int)), ("DocumentId", typeof(long)), ("PeriodKey", typeof(int)), ("Reason", typeof(byte)));
-                foreach (var s in y.Statuses[p].DistinctBy(s => (s.TableInstanceId, s.RowKey, s.MethodologyId))) statuses.Rows.Add(ids[p], s.TableInstanceId, s.RowKey, s.MethodologyId, y.Doc, p, (byte)s.Reason);
+                foreach (var s in y.Statuses[p].DistinctBy(s => (s.TableInstanceId, s.RowKey, s.MethodologyId))) { statuses.Rows.Add(ids[p], s.TableInstanceId, s.RowKey, s.MethodologyId, y.Doc, p, (byte)s.Reason); }
                 await cost.MarkAsync("rows prepared in memory, ids");
                 await BulkAsync(c, tx, "calc.CalculationResult", results, batch);
                 await cost.MarkAsync("results");
@@ -707,7 +707,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             }
 
             var cells = Table(("PeriodKey", typeof(int)), ("TableRowId", typeof(long)), ("ColumnDefId", typeof(int)), ("TableDefId", typeof(int)), ("RowKey", typeof(string)), ("OldNumeric", typeof(decimal)), ("ValueNumeric", typeof(decimal)), ("ValueString", typeof(string)), ("IsEmpty", typeof(bool)));
-            foreach (var x in y.Changed) cells.Rows.Add(x.A.PeriodKey.Value, x.A.TableRowId, x.A.ColumnDefId, x.Table, x.Key, N(x.Old?.ValueNumeric), N(x.New.ValueNumeric), N(x.New.ValueString), x.New.IsEmpty);
+            foreach (var x in y.Changed) { cells.Rows.Add(x.A.PeriodKey.Value, x.A.TableRowId, x.A.ColumnDefId, x.Table, x.Key, N(x.Old?.ValueNumeric), N(x.New.ValueNumeric), N(x.New.ValueString), x.New.IsEmpty); }
             w.Cells = cells.Rows.Count;
             if (w.Cells > 0)
             {
@@ -752,8 +752,8 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                                 hold.Restart();
                                 await gate.EnterStructureForPeriodAsync(y.Doc, false, p, ct);
                                 var sheets = y.InstByPeriod[p].Where(i => sheetOf.ContainsKey(i.TableDefId)).Select(i => sheetOf[i.TableDefId]).Distinct().Order().Select(s => new SheetPeriod(s, null, p)).ToList();
-                                if ((await gate.EnterSheetsWaitingForFirstAsync(y.Doc, sheets, false, ct)).Contains(DocumentStatus.Approved)) throw new InvalidOperationException("approved meanwhile");
-                                if (await periods.HoldForRecalculationAsync(y.Doc, p, false, ct) != Ecr.Application.Calculations.RecalculationWriteDenial.None) throw new InvalidOperationException("month refused");
+                                if ((await gate.EnterSheetsWaitingForFirstAsync(y.Doc, sheets, false, ct)).Contains(DocumentStatus.Approved)) { throw new InvalidOperationException("approved meanwhile"); }
+                                if (await periods.HoldForRecalculationAsync(y.Doc, p, false, ct) != Ecr.Application.Calculations.RecalculationWriteDenial.None) { throw new InvalidOperationException("month refused"); }
                                 await cost.MarkAsync("structure, sheets, month");
                                 await using (var k = new SqlCommand("SELECT CASE WHEN EXISTS(SELECT 1 FROM aud.CellChange WHERE DocumentId=@d AND PeriodKey BETWEEN @a AND @b AND Id>@w AND Origin<>N'Recalculation') THEN 1 ELSE 0 END", c, tx))
                                 {
@@ -765,7 +765,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                                 }
 
                                 await cost.MarkAsync("did an input change");
-                                if (changed) return;
+                                if (changed) { return; }
                                 if (w.Cells > 0)
                                 {
                                     await using var k = new SqlCommand("""
@@ -791,7 +791,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                             cost.Tx = null;
                             await cost.MarkAsync("commit of the switch");
                             w.Holds.Add(hold.Elapsed.TotalMilliseconds);
-                            if (changed) w.Left++;
+                            if (changed) { w.Left++; }
                             gone.AddRange(old);
                             break;
                         }
@@ -820,12 +820,12 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
                 await using var k = new SqlCommand("UPDATE calc.CalculationRun SET Status=N'Superseded', FinishedAt=SYSUTCDATETIME() OUTPUT inserted.Id,inserted.PeriodKey WHERE Status=N'Running' AND Id IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@i))", c);
                 k.Parameters.AddWithValue("@i", JsonSerializer.Serialize(ids.Values));
                 await using var r = await k.ExecuteReaderAsync(ct);
-                while (await r.ReadAsync(ct)) gone.Add(new SupersededRun(r.GetInt64(0), r.GetInt32(1), y.Doc));
+                while (await r.ReadAsync(ct)) { gone.Add(new SupersededRun(r.GetInt64(0), r.GetInt32(1), y.Doc)); }
             }
 
             watch.Restart();
             await cost.StartAsync();
-            if (gone.Count > 0) await store.PurgeSupersededRunsAsync(gone, ct);
+            if (gone.Count > 0) { await store.PurgeSupersededRunsAsync(gone, ct); }
             w.Purge = watch.Elapsed.TotalMilliseconds;
             await cost.MarkAsync("old runs removed");
             w.Total = all.Elapsed.TotalMilliseconds;

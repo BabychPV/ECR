@@ -64,9 +64,9 @@ internal sealed class BenchYear
             await r.DisposeAsync();
             await using var i = await Q("SELECT t.PeriodKey,t.Id,t.TableDefId FROM doc.TableInstance t WHERE t.DocumentId=@d AND t.PeriodKey BETWEEN @a AND @b ORDER BY t.PeriodKey,t.Id OPTION(RECOMPILE,MAXDOP 1)");
             var all = new List<TableInstanceRef>();
-            while (await i.ReadAsync()) all.Add(new TableInstanceRef(i.GetInt64(1), doc, i.GetInt32(2), version, i.GetInt32(0), null, false, Project, 1));
-            foreach (var g in all.GroupBy(x => x.PeriodKey)) InstByPeriod[g.Key] = [.. g];
-            foreach (var x in all) Inst[x.TableInstanceId] = x;
+            while (await i.ReadAsync()) { all.Add(new TableInstanceRef(i.GetInt64(1), doc, i.GetInt32(2), version, i.GetInt32(0), null, false, Project, 1)); }
+            foreach (var g in all.GroupBy(x => x.PeriodKey)) { InstByPeriod[g.Key] = [.. g]; }
+            foreach (var x in all) { Inst[x.TableInstanceId] = x; }
         }
 
         await mark("read instances");
@@ -75,7 +75,7 @@ internal sealed class BenchYear
             while (r.Read())
             {
                 var (id, inst, key) = (r.GetInt64(0), r.GetInt64(1), r.GetString(2));
-                if (!Rows.TryGetValue(inst, out var m)) Rows[inst] = m = new(StringComparer.Ordinal);
+                if (!Rows.TryGetValue(inst, out var m)) { Rows[inst] = m = new(StringComparer.Ordinal); }
                 m[key] = id;
                 RowOf[id] = (inst, key);
             }
@@ -95,7 +95,7 @@ internal sealed class BenchYear
                 };
                 var a = new CellAddress(new PeriodKey(r.GetInt32(0)), r.GetInt64(2), r.GetInt32(3));
                 var inst = r.GetInt64(1);
-                if (!Cells.TryGetValue(inst, out var l)) Cells[inst] = l = [];
+                if (!Cells.TryGetValue(inst, out var l)) { Cells[inst] = l = []; }
                 l.Add(new CellRecord(a, r.GetInt32(4), v));
                 ByAddress[a] = v;
             }
@@ -104,7 +104,7 @@ internal sealed class BenchYear
         await mark("read cells");
         await using (var r = await Q("SELECT x.PeriodKey,x.CalculationRunId,x.MethodologyVersionId,x.TableInstanceId,x.SourceRowKey,x.OutputCode,x.Value,x.UnitId,x.SubstanceEntryId,CAST(x.Kind AS int) FROM calc.CalculationRun r JOIN calc.CalculationResult x ON x.CalculationRunId=r.Id AND x.PeriodKey=r.PeriodKey AND x.DocumentId=r.DocumentId WHERE r.DocumentId=@d AND r.Status='Current' AND r.PeriodKey BETWEEN @a AND @b AND x.PeriodKey BETWEEN @a AND @b OPTION(RECOMPILE,MAXDOP 1)"))
         {
-            while (r.Read()) Stored.Add(new Res(r.GetInt32(0), r.GetInt64(1), r.GetInt32(2), r.IsDBNull(3) ? null : r.GetInt64(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5), r.GetDecimal(6), r.GetInt32(7), r.IsDBNull(8) ? null : Convert.ToInt64(r.GetValue(8), CultureInfo.InvariantCulture), (byte)r.GetInt32(9)));
+            while (r.Read()) { Stored.Add(new Res(r.GetInt32(0), r.GetInt64(1), r.GetInt32(2), r.IsDBNull(3) ? null : r.GetInt64(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5), r.GetDecimal(6), r.GetInt32(7), r.IsDBNull(8) ? null : Convert.ToInt64(r.GetValue(8), CultureInfo.InvariantCulture), (byte)r.GetInt32(9))); }
         }
 
         await mark("read current results");
@@ -116,12 +116,12 @@ internal sealed class BenchYear
         {
             var list = Cells.TryGetValue(s.TableInstanceId, out var l) ? new List<CellRecord>(l) : [];
             var at = new Dictionary<CellAddress, int>(list.Count);
-            for (var i = 0; i < list.Count; i++) at[list[i].Address] = i;
+            for (var i = 0; i < list.Count; i++) { at[list[i].Address] = i; }
             foreach (var u in s.Upserts)
             {
                 var v = u.Value.ValueNumeric is { } n ? u.Value with { ValueNumeric = R16(n) } : u.Value;
                 Before.TryAdd(u.Address, ByAddress.GetValueOrDefault(u.Address));
-                if (at.TryGetValue(u.Address, out var ix)) list[ix] = u with { Value = v };
+                if (at.TryGetValue(u.Address, out var ix)) { list[ix] = u with { Value = v }; }
                 else { at[u.Address] = list.Count; list.Add(u with { Value = v }); }
                 ByAddress[u.Address] = v;
             }
@@ -139,7 +139,7 @@ internal sealed class BenchYear
             foreach (var (a, old) in Before)
             {
                 var v = ByAddress[a];
-                if (old is not null && old.ValueNumeric == v.ValueNumeric && old.ValueString == v.ValueString && old.IsEmpty == v.IsEmpty) continue;
+                if (old is not null && old.ValueNumeric == v.ValueNumeric && old.ValueString == v.ValueString && old.IsEmpty == v.IsEmpty) { continue; }
                 var (inst, key) = RowOf[a.TableRowId];
                 Changed.Add((a, old, v, Inst[inst].TableDefId, key));
             }
@@ -162,7 +162,7 @@ internal sealed class BenchYear
     public IReadOnlyList<CalculationResultRow> Read(int period, CurrentResultFilter f)
     {
         IEnumerable<Res> src = Stored.Where(s => s.P == period);
-        if (Results.TryGetValue(period, out var own)) lock (own) src = own.ToList();
+        if (Results.TryGetValue(period, out var own)) { lock (own) { src = own.ToList(); } }
         return [.. src.Where(r => Match(r, f)).Select(r => new CalculationResultRow(r.V, r.Row, r.Code, r.Val, r.Unit, r.Sub, r.T))];
     }
 }
@@ -194,7 +194,7 @@ internal sealed class BenchCells(BenchYear y) : ICellStore
 
     public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>>> ApplyBatchAsync(IReadOnlyCollection<CellChangeSet> changes, CancellationToken ct)
     {
-        foreach (var c in changes) y.Apply(c);
+        foreach (var c in changes) { y.Apply(c); }
         return Task.FromResult<IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>>>(new Dictionary<long, IReadOnlyDictionary<long, string>>());
     }
 }
@@ -208,9 +208,9 @@ internal class BenchPort<T> : DispatchProxy where T : class
 
     protected override object Invoke(MethodInfo targetMethod, object[] args)
     {
-        if (_answer(targetMethod, args) is { } known) return ReferenceEquals(known, BenchPorts.Nothing) ? null : known;
+        if (_answer(targetMethod, args) is { } known) { return ReferenceEquals(known, BenchPorts.Nothing) ? null : known; }
         BenchYear.Ambient.Value?.Fell.AddOrUpdate($"{typeof(T).Name}.{targetMethod.Name}", 1, (_, n) => n + 1);
-        if (_inner is null) throw new NotSupportedException($"{typeof(T).Name}.{targetMethod.Name}");
+        if (_inner is null) { throw new NotSupportedException($"{typeof(T).Name}.{targetMethod.Name}"); }
         try { return targetMethod.Invoke(_inner, args); }
         catch (TargetInvocationException e)
         {
@@ -232,7 +232,7 @@ internal static class BenchPorts
 {
     internal static readonly object Nothing = new();
 
-    private static object TR<T>(T value) => Task.FromResult(value);
+    private static Task<T> TR<T>(T value) => Task.FromResult(value);
 
     internal static object Rows(MethodInfo m, object[] a)
     {
@@ -294,7 +294,7 @@ internal static class BenchPorts
                 {
                     foreach (var o in (IReadOnlyList<CalculationOutput>)a[1])
                     {
-                        foreach (var v in o.Values) l.Add(new(p, (long)a[0], v.MethodologyVersionId, o.TableInstanceId, o.SourceRowKey, v.OutputCode, BenchYear.R16(v.Value), v.UnitId, v.SubstanceEntryId, (byte)v.Kind));
+                        foreach (var v in o.Values) { l.Add(new(p, (long)a[0], v.MethodologyVersionId, o.TableInstanceId, o.SourceRowKey, v.OutputCode, BenchYear.R16(v.Value), v.UnitId, v.SubstanceEntryId, (byte)v.Kind)); }
                     }
                 }
 
@@ -303,14 +303,16 @@ internal static class BenchPorts
 
             case "WriteTraceAsync":
             {
-                if ((TraceLevel)a[2] == TraceLevel.Off) return Task.CompletedTask;
+                if ((TraceLevel)a[2] == TraceLevel.Off) { return Task.CompletedTask; }
                 var p = (int)((long)a[0] % 1_000_000);
                 lock (y.Inputs)
                 {
                     foreach (var o in (IReadOnlyList<CalculationOutput>)a[1])
                     {
                         foreach (var i in (o.Inputs ?? []).DistinctBy(i => i.ArgumentCode, StringComparer.OrdinalIgnoreCase))
+                        {
                             y.Inputs.Add((p, o.TableInstanceId, o.SourceRowKey, i.ArgumentCode, i.Value ?? i.EntryId, i.ValueString, i.UnitId));
+                        }
                     }
                 }
 
