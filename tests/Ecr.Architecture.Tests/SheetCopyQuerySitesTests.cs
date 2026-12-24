@@ -259,6 +259,16 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── склад документа, видалення, перенос версії (RS6) ──
         ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] =
             "додає/перейменовує/видаляє копії; видалення — по періодах за SheetCopyId, потім перенумерація",
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.Waiting.cs"] =
+            "the integration writes to the original only: the owning instance of a value of the year is SheetCopyId == null",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Waiting.cs"] =
+            "the instance of the job by its Id; a job never points at a copy",
+        ["src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs"] =
+            "approved states with SheetCopyId in the key: a copy blocks a waiting value on its own",
+        ["src/Ecr.Infrastructure/Persistence/WaitingValueStore.cs"] =
+            "approved states of the original and of each copy, SheetCopyId is in the answer; instances by their Id",
+        ["src/Ecr.Infrastructure/Persistence/WaitingIssueReader.cs"] =
+            "states with SheetCopyId in the key and the copy of the cell in the answer: each copy has its own numbers and decision",
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] =
             "видалення документа забирає ВСІ екземпляри, стани й склад (копії теж); стани копій входять у «чернетка»",
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] =

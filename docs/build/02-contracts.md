@@ -5888,6 +5888,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/compare` | `Document.View` | 3 |
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
+| `POST` | `/api/v1/documents/{id}/waiting-values/decision` | те саме право, що повернення місяця в роботу (✎ fx-held-back-values: «Лишити погоджене» для чисел джерела, що чекають на погоджений місяць; тіло `{ sheetDefId, periodKey, stamp, left, sheetCopyId? }`, `stamp` — із `waitingValues` відповіді `GET …/calculation-issues`, `left: false` — скасувати рішення; чисел і станів не змінює, пише історію аркуша; → 204; побачене вже інше — 409 `ECR-DOC-0409` і що саме: `waitingSourceChanged`, `waitingApprovalChanged`, `waitingAlreadyDecided`, `waitingListChanged`) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -8892,6 +8893,20 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`ScriptMaterializer`): таблицю названо в `rows from`, колонка обчислювана, її код — код виходу або `<вихід>_M<мм>`.
   Порівнюється скрипт, чинний сьогодні; немає чинного — найновіша чернетка.
 - Кількість команд SQL не залежить від кількості прив'язок. Прив'язки, розрахунок і схема БД не змінилися.
+
+## 2026-12-24 Values of a source that wait for an approved month
+
+An approved month never changes by itself. A value a source has for it is stored in `ext.WaitingCellValue` and written when the month is
+reopened, or a person leaves the approved one.
+
+- `IWaitingValueStore`: the stored values. `ReadAsync` (those of the cells of one write), `SaveAsync`/`TouchAsync`/`ReleaseAsync` (what a run
+  of a source found; `MarkAsync`/`MarkIfWaitingAsync` give the mark by which a run never deletes a value written after it began),
+  `ApprovedAsync` (which months hold back), `LeaveAsync` (the decision of a person, or its withdrawal),
+  `EndDecisionsAsync` (with an approval: a decision ends when the approved value is another), `ListAsync` (of a document).
+  `WaitingCellOutcome.Ending` is how a cell of the run ended: `Settled`, `Held` or `NotWritten`.
+- `IWaitingIssueReader`: the waiting values of a document in the given periods with what a person needs to decide (cell, approved value, value
+  of the source, states of the sheets). No rights are applied: `WaitingIssues` does that. An issue in the answer has at most 100 values; `count`
+  is the number of all, the screen names both, and a decision is about all of them.
 
 ## ✎ 2026-12-24 Newest values of the source (fx-source-refresh-button-and-hold)
 

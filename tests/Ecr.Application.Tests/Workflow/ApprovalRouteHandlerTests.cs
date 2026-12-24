@@ -206,8 +206,12 @@ public sealed class ApprovalRouteHandlerTests
         access.CurrentApprovalStepAsync(1, 2, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new ApprovalStepView(StepId: 100, Ordinal: 1, RoleId: 42, NextStepId: 200, TotalSteps: 2));
 
-        await new ApproveSheetHandler(workflow, access, uow, _user, clock, audit, Substitute.For<IDocumentStore>())
+        var waiting = Substitute.For<IWaitingValueStore>();
+        await new ApproveSheetHandler(workflow, access, uow, _user, clock, audit, Substitute.For<IDocumentStore>(), waitingValues: waiting)
             .HandleAsync(1, 2, 202603, approved: true, reason: null, CancellationToken.None);
+
+        // Not approved yet: a decision to leave an approved value stays.
+        await waiting.DidNotReceive().EndDecisionsAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
 
         // Аркуш НЕ затверджений…
         Assert.Equal(Ecr.Domain.Enums.DocumentStatus.Submitted, state.Status);

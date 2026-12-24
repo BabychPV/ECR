@@ -225,6 +225,7 @@ public sealed partial class MaterializeCollectedDataJob
     /// <param name="periodStart">Перший день періоду задачі.</param>
     /// <param name="periodEnd">Останній день періоду задачі.</param>
     /// <param name="timeZoneId">Пояс проєкту.</param>
+    /// <param name="waits">Whether the source has values held back by an approved month.</param>
     /// <param name="ct">Скасування.</param>
     private async Task<CellBindingRun> MaterializeCellBindingsAsync(
         MaterializeTask task,
@@ -232,6 +233,7 @@ public sealed partial class MaterializeCollectedDataJob
         DateOnly periodStart,
         DateOnly periodEnd,
         string? timeZoneId,
+        bool waits,
         CancellationToken ct)
     {
         if (!task.CellBindings)
@@ -374,7 +376,7 @@ public sealed partial class MaterializeCollectedDataJob
             closedRecorded |= closed.Key == task.PeriodKey;
         }
 
-        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, ct).ConfigureAwait(false);
+        var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, ct).ConfigureAwait(false);
 
         if (events.Count > 0)
         {
@@ -626,6 +628,7 @@ public sealed partial class MaterializeCollectedDataJob
         List<BindingFold> folds,
         List<BoundInstance> instances,
         List<CoverageEvent> events,
+        bool waits,
         CancellationToken ct)
     {
         var foldsJson = new SqlParameter("@folds", SqlDbType.NVarChar, -1)
@@ -693,7 +696,19 @@ public sealed partial class MaterializeCollectedDataJob
                 continue;
             }
 
-            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true) { Source = source }));
+            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
+            {
+                Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
+                Source = source,
+            }));
+        }
+
+        if (waits)
+        {
+            await SettleBindingsAsync(
+                    task, tableDefId, folds, [.. toWrite.Select(w => (w.Instance.Id, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId))],
+                    ct)
+                .ConfigureAwait(false);
         }
 
         // Cells that are already right come back from the synchronisation as nothing at all, not as an empty write.

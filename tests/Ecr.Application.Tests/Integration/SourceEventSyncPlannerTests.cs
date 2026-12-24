@@ -397,6 +397,9 @@ public sealed class SourceEventSyncPlannerTests
         Assert.Equal(3, plan.Filtered);
         Assert.Equal(["E3"], plan.Gone!.Select(g => g.SourceEventId));
         Assert.Equal(["E3"], plan.Missing.Select(m => m.SourceEventId));
+
+        // fx-held-back-values: they are in the source, so nothing else may take them for deleted either.
+        Assert.Equal(["E1", "E2"], plan.Unjudged!.Order(StringComparer.Ordinal));
     }
 
     [Fact]
