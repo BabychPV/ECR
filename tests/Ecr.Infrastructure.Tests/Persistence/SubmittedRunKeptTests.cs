@@ -1,0 +1,180 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/SubmittedRunKeptTests.cs
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// fx-source-changed-cells-in-grid, the owner 24.12 (an exception to <c>D-560</c>): the one run that was current when a sheet was submitted
+/// is kept until the decision, then cleaned up as any other; it never counts as the current one.
+/// </summary>
+[Collection("SqlServer")]
+public sealed class SubmittedRunKeptTests(SqlServerFixture sql)
+{
+    private static readonly DateTime T0 = new(2026, 10, 5, 8, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Of_several_runs_only_the_one_of_the_submission_is_kept_and_it_is_never_the_current_one()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202608);
+        await using var db = f.Builder.CreateContext();
+        var before = await SwitchAsync(f, null, 0, "BEFORE");
+
+        // An older run that was refused at the switch finishes later than the one that took over: it has never been current.
+        var refused = await PurgeKit.AddRunAsync(db, f, CalculationRun.SupersededStatus, T0.AddHours(0.5));
+        var submitted = await SwitchAsync(f, before, 1, "SUBMITTED");
+        await db.CalculationRuns.Where(r => r.Id == refused).ExecuteUpdateAsync(s => s.SetProperty(r => r.FinishedAt, T0.AddHours(1.4)));
+        await SubmitAsync(f, T0.AddHours(1.5));
+        var second = await SwitchAsync(f, submitted, 2, "SECOND");
+        var third = await SwitchAsync(f, second, 3, "THIRD");
+        var last = await SwitchAsync(f, third, 4, "LAST");
+        await PurgeAsync(f, refused);
+
+        Assert.Equal([submitted, last], await RunsAsync(f));
+        Assert.Equal((2, 1, 1), await PurgeKit.CountsAsync(db, submitted));
+        Assert.DoesNotContain(submitted, await EligibleAsync(f));
+
+        // The readers of results see the present run alone.
+        var read = await new CalculationResultStore(db, new TestClock(T0)).ReadCurrentAsync(f.Document.DocumentId, f.Period, CancellationToken.None);
+        Assert.Equal(["LAST"], read.Select(r => r.OutputCode).Distinct());
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("return")]
+    [InlineData("recall")]
+    [InlineData("reopen")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Every_way_out_of_the_submission_releases_the_run(string way)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202609);
+        var submitted = await SwitchAsync(f, null, 0, "SUBMITTED");
+        await SubmitAsync(f, T0.AddHours(0.5));
+        var last = await SwitchAsync(f, submitted, 1, "LAST");
+        Assert.Equal([submitted, last], await RunsAsync(f));
+
+        await ChangeAsync(f, state =>
+        {
+            switch (way)
+            {
+                case "approve":
+                    state.Approve(1, T0.AddHours(2));
+                    break;
+                case "return":
+                    state.Reject(1, "again", T0.AddHours(2));
+                    break;
+                case "recall":
+                    state.Recall("again", firstStepId: null);
+                    break;
+                default:
+                    state.Approve(1, T0.AddHours(2));
+                    state.Reopen(1, "again", T0.AddHours(3));
+                    break;
+            }
+        });
+
+        // The nightly pass takes what this list names.
+        Assert.Contains(submitted, await EligibleAsync(f));
+        await PurgeAsync(f, submitted);
+        Assert.Equal([last], await RunsAsync(f));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Ten_submissions_and_returns_leave_no_more_than_one_kept_run()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202610);
+        var current = await SwitchAsync(f, null, 0, "R0");
+        await SubmitAsync(f, T0.AddHours(0.5));
+        for (var i = 1; i <= 10; i++)
+        {
+            var kept = current;
+            current = await SwitchAsync(f, current, i, $"R{i}");
+            current = await SwitchAsync(f, current, i + 0.2, $"R{i}b");
+            Assert.Equal([kept, current], await RunsAsync(f));
+
+            var at = T0.AddHours(i + 0.5);
+            await ChangeAsync(f, state =>
+            {
+                state.Reject(1, "again", at);
+                state.Submit(1, at.AddMinutes(1));
+            });
+
+            // The new submission has the present run; the old one is the business of the next pass.
+            Assert.Equal([kept], await EligibleAsync(f));
+            await PurgeAsync(f, kept);
+            Assert.Equal([current], await RunsAsync(f));
+        }
+    }
+
+    /// <summary>A new run takes over and the replaced one goes to the fast cleaning, as the recalculation does.</summary>
+    private static async Task<long> SwitchAsync(PurgeStand f, long? replaced, double hour, string code)
+    {
+        await using var db = f.Builder.CreateContext();
+        if (replaced is { } old)
+        {
+            await db.CalculationRuns.Where(r => r.Id == old)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
+        }
+
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0.AddHours(hour));
+        await PurgeKit.InsertRowsAsync(db, f, run, results: 2, steps: 1, inputs: 1, code);
+        if (replaced is { } gone)
+        {
+            await PurgeAsync(f, gone);
+        }
+
+        return run;
+    }
+
+    private static async Task PurgeAsync(PurgeStand f, long run)
+    {
+        await using var db = f.Builder.CreateContext();
+        await new CalculationResultStore(db, new TestClock(T0.AddDays(2)), purgeOptions: PurgeKit.On())
+            .PurgeSupersededRunsAsync([new SupersededRun(run, f.Period, f.Document.DocumentId)], CancellationToken.None);
+    }
+
+    private static async Task<List<long>> EligibleAsync(PurgeStand f)
+    {
+        await using var db = f.Builder.CreateContext();
+        var purger = new SupersededResultsPurger(db, PurgeKit.On(), new TestClock(T0.AddDays(2)), NullLogger.Instance);
+        var all = (await purger.ListEligibleRunsAsync(CancellationToken.None)).Select(r => r.RunId).ToHashSet();
+        return [.. (await RunsAsync(f)).Where(all.Contains)];
+    }
+
+    private static async Task<List<long>> RunsAsync(PurgeStand f)
+    {
+        await using var db = f.Builder.CreateContext();
+        return await db.CalculationRuns.AsNoTracking().Where(r => r.DocumentId == f.Document.DocumentId).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync();
+    }
+
+    private static async Task SubmitAsync(PurgeStand f, DateTime at)
+    {
+        await using var db = f.Builder.CreateContext();
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
+        state.Submit(1, at);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task ChangeAsync(PurgeStand f, Action<ApprovalState> change)
+    {
+        await using var db = f.Builder.CreateContext();
+        var state = await db.ApprovalStates.SingleAsync(a => a.DocumentId == f.Document.DocumentId && a.PeriodKey == f.Period);
+        change(state);
+        await db.SaveChangesAsync();
+    }
+}

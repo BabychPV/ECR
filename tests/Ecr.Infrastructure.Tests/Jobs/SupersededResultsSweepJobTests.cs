@@ -917,6 +917,37 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         Assert.True(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
     }
 
+    /// <summary>The run of a submission that waits for its decision is kept on purpose: no finding until the sheet is returned.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task The_kept_run_of_a_submission_is_not_a_finding()
+    {
+        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, 202706);
+        await using (var db = stand.Builder.CreateContext())
+        {
+            var kept = await PurgeKit.AddRunAsync(db, stand, "Superseded", T0);
+            await PurgeKit.InsertRowsAsync(db, stand, kept, results: 2, steps: 1, inputs: 1, "KEPT");
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(stand.Document.DocumentId, stand.Document.SheetDefId, stand.Period);
+            state.Submit(1, T0.AddMinutes(10));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+            await PurgeKit.AddRunAsync(db, stand, "Current", T0.AddMinutes(30));
+        }
+
+        await AddCompletedSweepAsync(stand, T0.AddDays(20));
+        Assert.False(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
+
+        await using (var db = stand.Builder.CreateContext())
+        {
+            (await db.ApprovalStates.SingleAsync(a => a.DocumentId == stand.Document.DocumentId)).Reject(1, "again", T0.AddDays(1));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
+    }
+
     /// <summary>Запускає перевірку узгодженості й каже, чи є ВІДКРИТА знахідка NON_CURRENT_RUN_ROWS періоду стенду.</summary>
     /// <param name="stand">Стенд.</param>
     /// <param name="purgeEnabled">Значення <c>Calculations:SupersededPurge:Enabled</c>.</param>
