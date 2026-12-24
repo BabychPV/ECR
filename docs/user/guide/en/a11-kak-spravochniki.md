@@ -157,7 +157,7 @@ Goal: set the validity period, the issue date and the parameters by which the pe
 
 ![The permit card: the “Import parameters…”, “Renew…”, “Save changes” buttons and the tabs “Overview”, “Sources & parameters”, “Used in”](img/admin-howto/a11-permit-card.webp)
 
-**Fields of the permit type.** Fields that were added to the permit type in the type editor are in the “Further details” section on the “Overview” tab. They are saved together with the rest by “Save changes”. If there are many of them, the empty optional ones are hidden behind “Show empty fields”. A field that became required later is asked for at the next save, before a draft is activated and when you renew the permit. It doesn’t prevent ending an active permit early. A number with more than 18 digits before the decimal point, 16 after it or 28 in all is refused, not rounded.
+**Fields of the permit type.** Fields that were added to the permit type in the type editor are in the “Further details” section on the “Overview” tab. They are saved together with the rest by “Save changes”. If there are many of them, the empty optional ones are hidden behind “Show empty fields”. A field that became required later is asked for at the next save, before a draft is activated and when you renew the permit. It doesn’t prevent ending an active permit early. A number with more than 18 digits before the decimal point, 16 after it or 28 in all is refused, not rounded. In the tables on “Sources & parameters”, pasted numbers are kept to 16 decimals.
 
 **Result:** the parameters are saved. The “Used in” section shows the documents where the permit is applied.
 
