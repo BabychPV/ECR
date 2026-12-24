@@ -115,16 +115,22 @@ public sealed partial class DocumentStaleResultsStoreTests
         return documents;
     }
 
-    /// <summary>Documents of another project with current runs in other months only.</summary>
+    /// <summary>Documents of another project with current, old runs in other months only; once for the database, it is shared.</summary>
     private static async Task OtherDocumentsAsync(TestDocumentBuilder builder, EcrDbContext db)
     {
+        if (await db.Documents.AnyAsync(d => d.BusinessKey.StartsWith("NPO-")))
+        {
+            return;
+        }
+
         var other = await builder.BuildAsync(periodKey: 202401, ct: CancellationToken.None);
+        var longAgo = Now.AddYears(-1);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId)
             SELECT TOP ({OtherDocuments}) {other.ProjectId}, CONCAT(N'NPO-', NEWID()), {Now}, 1, {Now}, 1
               FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
-            SELECT d.ProjectId, 202401 + m.value, d.Id, N'Current', {Now}, {Now}
+            SELECT d.ProjectId, 202401 + m.value, d.Id, N'Current', {longAgo}, {longAgo}
               FROM doc.Document AS d CROSS JOIN (SELECT TOP ({OtherMonths}) ROW_NUMBER() OVER (ORDER BY object_id) AS value FROM sys.all_objects) AS m
              WHERE d.ProjectId = {other.ProjectId};
             """);
