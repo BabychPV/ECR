@@ -41,7 +41,6 @@ public sealed class SaveCalculationBindingMarksTests
     private readonly IRepository<SheetDef, int> _sheets = Substitute.For<IRepository<SheetDef, int>>();
     private readonly IBindingMonthStore _months = Substitute.For<IBindingMonthStore>();
     private readonly ICalculationTrigger _trigger = Substitute.For<ICalculationTrigger>();
-    private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
     private readonly List<(long DocumentId, int Year, int[] Periods)> _jobs = [];
     private readonly List<string> _operations = [];
     private readonly List<StructureChangeRecord> _records = [];
@@ -79,9 +78,6 @@ public sealed class SaveCalculationBindingMarksTests
 
         Months();
         Signed();
-        _periods.FindPeriodStatesOfDocumentsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Distinct()
-                .ToDictionary(id => id, id => (PeriodState?)(call.ArgAt<int>(1) == Closed ? PeriodState.Closed : PeriodState.Open)));
         _trigger.RequestSourceCascadeAsync(
                 Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
                 Arg.Any<CancellationToken>())
@@ -308,7 +304,7 @@ public sealed class SaveCalculationBindingMarksTests
         object[] services =
         [
             _bindings, _drafts, _methodologies, _uow, _access, _user, _audit, _clock, Substitute.For<ITemplateVersionStore>(), _tables,
-            _sheets, _months, _trigger, _periods, _log,
+            _sheets, _months, _trigger, _log,
         ];
         var constructor = typeof(SaveCalculationBindingHandler).GetConstructors().Single();
         return (SaveCalculationBindingHandler)constructor.Invoke(

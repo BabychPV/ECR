@@ -32,7 +32,6 @@ public sealed class SetRowActivityFilterMarksTests
     private readonly IClock _clock = Substitute.For<IClock>();
     private readonly ICalculationBindingStore _bindings = Substitute.For<ICalculationBindingStore>();
     private readonly IBindingMonthStore _months = Substitute.For<IBindingMonthStore>();
-    private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
     private readonly ICalculationTrigger _trigger = Substitute.For<ICalculationTrigger>();
     private readonly List<(long DocumentId, int[] Periods)> _jobs = [];
     private readonly List<StructureChangeRecord> _records = [];
@@ -49,9 +48,6 @@ public sealed class SetRowActivityFilterMarksTests
         _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(_records.Add), Arg.Any<CancellationToken>());
         _months.MarkAsync(
             Arg.Any<IReadOnlyCollection<int>>(), Arg.Do<IReadOnlyList<CalculatedTableMonth>>(m => _marks += m.Count > 0 ? 1 : 0), Arg.Any<CancellationToken>());
-        _periods.FindPeriodStatesOfDocumentsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Distinct()
-                .ToDictionary(id => id, id => (PeriodState?)(call.ArgAt<int>(1) == Closed ? PeriodState.Closed : PeriodState.Open)));
         _trigger.RequestSourceCascadeAsync(
                 Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
                 Arg.Any<CancellationToken>())
@@ -178,7 +174,7 @@ public sealed class SetRowActivityFilterMarksTests
     /// <summary>By type, so that the tests also compile against a handler that does not take the new services yet (red run).</summary>
     private SetMethodologyRowActivityFilterHandler Handler()
     {
-        object[] services = [_drafts, _uses, _uow, _access, _user, _audit, _clock, _bindings, _months, _periods, _trigger];
+        object[] services = [_drafts, _uses, _uow, _access, _user, _audit, _clock, _bindings, _months, _trigger];
         var constructor = typeof(SetMethodologyRowActivityFilterHandler).GetConstructors().Single();
         return (SetMethodologyRowActivityFilterHandler)constructor.Invoke(
             [.. constructor.GetParameters().Select(p => services.FirstOrDefault(s => p.ParameterType.IsInstanceOfType(s)))]);

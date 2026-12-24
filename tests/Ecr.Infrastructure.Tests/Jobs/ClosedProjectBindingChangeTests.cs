@@ -160,11 +160,19 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.MergesCascadePeriods.Returns(merges);
         var clock = new TestClock(month.EndsWith("over", StringComparison.Ordinal) ? Now.AddYears(5) : Now.AddHours(1));
-        var periods = new PeriodStore(db, clock);
-        var trigger = new CalculationTrigger(jobs, periods, new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
-        await SaveBindingAsync(db, f, other, trigger: trigger, periods: periods);
+        var trigger = new CalculationTrigger(
+            jobs, new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
+        if (month == "closed and approved")
+        {
+            // The approved month has a number of this column, so the change itself is refused.
+            _ = await Assert.ThrowsAsync<BusinessRuleException>(() => SaveBindingAsync(db, f, other, trigger: trigger));
+        }
+        else
+        {
+            await SaveBindingAsync(db, f, other, trigger: trigger);
+            Assert.True((await FreshnessAsync(f)).IsStale || month == "closed, project archived", "The month is not marked.");
+        }
 
-        Assert.True((await FreshnessAsync(f)).IsStale || month is "closed and approved" or "closed, project archived", "The month is not marked.");
         var targets = jobs.ReceivedCalls().Where(c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal))
             .Select(c => c.GetArguments()[0] as string).ToList();
         List<string?> expected = [];
@@ -228,7 +236,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
 
     private static async Task SaveBindingAsync(
         EcrDbContext db, Fixture f, int methodologyId, IMetadataCache? metadata = null, IMonthColumnRouter? router = null,
-        ICalculationTrigger? trigger = null, IPeriodStore? periods = null)
+        ICalculationTrigger? trigger = null)
     {
         var column = f.Document.ColumnDefIds[1];
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column};");
@@ -242,7 +250,7 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
         _ = await new SaveCalculationBindingHandler(
                 new CalculationBindingStore(db), new MethodologyDraftStore(db), new MethodologyStore(db), new UnitOfWork(db, clock), access, user,
                 new AuditWriter(db), clock, new TemplateVersionStore(db), new Repository<TableDef, int>(db), new Repository<SheetDef, int>(db),
-                bindingMonths: new BindingMonthStore(db, clock), recalculation: trigger, periods: periods, metadata: metadata, monthRouter: router)
+                bindingMonths: new BindingMonthStore(db, clock), recalculation: trigger, metadata: metadata, monthRouter: router)
             .HandleAsync(methodologyId, column, "E_CH4", "{}", isActive: true, CancellationToken.None);
     }
 
