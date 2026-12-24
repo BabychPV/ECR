@@ -443,6 +443,49 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         Assert.Empty(await StaleEventsAsync(stand));
     }
 
+    /// <summary>
+    /// A refresh and the job of the table take the same rows at once: the other run records its result after this one has read what is there. Both
+    /// end well, and one record is the current one. Before, the later run failed on the unique index, and a refresh said "failed" with the value
+    /// in the cell.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_runs_over_the_same_rows_leave_one_current_record(bool readBefore)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        if (readBefore)
+        {
+            await RunAsync(stand, new FakeWindowSource(Result(null, percentGood: 0m)));
+        }
+
+        var later = Now.AddDays(readBefore ? 1 : 0);
+        await RunAsync(
+            stand, new FakeWindowSource(Result(5m)), now: later,
+            patcher: (inner, _) =>
+            {
+                var both = Substitute.For<ICellPatcher>();
+                both.ApplyIntegrationAsync(
+                        Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                        Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+                    .Returns(async call =>
+                    {
+                        await RunAsync(stand, new FakeWindowSource(Result(5m)), now: later);
+                        return await inner.ApplyIntegrationAsync(
+                            (long)call[0], (long)call[1], (PeriodKey)call[2], (IReadOnlyList<IntegrationCellValue>)call[3], CancellationToken.None);
+                    });
+                return both;
+            });
+
+        var values = await ValuesAsync(stand);
+        Assert.Equal(readBefore ? 3 : 2, values.Count);
+        Assert.Equal(RowWindowValueStatus.Fetched, Assert.Single(values, v => v.IsCurrent).Status);
+        Assert.Equal(5m, (await CellsAsync(stand, "R1"))[stand.VolumeColumn].Numeric);
+    }
+
     // ── Стенд ────────────────────────────────────────────────────────────────
 
     private static WindowResult Result(decimal? value, decimal? percentGood = 100m)
