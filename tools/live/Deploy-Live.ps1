@@ -177,6 +177,7 @@ function Stop-App([string]$ExpectAppDir, [switch]$Check) {
     Assert-AppOff; Log "ports free at $((Get-Date).ToString('HH:mm:ss'))"
 }
 function Start-App([string]$AppDir, [string]$Hash) {
+    Close-StoppedRecord
     $exit = "$($W.Out)\start-live.exit"; $logs = "$($W.Out)\start"
     # one string for the WMI command line: no quotes inside (Windows PowerShell 5.1 mangles embedded quotes), so no spaces in paths
     $a = "-AppDir $AppDir -ExpectHash $Hash -Database $($W.Db) -Server $($W.Server) -ApiPort $($W.Port) -WebPort $($W.WebPort) -PidsFile $($W.PidsFile) -LogDir $logs -ExitFile $exit -QueueMode $($W.QueueMode)"
@@ -238,11 +239,36 @@ function New-Backup([string]$Suffix = '') {
     [ordered]@{ sha = $script:full; file = $bak; sha256 = (Get-FileHash $bak -Algorithm SHA256).Hash; at = (Get-Date).ToString('s'); atUtc = $t.ToUniversalTime().ToString('s') } | ConvertTo-Json | Set-Content "$($W.Out)\backup.json" -Encoding UTF8
     Log "backup ok $bak $([math]::Round((Get-Item $bak).Length/1MB)) MB in $([int]((Get-Date)-$t).TotalSeconds) s (COPY_ONLY, CHECKSUM, VERIFYONLY ok; recorded in backup.json)"; $bak
 }
+# A committed migration = the previous build no longer knows the database.
+function Test-MigrationsCommitted {
+    [bool]($script:cur.Sha -and -not (Get-DeployRollbackPlan (Get-TreeMigrations $script:cur.Sha) (Get-DbMigrations)).Allowed)
+}
+# The only way on after a committed migration is forward: the restore point taken before it does not expire then.
+function Get-BackupMaxAgeHours { if (Test-MigrationsCommitted) { 87600 } else { 6 } }
+# The stopped-stand backup belongs to one stop: once the stand runs, people work and it no longer holds everything.
+function Close-StoppedRecord {
+    $f = "$($W.Out)\backup-stopped.json"
+    if (-not (Test-Path $f)) { return }
+    $r = Get-Content $f -Raw | ConvertFrom-Json
+    if ($r.standStartedAt) { return }
+    $r | Add-Member standStartedAt (Get-Date).ToString('s'); $r | ConvertTo-Json | Set-Content $f -Encoding UTF8
+}
+# Nothing was changed yet: the previous API and web first, then the worker; one failing does not keep the other down.
+function Restore-PreviousVersion([string]$Why) {
+    if (-not $script:cur.App) { throw $Why }
+    Log "$Why - starting the previous version again"
+    $failed = @()
+    try { Start-App $script:cur.App $script:cur.Sha.Substring(0, 9); $script:downAt = $null } catch { $failed += "API: $($_.Exception.Message)" }
+    if ($W.Target -eq 'Live') { try { if ((Get-Service EcrWorker).Status -ne 'Running') { Start-Service EcrWorker } } catch { $failed += "worker: $($_.Exception.Message)" } }
+    if ($failed.Count) { throw "$Why. The previous version did NOT fully start ($($failed -join '; ')). Nothing was changed: Deploy-Live.ps1 -Rollback" }
+    if ($W.Target -eq 'Live') { Remove-Item "$StateDir\WINDOW-ACTIVE" -ErrorAction SilentlyContinue }
+    throw "$Why. Nothing was changed; the previous version runs again"
+}
 function Assert-BackupProof {
     # review H1: -From Stop / -From Migrate / ... without Backup in the same run = the verified backup of THIS deploy must exist
     $f = "$($W.Out)\backup.json"; $r = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { $null }
     $exists = [bool]($r -and (Test-Path $r.file)); $hash = if ($exists) { (Get-FileHash $r.file -Algorithm SHA256).Hash } else { '' }
-    Assert-DeployBackupRecord $r $script:full $exists $hash
+    Assert-DeployBackupRecord $r $script:full $exists $hash (Get-Date) (Get-BackupMaxAgeHours)
     sqlcmd -S $W.Server -E -b -Q "RESTORE VERIFYONLY FROM DISK=N'$($r.file)' WITH CHECKSUM" | Out-Null; if ($LASTEXITCODE) { throw "REFUSED: VERIFYONLY of $($r.file) failed" }
     Log "backup proof: $($r.file) from $($r.at), sha256 matches, VERIFYONLY ok"
 }
@@ -274,7 +300,8 @@ function Get-ErrLines([string]$Dir, [datetime]$Since) {
 
 # ---------- steps ----------
 function Step-Guard([switch]$Resume, [switch]$Downtime) {
-    if ($W.Target -eq 'Live') { Assert-DeployQuietTime (Get-Date) }
+    # A stand that is already down is resumed at any hour; the quiet time protects a running one.
+    if ($W.Target -eq 'Live' -and (-not $Resume -or (Test-PortListen $W.Port))) { Assert-DeployQuietTime (Get-Date) }
     $script:full = "$(Invoke-Git rev-parse --verify "$Sha^{commit}")".Trim()
     if (-not $script:full.StartsWith($h9)) { throw "REFUSED: $Sha resolves to $($script:full)" }
     $null = & git.exe -C $Repo merge-base --is-ancestor $script:full origin/main; if ($LASTEXITCODE) { throw "REFUSED: $($script:full) is not on origin/main (git fetch first?)" }
@@ -398,7 +425,7 @@ function Step-Backup { if ($DryRun) { Log "backup: would BACKUP [$($W.Db)] COPY_
 function Test-StopConditions {
     $ram = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
     $builders = @(Get-CimInstance Win32_Process -Filter "Name='dotnet.exe' OR Name='MSBuild.exe' OR Name='testhost.exe'" |
-        Where-Object { $_.Name -ne 'dotnet.exe' -or $_.CommandLine -match 'dotnet(\.exe)?"?\s+(build|test|publish|ef|msbuild)\b' } | ForEach-Object { "$($_.Name) pid $($_.ProcessId)" })
+        Where-Object { ($_.Name -ne 'dotnet.exe' -and $_.CommandLine -notmatch '/nodemode:') -or $_.CommandLine -match 'dotnet(\.exe)?"?\s+(build|test|publish|ef|msbuild)\b' } | ForEach-Object { "$($_.Name) pid $($_.ProcessId)" })
     $busy = 0   # the lock files of gates\slot.ps1: a held one cannot be opened
     foreach ($f in @(Get-ChildItem 'H:\ECR\.sync-local\gates\slots\*.lock' -ErrorAction SilentlyContinue)) {
         try { [IO.File]::Open($f.FullName, 'Open', 'ReadWrite', 'None').Dispose() } catch { $busy++ } }
@@ -427,12 +454,14 @@ function Step-Stop {
     $exp = if ($script:cur.App) { $script:cur.App } else { $W.AppDir }
     if ($DryRun) { Stop-App $exp -Check; return }
     Assert-ReadyToStop
+    if (Test-PortListen $W.Port) { Close-StoppedRecord }    # it has been running, maybe started by hand
     $script:downAt = Get-Date; $script:stopAt = $script:downAt; Log 'downtime starts'; Stop-App $exp
 }
 function Step-WorkerStop {
     if ($W.Target -eq 'Copy') { Log "worker: copy has no EcrWorker service; queue active rows now $(ActiveJobs)"; return }
     if ($DryRun) { Log "worker: would drain the queue (now $(ActiveJobs) active) and stop EcrWorker"; return }
-    Stop-Worker
+    try { Stop-Worker }
+    catch { if (Test-MigrationsCommitted) { throw }; Restore-PreviousVersion "worker did not stop: $($_.Exception.Message)" }
 }
 function Confirm-WorkerStopped {
     # review H1: -From Migrate / -From Upgrade skip WorkerStop - the production queue must not take a job mid-migration
@@ -444,31 +473,23 @@ function Confirm-WorkerStopped {
 function Step-BackupStopped {
     if ($DryRun) { Log "backup with the stand stopped: would BACKUP [$($W.Db)] to $($W.BackupDir) + VERIFYONLY"; return }
     $kept = "$($W.Out)\backup-stopped.json"
-    if ($script:cur.Sha -and -not (Get-DeployRollbackPlan (Get-TreeMigrations $script:cur.Sha) (Get-DbMigrations)).Allowed) {
+    if (Test-MigrationsCommitted) {
         if (-not (Test-Path $kept)) { throw 'REFUSED: migrations are already committed and there is no backup taken with the stand stopped' }
         Log "backup with the stand stopped: migrations already committed, the earlier restore point is kept ($kept)"; return
     }
     Assert-AppOff; Confirm-WorkerStopped
     try {
-        if (Test-Path $kept) { Remove-Item $kept }    # a record of an earlier attempt: people may have worked since
         $null = New-Backup '-stopped'
-        Copy-Item "$($W.Out)\backup.json" $kept
+        Copy-Item "$($W.Out)\backup.json" $kept    # replaces the record of an earlier stop only when the new backup is verified
     }
-    catch {
-        $why = $_.Exception.Message
-        if (-not $script:cur.App) { throw "backup with the stand stopped failed: $why" }
-        Log "backup with the stand stopped failed: $why - starting the previous version again"
-        if ($W.Target -eq 'Live') { Start-Service EcrWorker }
-        Start-App $script:cur.App $script:cur.Sha.Substring(0, 9)
-        $script:downAt = $null
-        throw "backup with the stand stopped failed: $why. Nothing was changed; the previous version runs again"
-    }
+    catch { Restore-PreviousVersion "backup with the stand stopped failed: $($_.Exception.Message)" }
 }
 function Assert-StoppedBackup {
     $f = "$($W.Out)\backup-stopped.json"; $r = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { $null }
     if (-not $r) { throw 'REFUSED: no backup taken with the stand stopped - run -From BackupStopped' }
+    if ($r.standStartedAt -and -not (Test-MigrationsCommitted)) { throw "REFUSED: the stand has run since that backup ($($r.standStartedAt)) - run -From BackupStopped" }
     $exists = Test-Path $r.file
-    Assert-DeployBackupRecord $r $script:full $exists $(if ($exists) { (Get-FileHash $r.file -Algorithm SHA256).Hash } else { '' })
+    Assert-DeployBackupRecord $r $script:full $exists $(if ($exists) { (Get-FileHash $r.file -Algorithm SHA256).Hash } else { '' }) (Get-Date) (Get-BackupMaxAgeHours)
 }
 function Step-Migrate {
     $p = Get-DeployMigrationPlan (Get-TreeMigrations $script:full) (Get-DbMigrations)
@@ -631,7 +652,7 @@ function Invoke-Rollback {
     #  - the deploy stopped half-way (deploy-state.json)   -> target = LIVE-SHA line 1 (the build before it).
     # Refused when the database has a migration the target does not know: that needs a database restore, which this
     # script never does (only by the human's separate word, by hand).
-    if ($W.Target -eq 'Live') { Assert-DeployQuietTime (Get-Date); Assert-DeployDowntimeFits (Get-Date) 300 'the rollback' }
+    if ($W.Target -eq 'Live' -and (Test-PortListen $W.Port)) { Assert-DeployQuietTime (Get-Date); Assert-DeployDowntimeFits (Get-Date) 300 'the rollback' }
     if ($W.Target -eq 'Live' -and -not $DryRun -and -not (Test-Elevated)) { throw 'REFUSED: run ELEVATED (the \ECR\LiveWindow task)' }
     $script:full = "$(Invoke-Git rev-parse --verify "$Sha^{commit}")".Trim()
     $h = Get-DeployLiveHistory (Get-LiveShaLines)
@@ -656,7 +677,10 @@ function Invoke-Rollback {
     if ($DryRun) { if ($running -and $running -ne $prevApp) { Stop-App $running -Check }; Log 'rollback: dry run - nothing stopped or started'; return }
     $t = Get-Date
     if ($running -and $running -ne $prevApp) { Stop-App $running }
-    if ($W.Target -eq 'Live' -and ((Get-WorkerDir) -ne $prevWorker -or (Get-Service EcrWorker).Status -ne 'Running')) { Stop-Worker -NoDrain; Set-Worker $prevWorker }
+    $workerFailed = ''
+    if ($W.Target -eq 'Live' -and ((Get-WorkerDir) -ne $prevWorker -or (Get-Service EcrWorker).Status -ne 'Running')) {
+        try { Stop-Worker -NoDrain; Set-Worker $prevWorker } catch { $workerFailed = $_.Exception.Message; Log "WORKER FAILED, the API is started anyway: $workerFailed" }
+    }
     if ($running -ne $prevApp) { Start-App $prevApp $p9 } else { Log 'rollback: the previous app already runs' }
     $sec = [int]((Get-Date) - $t).TotalSeconds
     $pids = Get-Content $W.PidsFile -Raw | ConvertFrom-Json
@@ -664,6 +688,7 @@ function Invoke-Rollback {
     $old = Get-Content $W.LiveShaFile -Raw -Encoding UTF8; [IO.File]::WriteAllText($W.LiveShaFile, "$line`r`n$old", (New-Object Text.UTF8Encoding($false)))
     if ($W.Target -eq 'Live') { Remove-Item "$StateDir\WINDOW-ACTIVE" -ErrorAction SilentlyContinue }
     Log "ROLLBACK done in $sec s (stop -> health ready): $line"
+    if ($workerFailed) { throw "the previous API runs, but EcrWorker did NOT start: $workerFailed - background jobs are not processed" }
 }
 
 function Assert-StepTime([string]$Step) {
@@ -671,6 +696,7 @@ function Assert-StepTime([string]$Step) {
     # 02:00-02:45 / 03:15-04:15; once live is stopped the steps up to Start are never refused by the clock (that would
     # leave live down and half-updated); Account..Finish touch live only lightly and are not refused either.
     if ($W.Target -ne 'Live') { return }
+    if ($Step -in @('Backup', 'Stop') -and -not (Test-PortListen $W.Port)) { return }    # already down: getting it up comes first
     if ($Step -in @('Backup', 'Stop')) { Assert-DeployQuietTime (Get-Date); Assert-DeployDowntimeFits (Get-Date) $DowntimeBudgetSec "step $Step" }
     elseif (-not (Test-DeployQuietTime (Get-Date))) { Log "WARN: step $Step inside a quiet window - allowed only because live is already in the deploy (downtime started before it)" }
 }

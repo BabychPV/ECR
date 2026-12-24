@@ -320,18 +320,46 @@ function Assert-DeployStopConditions([double]$FreeRamGb, [string[]]$Builders, [i
     if ($missing.Count) { throw "REFUSED: the stand is not stopped: $($missing -join '; ')" }
 }
 
-# What people did since a moment (UTC), by the audit journals. The system user (0), the deploy's temporary account and
-# recalculation results are not counted. Each row is "<what>|<count>".
+# What people did since a moment (UTC): the audit journals, the workflow log and the tables that keep a person's work with
+# its author and time. The system user (0), the deploy's temporary account and recalculation results are not counted.
+# Whatever is not listed here is unknown, and the report says so. Each row of the result is "<what>|<count>".
+# PeriodStart = the system time of the versioned registry tables (hidden column), not their business validity.
+$script:DeployChangeSources = @(
+    # what | table | author | times (any of them since the backup)
+    'cell values|aud.CellChange|ChangedByUserId|ChangedAt'
+    'rows|aud.RowChange|ChangedByUserId|ChangedAt'
+    'documents, templates, registries (journal)|aud.StructureChange|ChangedByUserId|ChangedAt'
+    'access and security|aud.SecurityEvent|ChangedByUserId|ChangedAt'
+    'publications|aud.PublicationEvent|ChangedByUserId|ChangedAt'
+    'submissions, approvals, returns, recalls|wf.ApprovalEvent|ByUserId|At'
+    'documents|doc.Document|ISNULL(ModifiedByUserId, CreatedByUserId)|ModifiedAt,CreatedAt'
+    'comments|doc.TableDiscussionMessage|AuthorUserId|CreatedAt,EditedAt,DeletedAt'
+    'registry entries|dic.RegistryEntry|ChangedByUserId|PeriodStart'
+    'registry values|dic.RegistryValue|ChangedByUserId|PeriodStart'
+    'permits|doc.PermitSegment|CreatedByUserId|CreatedAt'
+    'permits|cfg.PermitTypeDef|UpdatedByUserId|UpdatedAt,PublishedAt'
+    'permits|cfg.PermitGroup|ISNULL(UpdatedByUserId, CreatedByUserId)|UpdatedAt,CreatedAt'
+    'templates|cfg.TemplateVersion|ISNULL(UpdatedByUserId, CreatedByUserId)|UpdatedAt,CreatedAt,PublishedAt'
+    'methodologies|calc.MethodologyVersion|ISNULL(PublishedByUserId, CreatedByUserId)|CreatedAt,PublishedAt'
+    'assignments|doc.EditAssignment|ISNULL(ModifiedByUserId, CreatedByUserId)|ModifiedAt,CreatedAt'
+    'source bindings|ext.CellSourceBinding|CreatedByUserId|CreatedAt,ModifiedAt'
+    'cell styles|doc.CellStyle|UpdatedByUserId|UpdatedAt'
+    'settings and texts|sys_ecr.SystemSetting|ModifiedByUserId|ModifiedAt'
+    'settings and texts|sys_ecr.SmtpSettings|UpdatedByUserId|UpdatedAt'
+    'settings and texts|sys_ecr.NotificationChannel|ModifiedByUserId|ModifiedAt'
+    'settings and texts|sys_ecr.UiString|ModifiedByUserId|ModifiedAt'
+    'personal settings|sec.UserPreference|UserId|UpdatedAt'
+)
+
 function Get-DeployChangesSql([datetime]$SinceUtc, [string]$DeployUser) {
     $since = $SinceUtc.ToString('yyyy-MM-ddTHH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture)
-    $who = "ChangedAt >= '$since' AND ChangedByUserId NOT IN (0, ISNULL((SELECT Id FROM sec.[User] WHERE UserName = N'$($DeployUser.Replace("'", "''"))'), 0))"
-    @(
-        "SELECT CONCAT(N'cell values|', COUNT_BIG(*)) FROM aud.CellChange WHERE $who AND Origin <> N'Recalculation'"
-        "SELECT CONCAT(N'rows|', COUNT_BIG(*)) FROM aud.RowChange WHERE $who"
-        "SELECT CONCAT(N'documents, templates, registries|', COUNT_BIG(*)) FROM aud.StructureChange WHERE $who"
-        "SELECT CONCAT(N'access and security|', COUNT_BIG(*)) FROM aud.SecurityEvent WHERE $who"
-        "SELECT CONCAT(N'publications|', COUNT_BIG(*)) FROM aud.PublicationEvent WHERE $who"
-    ) -join ' UNION ALL '
+    $system = "(0, ISNULL((SELECT Id FROM sec.[User] WHERE UserName = N'$($DeployUser.Replace("'", "''"))'), 0))"
+    @($script:DeployChangeSources | ForEach-Object {
+        $what, $table, $author, $times = $_ -split '\|'
+        $moved = @($times -split ',' | ForEach-Object { "$_ >= '$since'" }) -join ' OR '
+        $recalc = if ($table -eq 'aud.CellChange') { " AND Origin <> N'Recalculation'" } else { '' }
+        "SELECT CONCAT(N'$what|', COUNT_BIG(*)) FROM $table WHERE ($moved) AND ISNULL($author, 0) NOT IN $system$recalc"
+    }) -join ' UNION ALL '
 }
 
 # The facts a person needs before deciding on a database restore. Read only; the script never restores.
@@ -340,12 +368,18 @@ function Format-DeployRestoreReport($Record, [bool]$Stopped, [bool]$Intact, [str
     $lines = New-Object Collections.Generic.List[string]
     $lines.Add("restore facts: backup $($Record.file)")
     $lines.Add("  taken $($Record.at) ($(if ($Stopped) { 'with the stand stopped' } else { 'while people could still work' })), sha256 $($Record.sha256)")
+    if ($Record.standStartedAt) { $lines.Add("  the stand has been started again since ($($Record.standStartedAt))") }
     $lines.Add($(if ($Intact) { '  the file matches its recorded hash and passes VERIFYONLY' } else { '  the file does NOT match its hash or fails VERIFYONLY: do not use it' }))
-    $total = 0L; $parts = @()
-    foreach ($c in @($Counts | Where-Object { "$_" -match '\|\s*\d+\s*$' })) { $what, $n = "$c" -split '\|'; $total += [long]$n; if ([long]$n) { $parts += "$what $(([long]$n))" } }
-    if (@($Counts | Where-Object { "$_" -match '\|' }).Count -eq 0) { $lines.Add('  changes since the backup: NOT COUNTED (the journals could not be read)') }
-    elseif ($total) { $lines.Add("  CHANGES BY PEOPLE SINCE THE BACKUP: $total ($($parts -join '; ')). A restore would LOSE them.") }
-    else { $lines.Add('  no change by a person is recorded in the audit journals since the backup') }
+    $total = [ordered]@{}; $read = 0
+    foreach ($c in @($Counts | Where-Object { "$_" -match '\|\s*\d+\s*$' })) { $what, $n = "$c" -split '\|'; $read++; $total[$what] = [long]$total[$what] + [long]$n }
+    if (-not $read) { $lines.Add('  changes since the backup: NOT COUNTED (the database could not be read)') }
+    else {
+        $sum = 0L; $total.Values | ForEach-Object { $sum += $_ }
+        $parts = @($total.Keys | Where-Object { $total[$_] } | ForEach-Object { "$_ $($total[$_])" })
+        if ($sum) { $lines.Add("  CHANGES BY PEOPLE SINCE THE BACKUP: $sum ($($parts -join '; ')). A restore would LOSE them.") }
+        else { $lines.Add('  counted 0 changes by people in what was looked at') }
+        $lines.Add("  looked at: $($total.Keys -join '; '). Anything else is NOT KNOWN.")
+    }
     $lines.Add('  this script does not restore: by hand, on the word of the person or the coordinator')
-    , $lines.ToArray()
+    $lines.ToArray()    # no leading comma: each fact is its own log line
 }

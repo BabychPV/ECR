@@ -525,12 +525,25 @@ public sealed class DeployLiveScriptTests
             "NOBACKUP $((Format-DeployRestoreReport $null $false $false @()) -join ' / ')"
             "SQL $(Get-DeployChangesSql ([datetime]'2026-12-24T00:19:49') 'f13-abc-sa')"
             $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            "LINES $(@(Format-DeployRestoreReport $r $true $true @('rows|0') | ForEach-Object { $_ }).Count)"
+            $started = [pscustomobject]@{ file = 'E:\x.bak'; at = 'a'; sha256 = 'AB'; standStartedAt = '2026-12-24T05:00:00' }
+            "STARTED $((Format-DeployRestoreReport $started $true $true @('permits|1', 'permits|2')) -join ' / ')"
             $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-Rollback' }, $true)
             "ORDER $($f.Extent.Text.IndexOf('Show-RestoreFacts') -gt 0 -and $f.Extent.Text.IndexOf('Show-RestoreFacts') -lt $f.Extent.Text.IndexOf('throw $rb.Reason'))"
             """);
         Assert.Contains("CHANGES BY PEOPLE SINCE THE BACKUP: 13 (cell values 12; publications 1). A restore would LOSE them.", output, StringComparison.Ordinal);
         Assert.Contains("NONE restore facts", output, StringComparison.Ordinal);
-        Assert.Contains("no change by a person is recorded", output, StringComparison.Ordinal);
+        Assert.Contains("counted 0 changes by people in what was looked at", output, StringComparison.Ordinal);
+        Assert.Contains("Anything else is NOT KNOWN", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("no change", output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("LINES 6", output, StringComparison.Ordinal);
+        Assert.Contains("the stand has been started again since (2026-12-24T05:00:00)", output, StringComparison.Ordinal);
+        Assert.Contains("SINCE THE BACKUP: 3 (permits 3)", output, StringComparison.Ordinal);
+        foreach (var table in new[] { "wf.ApprovalEvent", "doc.TableDiscussionMessage", "doc.PermitSegment", "dic.RegistryValue", "sys_ecr.SystemSetting" })
+        {
+            Assert.Contains($"FROM {table} WHERE", output, StringComparison.Ordinal);
+        }
+
         Assert.Contains("do not use it", output, StringComparison.Ordinal);
         Assert.Contains("NOT COUNTED", output, StringComparison.Ordinal);
         Assert.Contains("while people could still work", output, StringComparison.Ordinal);
@@ -541,39 +554,93 @@ public sealed class DeployLiveScriptTests
     }
 
     /// <summary>
-    /// The step itself, with stubs instead of SQL and services. Mutation: drop the restart, or take a new backup over a
-    /// migrated database.
+    /// The steps themselves, with stubs instead of SQL and services. Mutation: drop the restart, start the worker before
+    /// the app, take a new backup over a migrated database, or restart after a committed migration.
     /// </summary>
     [Fact]
-    public void DL_27_невдалий_бекап_на_зупиненому_стенді_повертає_стару_версію()
+    public void DL_27_збій_до_міграції_повертає_стару_версію()
     {
         var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
         var output = RunLib($$"""
             $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
-            . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Step-BackupStopped' }, $true).Extent.Text))
+            foreach ($name in 'Step-BackupStopped', 'Step-WorkerStop', 'Restore-PreviousVersion', 'Test-MigrationsCommitted') {
+              . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true).Extent.Text)) }
             function Log($m) { }
             function Assert-AppOff { }
             function Confirm-WorkerStopped { }
-            function Start-Service($n) { $script:did += "worker;" }
+            function Get-Service($n) { [pscustomobject]@{ Status = 'Stopped' } }
+            function Start-Service($n) { if ($script:case -eq 'NOSERVICE') { throw 'no service' }; $script:did += "worker;" }
             function Start-App($dir, $hash) { $script:did += "app $dir $hash;" }
+            function Stop-Worker { throw 'queue not idle' }
             function Get-TreeMigrations($sha) { @('20261201000000_A') }
             function Get-DbMigrations { $script:db }
-            function New-Backup($suffix) { if ($script:fail) { throw 'VERIFYONLY failed' }; $script:did += "backup$suffix;"; Set-Content (Join-Path $W.Out 'backup.json') '{}' }
-            $DryRun = $false
+            function New-Backup($suffix) { if ($script:case -in 'FAIL', 'NOSERVICE') { throw 'VERIFYONLY failed' }; $script:did += "backup$suffix;"; Set-Content (Join-Path $W.Out 'backup.json') '{}' }
+            $DryRun = $false; $StateDir = $PSScriptRoot
             $W = [pscustomobject]@{ Target = 'Live'; Db = 'x'; Out = $PSScriptRoot; BackupDir = $PSScriptRoot }
             $script:cur = [pscustomobject]@{ Sha = 'abcdef0123456789'; App = 'old' }
-            foreach ($case in 'OK', 'FAIL', 'MIGRATED', 'MIGRATEDNONE') {
-              $script:did = ''; $script:downAt = Get-Date; $script:fail = $case -eq 'FAIL'
-              $script:db = @('20261201000000_A'); if ($case -like 'MIGRATED*') { $script:db += '20261202000000_B' }
-              if ($case -eq 'MIGRATED') { Set-Content (Join-Path $PSScriptRoot 'backup-stopped.json') '{}' }
-              if ($case -eq 'MIGRATEDNONE') { Remove-Item (Join-Path $PSScriptRoot 'backup-stopped.json') }
-              try { Step-BackupStopped; "$case OK [$($script:did)] kept=$(Test-Path (Join-Path $PSScriptRoot 'backup-stopped.json'))" }
-              catch { "$case NO [$($script:did)] down=$([bool]$script:downAt) $($_.Exception.Message)" } }
+            $kept = Join-Path $PSScriptRoot 'backup-stopped.json'
+            foreach ($c in 'OK', 'FAIL', 'NOSERVICE', 'MIGRATED', 'MIGRATEDNONE', 'WORKERSTOP') {
+              $script:case = $c; $script:did = ''; $script:downAt = Get-Date
+              $script:db = @('20261201000000_A'); if ($c -like 'MIGRATED*') { $script:db += '20261202000000_B' }
+              if ($c -eq 'MIGRATED') { Set-Content $kept '{}' }
+              if ($c -eq 'MIGRATEDNONE') { Remove-Item $kept }
+              try { if ($c -eq 'WORKERSTOP') { Step-WorkerStop } else { Step-BackupStopped }; "$c OK [$($script:did)] kept=$(Test-Path $kept)" }
+              catch { "$c NO [$($script:did)] down=$([bool]$script:downAt) $($_.Exception.Message)" } }
             """);
         Assert.Contains("OK OK [backup-stopped;] kept=True", output, StringComparison.Ordinal);
-        Assert.Contains("FAIL NO [worker;app old abcdef012;] down=False", output, StringComparison.Ordinal);
+        Assert.Contains("FAIL NO [app old abcdef012;worker;] down=False", output, StringComparison.Ordinal);
+        Assert.Contains("NOSERVICE NO [app old abcdef012;] down=False", output, StringComparison.Ordinal);
+        Assert.Contains("did NOT fully start (worker: no service)", output, StringComparison.Ordinal);
         Assert.Contains("MIGRATED OK [] kept=True", output, StringComparison.Ordinal);
         Assert.Contains("MIGRATEDNONE NO [] down=True REFUSED", output, StringComparison.Ordinal);
+        Assert.Contains("WORKERSTOP NO [app old abcdef012;worker;] down=False worker did not stop: queue not idle", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The restore point belongs to one stop of one deploy: once the stand has run it no longer lets a migration start,
+    /// once a migration is committed it stays good whatever its age. A stand that is down is not held by the quiet time.
+    /// </summary>
+    [Fact]
+    public void DL_28_точка_відновлення_не_старіє_після_міграції_і_не_живе_після_роботи_людей()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            foreach ($name in 'Assert-StoppedBackup', 'Get-BackupMaxAgeHours', 'Test-MigrationsCommitted', 'Close-StoppedRecord', 'Assert-StepTime') {
+              . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true).Extent.Text)) }
+            function Log($m) { }
+            function Get-TreeMigrations($sha) { @('20261201000000_A') }
+            function Get-DbMigrations { $script:db }
+            $W = [pscustomobject]@{ Target = 'Live'; Port = 1; Out = $PSScriptRoot }
+            $script:cur = [pscustomobject]@{ Sha = 'abcdef0123456789' }; $script:full = 'f' * 40
+            $bak = Join-Path $PSScriptRoot 'x.bak'; Set-Content $bak 'x'; $kept = Join-Path $PSScriptRoot 'backup-stopped.json'
+            function Put($hours) { [ordered]@{ sha = $script:full; file = $bak; sha256 = (Get-FileHash $bak).Hash; at = (Get-Date).AddHours(-$hours).ToString('s') } | ConvertTo-Json | Set-Content $kept }
+            function Try-It($name) { try { Assert-StoppedBackup; "$name accepted" } catch { "$name refused $($_.Exception.Message)" } }
+            foreach ($c in 'CLEAN', 'MIGRATED') {
+              $script:db = @('20261201000000_A'); if ($c -eq 'MIGRATED') { $script:db += '20261202000000_B' }
+              Put 10; Try-It "OLD-$c"
+              Put 1; Try-It "FRESH-$c"
+              Close-StoppedRecord; Try-It "RAN-$c" }
+            function Assert-DeployQuietTime($now) { throw 'quiet' }
+            function Assert-DeployDowntimeFits { }
+            function Test-DeployQuietTime($now) { $false }
+            foreach ($up in $true, $false) { function Test-PortListen($p) { $up }; try { Assert-StepTime 'Stop'; "TIME up=$up passed" } catch { "TIME up=$up refused" } }
+            foreach ($name in 'Start-App', 'Step-Stop', 'Step-Guard', 'Invoke-Rollback') {
+              "BODY $name $($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true).Body.Extent.Text -replace '\s+', ' ')" }
+            """);
+        foreach (var expected in new[]
+                 {
+                     "OLD-CLEAN refused", "FRESH-CLEAN accepted", "RAN-CLEAN refused REFUSED: the stand has run",
+                     "OLD-MIGRATED accepted", "FRESH-MIGRATED accepted", "RAN-MIGRATED accepted", "TIME up=True refused", "TIME up=False passed",
+                 })
+        {
+            Assert.Contains(expected, output, StringComparison.Ordinal);
+        }
+
+        Assert.Matches(@"BODY Start-App \{[^\n]*Close-StoppedRecord", output);
+        Assert.Matches(@"BODY Step-Stop \{[^\n]*if \(Test-PortListen \$W\.Port\) \{ Close-StoppedRecord", output);
+        Assert.Matches(@"BODY Step-Guard \{[^\n]*\(-not \$Resume -or \(Test-PortListen \$W\.Port\)\)\) \{ Assert-DeployQuietTime", output);
+        Assert.Matches(@"BODY Invoke-Rollback \{[^\n]*\(Test-PortListen \$W\.Port\)\) \{ Assert-DeployQuietTime[^\n]*WORKER FAILED, the API is started anyway[^\n]*Start-App \$prevApp", output);
     }
 
     /// <summary>
