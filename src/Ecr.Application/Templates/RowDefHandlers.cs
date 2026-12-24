@@ -110,6 +110,7 @@ public sealed class SaveRowDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0422.rowKeyTakenByDeleted",
                     ["rowKey"] = code,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
         }
 
@@ -290,6 +291,7 @@ public sealed class SaveRowDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0422.parentRowNotFound",
                     ["parentRowKey"] = parentRowKey,
                     ["tableDefId"] = table.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
 
         return parent.Id;
@@ -318,7 +320,7 @@ public sealed class SaveRowDefHandler(
                 throw RowDefaultRejected(
                     $"Дефолт рядка «{rowKey}»: колонка «{columnCode}» ({column.DataType}) не приймає значення за "
                     + "замовчуванням — вона обчислювана або тримає одиницю виміру.",
-                    "err.ECR-TMPL-0422.rowDefaultColumnNotInput", rowKey, columnCode, value: null);
+                    "err.ECR-TMPL-0422.rowDefaultColumnNotInput", rowKey, columnCode, value: null, column.HeaderL10n);
             }
 
             var text = (raw ?? string.Empty).Trim();
@@ -336,7 +338,7 @@ public sealed class SaveRowDefHandler(
                 {
                     throw RowDefaultRejected(
                         $"Дефолт рядка «{rowKey}»: у довіднику колонки «{columnCode}» немає запису з кодом «{text}».",
-                        "err.ECR-TMPL-0422.rowDefaultLookupCodeUnknown", rowKey, columnCode, text);
+                        "err.ECR-TMPL-0422.rowDefaultLookupCodeUnknown", rowKey, columnCode, text, column.HeaderL10n);
                 }
 
                 continue;
@@ -346,19 +348,20 @@ public sealed class SaveRowDefHandler(
             {
                 throw RowDefaultRejected(
                     $"Дефолт рядка «{rowKey}»: «{text}» не є значенням типу {column.DataType} колонки «{columnCode}».",
-                    "err.ECR-TMPL-0422.rowDefaultValueInvalid", rowKey, columnCode, text);
+                    "err.ECR-TMPL-0422.rowDefaultValueInvalid", rowKey, columnCode, text, column.HeaderL10n);
             }
         }
     }
 
     private static BusinessRuleException RowDefaultRejected(
-        string message, string messageKey, string rowKey, string columnCode, string? value)
+        string message, string messageKey, string rowKey, string columnCode, string? value, LocalizedText? columnName = null)
     {
         var details = new Dictionary<string, object?>
         {
             ["messageKey"] = messageKey,
             ["rowKey"] = rowKey,
             ["columnCode"] = columnCode,
+            ["columnName"] = (columnName ?? new LocalizedText()).Labelled(columnCode),
         };
         if (value is not null)
         {
@@ -578,6 +581,7 @@ public sealed class DeleteRowDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.row",
                     ["rowKey"] = code,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
 
         var hasDocuments = await store.HasDocumentsAsync(templateVersionId, ct).ConfigureAwait(false);

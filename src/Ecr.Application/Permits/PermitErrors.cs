@@ -1,4 +1,5 @@
 // src/Ecr.Application/Permits/PermitErrors.cs
+using Ecr.Domain.ValueObjects;
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Domain.Errors;
@@ -186,7 +187,8 @@ internal static class PermitErrors
     /// <param name="tableCode">Таблиця.</param>
     /// <param name="rowCode">Код рядка старого дозволу.</param>
     /// <param name="reasonKey">Ключ причини з писача реєстру.</param>
-    internal static BusinessRuleException RenewRowInvalid(string tableCode, string rowCode, string reasonKey)
+    /// <param name="tableName">Name of the table with its code.</param>
+    internal static BusinessRuleException RenewRowInvalid(string tableCode, string rowCode, string reasonKey, LocalizedText tableName)
         => new(
             ErrorCodes.PermitTypeInvalid,
             $"Рядок «{rowCode}» таблиці «{tableCode}» не скопіювався в нову чернетку: {reasonKey}.",
@@ -194,6 +196,7 @@ internal static class PermitErrors
             {
                 ["messageKey"] = "err.ECR-PRM-0422.renewRowInvalid",
                 ["tableCode"] = tableCode,
+                ["tableName"] = tableName,
                 ["rowCode"] = rowCode,
                 ["reason"] = reasonKey,
             });

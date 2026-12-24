@@ -22,7 +22,11 @@ public sealed record SheetColumnInfo(
 /// <param name="MaxDynamicRows">Стеля динамічних рядків; <c>null</c> - без стелі.</param>
 /// <param name="Columns">Колонки (без видалених).</param>
 public sealed record SheetTableInfo(
-    int Id, string Code, TableRowMode RowMode, int? MaxDynamicRows, IReadOnlyList<SheetColumnInfo> Columns);
+    int Id, string Code, TableRowMode RowMode, int? MaxDynamicRows, IReadOnlyList<SheetColumnInfo> Columns)
+{
+    /// <summary>Name of the table with its code, for the refusal "the table is already bound".</summary>
+    public Ecr.Domain.ValueObjects.LocalizedText Label { get; init; } = new();
+}
 
 /// <summary>Поле таблиці дозволу (поле прихованого реєстру <c>PRM_&lt;тип&gt;_&lt;таблиця&gt;</c> без поля композиції).</summary>
 /// <param name="Code">Код поля.</param>

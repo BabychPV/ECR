@@ -212,6 +212,7 @@ public sealed class TableDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.maxDynamicRowsNeedsDynamicMode",
                     ["tableCode"] = Code,
+                    ["tableName"] = NameL10n.Labelled(Code),
                     ["rowMode"] = RowMode.ToString(),
                 });
         }
@@ -235,6 +236,8 @@ public sealed class TableDef : Entity<int>
                     ["messageKey"] = "err.ECR-TMPL-0409.columnCodeTaken",
                     ["tableCode"] = Code,
                     ["columnCode"] = column.Code,
+                    ["tableName"] = NameL10n.Labelled(Code),
+                    ["columnName"] = column.HeaderL10n.Labelled(column.Code),
                 });
         }
 
@@ -287,6 +290,7 @@ public sealed class TableDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.tableIsDynamic",
                     ["tableCode"] = Code,
+                    ["tableName"] = NameL10n.Labelled(Code),
                 });
         }
 
@@ -299,6 +303,7 @@ public sealed class TableDef : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0409.rowKeyTaken",
                     ["tableCode"] = Code,
+                    ["tableName"] = NameL10n.Labelled(Code),
                     ["rowKey"] = row.RowKeyValue,
                 });
         }

@@ -176,7 +176,8 @@ public sealed class RenewPermitHandler(
             if (!result.Applied)
             {
                 var failure = result.Errors[0];
-                throw PermitErrors.RenewRowInvalid(table.Table.Code, olds[failure.Row - 1].Code, failure.MessageKey);
+                throw PermitErrors.RenewRowInvalid(
+                    table.Table.Code, olds[failure.Row - 1].Code, failure.MessageKey, table.Def.NameL10n.Labelled(table.Table.Code));
             }
 
             foreach (var row in result.Rows)

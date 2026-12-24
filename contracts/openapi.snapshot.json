@@ -38777,6 +38777,13 @@
             "description": "Місячна колонка.",
             "type": "boolean"
           },
+          "monthName": {
+            "description": "Name under which a script reads the column by month (`Name[m]`) without a month link; `null` — the column has no such name\n(a linked column is offered by its alias). Answered by MonthColumnNames, never by the end of the code on the client.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "monthNumber": {
             "description": "Номер місяця (1…12); `null` — не місячна.",
             "format": "uint8",
@@ -38798,7 +38805,8 @@
           "dataType",
           "isMonthColumn",
           "monthNumber",
-          "unitCode"
+          "unitCode",
+          "monthName"
         ],
         "type": "object"
       },
