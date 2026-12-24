@@ -87,6 +87,21 @@ public sealed partial class DocumentStaleResultsStoreTests
             var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs, projects);
             Assert.Contains("[TableInstance]", _operators, StringComparison.Ordinal);
             Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
+
+            if (reader == "page")
+            {
+                // The limit still catches a real scan: a statement that goes through all current runs for every document of the page.
+                var scan = $"""
+                    SELECT d.Id AS Id,
+                           (SELECT COUNT(*) FROM calc.CalculationRun AS r WITH (INDEX(UX_CalculationRun_Current))
+                             WHERE r.Status = N'Current' AND r.DocumentId <> d.Id) AS Runs
+                      FROM (VALUES {string.Join(", ", page.Select(id => string.Create(CultureInfo.InvariantCulture, $"(CAST({id} AS bigint))")))}) AS d (Id)
+                    OPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)
+                    """;
+                over = await OverLimitAsync(new CapturedCommand(scan, []), read, pairs, projects);
+                Assert.True(
+                    over.Exists(o => o.Contains("[UX_CalculationRun_Current]", StringComparison.Ordinal)), $"a scan per document passed:\n{_operators}");
+            }
         }
         finally
         {
