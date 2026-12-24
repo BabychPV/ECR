@@ -153,7 +153,8 @@ public sealed class ApproveSheetHandler(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="seenChanges">
     /// The token of the list of changes since the submission the person had on the screen; anything written after it was read
-    /// refuses the approval. <c>null</c> — not compared (an older client; a rejection doesn't vouch for the numbers).
+    /// refuses the approval. <c>null</c> — compared with the state at the beginning of the request (a script; a rejection doesn't vouch
+    /// for the numbers and isn't compared).
     /// </param>
     /// <exception cref="ConcurrencyConflictException">Стан аркуша змінився після того, як погоджувач його побачив.</exception>
     public async Task HandleAsync(
@@ -215,12 +216,17 @@ public sealed class ApproveSheetHandler(
         // (1205) виконує його вдруге; стан, прочитаний до транзакції й уже
         // змінений першою спробою (`ApproveStep`), на повторі дав би
         // `wrongState` замість затвердження.
-        var changesScope = approved && seenChanges is not null && changes is not null
+        var changesScope = approved && changes is not null
             ? await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
             : null;
-        var countedAhead = changesScope is null
+        if (changesScope is not null)
+        {
+            seenChanges ??= await changes!.SeenNowAsync(changesScope, ct).ConfigureAwait(false);
+        }
+
+        var countedAhead = changesScope is null || seenChanges is null
             ? null
-            : await changes!.CountAheadAsync(changesScope, seenChanges!, ct).ConfigureAwait(false);
+            : await changes!.CountAheadAsync(changesScope, seenChanges, ct).ConfigureAwait(false);
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
@@ -248,9 +254,9 @@ public sealed class ApproveSheetHandler(
                 EnsureSameRevision(state, expectedStatusRevision);
 
                 // Under the exclusive lock no write into the sheet is under way, so the comparison holds until the commit.
-                if (changesScope is not null)
+                if (changesScope is not null && seenChanges is not null)
                 {
-                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges!, countedAhead, innerCt).ConfigureAwait(false);
+                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges, countedAhead, innerCt).ConfigureAwait(false);
                 }
 
                 // ⛔ R5-W1 / W1-05 (TOCTOU): роль кроку маршруту — ПІСЛЯ читання

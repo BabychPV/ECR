@@ -163,6 +163,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         AddScope(scope, command);
+        AddColumns(scope, command);
         command.Parameters.Add("@sheet", SqlDbType.Int).Value = scope.SheetDefId;
         command.Parameters.Add("@period", SqlDbType.Int).Value = scope.PeriodKey;
         command.Parameters.Add("@known", SqlDbType.BigInt).Value = knownResultNote;
@@ -175,7 +176,13 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' THEN w.Id END), 0),
                    ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
-                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0)
+                   ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0),
+                   (SELECT COUNT_BIG(*)
+                      FROM (SELECT DISTINCT o.p AS PeriodKey, d.TableDefId
+                              FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c) AS t
+                      JOIN aud.RowChange AS r ON r.DocumentId = @documentId AND r.PeriodKey = t.PeriodKey AND r.TableDefId = t.TableDefId
+                      JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                     WHERE r.ChangedAt > @since AND (i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)))
               FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
                            TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
                       FROM wf.ApprovalEvent AS e
@@ -185,7 +192,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         return new SubmittedSheetMark(
-            reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4));
+            reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5));
     }
 
     /// <inheritdoc />

@@ -113,14 +113,36 @@ public sealed class SheetChangesSinceSubmission(
 
         // The token first: what is written between the reads makes it older than the list, so the approval asks to look again; the
         // other order would vouch for numbers the list doesn't have.
-        var mark = await store.ReadMarkAsync(scope, 0, ct).ConfigureAwait(false);
-        var records = await store.CountRecordsAsync(scope, ct).ConfigureAwait(false);
+        var (seen, mark) = await SeenAtAsync(scope, ct).ConfigureAwait(false);
         var page = await ReadPageAsync(scope, size, null, ct).ConfigureAwait(false);
         return new ChangesSinceSubmissionPage(
-            at, new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote).ToString(),
+            at, seen.ToString(),
             new ChangesSinceSubmissionTotals(
                 page.Count, page.MoreCells, mark.ResultChanges, mark.RowsWaitToAdd, mark.RowsWaitToRemove),
             page.Items, page.Next);
+    }
+
+    /// <summary>
+    /// The token of the sheet as it is now, for an approval that brings none: read when the request begins, before its locks, so that what
+    /// comes while it waits for them refuses it too. <c>null</c> — the sheet is not submitted.
+    /// </summary>
+    /// <param name="bounds">What the person may read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<string?> SeenNowAsync(SubmittedSheetScope bounds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bounds);
+        var state = (await workflow.GetSheetsAsync(bounds.DocumentId, PeriodKey.Parse(bounds.PeriodKey), ct).ConfigureAwait(false))
+            .FirstOrDefault(s => s.SheetDefId == bounds.SheetDefId && s.SheetCopyId == bounds.SheetCopyId);
+        return state is { Status: DocumentStatus.Submitted, SubmittedAt: { } submittedAt }
+            ? (await SeenAtAsync(bounds with { SubmittedAt = submittedAt }, ct).ConfigureAwait(false)).Seen.ToString()
+            : null;
+    }
+
+    private async Task<(Seen Seen, SubmittedSheetMark Mark)> SeenAtAsync(SubmittedSheetScope scope, CancellationToken ct)
+    {
+        var mark = await store.ReadMarkAsync(scope, 0, ct).ConfigureAwait(false);
+        var records = await store.CountRecordsAsync(scope, ct).ConfigureAwait(false);
+        return (new Seen(scope.SubmittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.RowRecords), mark);
     }
 
     /// <summary>What the current person may read of the sheet; the moment of the submission is set by the caller.</summary>
@@ -217,8 +239,8 @@ public sealed class SheetChangesSinceSubmission(
         var known = Seen.Parse(seen) is { } parsed && parsed.SubmittedTicks == submittedAt.Ticks ? parsed : null;
         var now = scope with { SubmittedAt = submittedAt };
         var mark = await store.ReadMarkAsync(now, known?.ResultNote ?? 0, ct).ConfigureAwait(false);
-        var sameResults = known is not null && mark.LastResultNote == known.ResultNote;
-        if (sameResults && mark.DocumentRecords == known!.DocumentRecords)
+        var sameButCells = known is not null && mark.LastResultNote == known.ResultNote && mark.RowRecords == known.RowRecords;
+        if (sameButCells && mark.DocumentRecords == known!.DocumentRecords)
         {
             return;
         }
@@ -227,7 +249,7 @@ public sealed class SheetChangesSinceSubmission(
         var records = ahead is not null && ahead.SubmittedTicks == submittedAt.Ticks && ahead.DocumentRecords == mark.DocumentRecords
             ? ahead.SheetRecords
             : await store.CountRecordsAsync(now, ct).ConfigureAwait(false);
-        if (sameResults && records == known!.SheetRecords)
+        if (sameButCells && records == known!.SheetRecords)
         {
             return;
         }
@@ -239,20 +261,20 @@ public sealed class SheetChangesSinceSubmission(
             {
                 ["messageKey"] = ChangedSinceSeenMessageKey,
                 ["count"] = Math.Max(1, records - (known?.SheetRecords ?? 0) + mark.ResultChanges).ToString(CultureInfo.InvariantCulture),
-                ["seenChanges"] = new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote).ToString(),
+                ["seenChanges"] = new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.RowRecords).ToString(),
             });
     }
 
     /// <summary>What a list was read at; travels to the screen and back as a text.</summary>
-    private sealed record Seen(long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote)
+    private sealed record Seen(long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote, long RowRecords)
     {
         public override string ToString()
-            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}");
+            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}-{RowRecords}");
 
         public static Seen? Parse(string text)
         {
             var parts = text.Trim().Split('-');
-            var numbers = new long[4];
+            var numbers = new long[5];
             if (parts.Length != numbers.Length)
             {
                 return null;
@@ -266,7 +288,7 @@ public sealed class SheetChangesSinceSubmission(
                 }
             }
 
-            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3]);
+            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]);
         }
     }
 
