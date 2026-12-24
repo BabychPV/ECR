@@ -33,6 +33,9 @@ public static class PermitFieldRoles
 
     /// <summary>Flag shown in the fourth flag column of the permit report.</summary>
     public const string Tox = "report.tox";
+
+    /// <summary>Roles a type can't do without: a permit has a number, and ending it writes the date.</summary>
+    public static IReadOnlyCollection<string> Required { get; } = [Number, ActualEnd];
 }
 
 /// <summary>The header fields of one permit type by role. Built from an already loaded definition: no query of its own.</summary>

@@ -38,30 +38,56 @@ public static class PermitHeaderFields
         (PermitFieldRoles.Tox, Field("TOx", "Reported in TOx", "Входит в TOx", "Bool", false, false, 8, ReportingGroup)),
     ];
 
-    /// <summary>Header fields of a type in display order: the code the field has in the type; without a field in the role, the creation code.</summary>
-    /// <param name="header">Header registry; <c>null</c> or without fields - the type is not published yet.</param>
-    public static IReadOnlyList<PermitTypeColumnDto> For(RegistryDef? header)
+    /// <summary>The header a new type starts with.</summary>
+    public static IReadOnlyList<PermitTypeColumnDto> Initial { get; } = [.. Defaults.Select(d => d.Field with { SystemRole = d.Role })];
+
+    /// <summary>The roles of a header, in the order they are shown.</summary>
+    /// <param name="published">Header registry; <c>null</c> or without fields - the type is not published yet.</param>
+    public static IReadOnlyList<PermitHeaderRoleDto> Roles(RegistryDef? published)
     {
-        var roles = header is null ? null : PermitHeaderRoles.Of(header);
-        return [.. Defaults.Select(d => roles?.Find(d.Role) is { } field ? d.Field with { Code = field.Code } : d.Field)];
+        var held = published is null ? null : PermitHeaderRoles.Of(published);
+        return
+        [
+            .. Defaults.Select(d => new PermitHeaderRoleDto(
+                d.Role, d.Field.DataType, PermitFieldRoles.Required.Contains(d.Role), d.Field.Group == ReportingGroup, held?.Find(d.Role)?.Code)),
+        ];
     }
 
     /// <summary>
-    /// Gives a role to every field the publication has just created (or that has a creation code but no role).
-    /// A role that another field already has is not moved.
+    /// Gives a role back to a field with a creation code: all of them when the header has none at all (a type or a package from before
+    /// the roles), otherwise only the required ones. An optional role that is missing beside others was taken away by a person.
+    /// A header from before the roles that lacks a required field altogether gets the field too, as every publication used to do.
     /// </summary>
-    /// <param name="header">Header registry after the definition is saved.</param>
-    internal static void AssignRoles(RegistryDef header)
+    /// <param name="fields">Header fields.</param>
+    internal static IReadOnlyList<PermitTypeColumnDto> WithMissingRoles(IReadOnlyList<PermitTypeColumnDto> fields)
     {
-        var roles = PermitHeaderRoles.Of(header);
-        foreach (var (role, field) in Defaults)
+        var held = fields.Select(f => f.SystemRole).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var all = !Defaults.Any(d => held.Contains(d.Role));
+        var missing = Defaults
+            .Where(d => !held.Contains(d.Role) && (all || PermitFieldRoles.Required.Contains(d.Role)))
+            .ToList();
+        if (missing.Count == 0)
         {
-            if (roles.Find(role) is null
-                && header.Fields.FirstOrDefault(f => f.SystemRole is null && string.Equals(f.Code, field.Code, StringComparison.Ordinal)) is { } target)
-            {
-                target.AssignSystemRole(role);
-            }
+            return fields;
         }
+
+        var result = fields.Select(f => f.SystemRole is null
+                                        && missing.Find(d => string.Equals(d.Field.Code, f.Code, StringComparison.OrdinalIgnoreCase)
+                                                             && string.Equals(d.Field.DataType, f.DataType, StringComparison.Ordinal)) is { Role: { } role }
+            ? f with { SystemRole = role }
+            : f).ToList();
+
+        // Only a header the system created (some role found its field): in any other the person chooses, a second field would split the values.
+        if (all && result.Exists(f => f.SystemRole is not null))
+        {
+            result.AddRange(Defaults
+                .Where(d => PermitFieldRoles.Required.Contains(d.Role)
+                            && !result.Exists(f => f.SystemRole == d.Role || string.Equals(f.Code, d.Field.Code, StringComparison.OrdinalIgnoreCase)))
+                .Select(d => d.Field with { SystemRole = d.Role, Key = false, Required = false, Order = result.Max(f => f.Order) + 1 })
+                .ToList());
+        }
+
+        return result;
     }
 
     /// <summary>Код реєстру шапки типу.</summary>

@@ -17,7 +17,7 @@ namespace Ecr.Application.Permits;
 /// їх робить публікація, коли реєстри змінюються. Правила виразів — рушій правил довідників при публікації.
 /// ⛔ Ключ каталогу — повним літералом у кожній точці кидка.
 /// </remarks>
-public static class PermitTypeDefinitionValidator
+public static partial class PermitTypeDefinitionValidator
 {
     /// <summary>Типи стовпців, які дозволяє тип дозволу (підмножина типів реєстрів).</summary>
     private static readonly string[] DataTypes =
@@ -114,6 +114,7 @@ public static class PermitTypeDefinitionValidator
         }
 
         ValidateRoles(content);
+        ValidateHeader(content.HeaderFields, published?.HeaderFields);
         ValidateRules(content.Rules);
         ValidateSiblingCycles(content.Tables);
 
@@ -134,6 +135,8 @@ public static class PermitTypeDefinitionValidator
         {
             throw Invalid("Тип без жодної таблиці не публікується.", "err.ECR-PRM-0422.noTables");
         }
+
+        ValidateHeaderForPublish(content.HeaderFields);
     }
 
     /// <summary>A role is known to the application and belongs to one table of the type or one column of the table.</summary>

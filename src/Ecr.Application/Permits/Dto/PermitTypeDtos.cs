@@ -103,11 +103,12 @@ public sealed record PermitTypeListItemDto(
 /// <param name="DraftVersion">Версія, під якою вийде чернетка; <c>null</c>, якщо чернетки немає.</param>
 /// <param name="HasUnpublishedChanges">Чи показане визначення — чернетка.</param>
 /// <param name="RowVersion">Токен для наступного <c>PUT</c> чи публікації.</param>
-/// <param name="HeaderFields">Поля шапки дозволу (фіксовані системою).</param>
+/// <param name="HeaderFields">Fields of the permit header with their roles.</param>
 /// <param name="Tables">Таблиці з усіма стовпцями.</param>
 /// <param name="Rules">Перевірки рівня типу (над шапкою).</param>
 /// <param name="PublishedAt">Момент останньої публікації, UTC.</param>
 /// <param name="UpdatedAt">Остання зміна чернетки чи публікація, UTC.</param>
+/// <param name="HeaderRoles">What the application and the reports look for in the header, and the field that holds each role in the published version.</param>
 public sealed record PermitTypeDto(
     string Code,
     Dictionary<string, string> NameL10n,
@@ -121,7 +122,16 @@ public sealed record PermitTypeDto(
     IReadOnlyList<PermitTypeTableDto> Tables,
     IReadOnlyList<PermitTypeRuleDto> Rules,
     DateTime? PublishedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    IReadOnlyList<PermitHeaderRoleDto> HeaderRoles);
+
+/// <summary>A role the application or the reports look for in the header of a permit type.</summary>
+/// <param name="Code">Role as it stands in <c>systemRole</c> of a header field.</param>
+/// <param name="DataType">Data type of a field that can hold the role.</param>
+/// <param name="Required">A type without this role is not published.</param>
+/// <param name="ReportColumn">The role is a fixed flag column of the permit report.</param>
+/// <param name="PublishedField">Code of the field that holds the role in the published version; <c>null</c> - none, or never published.</param>
+public sealed record PermitHeaderRoleDto(string Code, string DataType, bool Required, bool ReportColumn, string? PublishedField);
 
 /// <summary>Запит на заведення типу.</summary>
 /// <param name="Code">Код типу.</param>
@@ -140,12 +150,14 @@ public sealed record CreatePermitTypeRequest(
 /// <param name="Category">Категорія.</param>
 /// <param name="Tables">Повний склад таблиць після правки.</param>
 /// <param name="Rules">Повний перелік перевірок типу.</param>
+/// <param name="HeaderFields">All header fields with their roles; <c>null</c> - the header is left as it is.</param>
 public sealed record ReplacePermitTypeRequest(
     string RowVersion,
     Dictionary<string, string> NameL10n,
     string Category,
     IReadOnlyList<PermitTypeTableDto> Tables,
-    IReadOnlyList<PermitTypeRuleDto> Rules);
+    IReadOnlyList<PermitTypeRuleDto> Rules,
+    IReadOnlyList<PermitTypeColumnDto>? HeaderFields = null);
 
 /// <summary>Запит на публікацію чернетки типу.</summary>
 /// <param name="Reason">Причина зміни, не коротша за 10 символів: іде в журнал усіх реєстрів типу.</param>
@@ -157,8 +169,10 @@ public sealed record PublishPermitTypeRequest(string Reason, string RowVersion);
 /// <param name="Category">Категорія.</param>
 /// <param name="Tables">Таблиці.</param>
 /// <param name="Rules">Перевірки типу.</param>
+/// <param name="HeaderFields">Header fields; <c>null</c> - a draft that says nothing about the header (stored before the header editor).</param>
 public sealed record PermitTypeContent(
     Dictionary<string, string> NameL10n,
     string Category,
     IReadOnlyList<PermitTypeTableDto> Tables,
-    IReadOnlyList<PermitTypeRuleDto> Rules);
+    IReadOnlyList<PermitTypeRuleDto> Rules,
+    IReadOnlyList<PermitTypeColumnDto>? HeaderFields = null);

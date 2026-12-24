@@ -53176,6 +53176,19 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description A role the application or the reports look for in the header of a permit type. */
+        PermitHeaderRoleDto: {
+            /** @description Role as it stands in `systemRole` of a header field. */
+            code: string;
+            /** @description Data type of a field that can hold the role. */
+            dataType: string;
+            /** @description Code of the field that holds the role in the published version; `null` - none, or never published. */
+            publishedField: null | string;
+            /** @description The role is a fixed flag column of the permit report. */
+            reportColumn: boolean;
+            /** @description A type without this role is not published. */
+            required: boolean;
+        };
         /** @description One permit of a history and the days it is in force. */
         PermitHistoryItemDto: {
             /**
@@ -53672,8 +53685,10 @@ export interface components {
             draftVersion: null | number;
             /** @description Чи показане визначення — чернетка. */
             hasUnpublishedChanges: boolean;
-            /** @description Поля шапки дозволу (фіксовані системою). */
+            /** @description Fields of the permit header with their roles. */
             headerFields: components["schemas"]["PermitTypeColumnDto"][];
+            /** @description What the application and the reports look for in the header, and the field that holds each role in the published version. */
+            headerRoles: components["schemas"]["PermitHeaderRoleDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -57094,6 +57109,8 @@ export interface components {
         ReplacePermitTypeRequest: {
             /** @description Категорія. */
             category: string;
+            /** @description All header fields with their roles; `null` - the header is left as it is. */
+            headerFields?: null | components["schemas"]["PermitTypeColumnDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;

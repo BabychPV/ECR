@@ -25545,6 +25545,42 @@
         ],
         "type": "object"
       },
+      "PermitHeaderRoleDto": {
+        "description": "A role the application or the reports look for in the header of a permit type.",
+        "properties": {
+          "code": {
+            "description": "Role as it stands in `systemRole` of a header field.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Data type of a field that can hold the role.",
+            "type": "string"
+          },
+          "publishedField": {
+            "description": "Code of the field that holds the role in the published version; `null` - none, or never published.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportColumn": {
+            "description": "The role is a fixed flag column of the permit report.",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "A type without this role is not published.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "dataType",
+          "required",
+          "reportColumn",
+          "publishedField"
+        ],
+        "type": "object"
+      },
       "PermitHistoryItemDto": {
         "description": "One permit of a history and the days it is in force.",
         "properties": {
@@ -26690,9 +26726,16 @@
             "type": "boolean"
           },
           "headerFields": {
-            "description": "Поля шапки дозволу (фіксовані системою).",
+            "description": "Fields of the permit header with their roles.",
             "items": {
               "$ref": "#/components/schemas/PermitTypeColumnDto"
+            },
+            "type": "array"
+          },
+          "headerRoles": {
+            "description": "What the application and the reports look for in the header, and the field that holds each role in the published version.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderRoleDto"
             },
             "type": "array"
           },
@@ -26760,7 +26803,8 @@
           "tables",
           "rules",
           "publishedAt",
-          "updatedAt"
+          "updatedAt",
+          "headerRoles"
         ],
         "type": "object"
       },
@@ -33782,6 +33826,16 @@
           "category": {
             "description": "Категорія.",
             "type": "string"
+          },
+          "headerFields": {
+            "description": "All header fields with their roles; `null` - the header is left as it is.",
+            "items": {
+              "$ref": "#/components/schemas/PermitTypeColumnDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "nameL10n": {
             "additionalProperties": {

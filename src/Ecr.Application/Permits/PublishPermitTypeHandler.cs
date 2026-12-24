@@ -87,9 +87,12 @@ public sealed class PublishPermitTypeHandler(
 
         PermitTypeErrors.RequireRowVersion(type, request.RowVersion);
 
-        var content = PermitTypeAssembler.Normalize(PermitTypeCodec.Parse(type.DraftJson!));
+        var reader = new PermitTypeReader(registries, permits);
+        var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
+        var content = PermitTypeAssembler.Normalize(await PermitTypeAssembler
+            .WithHeaderAsync(type, PermitTypeCodec.Parse(type.DraftJson!), header, reader, ct).ConfigureAwait(false));
         var published = type.Status == PermitTypeStatus.Published
-            ? await new PermitTypeReader(registries, permits).ReadPublishedAsync(type, ct).ConfigureAwait(false)
+            ? await reader.ReadPublishedAsync(type, ct).ConfigureAwait(false)
             : null;
 
         PermitTypeDefinitionValidator.Validate(type.Code, content, published);
@@ -113,7 +116,8 @@ public sealed class PublishPermitTypeHandler(
 
         // After the commit: the next permit-rule read sees the newly published header.
         permitIndex?.Invalidate();
-        return PermitTypeAssembler.ToDto(type, content);
+        return PermitTypeAssembler.ToDto(
+            type, content, await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false));
     }
 
     private async Task PublishAsync(
@@ -169,7 +173,7 @@ public sealed class PublishPermitTypeHandler(
             }
         }
 
-        // 2. Шапка: фіксовані поля, ключ за номером, перевірки рівня типу.
+        // 2. The header: its fields and their roles, the key, the checks of the type.
         var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false)
             ?? throw PermitTypeErrors.NotFound(type.Code);
         await ApplyHeaderAsync(type, header, content, reason, userId, profile, metas, ct).ConfigureAwait(false);
@@ -215,11 +219,10 @@ public sealed class PublishPermitTypeHandler(
         PermitTypeDef type, RegistryDef header, PermitTypeContent content, string reason, int userId,
         Security.AccessProfile profile, Dictionary<int, PermitFieldMeta> metas, CancellationToken ct)
     {
-        // Fields with a role keep their codes; the others are created with the default codes.
-        var columns = PermitHeaderFields.For(header);
+        var columns = content.HeaderFields!;
         var fields = columns
             .Select(f => new RegistryFieldSaveDto(
-                IdOf(header, f.Code), f.Code, Localized(f.NameL10n), f.DataType, f.Order, f.Required, f.Key, null, null))
+                IdOf(header, f.Code), f.Code, Localized(f.NameL10n), f.DataType, f.Order, f.Required, f.Key, null, f.UnitId))
             .ToList();
 
         var keyDtos = await KeysAsync(header, [.. columns.Where(c => c.Key).Select(c => c.Code)], ct).ConfigureAwait(false);
@@ -228,7 +231,7 @@ public sealed class PublishPermitTypeHandler(
         await apply.ApplyAsync(header, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
             .ConfigureAwait(false);
 
-        PermitHeaderFields.AssignRoles(header);
+        await MoveRolesAsync(header.Fields, columns, ct).ConfigureAwait(false);
         UpsertMetas(type, header, columns, metas, listIds: new Dictionary<string, int>(), siblingDefs: null);
     }
 
@@ -280,14 +283,34 @@ public sealed class PublishPermitTypeHandler(
         // Column roles follow the same rule as table roles.
         if (table.Columns.Any(c => c.SystemRole is not null))
         {
-            var roles = table.Columns.ToDictionary(c => c.Code, c => c.SystemRole, StringComparer.OrdinalIgnoreCase);
-            foreach (var field in def.Fields.Where(f => f.RelationKind != RegistryRelationKind.Composition))
-            {
-                field.AssignSystemRole(roles.GetValueOrDefault(field.Code));
-            }
+            await MoveRolesAsync(def.Fields.Where(f => f.RelationKind != RegistryRelationKind.Composition), table.Columns, ct).ConfigureAwait(false);
         }
 
         UpsertMetas(type, def, table.Columns, metas, listIds, tableDefs);
+    }
+
+    /// <summary>
+    /// The roles of the fields become those of the columns. First every field that loses a role gives it up: two fields that exchange
+    /// their roles would otherwise both hold one of them for a moment, and the database allows only one.
+    /// </summary>
+    private async Task MoveRolesAsync(IEnumerable<RegistryFieldDef> fields, IReadOnlyList<PermitTypeColumnDto> columns, CancellationToken ct)
+    {
+        var roles = columns.ToDictionary(c => c.Code, c => c.SystemRole, StringComparer.OrdinalIgnoreCase);
+        var changed = fields.Where(f => !string.Equals(f.SystemRole, roles.GetValueOrDefault(f.Code), StringComparison.Ordinal)).ToList();
+        foreach (var field in changed)
+        {
+            field.AssignSystemRole(null);
+        }
+
+        if (changed.Count > 0)
+        {
+            await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        foreach (var field in changed)
+        {
+            field.AssignSystemRole(roles.GetValueOrDefault(field.Code));
+        }
     }
 
     /// <summary>Ціль поля Lookup за областю списку; список «лише для типу» при потребі створюється й наповнюється.</summary>
