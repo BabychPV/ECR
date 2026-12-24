@@ -485,10 +485,10 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         {
             var cs = await DefinitionAsync("rpt.[" + kit.ViewName.Replace("]", "]]", StringComparison.Ordinal) + "]");
             Assert.Contains("PARTITION BY b.PeriodKey, b.RowKey", cs, StringComparison.Ordinal);
-            Assert.Contains("cr.PeriodKey = r.PeriodKey AND ", cs, StringComparison.Ordinal);
+            Assert.Contains("o.PeriodKey = r.PeriodKey AND ", cs, StringComparison.Ordinal);
             await ExecAsync(Before(cs, "rpt.[" + kit.ViewName.Replace("]", "]]", StringComparison.Ordinal) + "]", oldCs)
                 .Replace("PARTITION BY b.PeriodKey, b.RowKey", "PARTITION BY b.RowKey", StringComparison.Ordinal)
-                .Replace("cr.PeriodKey = r.PeriodKey AND ", string.Empty, StringComparison.Ordinal));
+                .Replace("o.PeriodKey = r.PeriodKey AND ", string.Empty, StringComparison.Ordinal));
 
             var row = await DefinitionAsync("rpt.v_CalcSubjectRow");
             Assert.Contains("PARTITION BY b.CalcSubjectId, b.PeriodKey, b.RowKey", row, StringComparison.Ordinal);
