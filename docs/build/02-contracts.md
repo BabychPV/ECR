@@ -3024,6 +3024,21 @@ their tables, the methodology versions, the bindings of earlier versions of the 
 on the version (by the version of the period, not by the one the project uses now). `TemplateOutputConnector` decides; every read costs the
 same number of commands for one and for many columns or documents.
 
+#### `IPublicationOrder`
+
+A template version and a methodology published at the same moment: one common lock of the transaction (`ecr.publication-order`), so that the
+second one reads what the first one has committed. A template publication takes the row of its version first and this lock right before it
+reads the methodologies; a methodology publication takes only this lock, after its golden set, and then reads the live tables again. After
+15 s of waiting - `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.publicationBusy`, nothing is saved.
+
+```csharp
+public interface IPublicationOrder
+{
+    public Task EnterTemplateAsync(CancellationToken ct);
+    public Task EnterMethodologyAsync(CancellationToken ct);
+}
+```
+
 #### `ITemplateVersionDiscardStore`
 
 Відкидання чернетки версії шаблону (`DELETE /api/v1/template-versions/{id}`, право
