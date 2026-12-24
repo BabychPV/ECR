@@ -3378,6 +3378,8 @@ OUTER APPLY (SELECT ' + STUFF(@rvAgg, 1, 2, N'') + N'
         -- the bindings of the instance's own version. Without routed Calculated columns the text is as before L5.
         -- The bindings (b) are joined by HASH: a filter by one document makes the plan expect one row of the months, and a loop over the
         -- bindings then read them once per month and column (a data set of one document: 6 s instead of 2 s of CPU).
+        -- They are found by TABLE, not by the list of columns (the slot of fm names the column already): the list was compared with every binding
+        -- of the database, 55 000 of them, for each read of the view.
         IF @orvPack <> N''
             SET @joins = @joins + N'
 LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
@@ -3410,7 +3412,7 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
                                                           INNER HASH JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
                                                                   FROM {BND} AS bb
                                                                   JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
-                                                                 WHERE bb.IsActive = 1 AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')' + CASE WHEN @rvPred = 1 THEN N'' ELSE N'
+                                                                 WHERE bb.IsActive = 1 AND bb.TableDefId IN (' + COALESCE(@rcTids, N'0') + N')' + CASE WHEN @rvPred = 1 THEN N'' ELSE N'
                                                                    AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}''' END + N') AS b
                                                                ON b.ColumnDefId = fm.ColumnDefId AND b.TableDefId = oi.TableDefId AND b.SetId = ' + REPLACE(REPLACE(@held, N'a.ApprovedBindingSetId', N'oa.ApprovedBindingSetId'), N'ti.TableDefId', N'oi.TableDefId') + N'{BPKoi}
                                                           JOIN {RUN} AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
