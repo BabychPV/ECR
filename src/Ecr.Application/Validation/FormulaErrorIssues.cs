@@ -1,4 +1,5 @@
 // src/Ecr.Application/Validation/FormulaErrorIssues.cs
+using Ecr.Application.Localization;
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -39,12 +40,19 @@ public static class FormulaErrorIssues
             var key = blocked ? ValidationMessageTemplates.FormulaErrorBlocked : ValidationMessageTemplates.FormulaError;
             var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["column"] = column.HeaderL10n.Get("en") ?? column.Code,
+                ["column"] = MessageNames.Text(column.HeaderL10n, language, column.Code),
                 ["code"] = cell.ErrorCode,
-                ["source"] = sourceColumn is null
-                    ? cell.SourceRowKey ?? string.Empty
-                    : $"{sourceTable!.Code} · {sourceColumn.HeaderL10n.Get("en") ?? sourceColumn.Code} ({cell.SourceRowKey})",
+                ["source"] = cell.SourceRowKey ?? string.Empty,
             };
+            if (sourceTable is not null && sourceColumn is not null)
+            {
+                // Another cell than the one the message stands at: its name is stored in all languages.
+                MessageNames.Store(parameters, "source", MessageNames.Compose(
+                    [sourceTable.NameL10n, sourceColumn.HeaderL10n],
+                    reader => $"{MessageNames.Text(sourceTable.NameL10n, reader, sourceTable.Code)} · "
+                              + $"{MessageNames.Text(sourceColumn.HeaderL10n, reader, sourceColumn.Code)} ({cell.SourceRowKey})"));
+            }
+
             messages.Add(new ValidationMessage(
                 ValidationSeverity.Error,
                 RuleCode,
