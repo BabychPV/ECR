@@ -81,6 +81,8 @@ async function arrange(request: APIRequestContext): Promise<World> {
   const document = await ok<{ documentId: number }>(
     await request.post('/api/v1/documents', { data: { projectId: project.projectId, sheetDefIds: [sheetDefId], templateVersionId: version.versionId } }), 'document');
   const api = `/api/v1/documents/${String(document.documentId)}`;
+  // The tables of a month are made when it is opened for the first time: without them February has nothing to calculate.
+  for (let m = 2; m <= 12; m += 1) await ok(await request.get(`${api}/tables?periodKey=${String(year * 100 + m)}`), 'months');
   const tables = await ok<{ tableInstanceId: number }[]>(await request.get(`${api}/tables?periodKey=${String(year * 100 + 1)}`), 'tables');
   const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
   await ok(await request.post(`${api}/rows`, { data: { tableInstanceId, rowKey: null } }), 'row');
@@ -131,7 +133,7 @@ test('approvedMonthMark: an approved number that would be another one today says
   const item = page.locator('aside [data-issue-kind="calc"]').first();
   await expect(item).toHaveAttribute('data-severity', 'Warning', { timeout: 60_000 });
   await expect(item).toContainText('Approved numbers that would be different today');
-  await expect(item).toContainText('reopen the sheet for edits');
+  await expect(item).toContainText('someone who approves the sheet can reopen it');
   await expect(item).not.toContainText(/formula error|blocked/i);
   await testInfo.attach('approved-mark', { body: await page.screenshot(), contentType: 'image/png' });
 
