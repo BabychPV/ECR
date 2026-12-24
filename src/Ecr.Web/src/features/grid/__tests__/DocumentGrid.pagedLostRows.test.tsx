@@ -23,6 +23,7 @@ let total = 2000;
 let lost: string[] = [];
 let listed = 200;
 let asked: string[] = [];
+let lostFails = false;
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const positionOf = (rowKey: string): number => Number(rowKey.slice(1)) - 1;
 const keysFrom = (from: number, count: number): string[] => Array.from({ length: Math.max(0, Math.min(count, total - from)) }, (_, i) => `R${String(from + i + 1)}`);
@@ -53,6 +54,7 @@ function answer(input: RequestInfo | URL): Response {
   const url = new URL(String(input), 'http://localhost');
   if (url.pathname.endsWith('/rows/lost-references')) {
     asked.push(url.pathname);
+    if (lostFails) return new Response(JSON.stringify({ title: 'x', status: 500 }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     const first = lost.slice(0, listed);
 
     return json({ total: lost.length, positions: first.map(positionOf), page: pageOf(null, first) });
@@ -70,6 +72,7 @@ beforeEach(() => {
   lost = ['R4', 'R1500'];
   listed = 200;
   asked = [];
+  lostFails = false;
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => Promise.resolve(answer(input))));
 });
 
@@ -116,6 +119,17 @@ describe('rows with a lost reference of a long table', () => {
     const { attention } = await open();
     await waitFor(() => expect(attention()?.lostTotal).toBe(900));
     expect(attention()?.rows).toHaveLength(200);
+  });
+
+  it('the read fails: the loaded rows are listed and it is told that the rest is not checked; a read that succeeds takes it back', async () => {
+    lostFails = true;
+    const { client, attention } = await open();
+    await waitFor(() => expect(attention()?.lostUnread).toBe(true));
+    expect(attention()?.rows.map((row) => row.rowKey)).toEqual(['R4']);
+    lostFails = false;
+    await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
+    await waitFor(() => expect(attention()?.rows).toHaveLength(2));
+    expect(attention()?.lostUnread).toBe(false);
   });
 
   it('closed months are one sentence about the columns, not a list of the rows that happen to be loaded', async () => {
