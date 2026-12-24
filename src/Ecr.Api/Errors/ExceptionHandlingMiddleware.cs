@@ -37,6 +37,10 @@ public sealed partial class ExceptionHandlingMiddleware(
         Message = "Database temporarily busy or unavailable (503, Retry-After); {Code}. CorrelationId={CorrelationId}")]
     private partial void LogDatabaseBusy(Exception exception, string code, string correlationId);
 
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The database refused to change a published template version; no check before it did. {Code}. CorrelationId={CorrelationId}")]
+    private partial void LogFrozenByDatabase(Exception exception, string code, string correlationId);
+
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Request rejected: {Code} ({Status}). CorrelationId={CorrelationId}")]
     private partial void LogRejected(string code, int status, string correlationId);
@@ -118,6 +122,10 @@ public sealed partial class ExceptionHandlingMiddleware(
             // The stack goes TO THE LOG, and only there. The client gets a CorrelationId —
             // that is enough to find this very entry.
             LogUnhandled(exception, correlationId);
+        }
+        else if (Ecr.Infrastructure.Persistence.FrozenStructureRefusal.Is(exception))
+        {
+            LogFrozenByDatabase(exception, code, correlationId);
         }
         else
         {
