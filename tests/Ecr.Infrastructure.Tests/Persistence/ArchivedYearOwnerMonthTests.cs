@@ -287,7 +287,7 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
             foreach (var (text, parameters) in sent.Where(x => x.Text.Contains("arc.", StringComparison.Ordinal)))
             {
                 await AddAsync(text.Contains("@columns", StringComparison.Ordinal) ? "OWNER CELLS" : text.Contains("@from", StringComparison.Ordinal) ? "VIEW ROWS" : Regex.Replace(text, @"\s+", " ")[..70], text, parameters);
-                if (!text.Contains("@columns", StringComparison.Ordinal))
+                if (!whole || !text.Contains("@columns", StringComparison.Ordinal))
                 {
                     continue;
                 }
