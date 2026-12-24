@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Ecr.Application.Documents.TableQuery;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -65,12 +66,78 @@ public sealed partial class DependentMonthsApiTests
         Assert.Equal(6m, Assert.Single(page).Value);
     }
 
+    /// <summary>
+    /// The other readers of a long table opened in October: rows by place and by key, the totals, a filter with its own totals, a sort and the
+    /// list of values. November is 5 (computed) and 6 (typed) for each of them; the 7 that October keeps for the first row is nowhere.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task Rows_totals_and_filters_of_a_long_table_use_the_values_of_the_month_that_owns_the_column()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        await PutAsync(s, November, s.RowKeys[0], 5m, calculated: true).ConfigureAwait(true);
+        await PutAsync(s, November, s.RowKeys[1], 6m, calculated: false).ConfigureAwait(true);
+        await PutAsync(s, View, s.RowKeys[0], 7m, calculated: true).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        var table = TableUrl(s);
+        var column = s.ColumnCodes["M11"];
+
+        var window = NovemberOf((await JsonAsync(client.GetAsync(new Uri($"{table}/rows?from=0&count=2", UriKind.Relative))).ConfigureAwait(true)).GetProperty("page"), s);
+        var keyed = NovemberOf(
+            (await JsonAsync(client.PostAsJsonAsync(new Uri($"{table}/rows/by-keys", UriKind.Relative), new { rowKeys = s.RowKeys.Take(2) }))
+                .ConfigureAwait(true)).GetProperty("page"),
+            s);
+        foreach (var rows in new[] { window, keyed })
+        {
+            Assert.Equal((5m, 6m), (rows.GetValueOrDefault(s.RowKeys[0]), rows.GetValueOrDefault(s.RowKeys[1])));
+        }
+
+        var totals = (await JsonAsync(client.GetAsync(new Uri($"{table}/totals", UriKind.Relative))).ConfigureAwait(true))
+            .GetProperty("columns").GetProperty(column);
+        Assert.Equal(11m, decimal.Parse(totals.GetProperty("sum").ToString(), CultureInfo.InvariantCulture));
+
+        var kept = await TableQueryApiTests.QueryAsync(client, table, new TableViewQuery([new QueryFilter(column, "between", "4", "5")], []))
+            .ConfigureAwait(true);
+        Assert.Equal([s.RowKeys[0]], kept.RowKeys);
+        Assert.Equal(5m, kept.Totals[column].Sum);
+        var stale = await TableQueryApiTests.QueryAsync(client, table, new TableViewQuery([new QueryFilter(column, "ge", "7")], []))
+            .ConfigureAwait(true);
+        Assert.Empty(stale.RowKeys);
+        var sorted = await TableQueryApiTests.QueryAsync(client, table, new TableViewQuery([], [new QuerySort(column, "desc")]))
+            .ConfigureAwait(true);
+        Assert.Equal([s.RowKeys[1], s.RowKeys[0]], sorted.RowKeys.Take(2));
+
+        var values = (await JsonAsync(client.GetAsync(new Uri($"{table}/columns/{column}/distinct", UriKind.Relative))).ConfigureAwait(true))
+            .GetProperty("values").EnumerateArray()
+            .Select(v => v.GetProperty("value").GetString())
+            .Where(v => decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out _))
+            .Select(v => decimal.Parse(v!, CultureInfo.InvariantCulture)).Order();
+        Assert.Equal([5m, 6m], values);
+    }
+
+    private static string TableUrl(Scenario s)
+        => $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/tables/"
+           + s.Doc.TableInstanceId.ToString(CultureInfo.InvariantCulture);
+
+    private static async Task<JsonElement> JsonAsync(Task<HttpResponseMessage> request)
+    {
+        using var response = await request.ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {body}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
     /// <summary>The November values of one page, by row key, and the cursor of the next page.</summary>
     private static async Task<(Dictionary<string, decimal?> November, string? Next)> PageAsync(HttpClient client, Scenario s, string query)
     {
-        var body = await client.GetFromJsonAsync<JsonElement>(new Uri(
-            $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/tables/"
-            + $"{s.Doc.TableInstanceId.ToString(CultureInfo.InvariantCulture)}/compact?{query}", UriKind.Relative)).ConfigureAwait(false);
+        var body = await client.GetFromJsonAsync<JsonElement>(new Uri($"{TableUrl(s)}/compact?{query}", UriKind.Relative)).ConfigureAwait(false);
+        return (NovemberOf(body, s), body.TryGetProperty("nextCursor", out var next) ? next.GetString() : null);
+    }
+
+    private static Dictionary<string, decimal?> NovemberOf(JsonElement body, Scenario s)
+    {
         var column = body.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()).ToList().IndexOf(s.ColumnCodes["M11"]);
         var values = new Dictionary<string, decimal?>(StringComparer.Ordinal);
         foreach (var row in body.GetProperty("rows").EnumerateArray())
@@ -82,7 +149,7 @@ public sealed partial class DependentMonthsApiTests
                 : null;
         }
 
-        return (values, body.TryGetProperty("nextCursor", out var next) ? next.GetString() : null);
+        return values;
     }
 
     /// <summary>A stored November value in the instance of a month.</summary>

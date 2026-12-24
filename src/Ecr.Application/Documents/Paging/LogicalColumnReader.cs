@@ -65,9 +65,13 @@ public sealed class LogicalColumnReader(
         var calculated = results is null
             ? []
             : columns.Where(c => c.DataType == CellDataType.Calculated).Select(c => c.Id).ToHashSet();
+        var owners = calculated.Count == 0
+            ? null
+            : await CalculatedOwnerRouting
+                .OwnerPeriodsAsync(monthRouter, documentId, instance, table, calculated, ct).ConfigureAwait(false);
         var read = calculated.Count == 0
             ? wanted
-            : [.. wanted, .. await MatchColumnsAsync(table.Id, instance.PeriodKey, calculated, ct).ConfigureAwait(false)];
+            : [.. wanted, .. await MatchColumnsAsync(documentId, instance, table.Id, calculated, owners, ct).ConfigureAwait(false)];
 
         var cells = read.All(mayRead)
             ? await columnReader.ReadColumnsAsync(instance.TableInstanceId, period, read, ct).ConfigureAwait(false)
@@ -84,12 +88,10 @@ public sealed class LogicalColumnReader(
 
         if (calculated.Count > 0)
         {
-            var owners = await CalculatedOwnerRouting
-                .OwnerPeriodsAsync(monthRouter, documentId, instance, table, calculated, ct).ConfigureAwait(false);
             cells = (await new CalculatedCellOverlay(methodologies, results!, log: null, archivedCalculations)
                 .ApplyAsync(
                     documentId, instance.PeriodKey,
-                    [new OverlayTable(instance.TableInstanceId, table.Id, rowIds, cells, calculated, owners)], ct)
+                    [new OverlayTable(instance.TableInstanceId, table.Id, rowIds, cells, calculated, owners, instance.SheetCopyId)], ct)
                 .ConfigureAwait(false))[instance.TableInstanceId];
         }
 
@@ -99,7 +101,7 @@ public sealed class LogicalColumnReader(
         if (results is not null && monthColumns.Count > 0)
         {
             cells = await new MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
-                .ApplyAsync(documentId, instance.PeriodKey, instance.TableInstanceId, table, rowIds, cells, monthColumns, ct)
+                .ApplyAsync(documentId, instance.PeriodKey, instance.TableInstanceId, table, rowIds, cells, monthColumns, ct, instance.SheetCopyId)
                 .ConfigureAwait(false);
         }
 
@@ -125,16 +127,24 @@ public sealed class LogicalColumnReader(
                 .Select(f => f.Column.Id).ToHashSet();
     }
 
-    /// <summary>Columns the row predicates of the bindings of these <c>Calculated</c> columns look at.</summary>
+    /// <summary>
+    /// Columns the row predicates of the bindings of these <c>Calculated</c> columns look at: the bindings
+    /// <see cref="CalculatedCellOverlay"/> will use, so an approved month is asked for those of its approval (R4).
+    /// </summary>
     private async Task<IEnumerable<int>> MatchColumnsAsync(
-        int tableDefId, int periodKey, HashSet<int> calculated, CancellationToken ct)
+        long documentId, TableInstanceRef instance, int tableDefId, HashSet<int> calculated, IReadOnlyDictionary<int, int>? owners,
+        CancellationToken ct)
     {
+        var periodKey = instance.PeriodKey;
+        int[] months = [.. (owners?.Values ?? []).Append(periodKey).Distinct()];
         var bindings = archivedCalculations is not null
                        && await archivedCalculations.IsSnapshotPeriodAsync(periodKey, ct).ConfigureAwait(false)
-            ? await archivedCalculations.GetColumnResultBindingsAsync(periodKey, [tableDefId], ct).ConfigureAwait(false)
-            : await methodologies.GetColumnResultBindingsAsync([tableDefId], ct).ConfigureAwait(false);
-        return bindings
-            .Where(b => b.TableDefId == tableDefId && calculated.Contains(b.ColumnDefId))
+            ? await ResultBindings.ReadArchivedAsync(methodologies, archivedCalculations, documentId, periodKey, months, [tableDefId], ct)
+                .ConfigureAwait(false)
+            : await ResultBindings.ReadAsync(methodologies, documentId, months, [tableDefId], ct).ConfigureAwait(false);
+        return calculated
+            .SelectMany(c => bindings.Of(owners?.GetValueOrDefault(c, periodKey) ?? periodKey, instance.SheetCopyId, tableDefId)
+                .Where(b => b.ColumnDefId == c))
             .SelectMany(b => MethodologyRuleMatcher.ColumnIds(b.MatchJson));
     }
 }

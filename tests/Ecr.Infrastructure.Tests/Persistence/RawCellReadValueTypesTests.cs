@@ -66,7 +66,7 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         var expected = await MonthRoutedCellStore
             .OwnerComputedCellsQuery(db, s.Document.DocumentId, periods, tables, periods)
             .ToListAsync();
-        var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+        var actual = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(
             db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
 
         Assert.Equal(s.Values.Count, actual.Count);
@@ -130,7 +130,7 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         {
             _ = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
                 db, s.Document.DocumentId, [January], [s.Document.TableDefId], [January], CancellationToken.None);
-            _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+            _ = await MonthRoutedCellStore.OwnedCellsOfDocumentAsync(
                 db, s.Document.DocumentId, await OwnedByJanuaryAsync(db, s), CancellationToken.None);
             _ = await new NormalizedCellStore(db).ReadCellsAsync([.. s.Values.Keys], CancellationToken.None);
         }

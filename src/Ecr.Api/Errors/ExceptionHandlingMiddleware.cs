@@ -879,6 +879,7 @@ public sealed partial class ExceptionHandlingMiddleware(
         121,    // semaphore timeout: network drop during the request (E1-05)
         1205,   // deadlock victim
         8645,   // PSS-12: memory grant wait timeout (server) — the Api does not retry it but answers 503
+        8642,   // the server could not start the threads of a parallel query (seen when a hundred people open documents at once)
         1222,   // lock request timeout exceeded
         4060,   // database unavailable during failover
         10053,  // connection aborted by the software on the host
