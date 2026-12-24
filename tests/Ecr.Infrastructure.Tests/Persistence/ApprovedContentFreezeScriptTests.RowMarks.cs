@@ -158,7 +158,7 @@ public sealed partial class ApprovedContentFreezeScriptTests
 
         Assert.Equal([late.InMonth], await HiddenAsync(y));
         Assert.Equal(["OLD cell", "OLD result", "OLD status"], await ReportedAsync(y));
-        output.WriteLine($"with a hidden row: results {await ViewReadsAsync("v_CalculationResult", y)}, statuses {await ViewReadsAsync("v_CalculationRowStatus", y)} logical reads");
+        await ReportReaderSeesOneRowAsync(y);
 
         await using (var db = sql.CreateContext())
         await using (var transaction = await db.Database.BeginTransactionAsync())
@@ -169,7 +169,66 @@ public sealed partial class ApprovedContentFreezeScriptTests
         }
 
         Assert.Equal(6, (await ReportedAsync(y)).Count);
-        output.WriteLine($"without: results {await ViewReadsAsync("v_CalculationResult", y)}, statuses {await ViewReadsAsync("v_CalculationRowStatus", y)} logical reads");
+    }
+
+    /// <summary>SSRS reads as <c>rpt_reader</c>: SELECT on the schema rpt and nothing on wf or doc. The hidden list must not ask for more.</summary>
+    private async Task ReportReaderSeesOneRowAsync(TestDocument y)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            IF USER_ID(N'rpt_probe') IS NULL CREATE USER rpt_probe WITHOUT LOGIN;
+            ALTER ROLE rpt_reader ADD MEMBER rpt_probe;
+            EXECUTE AS USER = N'rpt_probe';
+            """;
+        await command.ExecuteNonQueryAsync();
+        try
+        {
+            foreach (var view in new[] { "v_CalculationResult", "v_CalculationRowStatus" })
+            {
+                command.CommandText = $"SELECT COUNT(*) FROM rpt.{view} WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}";
+                Assert.Equal(1, (int)(await command.ExecuteScalarAsync())!);
+            }
+
+            command.CommandText = "SELECT COUNT(*) FROM wf.ApprovedHiddenRow";
+            Assert.Equal(229, (await Assert.ThrowsAsync<SqlException>(() => command.ExecuteScalarAsync())).Number);
+        }
+        finally
+        {
+            command.CommandText = "REVERT;";
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    /// <summary>
+    /// The list compares row keys as the rows do (another collation would convert them, or refuse two keys as one), and a hidden row is
+    /// a row of the month of its approval, never of the first month, which holds the rows of the year.
+    /// </summary>
+    [Fact]
+    public async Task The_list_of_hidden_rows_has_the_keys_and_the_month_of_the_rows()
+    {
+        Assert.Equal(1, await LongAsync("""
+            SELECT COUNT(DISTINCT CONCAT(collation_name, N' ', max_length)) FROM sys.columns
+             WHERE (name = N'RowKey' AND object_id IN (OBJECT_ID(N'rpt.fn_HiddenRows'), OBJECT_ID(N'doc.TableRow'), OBJECT_ID(N'arc.TableRow'),
+                                                       OBJECT_ID(N'calc.CalculationRowStatus')))
+                OR (name = N'SourceRowKey' AND object_id = OBJECT_ID(N'calc.CalculationResult'))
+            """));
+
+        var y = await ArrangeYearAsync();
+        await AddRowAsync(y, "OLD", journalled: -2);
+        var late = await AddRowAsync(y, "LATE", journalled: 1);
+        await ApproveYearAsync(y, ApprovedAt);
+        await RunAsync("Apply", TokenOf(await RunAsync("DryRun", "")));
+
+        Assert.Equal([late.InMonth], await HiddenAsync(y));
+        await using var db = sql.CreateContext();
+        Assert.Equal([$"{LaterMonth} LATE"], await db.Database.SqlQuery<string>($"""
+            SELECT CONCAT(h.PeriodKey, N' ', h.RowKey) AS Value
+              FROM rpt.fn_HiddenRows() AS h
+              JOIN doc.TableInstance AS ti ON ti.PeriodKey = h.PeriodKey AND ti.Id = h.TableInstanceId
+             WHERE ti.DocumentId = {y.DocumentId}
+            """).ToListAsync());
     }
 
     private Task CalculateAsync(TestDocument y, params long[] rowIds)
@@ -197,13 +256,76 @@ public sealed partial class ApprovedContentFreezeScriptTests
              WHERE PeriodKey = {LaterMonth} AND Id IN ({string.Join(", ", rowIds)});
             """);
 
-    private Task<long> ViewReadsAsync(string view, TestDocument y)
-        => LongAsync($"""
-            DECLARE @before bigint, @n bigint;
-            SELECT @before = logical_reads FROM sys.dm_exec_requests WHERE session_id = @@SPID;
-            SELECT @n = COUNT_BIG(*) FROM rpt.{view} WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth} OPTION (RECOMPILE);
-            SELECT logical_reads - @before FROM sys.dm_exec_requests WHERE session_id = @@SPID;
+    /// <summary>
+    /// The list of hidden rows is read once per query. Asked for every result, it costs two reads each even when it is empty, and the
+    /// reports of a year have hundreds of thousands of results.
+    /// </summary>
+    [Fact]
+    public async Task Reports_read_the_hidden_rows_once_and_not_for_every_result()
+    {
+        const int results = 2000;
+        var y = await ArrangeYearAsync();
+        var old = await AddRowAsync(y, "OLD", journalled: -2);
+        var late = await AddRowAsync(y, "LATE", journalled: 1);
+        await ApproveYearAsync(y, ApprovedAt);
+        await CalculateAsync(y, old.InMonth, late.InMonth);
+        await ExecuteAsync($"""
+            INSERT INTO calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.CalculationRunId, r.MethodologyVersionId, r.PeriodKey, r.DocumentId, r.SourceRowKey,
+                   CONCAT(N'OUT', n.Number), 5, r.UnitId, r.TableInstanceId
+              FROM calc.CalculationResult AS r
+             CROSS JOIN (SELECT TOP ({results}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS Number FROM sys.all_columns) AS n
+             WHERE r.PeriodKey = {LaterMonth} AND r.DocumentId = {y.DocumentId} AND r.SourceRowKey = N'OLD';
             """);
+
+        var nothingHidden = await RowReadsAsync(y);
+        await RunAsync("Apply", TokenOf(await RunAsync("DryRun", "")));
+        Assert.Equal([late.InMonth], await HiddenAsync(y));
+        var oneHidden = await RowReadsAsync(y);
+
+        foreach (var (level, reads) in nothingHidden.Concat(oneHidden))
+        {
+            Assert.True(reads < results / 10, $"{reads} logical reads of rows and approvals for {results} results at level {level}.");
+        }
+    }
+
+    /// <summary>Reads of the hidden list, the rows and the approvals by the results view; the levels of SQL Server 2019 and 2022.</summary>
+    private async Task<List<(int Level, long Reads)>> RowReadsAsync(TestDocument y)
+    {
+        var found = new List<(int, long)>();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var messages = new System.Text.StringBuilder();
+        connection.InfoMessage += (_, e) => messages.AppendLine(e.Message);
+        foreach (var level in new[] { 150, 160 })
+        {
+            messages.Clear();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                IF EXISTS (SELECT 1 FROM sys.dm_exec_valid_use_hints WHERE name = N'QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_{level}')
+                BEGIN
+                    SET STATISTICS IO ON;
+                    EXEC (N'SELECT COUNT_BIG(*) FROM rpt.v_CalculationResult WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}
+                            OPTION (RECOMPILE, USE HINT(''QUERY_OPTIMIZER_COMPATIBILITY_LEVEL_{level}''))');
+                    SET STATISTICS IO OFF;
+                END
+                """;
+            await command.ExecuteNonQueryAsync();
+            if (messages.Length == 0)
+            {
+                continue; // this server does not have the level yet
+            }
+
+            var reads = System.Text.RegularExpressions.Regex
+                .Matches(messages.ToString(), @"Table '(?:ApprovedHiddenRow|ApprovalState|TableRow)'\. Scan count \d+, logical reads (\d+)")
+                .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+            output.WriteLine($"level {level}: {reads} logical reads of rows and approvals");
+            found.Add((level, reads));
+        }
+
+        Assert.NotEmpty(found);
+        return found;
+    }
 
     private async Task<List<string>> ReportedAsync(TestDocument y)
     {
