@@ -239,7 +239,7 @@ public sealed class ImportAtomicityScenarios(SqlServerFixture sql)
         var publish = await client.PostAsJsonAsync(
             new Uri($"/api/v1/template-versions/{versionId}/publish", UriKind.Relative),
             new { reason = "Книга на три таблиці для DAT-05" });
-        Assert.True(publish.StatusCode == HttpStatusCode.NoContent, $"публікація: {publish.StatusCode}: {app.ErrorsText}");
+        Assert.True(publish.StatusCode == HttpStatusCode.OK, $"публікація: {publish.StatusCode}: {app.ErrorsText}");
 
         var policies = await client.GetAsync(new Uri("/api/v1/projects/period-policies", UriKind.Relative));
         Assert.Equal(HttpStatusCode.OK, policies.StatusCode);

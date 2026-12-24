@@ -193,10 +193,10 @@ public sealed partial class DocumentStaleResultsStoreTests
                 Console.WriteLine($"SETTINGS MARKS {months.Count} months: listed in {listed} ms, all in {time.ElapsedMilliseconds} ms");
             }
 
-            // The months, the sheets and one insert per thousand marks. The second insert is for sheets without a table in their month: with
-            // it for every portion there were twelve commands more.
+            // Which way to the months is cheaper, the months, the sheets and one insert per thousand marks. The second insert is for sheets
+            // without a table in their month: with it for every portion there were twelve commands more.
             var seen = counter.Tally.Snapshot();
-            Assert.True(seen.Total <= 2 + (documents * 12 / OutOfDateMarks.PortionSize), seen.Format());
+            Assert.True(seen.Total <= 3 + (documents * 12 / OutOfDateMarks.PortionSize), seen.Format());
 
             Assert.Equal(documents * 12, await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Origin = {CellChangeOrigins.CalculationSettings} AND TableDefId = {chain.TableDefId}

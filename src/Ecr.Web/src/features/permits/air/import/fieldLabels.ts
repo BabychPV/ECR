@@ -4,8 +4,7 @@ import type { PermitType } from '@/features/permits/api/types';
 import { serverMessage } from '@/features/registries/rc816/serverMessage';
 import { language, t } from '@/shared/i18n';
 import type { ImportIssue } from '../airTypes';
-import { AirType } from './addColumn';
-import { useAirSchema, type AirSchema } from '../airSchema';
+import { airSchemaOf, type AirSchema } from '../airSchema';
 
 /*
  * Readable names of the import target fields (07.11: «Matched columns» showed `productionCode`, `naeCode`…). Built-in fields
@@ -86,12 +85,14 @@ export function issueMessage(issue: ImportIssue, columns: ColumnNames = NoColumn
  * Column names of the AIR type for the labels of added fields. Under `['permits', 'types', …]`: «Add as new column»
  * invalidates that prefix, so a just added column gets its name. A failure is silent — the labels fall back to the codes.
  */
-export function useAirColumnNames(enabled: boolean): ColumnNames {
-  const schema = useAirSchema(enabled).data;
+export function useAirColumnNames(typeCode: string, enabled: boolean): ColumnNames {
   const query = useQuery<PermitType, Error, ColumnNames>({
-    queryKey: ['permits', 'types', AirType, 'import-labels'],
-    queryFn: () => getPermitType(AirType),
-    select: (type) => (schema === undefined ? NoColumnNames : columnNamesOf(type, schema)),
+    queryKey: ['permits', 'types', typeCode, 'import-labels'],
+    queryFn: () => getPermitType(typeCode),
+    select: (type) => {
+      const schema = airSchemaOf(type);
+      return schema === null ? NoColumnNames : columnNamesOf(type, schema);
+    },
     enabled,
     retry: false,
   });

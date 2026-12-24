@@ -70,15 +70,15 @@ public sealed partial class FormulaOverlayPortGuardTests
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Every_port_slice_read_applies_the_formula_layer()
     {
-        // NormalizedCellStore is the inner store (MonthRoutedCellStore calls it first): five slice reads
-        // (ReadSliceAsync x2, ReadSliceOfRowsAsync, ReadSlicesAsync x2) - five layer applications.
+        // NormalizedCellStore is the inner store (MonthRoutedCellStore calls it first): six slice reads
+        // (ReadSliceAsync x2, ReadSliceOfRowsAsync, ReadSlicesAsync x2, ReadSlicesOfRowsAsync) - six layer applications.
         var store = SourceTree.Production("Ecr.Infrastructure")
             .Single(f => f.Path.EndsWith("/Persistence/NormalizedCellStore.cs", StringComparison.Ordinal));
         var code = store.CodeLines().Select(l => l.Text).ToList();
 
-        Assert.Equal(5, code.Count(l => l.Contains("FormulaOverlay.Apply(", StringComparison.Ordinal)));
+        Assert.Equal(6, code.Count(l => l.Contains("FormulaOverlay.Apply(", StringComparison.Ordinal)));
         Assert.Equal(
-            5,
+            6,
             code.Count(l => l.StartsWith("public async Task<IReadOnlyList<CellRecord>> ReadSlice", StringComparison.Ordinal)
                             || l.StartsWith("public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlices", StringComparison.Ordinal)));
     }
@@ -91,8 +91,11 @@ public sealed partial class FormulaOverlayPortGuardTests
     private static readonly Dictionary<string, string> AllowedReaders = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] =
-            "input owner cells (IsCalculated = 0: entered values, never formulas) by OwnerCellsQuery; computed owner cells go "
+            "input owner cells (IsCalculated = 0: entered values, never formulas) by OwnerCellsOfDocumentAsync and OwnedCellsOfDocumentAsync; computed owner cells go "
             + "through OverlayComputedAsync, which applies the formula layer (asserted below)",
+        ["src/Ecr.Infrastructure/Persistence/PageCellReader.cs"] =
+            "cells of the rows of one page (ICellStore.ReadSliceOfRowsAsync); its only caller is the table slice of the screen "
+            + "(GetTableSliceHandler), never a recalculation step",
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "the archive half of NormalizedCellStore slice reads - its result passes FormulaOverlay.Apply there; archived "
             + "periods are not recalculated (B69), so they have no unwritten formulas",

@@ -325,6 +325,29 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesOfRowsAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+        ArgumentNullException.ThrowIfNull(rowIds);
+        if (tableInstanceIds.Count == 0 || rowIds.Count == 0)
+        {
+            return new Dictionary<long, IReadOnlyList<CellRecord>>();
+        }
+
+        long[] ids = [.. rowIds];
+        var rows = await SliceRowsAsync(
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey)).Where(r => ids.Contains(r.TableRowId)),
+                byInstance: true,
+                ct)
+            .ConfigureAwait(false);
+
+        // The layer and the archive know no filter of rows here; it is applied to what they give.
+        var slices = FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
+        return slices.ToDictionary(t => t.Key, t => (IReadOnlyList<CellRecord>)[.. t.Value.Where(c => rowIds.Contains(c.Address.TableRowId))]);
+    }
+
     /// <summary>
     /// Непорожні комірки невидалених рядків заданих екземплярів — ОДИН запит.
     /// </summary>

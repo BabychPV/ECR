@@ -7,7 +7,7 @@ namespace Ecr.Application.Permits.AirLimits;
 /// <summary>Registry codes the air-limits permit points at (found by system role, creation codes in configuration section
 /// <c>SystemRegistries</c>; ✎ no-hardcode-sources AC-5 — no customer registry code in code, tests use their own).</summary>
 /// <param name="NaeRegistryCode">NAE tree registry.</param>
-/// <param name="SubstanceRegistryCode">Substance registry (records <c>E&lt;code&gt;</c> with field <c>SUBSTANCE_CODE</c>).</param>
+/// <param name="SubstanceRegistryCode">Substance registry (records <c>E&lt;code&gt;</c> with the code in the field of role <c>substance.code</c>).</param>
 /// <param name="RegionRegistryCode">✎ AIR-ON-AIR: default registry of the REGION scope column (role <c>air.region</c>).</param>
 /// <param name="AreaRegistryCode">Default registry of the AREA scope column (role <c>air.area</c>).</param>
 /// <param name="AreaCreateCode">✎ no-hardcode: the code provisioning creates the Area registry with when it is absent (configuration
@@ -63,8 +63,11 @@ public static class AirLimitsSchema
     /// <summary>Table of substances (one row per NAE and substance).</summary>
     public const string SubstancesTable = "AIR_SOURCE_SUBSTANCES";
 
-    /// <summary>Field of the substance registry that holds the numeric substance code.</summary>
-    public const string SubstanceCodeField = "SUBSTANCE_CODE";
+    /// <summary>Role of the table of sources: how the tables are found in a type, whatever their codes are.</summary>
+    public const string SourcesRole = "air.sources";
+
+    /// <summary>Role of the table of substances.</summary>
+    public const string SubstancesRole = "air.sourceSubstances";
 
     /// <summary>Built-in import profile code.</summary>
     public const string ProfileCode = RegistryImport.BuiltInImportProfiles.EraTable33Code;
@@ -83,9 +86,6 @@ public static class AirLimitsSchema
 
     /// <summary>Registry code of the substances table.</summary>
     public static string SubstancesRegistry => PermitHeaderFields.TableRegistryCode(TypeCode, SubstancesTable);
-
-    /// <summary>Header registry code.</summary>
-    public static string HeaderRegistry => PermitHeaderFields.HeaderRegistryCode(TypeCode);
 
     // ---- AIR_SOURCES columns ----
     public const string Nae = "NAE";
@@ -114,6 +114,71 @@ public static class AirLimitsSchema
     public const string GramsPerSecond = "GRAMS_PER_SECOND";
     public const string MgPerNm3 = "MG_PER_NM3";
     public const string TonsPerYear = "TONS_PER_YEAR";
+
+    /// <summary>
+    /// Role of every column the system creates in the two tables. ⛔ The codes above name a column only while the type is CREATED
+    /// and inside this application; in a type a column is found by its role (<see cref="KeyOf"/>), whatever its code is there.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ColumnRoles { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Nae] = "air.nae",
+        [Region] = "air.region",
+        [Area] = "air.area",
+        [SiteLabel] = "air.siteLabel",
+        [ProductionCode] = "air.productionCode",
+        [SourceName] = "air.sourceName",
+        [Quantity] = "air.quantity",
+        [HoursPerYear] = "air.hoursPerYear",
+        [PointName] = "air.pointName",
+        [SourceType] = "air.sourceType",
+        [Height] = "air.height",
+        [Diameter] = "air.diameter",
+        [Velocity] = "air.velocity",
+        [Volume] = "air.volume",
+        [Temperature] = "air.temperature",
+        [X1] = "air.x1",
+        [Y1] = "air.y1",
+        [X2] = "air.x2",
+        [Y2] = "air.y2",
+        [Source] = "air.source",
+        [Substance] = "air.substance",
+        [GramsPerSecond] = "air.gramsPerSecond",
+        [MgPerNm3] = "air.mgPerNm3",
+        [TonsPerYear] = "air.tonsPerYear",
+    };
+
+    private static readonly Dictionary<string, string> KeyByRole = ColumnRoles.ToDictionary(p => p.Value, p => p.Key, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Name under which the application knows a column: a column with a role - its usual name (<see cref="ColumnRoles"/>), the parent
+    /// permit - <c>PERMIT</c>, any other - its own code. A column without a role whose code happens to be a usual name is NOT that
+    /// column: it gets a name nothing else has.
+    /// </summary>
+    /// <param name="field">Column of a table.</param>
+    public static string KeyOf(Domain.Entities.Configuration.RegistryFieldDef field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (field.RelationKind == Domain.Enums.RegistryRelationKind.Composition)
+        {
+            return PermitHeaderFields.PermitFieldCode;
+        }
+
+        if (field.SystemRole is { } role && KeyByRole.TryGetValue(role, out var key))
+        {
+            return key;
+        }
+
+        return ColumnRoles.ContainsKey(field.Code.ToUpperInvariant()) ? "#" + field.Code : field.Code;
+    }
+
+    /// <summary>The column with the given name (<see cref="KeyOf"/>); <c>null</c> - the table has none.</summary>
+    /// <param name="table">Table registry.</param>
+    /// <param name="key">Name.</param>
+    public static Domain.Entities.Configuration.RegistryFieldDef? FieldOf(Domain.Entities.Configuration.RegistryDef table, string key)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return table.Fields.FirstOrDefault(f => string.Equals(KeyOf(f), key, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Import field name (profile) → source column.</summary>
     public static IReadOnlyDictionary<string, string> ParentColumns { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -363,7 +428,7 @@ public static class AirLimitsSchema
     {
         ArgumentNullException.ThrowIfNull(table);
         return [.. table.Fields
-            .Where(f => !system.Contains(f.Code) && !builtIn.Values.Contains(f.Code, StringComparer.OrdinalIgnoreCase))
+            .Where(f => !system.Contains(KeyOf(f)) && !builtIn.Values.Contains(KeyOf(f), StringComparer.OrdinalIgnoreCase))
             .OrderBy(f => f.Ordinal)
             .ThenBy(f => f.Id)];
     }
@@ -374,7 +439,7 @@ public static class AirLimitsSchema
         var result = new Dictionary<string, string>(builtIn, StringComparer.Ordinal);
         foreach (var field in AddedColumns(builtIn, table, system))
         {
-            result.TryAdd(field.Code, field.Code);
+            result.TryAdd(field.Code, KeyOf(field));
         }
 
         return result;
@@ -428,7 +493,8 @@ public static class AirLimitsSchema
                 Num(X2, "X2", "X2", 18),
                 Num(Y2, "Y2", "Y2", 19),
             ],
-            []);
+            [],
+            SourcesRole);
 
         var substances = new PermitTypeTableDto(
             SubstancesTable,
@@ -441,7 +507,8 @@ public static class AirLimitsSchema
                 Num(MgPerNm3, "mg/nm3", "мг/нм3", 4),
                 Num(TonsPerYear, "t/year", "т/год", 5),
             ],
-            []);
+            [],
+            SubstancesRole);
 
         return new PermitTypeContent(
             Names("Air emission permit", "Разрешение на выбросы в атмосферу", "Атмосфераға шығарындыларға рұқсат"),
@@ -454,14 +521,14 @@ public static class AirLimitsSchema
         => new() { ["en"] = en, ["ru"] = ru, ["kz"] = kz };
 
     private static PermitTypeColumnDto Text(string code, string en, string ru, bool required, int order)
-        => new(code, Names(en, ru, en), "String", null, required, false, null, null, null, null, null, null, null, order);
+        => new(code, Names(en, ru, en), "String", null, required, false, null, null, null, null, null, null, null, order, ColumnRoles[code]);
 
     private static PermitTypeColumnDto Num(string code, string en, string ru, int order)
-        => new(code, Names(en, ru, en), "Decimal", null, false, false, null, null, null, null, null, null, null, order);
+        => new(code, Names(en, ru, en), "Decimal", null, false, false, null, null, null, null, null, null, null, order, ColumnRoles[code]);
 
     private static PermitTypeColumnDto Lookup(
         string code, string en, string ru, string kz, string scope, string? registry, string? sibling, bool key, int order, bool required = true)
-        => new(code, Names(en, ru, kz), "Lookup", null, required, key, null, null, null, scope, registry, sibling, null, order);
+        => new(code, Names(en, ru, kz), "Lookup", null, required, key, null, null, null, scope, registry, sibling, null, order, ColumnRoles[code]);
 
     /// <summary>✎ AIR-ON-AIR: entries of the default Area registry (<see cref="AirLimitsSettings.AreaCreateCode"/>): code → en / ru / kz.</summary>
     public static IReadOnlyList<(string Code, string En, string Ru, string Kz)> AreaEntries { get; } =
@@ -480,7 +547,7 @@ public static class AirLimitsSchema
         ArgumentNullException.ThrowIfNull(current);
         var ours = Content(settings, regionAsText).Tables;
         var missing = ours
-            .Where(t => !current.Tables.Any(c => string.Equals(c.Code, t.Code, StringComparison.OrdinalIgnoreCase)))
+            .Where(t => !current.Tables.Any(c => c.SystemRole == t.SystemRole || string.Equals(c.Code, t.Code, StringComparison.OrdinalIgnoreCase)))
             .ToList();
         if (missing.Count == 0)
         {

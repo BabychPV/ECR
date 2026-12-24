@@ -71,7 +71,7 @@ public sealed class ExcelExportJob(
             return;
         }
 
-        var options = await WithReadScopeAsync(task, ownerUserId, ct).ConfigureAwait(false);
+        var options = WithReadScope(task);
 
         if (task.Format is null or DocumentExportFormat.Xlsx)
         {
@@ -186,36 +186,20 @@ public sealed class ExcelExportJob(
         await progress.ReportAsync(100, task.ExportId, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Режим експорту з межами читання: ті, що приїхали в завданні, або — коли
-    /// їх немає — пораховані тут від імені замовника.
-    /// </summary>
+    /// <summary>The options of the task, with the limits of what its requester may read.</summary>
     /// <remarks>
-    /// ⛔ S6, закрито за замовчуванням. <c>null</c> у межах — це завдання, що
-    /// не несе їх (поставлене до S6 або викликачем, який їх не порахував), а
-    /// не «заборон немає». Раніше такий експорт ішов без фільтра, тобто
-    /// віддавав заборонені таблиці й колонки. Тепер межі рахуються на момент
-    /// виконання тим самим <see cref="IAccessDecisionService.ReadScopeAsync"/>,
-    /// що й у <c>ExportDocumentHandler</c>, для профілю замовника.
-    /// Порожній список (заборон справді немає) — не <c>null</c> і не
-    /// перераховується.
+    /// ⛔ S6, closed by default: no limits in the task (queued before S6, or by a caller that did not count them) does not mean "nothing is
+    /// forbidden". They are not counted here a second time either: that would be another copy of the rule of
+    /// <c>ExportDocumentHandler</c>, and it did not know the columns whose owner month the requester may not see. An empty list is
+    /// not <c>null</c>: then nothing is forbidden indeed.
     /// </remarks>
-    private async Task<ExcelExportOptions> WithReadScopeAsync(ExcelExportTask task, int ownerUserId, CancellationToken ct)
-    {
-        if (task.Options.HiddenTableDefIds is not null && task.Options.HiddenColumnDefIds is not null)
-        {
-            return task.Options;
-        }
-
-        var profile = await access.BuildProfileAsync(ownerUserId, ct).ConfigureAwait(false);
-        var readable = await access.ReadScopeAsync(profile, task.DocumentId, ct).ConfigureAwait(false);
-
-        return task.Options with
-        {
-            HiddenTableDefIds = readable.HiddenTableIds(),
-            HiddenColumnDefIds = readable.HiddenColumnIds(),
-        };
-    }
+    private static ExcelExportOptions WithReadScope(ExcelExportTask task)
+        => task.Options.HiddenTableDefIds is not null && task.Options.HiddenColumnDefIds is not null
+            ? task.Options
+            : throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.ExportOrderedBefore,
+                "This export was ordered by an older version of the application and does not say what you may see. Export the document again.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-EXP-0422" });
 }
 
 /// <summary>Розбір завдання експорту.</summary>

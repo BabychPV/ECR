@@ -17,7 +17,7 @@ namespace Ecr.Application.Permits;
 /// їх робить публікація, коли реєстри змінюються. Правила виразів — рушій правил довідників при публікації.
 /// ⛔ Ключ каталогу — повним літералом у кожній точці кидка.
 /// </remarks>
-public static class PermitTypeDefinitionValidator
+public static partial class PermitTypeDefinitionValidator
 {
     /// <summary>Типи стовпців, які дозволяє тип дозволу (підмножина типів реєстрів).</summary>
     private static readonly string[] DataTypes =
@@ -113,6 +113,8 @@ public static class PermitTypeDefinitionValidator
             ValidateRules(table.Rules);
         }
 
+        ValidateRoles(content);
+        ValidateHeader(content.HeaderFields, published?.HeaderFields);
         ValidateRules(content.Rules);
         ValidateSiblingCycles(content.Tables);
 
@@ -132,6 +134,58 @@ public static class PermitTypeDefinitionValidator
         if (content.Tables.Count == 0)
         {
             throw Invalid("Тип без жодної таблиці не публікується.", "err.ECR-PRM-0422.noTables");
+        }
+
+        ValidateHeaderForPublish(content.HeaderFields);
+    }
+
+    /// <summary>A role is known to the application and belongs to one table of the type or one column of the table.</summary>
+    private static void ValidateRoles(PermitTypeContent content)
+    {
+        CheckSystemRoles(
+            "*", content.Tables.Select(t => (t.Code, t.SystemRole)),
+            new HashSet<string>(StringComparer.Ordinal) { AirLimits.AirLimitsSchema.SourcesRole, AirLimits.AirLimitsSchema.SubstancesRole });
+
+        // A column of a permit table is a registry field, so it may also have the role of a registry field (from an upgrade or a package).
+        var known = AirLimits.AirLimitsSchema.ColumnRoles.Values.Concat(Registries.RegistryFieldRoles.Allowed.Keys).ToHashSet(StringComparer.Ordinal);
+        foreach (var table in content.Tables)
+        {
+            CheckSystemRoles(table.Code, table.Columns.Select(c => (c.Code, c.SystemRole)), known);
+            foreach (var column in table.Columns)
+            {
+                if (column.SystemRole is { } role
+                    && Registries.RegistryFieldRoles.Allowed.TryGetValue(role, out var types)
+                    && !types.Any(t => string.Equals(t.ToString(), column.DataType, StringComparison.Ordinal)))
+                {
+                    throw Invalid(
+                        $"Role {role} does not fit data type {column.DataType} of column {column.Code}.", "err.ECR-PRM-0422.roleType",
+                        ("tableCode", table.Code), ("item", column.Code), ("role", role), ("allowed", string.Join(", ", types)));
+                }
+            }
+        }
+    }
+
+    private static void CheckSystemRoles(string where, IEnumerable<(string Code, string? Role)> items, HashSet<string> known)
+    {
+        var holders = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (code, role) in items)
+        {
+            if (role is null)
+            {
+                continue;
+            }
+
+            if (!known.Contains(role))
+            {
+                throw Invalid($"There is no role {role} ({code}).", "err.ECR-PRM-0422.roleUnknown", ("tableCode", where), ("item", code), ("role", role));
+            }
+
+            if (!holders.TryAdd(role, code))
+            {
+                throw Invalid(
+                    $"Role {role} belongs to both {holders[role]} and {code}.", "err.ECR-PRM-0422.roleTaken",
+                    ("tableCode", where), ("item", code), ("other", holders[role]), ("role", role));
+            }
         }
     }
 

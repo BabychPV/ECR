@@ -3,11 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentSummary, DocumentTableDto } from '@/api/types';
 import { sheetStateKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
-import { isEventOfSheet, workflowHistoryQuery } from '@/features/workflow/api';
-import { refreshSheetWorkflow } from '@/features/workflow/refreshSheetWorkflow';
-import { whileStatusStale } from '@/features/workflow/statusStale';
 import { t } from '@/shared/i18n';
 import { isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
+import { sinceSubmissionKey } from '../sinceSubmissionKey';
 import { SheetChangesPollMs } from './api';
 import { refreshSheetTables } from './refreshSheet';
 import type { StatusNotice } from './SheetLiveBanners';
@@ -16,6 +14,8 @@ import './liveRefresh.css';
 
 // Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
 const SheetLiveBanners = lazy(() => import('./SheetLiveBanners'));
+// What a transition re-reads: asked for once the sheet is on the screen, long before a poll can find one.
+const loadTransition = () => import('./statusTransition');
 
 export interface SheetLiveRefreshProps {
   readonly documentId: number;
@@ -66,12 +66,14 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
           changesRef.current.clear();
           await refreshSheetTables(client, periodKey, only);
         }
+        // The numbers are new, so are the frames of those that aren't the submitted ones (a sheet that isn't submitted has no such query).
+        if (sheetDefId !== null) void client.invalidateQueries({ queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId) });
       } finally {
         inFlight.current = false;
         setBusy(false);
       }
     },
-    [client, periodKey],
+    [client, documentId, periodKey, sheetDefId, sheetCopyId],
   );
 
   // Shift+F5 — the same action as the button; not from an input, a cell editor or a dialog.
@@ -140,8 +142,7 @@ const FollowUpWindowMs = 2 * SheetChangesPollMs;
 
 /**
  * ✎ LIVE-STATUS: a transition of the sheet seen by the poll → re-read everything that depends on the state
- * (`refreshSheetWorkflow` — the same keys as own workflow actions) while the action bar is held disabled
- * (`whileStatusStale`), then a polite notice — only when the state on the screen really moved (own action in this
+ * (`statusTransition.ts`), then a polite notice — only when the state on the screen really moved (own action in this
  * tab already re-read it; a route step keeps the state: buttons refresh silently).
  */
 function useStatusTransition(
@@ -157,6 +158,8 @@ function useStatusTransition(
   const handled = useRef<string | null>(null);
   /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
   const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
+
+  useEffect(() => void loadTransition().catch(() => undefined), []);
 
   useEffect(() => {
     setNotice(null);
@@ -183,23 +186,15 @@ function useStatusTransition(
     const moved = before !== undefined && before !== transition.state;
     known.current = { state: transition.state, at: now };
 
-    void whileStatusStale(documentId, periodKey, () =>
-      refreshSheetWorkflow(client, documentId, { sheetDefId, periodKey }),
-    ).then(async () => {
-      if (!moved || handled.current !== transition.revision) return;
-
-      let by: string | null = null;
-      try {
-        const events = await client.fetchQuery({ ...workflowHistoryQuery(documentId, periodKey, sheetCopyId), staleTime: 5_000 });
-        const latest = Array.isArray(events) && sheetCode !== null
-          ? events.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId) && event.toState === transition.state)
-          : undefined;
-        by = latest?.byDisplayName ?? null;
-      } catch {
-        // The author is an accessory: without the log the notice says "another user".
-      }
-      if (handled.current === transition.revision) setNotice({ state: transition.state, by });
-    });
+    void loadTransition()
+      .then((module) => module.readTransition(client, { documentId, periodKey, sheetDefId, sheetCode, sheetCopyId }, transition, () => moved && handled.current === transition.revision))
+      .then(
+        (next) => {
+          if (next !== null) setNotice(next);
+        },
+        // The part did not load: everything on the screen is read again, so the old state does not stay in silence.
+        () => void client.invalidateQueries(),
+      );
   }, [client, documentId, periodKey, sheetDefId, sheetCode, sheetCopyId, transition]);
 
   return { notice, dismiss: useCallback(() => setNotice(null), []) };

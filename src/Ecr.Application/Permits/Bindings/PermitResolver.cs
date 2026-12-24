@@ -32,8 +32,9 @@ public sealed class PermitResolver(IRegistryStore registries) : IPermitResolver
             return None("noPermit");
         }
 
-        var numberField = header.Fields.FirstOrDefault(f => f.Code == "Permit_Number")?.Id;
-        var locationField = header.Fields.FirstOrDefault(f => f.Code == PermitBindingFacility.PermitLocationFieldCode)?.Id;
+        var roles = PermitHeaderRoles.Of(header);
+        var numberField = roles.Find(PermitFieldRoles.Number)?.Id;
+        var locationField = roles.Find(PermitFieldRoles.Location)?.Id;
 
         return request.Rule == PermitSelectionRule.FromHeaderLookup
             ? await FromHeaderAsync(request, numberField, ct).ConfigureAwait(false)

@@ -1,4 +1,4 @@
-import type { PermitTypeColumn, PermitTypeRule, PermitTypeTable } from '../api/types';
+import type { PermitHeaderRole, PermitTypeColumn, PermitTypeRule, PermitTypeTable } from '../api/types';
 import { ColumnDataTypes, ListScopes, ReservedColumnCode, isValidCode, type TypeDraft } from './draftTypes';
 
 /*
@@ -23,6 +23,8 @@ export interface ValidateOptions {
   readonly typeCode: string;
   /** Published composition, if known: a published one cannot be broken. */
   readonly published?: TypeDraft | null | undefined;
+  /** Roles of the header (`PermitTypeDto.headerRoles`): the data type a role needs. */
+  readonly headerRoles?: readonly PermitHeaderRole[] | undefined;
 }
 
 const Categories = ['Air', 'Water', 'Waste', 'Other'];
@@ -195,7 +197,29 @@ function publishedProblems(draft: TypeDraft, published: TypeDraft): DraftProblem
   return out;
 }
 
-/** /** All refusals of the type composition. An empty array — the server will accept `PUT`. */
+/** Header fields: codes, names, one field per role, the type a role needs. A refusal per field, like for columns. */
+function headerProblems(fields: readonly PermitTypeColumn[], roles: readonly PermitHeaderRole[]): DraftProblem[] {
+  const out: DraftProblem[] = [];
+  const codes = new Set<string>();
+  const holders = new Map<string, string>();
+  for (const field of fields) {
+    const item = field.code;
+    const role = field.systemRole ?? null;
+    const needed = roles.find((entry) => entry.code === role)?.dataType;
+    const holder = role === null ? undefined : holders.get(role);
+    if (!isValidCode(item)) out.push(problem('headerFieldCodeInvalid', { item }));
+    else if (codes.has(item.toLowerCase())) out.push(problem('headerFieldDuplicate', { item }));
+    else if (!hasText(field.nameL10n)) out.push(problem('nameRequired', { item }));
+    else if (role !== null && holder !== undefined) out.push(problem('roleTaken', { item, other: holder, role }));
+    else if (role !== null && needed !== undefined && needed !== field.dataType) out.push(problem('roleType', { item, role, allowed: needed }));
+    codes.add(item.toLowerCase());
+    if (role !== null) holders.set(role, item);
+  }
+  if (!fields.some((field) => field.key)) out.push(problem('headerWithoutKey'));
+  return out;
+}
+
+/** All refusals of the type composition. An empty array — the server will accept `PUT`. */
 export function validateDraft(draft: TypeDraft, options: ValidateOptions): DraftProblem[] {
   const out: DraftProblem[] = [];
   if (!hasText(draft.nameL10n)) out.push(problem('nameRequired', { item: 'type' }));
@@ -228,6 +252,7 @@ export function validateDraft(draft: TypeDraft, options: ValidateOptions): Draft
     out.push(...ruleProblems(table.rules));
   }
   out.push(...ruleProblems(draft.rules));
+  out.push(...headerProblems(draft.headerFields, options.headerRoles ?? []));
 
   const cycle = cycleProblem(draft.tables);
   if (cycle !== null) out.push(cycle);
@@ -237,7 +262,13 @@ export function validateDraft(draft: TypeDraft, options: ValidateOptions): Draft
   return out;
 }
 
-/** /** An additional publication requirement: at least one table. */
-export function validateForPublish(draft: TypeDraft): DraftProblem[] {
-  return draft.tables.length === 0 ? [problem('noTables')] : [];
+/** What a draft may lack and a published version may not: a table, the required roles. */
+export function validateForPublish(draft: TypeDraft, roles: readonly PermitHeaderRole[]): DraftProblem[] {
+  const out: DraftProblem[] = draft.tables.length === 0 ? [problem('noTables')] : [];
+  for (const role of roles) {
+    if (role.required && !draft.headerFields.some((field) => field.systemRole === role.code)) {
+      out.push(problem('headerRoleRequired', { role: role.code }));
+    }
+  }
+  return out;
 }

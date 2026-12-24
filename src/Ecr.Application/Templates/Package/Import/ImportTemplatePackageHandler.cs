@@ -111,6 +111,8 @@ public sealed class ImportTemplatePackageHandler(
                 });
         }
 
+        // Written is what the plan showed: a package from before the field roles gets them back here too.
+        package = TemplatePackageFormerRoles.Fill(package).Package;
         var final = report with { DryRun = false };
         if (final.Outcome == "unchanged")
         {

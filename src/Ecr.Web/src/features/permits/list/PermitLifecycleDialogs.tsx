@@ -1,4 +1,5 @@
 import { useRef, useState, type JSX } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { usePendingLoading } from "@/features/common/usePendingLoading";
 import { formatDate } from "@/shared/format";
@@ -7,7 +8,9 @@ import { ConfirmModal } from "@/shared/ui/ConfirmModal";
 import { showApiError, showDone } from "@/shared/ui/notify";
 import type { PermitListItem } from "../api/types";
 import { EndEarlyModal } from "../lib/EndEarlyModal";
-import { endDateOutOfRangeText, sentenceDate } from "../lib/lifecycleText";
+import { endDateOutOfRangeText, isFieldsRequired, sentenceDate } from "../lib/lifecycleText";
+import { DialogParam } from "../permit/lifecycleDialogIds";
+import { permitKeys } from "../permit/permitQueries";
 import {
   permitHref,
   permitTypeName,
@@ -55,6 +58,7 @@ export function PermitLifecycleDialogs({
   onClose,
 }: PermitLifecycleDialogsProps): JSX.Element {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const activate = useActivatePermit();
   const end = useEndPermit();
   const renew = useRenewPermit();
@@ -178,7 +182,17 @@ export function PermitLifecycleDialogs({
                 onClose();
                 void navigate(permitHref(created.id));
               },
-              onError: showApiError,
+              // The type requires a field this permit lacks: the same dialog on the page of the permit asks for it.
+              onError: (error) => {
+                if (!isFieldsRequired(error)) {
+                  showApiError(error);
+                  return;
+                }
+                onClose();
+                // A permit read earlier doesn't have the field yet, and the page would open the dialog without it.
+                queryClient.removeQueries({ queryKey: permitKeys.item(item.id) });
+                void navigate(`${permitHref(item.id)}?${DialogParam}=renew`);
+              },
               onSettled: settled,
             }),
           );

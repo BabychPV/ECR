@@ -70,7 +70,9 @@ function reference(rows: readonly RowDto[], code: string, active: readonly strin
   return counts;
 }
 
-function bar(table: TableSliceDto, active: TableQuery, context: QueryContext = {}): void {
+function bar(table: TableSliceDto, active: TableQuery, more: QueryContext = {}): void {
+  // The numbers are told apart by the names of the values: here a value is its own name (without one the list says «Name not available»).
+  const context: QueryContext = { labelOf: (_column, value) => value, ...more };
   const result = applyQuery(table, active, context);
   render(
     <MantineProvider>
