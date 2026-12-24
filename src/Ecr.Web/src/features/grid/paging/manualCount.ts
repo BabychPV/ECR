@@ -20,11 +20,11 @@ export const manualCountOptions = (documentId: number, tableInstanceId: number, 
  */
 export function useKnownRows(documentId: number, tableInstanceId: number, periodKey: number, slice: TableSliceDto | undefined, long: boolean): KnownRows | undefined {
   const client = useQueryClient();
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: queryKeys.slices.lostRows(tableInstanceId, periodKey),
     queryFn: ({ signal }) => import('./serverQuery').then((module) => module.readLostRows(client, documentId, { tableInstanceId, periodKey }, signal)),
     enabled: long && slice !== undefined,
   });
 
-  return useMemo(() => (slice === undefined ? undefined : long && data !== undefined ? data.known(slice) : { slice, total: 0 }), [slice, long, data]);
+  return useMemo(() => (slice === undefined ? undefined : { ...(long && data !== undefined ? data.known(slice) : { slice, total: 0 }), unread: long && isError }), [slice, long, data, isError]);
 }

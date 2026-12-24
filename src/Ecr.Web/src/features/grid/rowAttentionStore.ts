@@ -36,6 +36,8 @@ export interface TableAttention {
   readonly rows: readonly RowAttentionItem[];
   /** Rows with a lost reference in the whole of a long table, when that is known: more than `rows` lists if there are very many. */
   readonly lostTotal?: number;
+  /** The lost references of the rest of a long table could not be read: `rows` are of the loaded rows only, and Issues says so. */
+  readonly lostUnread?: boolean;
   /** Closed columns (rejection `PeriodClosed`) — "January–August"; `null` — none. */
   readonly lockedMonths: string | null;
   /**

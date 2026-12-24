@@ -7,7 +7,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.cellColor.rowsNotRead', N'en', N'Nothing was coloured: some of the selected rows could not be loaded, or the table changed meanwhile. Check the connection and choose the colour again.', 1),
     (N'rowLock.tooManyRows', N'en', N'{count} rows are selected, and at most {max} can be locked at once. Select fewer rows and lock them in parts.', 1),
     (N'rowLock.rowsNotRead', N'en', N'Nothing was locked: some of the selected rows could not be loaded, or the table changed meanwhile. Check the connection and press the button again.', 1),
-    (N'inspector.issues.link.firstListed', N'en', N'The first {listed} of {count} rows are listed. Correct them, and the next ones appear here.', 1)
+    (N'inspector.issues.link.firstListed', N'en', N'The first {listed} of {count} rows are listed. Correct them, and the next ones appear here.', 1),
+    (N'inspector.issues.link.unread', N'en', N'Not all rows were checked for lost references', 1),
+    (N'inspector.issues.link.unreadWhy', N'en', N'The check of the whole table could not be loaded, so only the loaded rows were checked. Check the connection and refresh the page to try again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -26,7 +28,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'rowLock.rowsNotRead', N'ru', N'Ничего не заблокировано: часть выделенных строк не загрузилась или таблица за это время изменилась. Проверьте соединение и нажмите кнопку ещё раз.'),
     (N'rowLock.rowsNotRead', N'kz', N'Ештеңе бұғатталмады: белгіленген жолдардың бір бөлігі жүктелмеді немесе кесте осы уақытта өзгерді. Байланысты тексеріп, түймені қайта басыңыз.'),
     (N'inspector.issues.link.firstListed', N'ru', N'Показаны первые {listed} из {count} строк. Исправьте их, и здесь появятся следующие.'),
-    (N'inspector.issues.link.firstListed', N'kz', N'{count} жолдың алғашқы {listed} көрсетілген. Оларды түзетсеңіз, мұнда келесілері шығады.')
+    (N'inspector.issues.link.firstListed', N'kz', N'{count} жолдың алғашқы {listed} көрсетілген. Оларды түзетсеңіз, мұнда келесілері шығады.'),
+    (N'inspector.issues.link.unread', N'ru', N'Не все строки проверены на потерянные ссылки'),
+    (N'inspector.issues.link.unread', N'kz', N'Жоғалған сілтемелерге барлық жол тексерілген жоқ'),
+    (N'inspector.issues.link.unreadWhy', N'ru', N'Проверка всей таблицы не загрузилась, поэтому проверены только загруженные строки. Проверьте соединение и обновите страницу, чтобы повторить.'),
+    (N'inspector.issues.link.unreadWhy', N'kz', N'Бүкіл кестені тексеру жүктелмеді, сондықтан тек жүктелген жолдар тексерілді. Байланысты тексеріп, қайталау үшін бетті жаңартыңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

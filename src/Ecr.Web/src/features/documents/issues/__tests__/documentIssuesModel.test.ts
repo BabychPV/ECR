@@ -325,6 +325,15 @@ describe('buildDocumentIssues', () => {
     expect(attentionRowCount([attention], Period)).toBe(300);
   });
 
+  it('a long table whose lost references could not be read says so, also when no loaded row has one', () => {
+    const attention: TableAttention = { tableInstanceId: A.tableInstanceId, periodKey: Period, rows: [], lostTotal: 0, lostUnread: true, lockedMonths: null };
+    const issues = buildDocumentIssues(sources({ attention: [attention] }));
+
+    expect(issues.items).toHaveLength(1);
+    expect(issues.items[0]).toMatchObject({ severity: 'warning', count: 1, target: null, problem: '⟦inspector.issues.link.unread⟧', why: '⟦inspector.issues.link.unreadWhy⟧' });
+    expect(issueTotals(issues, 'A')).toMatchObject({ sheet: 1 });
+  });
+
   it('однакова причина двох місяців документа «рік» — один пункт із місяцями', () => {
     const month = (periodKey: number): MonthUnmatchedRows => ({
       periodKey,

@@ -10,6 +10,8 @@ import { isPlaceholderRow } from './pagedSource';
 export interface KnownRows {
   readonly slice: TableSliceDto;
   readonly total: number;
+  /** The last read failed: rows that are not loaded are not checked. */
+  readonly unread?: boolean;
 }
 
 /**

@@ -1631,7 +1631,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (known === undefined) return undefined;
     const attention = tableAttentionOf(known.slice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel);
     // A long table: a list of closed rows would be a list of the rows scrolled to - the one sentence about its columns instead.
-    publishTableAttention(tableInstanceId, longTable ? { ...attention, lockedRows: [], lostTotal: known.total } : attention);
+    publishTableAttention(tableInstanceId, longTable ? { ...attention, lockedRows: [], lostTotal: known.total, lostUnread: known.unread === true } : attention);
 
     return () => publishTableAttention(tableInstanceId, null);
   }, [known, longTable, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel]);
