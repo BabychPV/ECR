@@ -147,9 +147,9 @@ public sealed class SqlServerFixtureTemplateTests(SqlServerFixture sql)
         }
 
         var store = new SqlServerFixture.TemplateStore("_same");
-        var first = SqlServerFixture.WithOwnDatabase("_tplsame", store);
-        var second = SqlServerFixture.WithOwnDatabase("_tplsame", store);
-        var third = SqlServerFixture.WithOwnDatabase("_tplsame", store);
+        var first = SqlServerFixture.WithOwnBackup("_tplsame", store);
+        var second = SqlServerFixture.WithOwnBackup("_tplsame", store);
+        var third = SqlServerFixture.WithOwnBackup("_tplsame", store);
         try
         {
             await first.InitializeAsync();
@@ -197,7 +197,7 @@ public sealed class SqlServerFixtureTemplateTests(SqlServerFixture sql)
         }
 
         var store = new SqlServerFixture.TemplateStore("_fail");
-        var database = SqlServerFixture.WithOwnDatabase("_tplfail", store);
+        var database = SqlServerFixture.WithOwnBackup("_tplfail", store);
         try
         {
             await database.InitializeAsync();
@@ -205,7 +205,7 @@ public sealed class SqlServerFixtureTemplateTests(SqlServerFixture sql)
             if (foreign)
             {
                 // "The other process": a store of its own, the same file.
-                await SqlServerFixture.WithOwnDatabase("_tplfail", new SqlServerFixture.TemplateStore("_fail")).InitializeAsync();
+                await SqlServerFixture.WithOwnBackup("_tplfail", new SqlServerFixture.TemplateStore("_fail")).InitializeAsync();
             }
             else
             {

@@ -39,7 +39,7 @@ public sealed partial class SqlServerFixture
     /// <summary>A database of its own with a backup of its own - for the tests of the fixture, which must not touch the backup of the process.</summary>
     /// <param name="nameSuffix">The suffix of the database name.</param>
     /// <param name="store">Where the backup is kept.</param>
-    public static SqlServerFixture WithOwnDatabase(string nameSuffix, TemplateStore store) => new(nameSuffix) { _store = store };
+    public static SqlServerFixture WithOwnBackup(string nameSuffix, TemplateStore store) => new(nameSuffix) { _store = store };
 
     private static bool TemplateEnabled =>
         !string.Equals(Environment.GetEnvironmentVariable(TemplateVariable), "0", StringComparison.Ordinal);
