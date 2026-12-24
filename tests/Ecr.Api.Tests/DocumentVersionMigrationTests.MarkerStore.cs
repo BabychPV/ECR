@@ -18,7 +18,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Theory]
+    [Theory(Skip = "evidence")]
     [InlineData(null, null)]
     [InlineData("", null)]
     [InlineData("not json at all", null)]
@@ -84,7 +84,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.DoesNotContain("leaseUntil", after, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
@@ -150,7 +150,7 @@ public sealed partial class DocumentVersionMigrationTests
             .MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]

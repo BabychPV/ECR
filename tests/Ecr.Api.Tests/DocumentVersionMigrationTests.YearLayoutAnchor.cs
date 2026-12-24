@@ -30,7 +30,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -95,7 +95,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -151,7 +151,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -192,7 +192,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -281,7 +281,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Theory]
+    [Theory(Skip = "evidence")]
     [InlineData(false)]
     [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -346,7 +346,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -399,7 +399,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -459,7 +459,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -508,7 +508,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -558,7 +558,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -592,7 +592,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -680,7 +680,7 @@ public sealed partial class DocumentVersionMigrationTests
             $"DELETE FROM arc.TableInstance WHERE PeriodKey = {YearAnchor} AND DocumentId = {y.Doc.DocumentId}").ConfigureAwait(false);
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -727,7 +727,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]

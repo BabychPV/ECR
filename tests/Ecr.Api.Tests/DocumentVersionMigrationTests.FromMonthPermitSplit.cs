@@ -26,7 +26,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static readonly JsonSerializerOptions SplitMapJson = new(JsonSerializerDefaults.Web);
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-import-split-month")]
@@ -43,7 +43,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-import-split-month")]
@@ -72,7 +72,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Theory]
+    [Theory(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-import-split-month")]

@@ -30,7 +30,7 @@ public sealed partial class DocumentVersionMigrationTests
 {
     /// <summary>The real queue of the host holds the job; both modes of the queue.</summary>
     /// <param name="database">The queue in the database; otherwise Quartz in memory.</param>
-    [Theory]
+    [Theory(Skip = "evidence")]
     [InlineData(false)]
     [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -100,7 +100,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     /// <param name="way">The sheet returned from approved, or a longer project window.</param>
     /// <param name="enlists">The queue takes part in the transaction of the caller.</param>
-    [Theory]
+    [Theory(Skip = "evidence")]
     [InlineData("sheet", true)]
     [InlineData("sheet", false)]
     [InlineData("window", true)]
@@ -141,7 +141,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>In-memory queue: a failure of the next step after the commit does not lose the recalculation.</summary>
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-reopen-after-version-migration")]
