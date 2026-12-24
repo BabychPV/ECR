@@ -66,7 +66,7 @@ public sealed partial class ReportViewYearComputedTests
     /// <summary>
     /// The other way round: the document stands on a year version, and the newest version of the table has another layout. "Rows by month"
     /// gives each month of the old document once: 3 of March and 9 of September, 90 and 77 calculated; not once for every opened month.
-    /// A document of the newer version, where every month has numbers of its own, loses none.
+    /// A document of the newer version, where every month has a sheet of its own, takes nothing for September from January and March.
     /// </summary>
     [Theory]
     [InlineData(TableLayoutKind.PerPeriodInstance)]
@@ -98,7 +98,7 @@ public sealed partial class ReportViewYearComputedTests
                 .Select(r => $"{r[0]} {Shown((decimal?)r[1])} / {Shown((decimal?)r[2])}"));
 
             Assert.Equal("R1 12 / 90; R2 - / 77", await SumsAsync(document));
-            Assert.Equal("R1 544 / -; R2 - / -", await SumsAsync(monthlyDocument));
+            Assert.Equal("R1 - / -; R2 - / -", await SumsAsync(monthlyDocument));
         }
         finally
         {

@@ -21,7 +21,7 @@ public sealed partial class ReportViewYearComputedTests
     [InlineData(1, false, 2)]
     [InlineData(1, true, 6)]
     [InlineData(0, false, 4)]
-    [InlineData(0, true, 12)]
+    [InlineData(0, true, 8)] // not 12: January and February no longer have empty rows from each other's sheets
     [Trait("Requirement", "rpt-month-rows-by-field")]
     public async Task A_data_set_that_exists_gives_the_same_rows_and_numbers(int layout, bool usualCodesToo, int rows)
     {

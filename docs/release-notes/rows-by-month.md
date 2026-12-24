@@ -20,12 +20,11 @@ one than before in these cases:
 - A year table with an older or newer template version of another layout (months in rows, a sheet for each month): the year
   sheet showed old copies of other months. Each row now follows the layout of its own version.
 - An entered month column that a formula writes into: it could show the number of another month.
-- "Rows by month" for a document of a monthly version, when the table later became a year table: values that stood in the sheet of another month
-  were left out, now they are there. So are the columns without a month from February on (rows with `_Month` 0): in a monthly version every
-  month has its own, as in templates that have only monthly versions.
-- "Rows by month" of monthly versions, also where a template has no others: an approved month has only the values of its own sheet, not
-  those that stand in its column on the sheet of another month. Before, the total of an approved month moved with an edit or an approval of
-  another sheet. The table views (not "Rows by month") still show such a value, in the row of the month whose sheet it stands on.
+- "Rows by month" of monthly versions, also where a template has no others: a month has only the values of its own sheet, not those that stand
+  in its column on the sheet of another month. The empty rows a month had from other sheets go too, so a count of rows is smaller. Its number is the same before and after the approval. The table
+  views still show such a value, in the row of the month whose sheet it stands on.
+- "Rows by month" for a document of a monthly version, when the table later became a year table: the columns without a month (rows with `_Month`
+  0) are there for every month, as in templates that have only monthly versions.
 
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. Beside `rpt.v_*_m` there is a second view `rpt.v_*_mm` for the
 tables this concerns; data sets choose it by themselves. The views are built again in the background after the
