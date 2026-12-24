@@ -3,7 +3,7 @@ import { configure, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { RegistryFieldDto } from '@/api/types';
+import type { components } from '@/api/schema';
 import { testTheme } from '@/test/render';
 import { RegistryFieldPanel } from '../RegistryFieldPanel';
 
@@ -13,7 +13,7 @@ import { RegistryFieldPanel } from '../RegistryFieldPanel';
  */
 configure({ asyncUtilTimeout: 10_000 });
 
-const Field: RegistryFieldDto = {
+const Field: components['schemas']['RegistryFieldDto'] = {
   id: 4,
   code: 'OLD_AREA',
   nameL10n: { values: { en: 'Old area code' } },

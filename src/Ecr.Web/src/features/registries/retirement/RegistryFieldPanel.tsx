@@ -2,7 +2,8 @@ import { useState, type JSX } from 'react';
 import { Alert, Button, Skeleton, Stack, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import type { RegistryFieldDto } from '@/api/types';
+import type { components } from '@/api/schema';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { RegistryUsageList } from '@/features/registries/RegistryUsage';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -12,6 +13,8 @@ import { DisabledReason } from '@/shared/ui/FormModal';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { bringBackRegistryField, registryFieldUsage, retireRegistryField } from './api';
+
+type RegistryFieldDto = components['schemas']['RegistryFieldDto'];
 
 /** `?panel=` value of the panel of one field. */
 export function fieldPanelId(fieldCode: string): string {
@@ -56,6 +59,8 @@ function FieldDrawer({
   const retired = field.isRetired === true;
 
   const change = useMutation({
+    // The refusal is shown in the panel.
+    meta: { handled: true },
     mutationFn: (reason: string) =>
       (retired ? bringBackRegistryField : retireRegistryField)(code, field.code, reason, usage.data?.definitionVersion ?? 0),
     // Also after a refusal: the reasons and the version of the definition may have changed since the panel was opened.
@@ -69,6 +74,7 @@ function FieldDrawer({
     },
   });
 
+  const changing = usePendingLoading(change.isPending);
   const refusals = retired ? [] : (usage.data?.refusals ?? []);
   const action = t(retired ? 'registries.fieldPanel.bringBack' : 'registries.fieldPanel.retire');
 
@@ -82,10 +88,9 @@ function FieldDrawer({
       footer={
         <DisabledReason reason={blocked}>
           <Button
-            variant={retired ? 'default' : 'filled'}
-            color={retired ? undefined : 'red'}
+            {...(retired ? { variant: 'default' } : { variant: 'filled', color: 'statusError' })}
             disabled={blocked !== null || usage.data === undefined || refusals.length > 0}
-            loading={change.isPending}
+            loading={changing}
             onClick={() => setAsking(true)}
           >
             {action}

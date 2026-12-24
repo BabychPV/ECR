@@ -3796,6 +3796,25 @@ public interface IRegistryUseStore
 }
 ```
 
+#### `IRegistryFieldReaderStore`
+
+What reads a registry field now (retiring a published field): texts of current template formulas and rules, published
+methodology versions, recorded paths, rules of registries that call `REGFIELD`, the earliest open month and the number of
+entries with a value. Read only; the number of commands does not grow with entries or templates.
+
+```csharp
+public interface IRegistryFieldReaderStore
+{
+    public Task<IReadOnlyList<TemplateReaderText>> ListTemplateReadersAsync(CancellationToken ct);
+    public Task<ILookup<int, LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
+    public Task<IReadOnlyList<MethodologyReaderVersion>> ListMethodologyVersionsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+    public Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct);
+    public Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct);
+    public Task<int> CountEntriesWithValueAsync(int registryFieldDefId, CancellationToken ct);
+}
+```
+
 #### `IMethodologySourceReadStore`
 
 ✎ no-hardcode PR3: ребра `DOCVALUE` версії методології в `cfg.FormulaDependency` (`SourceKind = 2`,
@@ -6130,6 +6149,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/registries/{code}/entries/import?dryRun=` | `Registry.EditData` | 8 |
 | `POST` | `/api/v1/registries` | `Registry.EditDefinition` | 8 |
 | `POST` | `/api/v1/registries/{code}/keys/check` | `Registry.EditDefinition` | 8 |
+| `GET` | `/api/v1/registries/{code}/fields/{fieldCode}/usage` | `Registry.EditDefinition` | 8 |
+| `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/retire` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
+| `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/bring-back` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
 | `GET` | `/api/v1/registries/{code}/rows?asOf=&asOfUtc=&parentEntryId=&id=&q=&cursor=&limit=` | `Registry.View` | 8 |
 | `POST` | `/api/v1/registries/{code}/entries/batch?dryRun=` | `Registry.EditData` | 8 |
 | `GET` | `/api/v1/registries/{code}/entries/{id}/history?cursor=&limit=` | `Registry.View` | 8 |
