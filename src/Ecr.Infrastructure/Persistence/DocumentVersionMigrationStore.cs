@@ -2923,6 +2923,50 @@ public sealed partial class DocumentVersionMigrationStore(
         END
         """;
 
+    /// <summary>
+    /// Pairs the formulas of both versions into <c>@formulaMap</c> (<c>o</c> the old one, <c>m</c> the month or 0, <c>n</c> the new one), for the
+    /// stored errors of the formulas. Uses <c>@instances</c> and the maps of the prelude.
+    /// </summary>
+    internal const string FormulaMapSql = """
+        -- ⛔ Every pair is found by one key without OR. The old form joined the formulas of both versions directly, with "the same column or
+        -- both have none" and the same for the row: the server compared each formula of the document with each one of the database, 2.5 billion
+        -- pairs and about 25 minutes for the largest document, while the project was locked (24.12). 0 stands for "none", ids start at 1.
+        -- Without a current error in the document nothing is paired at all.
+        DECLARE @formulaMap TABLE (o int NOT NULL, m int NOT NULL, n int NOT NULL, PRIMARY KEY (o, m, n));
+        IF EXISTS (SELECT 1 FROM calc.FormulaError e JOIN @instances i ON i.PeriodKey = e.PeriodKey AND i.Id = e.TableInstanceId)
+        BEGIN
+            DECLARE @formulaTables TABLE (Id int PRIMARY KEY);
+            INSERT @formulaTables (Id)
+            SELECT o FROM @tableMap UNION SELECT n FROM @tableMap UNION SELECT t FROM @columnMap UNION SELECT t FROM @monthColumnMap;
+
+            -- The table of the formulas has no index by table: it is read once.
+            DECLARE @formulas TABLE (Id int PRIMARY KEY, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
+                                     IsDeleted bit NOT NULL);
+            INSERT @formulas (Id, TableDefId, Scope, ColumnDefId, RowDefId, IsDeleted)
+            SELECT f.Id, f.TableDefId, f.Scope, ISNULL(f.ColumnDefId, 0), ISNULL(f.RowDefId, 0), f.IsDeleted
+            FROM   cfg.FormulaDef f
+            WHERE  f.TableDefId IN (SELECT t.Id FROM @formulaTables t);
+
+            DECLARE @targetFormulas TABLE (TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL, Id int NOT NULL,
+                                           PRIMARY KEY (TableDefId, Scope, ColumnDefId, RowDefId));
+            INSERT @targetFormulas (TableDefId, Scope, ColumnDefId, RowDefId, Id)
+            SELECT TableDefId, Scope, ColumnDefId, RowDefId, MIN(Id) FROM @formulas WHERE IsDeleted = 0
+            GROUP BY TableDefId, Scope, ColumnDefId, RowDefId;
+
+            INSERT @formulaMap (o, m, n)
+            SELECT fo.Id, ISNULL(mm.m, 0), MIN(fn.Id)
+            FROM   @formulas fo
+            JOIN   @tableMap tm       ON tm.o = fo.TableDefId
+            LEFT JOIN @monthColumnMap mm ON mm.o = fo.ColumnDefId
+            LEFT JOIN @columnMap cm   ON cm.o = fo.ColumnDefId
+            LEFT JOIN @rowMap rm      ON rm.o = fo.RowDefId
+            JOIN   @targetFormulas fn ON fn.TableDefId = COALESCE(mm.t, cm.t, tm.n) AND fn.Scope = fo.Scope
+                                     AND fn.ColumnDefId = CASE WHEN fo.ColumnDefId = 0 THEN 0 ELSE COALESCE(mm.n, cm.n) END
+                                     AND fn.RowDefId = CASE WHEN fo.RowDefId = 0 THEN 0 ELSE rm.n END
+            GROUP BY fo.Id, ISNULL(mm.m, 0);
+        END
+        """;
+
     /// <summary>Екземпляри таблиць (їх мало: документи × таблиці × періоди) — одним оператором.</summary>
     private const string InstancesSql = """
         -- ✎ D-603: значення PI комірок екземплярів, яких нова версія не має, — ключа на екземпляр немає, тож явно й ДО
@@ -2959,18 +3003,8 @@ public sealed partial class DocumentVersionMigrationStore(
         -- ✎ R3 F2 AC-18: current formula errors (calc.FormulaError) follow their cells too. Left on the source version they were
         -- invisible to the slice, Issues and the approval refusal, and the next full run closed them with a false «resolved».
         -- A cell that has no column, row or formula in the target version is not calculated any more — its error goes.
-        DECLARE @formulaMap TABLE (o int NOT NULL, m int NOT NULL, n int NOT NULL, PRIMARY KEY (o, m, n));
-        INSERT @formulaMap (o, m, n)
-        SELECT fo.Id, ISNULL(mm.m, 0), MIN(fn.Id)
-        FROM   cfg.FormulaDef fo
-        JOIN   @tableMap tm       ON tm.o = fo.TableDefId
-        LEFT JOIN @monthColumnMap mm ON mm.o = fo.ColumnDefId
-        LEFT JOIN @columnMap cm   ON cm.o = fo.ColumnDefId
-        LEFT JOIN @rowMap rm      ON rm.o = fo.RowDefId
-        JOIN   cfg.FormulaDef fn  ON fn.TableDefId = COALESCE(mm.t, cm.t, tm.n) AND fn.Scope = fo.Scope AND fn.IsDeleted = 0
-                                 AND (fn.ColumnDefId = COALESCE(mm.n, cm.n) OR (fo.ColumnDefId IS NULL AND fn.ColumnDefId IS NULL))
-                                 AND (fn.RowDefId = rm.n OR (fo.RowDefId IS NULL AND fn.RowDefId IS NULL))
-        GROUP BY fo.Id, ISNULL(mm.m, 0);
+
+        """ + FormulaMapSql + """
 
         DELETE e
         FROM   calc.FormulaError e
