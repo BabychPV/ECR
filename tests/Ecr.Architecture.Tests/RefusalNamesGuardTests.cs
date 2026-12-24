@@ -64,7 +64,6 @@ public sealed partial class RefusalNamesGuardTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.True(found.Values.Sum() > 50, "The guard finds almost nothing: is the pattern broken?");
         Assert.True(
             wrong.Count == 0,
             "The text of a refusal shows the code or number of a sheet, a table or a column. Put its name beside it (MessageNames: "

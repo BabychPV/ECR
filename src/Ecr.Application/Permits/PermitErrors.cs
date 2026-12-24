@@ -187,7 +187,7 @@ internal static class PermitErrors
     /// <param name="tableCode">Таблиця.</param>
     /// <param name="rowCode">Код рядка старого дозволу.</param>
     /// <param name="reasonKey">Ключ причини з писача реєстру.</param>
-    /// <param name="tableName">Назва таблиці з кодом.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     internal static BusinessRuleException RenewRowInvalid(string tableCode, string rowCode, string reasonKey, LocalizedText tableName)
         => new(
             ErrorCodes.PermitTypeInvalid,
