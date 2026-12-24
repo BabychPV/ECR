@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -397,6 +398,70 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(
             app, behind == SourceBehind.HiddenSource ? u.Worker : author, s,
             key.EndsWith("staleSourceSheet", StringComparison.Ordinal) ? b.Document.SheetDefId : null).ConfigureAwait(true);
+        var again = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
+    }
+
+    /// <summary>How a document lacks a sheet its template has.</summary>
+    public enum AbsentSource
+    {
+        /// <summary>It had the sheet, and the sheet was taken out.</summary>
+        TakenOut,
+
+        /// <summary>The tables of the sheet were never made.</summary>
+        NeverThere,
+
+        /// <summary>The same in a month without a calculation.</summary>
+        NeverThereAndNeverCalculated,
+    }
+
+    /// <summary>
+    /// The template has a source sheet that this document doesn't. Nobody can calculate it, so the refusal doesn't name it: the sheet itself
+    /// is out of date, and calculating it is enough.
+    /// </summary>
+    /// <param name="absent">How the document lacks it.</param>
+    /// <param name="key">Text of the refusal.</param>
+    [Theory]
+    [InlineData(AbsentSource.TakenOut, "err.ECR-SUB-4221.staleMethodologyResults")]
+    [InlineData(AbsentSource.NeverThere, "err.ECR-SUB-4221.staleMethodologyResults")]
+    [InlineData(AbsentSource.NeverThereAndNeverCalculated, "err.ECR-SUB-4221.neverCalculated")]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_source_sheet_the_document_does_not_have_is_not_named(AbsentSource absent, string key)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await ChainStandAsync(app, sourceReadsReader: false).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View", "Calculation.Recalculate"], s, GrantLevel.Submit).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.DocumentSheets.Where(x => x.DocumentId == s.Document.DocumentId && x.SheetDefId == b.Document.SheetDefId)
+                .ExecuteUpdateAsync(x => x.SetProperty(d => d.IsIncluded, false)).ConfigureAwait(true));
+            if (absent != AbsentSource.TakenOut)
+            {
+                var row = b.Document.RowIds[0];
+                await db.CellValues.Where(c => c.TableRowId == row).ExecuteDeleteAsync().ConfigureAwait(true);
+                await db.TableRows.Where(r => r.Id == row).ExecuteDeleteAsync().ConfigureAwait(true);
+                await db.TableInstances.Where(i => i.Id == b.Document.TableInstanceId).ExecuteDeleteAsync().ConfigureAwait(true);
+            }
+        }
+
+        await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
+        if (absent == AbsentSource.NeverThereAndNeverCalculated)
+        {
+            await using var db = s.Builder.CreateContext();
+            Assert.True(await db.CalculationRuns.Where(r => r.DocumentId == s.Document.DocumentId && r.Status == CalculationRun.CurrentStatus)
+                .ExecuteUpdateAsync(x => x.SetProperty(r => r.Status, "Superseded")).ConfigureAwait(true) > 0);
+        }
+
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 11m).ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+
+        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
+        Assert.DoesNotContain("Sheet B", body, StringComparison.Ordinal);
+        Assert.Contains($"\"{key}\"", body, StringComparison.Ordinal);
+
+        await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
         var again = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
     }
