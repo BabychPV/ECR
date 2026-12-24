@@ -226,13 +226,13 @@ public sealed partial class DocumentVersionMigrationTests
             });
 
     /// <summary>
-    /// A column only the target has: its default value is a number in every empty cell. A bound column shows a result the month has
-    /// already. A shared one with a formula or a binding gets the number of the first month with the next calculation. An empty new
-    /// column, a column of a month bound to an output without results and the column of another month show nothing.
+    /// A column only the target has. A bound column shows a result the month has already. A shared one with a formula or a binding gets
+    /// the number of the first month with the next calculation. An entered new column shows nothing, with a default value too: the
+    /// approval doesn't cover it. Neither does a column of a month bound to an output without results nor the column of another month.
     /// </summary>
     [Theory]
     [InlineData("empty", null)]
-    [InlineData("default", "sheetsLocked")]
+    [InlineData("default", null)]
     [InlineData("bound", LockedMonthsChange)]
     [InlineData("boundWithoutResult", null)]
     [InlineData("boundInOctober", null)]
@@ -262,7 +262,7 @@ public sealed partial class DocumentVersionMigrationTests
                     ? AssertAppliedAsync(client, y)
                     : AssertRefusedAsync(
                         client, y, $"{SharedSheetCode}|{November}|Approved", refusal,
-                        refusal == LockedMonthsChange ? "err.ECR-DOC-0409.migrateLockedMonths" : "err.ECR-DOC-0409.migrateSheetsLocked"))
+                        "err.ECR-DOC-0409.migrateLockedNewCalculated"))
                     .ConfigureAwait(false);
             },
             extend: (db, s, target) =>
