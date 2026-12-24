@@ -517,13 +517,14 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         SourceEventSyncOptions? options = null,
         IJobProgress? progress = null,
+        DateTime? at = null,
         ITemplateLayoutRegistry? layouts = null)
     {
         await using var scope = stand.Provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
 
         var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
+        clock.UtcNow.Returns(at ?? Now);
 
         var job = new SourceEventSyncJob(
             services.GetRequiredService<EcrDbContext>(),
@@ -533,6 +534,7 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
             services.GetRequiredService<IntegrationActor>(),
             clock,
             options: options,
+            waiting: services.GetRequiredService<Ecr.Application.Documents.Waiting.WaitingValueRecorder>(),
             readerMonths: layouts is null
                 ? null
                 : new ReaderMonthMarks(
@@ -540,12 +542,12 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ⚠ Без вікна — повна звірка (як розклад і негайний синк); `to` — «зараз» годинника.
         await job.ExecuteAsync(
-            new SourceEventSyncRequest(stand.EntityId, from, to ?? Now, confirm is { Count: > 0 }, confirm),
+            new SourceEventSyncRequest(stand.EntityId, from, to ?? at ?? Now, confirm is { Count: > 0 }, confirm),
             progress ?? Substitute.For<IJobProgress>(),
             CancellationToken.None);
     }
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(Func<Task>? beforeLocks = null, List<string>? patcherCalls = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -564,6 +566,20 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ⚠ Черга перерахунку — підробка: Quartz тримає планувальник у глобальному репозиторії процесу.
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+
+        if (beforeLocks is not null)
+        {
+            Hook<ISheetEditGate>(services, name => name.StartsWith("EnterStructure", StringComparison.Ordinal) ? beforeLocks : null);
+        }
+
+        if (patcherCalls is not null)
+        {
+            Hook<ICellPatcher>(services, name =>
+            {
+                patcherCalls.Add(name);
+                return null;
+            });
+        }
 
         return services.BuildServiceProvider();
     }

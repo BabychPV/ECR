@@ -14,6 +14,17 @@ public interface IFormulaErrorStore
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
+    /// State of the cells of one table (sheet originals) in several months, in ONE command: a page of a year sheet shows cells that are kept in
+    /// other months, and their state lies there too, with the row ids of that month - the caller matches by the key of the row.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<FormulaErrorRow>> ReadTableAsync(
+        long documentId, int tableDefId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
     /// Замінює стан комірок: <paramref name="upserts"/> пишуться (попередній рядок тієї ж комірки видаляється),
     /// <paramref name="deletes"/> — видаляються. Видалення — одразу, у транзакції викликача; нові рядки — в контекст
     /// (їх зберігає викликач своїм <c>SaveChanges</c>, як <c>ICalculationIssueStore.ReplaceAsync</c>).

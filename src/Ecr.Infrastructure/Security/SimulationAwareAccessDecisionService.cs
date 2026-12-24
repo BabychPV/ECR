@@ -122,7 +122,7 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.CanReadDocumentsAsync(profile, documentIds, ct);
 
     /// <inheritdoc />
-    public IDisposable ReuseSliceContexts() => inner.ReuseSliceContexts();
+    public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false) => inner.ReuseSliceContexts(rowsStayAsTheyAre);
 
     /// <inheritdoc />
     public Task<int?> DocumentProjectIdAsync(long documentId, CancellationToken ct)

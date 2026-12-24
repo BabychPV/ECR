@@ -51,7 +51,9 @@ public sealed class ApproveSheetHandler(
     IMonthColumnRouter? monthRouter = null,
     IMetadataCache? metadata = null,
     // R4: what the sheet is approved with (bindings, row mark), stored with the final step; `null` - test factories.
-    IApprovedContentStore? approvedContent = null)
+    IApprovedContentStore? approvedContent = null,
+    // A decision to leave an approved value ends when another value is approved; `null` - test factories.
+    IWaitingValueStore? waitingValues = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -153,7 +155,8 @@ public sealed class ApproveSheetHandler(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="seenChanges">
     /// The token of the list of changes since the submission the person had on the screen; anything written after it was read
-    /// refuses the approval. <c>null</c> — not compared (an older client; a rejection doesn't vouch for the numbers).
+    /// refuses the approval. <c>null</c> — compared with the state at the beginning of the request (a script; a rejection doesn't vouch
+    /// for the numbers and isn't compared).
     /// </param>
     /// <exception cref="ConcurrencyConflictException">Стан аркуша змінився після того, як погоджувач його побачив.</exception>
     public async Task HandleAsync(
@@ -215,12 +218,21 @@ public sealed class ApproveSheetHandler(
         // (1205) виконує його вдруге; стан, прочитаний до транзакції й уже
         // змінений першою спробою (`ApproveStep`), на повторі дав би
         // `wrongState` замість затвердження.
-        var changesScope = approved && seenChanges is not null && changes is not null
-            ? await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
-            : null;
-        var countedAhead = changesScope is null
+        SubmittedSheetScope? changesScope = null;
+        if (approved && changes is not null)
+        {
+            changesScope = seenChanges is null
+                ? await changes.ScopeOfApproverAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
+                : await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
+            if (changesScope is not null)
+            {
+                seenChanges ??= await changes.SeenNowAsync(changesScope, ct).ConfigureAwait(false);
+            }
+        }
+
+        var countedAhead = changesScope is null || seenChanges is null
             ? null
-            : await changes!.CountAheadAsync(changesScope, seenChanges!, ct).ConfigureAwait(false);
+            : await changes!.CountAheadAsync(changesScope, seenChanges, ct).ConfigureAwait(false);
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
@@ -248,9 +260,9 @@ public sealed class ApproveSheetHandler(
                 EnsureSameRevision(state, expectedStatusRevision);
 
                 // Under the exclusive lock no write into the sheet is under way, so the comparison holds until the commit.
-                if (changesScope is not null)
+                if (changesScope is not null && seenChanges is not null)
                 {
-                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges!, countedAhead, innerCt).ConfigureAwait(false);
+                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges, countedAhead, innerCt).ConfigureAwait(false);
                 }
 
                 // ⛔ R5-W1 / W1-05 (TOCTOU): роль кроку маршруту — ПІСЛЯ читання
@@ -498,6 +510,11 @@ public sealed class ApproveSheetHandler(
             {
                 var content = await approvedContent.CaptureAsync(sheetDefId, ct).ConfigureAwait(false);
                 state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            }
+
+            if (state.Status == DocumentStatus.Approved && waitingValues is not null)
+            {
+                await waitingValues.EndDecisionsAsync(documentId, ct).ConfigureAwait(false);
             }
 
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.

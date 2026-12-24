@@ -89,6 +89,31 @@ const finding = (partial: Partial<ValidationFindingDto>): ValidationFindingDto =
 });
 
 describe('buildDocumentIssues', () => {
+  it('fx-approved-month-mark: numbers of an approved month that would be others today — one WARNING, counted by cells, apart from errors', () => {
+    const mark = (rowKey: string, rowNumber: number): FormulaErrorIssue => ({
+      ...hse400Error(rowKey, rowNumber),
+      kind: 'Blocked',
+      errorCode: '#APPROVED',
+      sourceTemplateCode: null,
+      source: { tableCode: 'T2', rowKey: 'R1', columnCode: 'M05', periodKey: 202605 },
+    });
+    const waiting: FormulaErrorIssue = { ...mark('R3', 3), errorCode: '#DIV/0', dependentCount: 1 };
+    const issues = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ formulaErrors: [mark('R1', 1), mark('R2', 2), waiting], formulaErrorTotal: 3 }) }] }),
+    );
+
+    expect(issues.items.map((item) => [item.causeKind, item.severity, item.count, item.entries.length, item.atLeast])).toEqual([
+      ['blocked', 'error', 1, 1, false],
+      ['approvedNumber', 'warning', 2, 2, false],
+    ]);
+    const item = issues.items[1]!;
+    expect(item.problem).toContain('inspector.issues.calc.approvedNumber.problem');
+    expect(item.why).toContain('inspector.issues.calc.approvedNumber.why');
+    // The code of the mark is no error code.
+    expect(item.details.join()).not.toContain('errorCode');
+    expect(item.technical[0]?.rows.formulaErrors.map((error) => error.errorCode)).toEqual(['#APPROVED', '#APPROVED']);
+  });
+
   it('стенд doc 3 (червень): 56 комірок без складу HSE400 — ОДИН пункт «56 …» з «Open HSE400», навіть без перевірки', () => {
     const errors = Array.from({ length: 56 }, (_, i) => hse400Error(`R${String(i + 1)}`, i + 1));
     const month: MonthUnmatchedRows = { periodKey: Period, rows: rows({ formulaErrors: errors, formulaErrorTotal: 56 }) };

@@ -150,6 +150,10 @@ public sealed record SourceEventPlanItem(
 /// Джерело при повному читанні повернуло НУЛЬ подій ВЛАСНОГО шаблону мапінгу (і без братніх, або з кандидатами на
 /// видалення): підозріло (збій, а не «усе видалено») — видаляти не можна.
 /// </param>
+/// <param name="Unjudged">
+/// Ids of events that are in the source but not among <paramref name="Items"/>: the attribute of the filter was not read, or the event came
+/// from a sibling template. Nothing may take them for deleted; the same exceptions as those of <paramref name="Gone"/>.
+/// </param>
 public sealed record SourceEventSyncPlan(
     IReadOnlyList<SourceEventPlanItem> Items,
     IReadOnlyList<SourceEventLinkState> Missing,
@@ -158,7 +162,8 @@ public sealed record SourceEventSyncPlan(
     bool MissingSuppressed,
     IReadOnlyList<SourceEventLinkState>? Gone = null,
     bool SourceEmpty = false,
-    IReadOnlyList<SourceEventLinkState>? HandedOff = null);
+    IReadOnlyList<SourceEventLinkState>? HandedOff = null,
+    IReadOnlySet<string>? Unjudged = null);
 
 /// <summary>
 /// Планує синхронізацію подій за одним мапінгом (FEATURE-HSE301-VIEW §4.7.4): що створити,
@@ -266,7 +271,8 @@ public static class SourceEventSyncPlanner
         var sourceEmpty = !suppressed && input.Events.Count == 0 && (other.Count == 0 || gone.Count > 0);
 
         return new SourceEventSyncPlan(
-            items, missing, nonRoot, filtered, suppressed, gone, sourceEmpty, handedOff);
+            items, missing, nonRoot, filtered, suppressed, gone, sourceEmpty, handedOff,
+            undecided.Concat(other).ToHashSet(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Кінець події: <c>NULL</c> чи сторожова дата — подія ще триває.</summary>

@@ -29,7 +29,7 @@ public sealed class HealthTests(SqlServerFixture sql)
     /// — завалити тест. Інакше підсистема тихо випадає зі спостереження, а
     /// звіт лишається зеленим.
     /// </remarks>
-    private static readonly string[] ExpectedChecks = ["approvedcontent", "calcpurge", "consistency", "db", "jobs", "manualmarks", "recalcoutbox", "reportdatasets", "reportviews", "snapshotpurge", "sources", "sourcetrash", "transport", "tzdata", "worker"];
+    private static readonly string[] ExpectedChecks = ["approvedcontent", "calcpurge", "consistency", "db", "jobs", "manualmarks", "recalcoutbox", "registryuses", "reportdatasets", "reportviews", "snapshotpurge", "sources", "sourcetrash", "transport", "tzdata", "worker"];
 
     private const string Password = "Api-Health-Probe-2026!";
 

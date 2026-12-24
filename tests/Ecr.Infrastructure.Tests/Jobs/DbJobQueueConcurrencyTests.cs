@@ -214,8 +214,12 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
                 {
                     await Task.Delay(50);
                     waits = (await look.Database.SqlQuery<int>($"""
-                        SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS w CROSS APPLY sys.dm_exec_sql_text(w.sql_handle) AS t
-                         WHERE w.database_id = DB_ID() AND w.blocking_session_id <> 0 AND t.text LIKE N'%ecr:jobqueue-enqueue%'
+                        SET NOCOUNT ON;
+                        DECLARE @own TABLE (sql_handle varbinary(64));
+                        INSERT @own SELECT w.sql_handle FROM sys.dm_exec_requests AS w
+                         WHERE w.database_id = DB_ID() AND w.blocking_session_id <> 0 AND w.sql_handle IS NOT NULL;
+                        SELECT COUNT(*) AS [Value] FROM @own AS o CROSS APPLY sys.dm_exec_sql_text(o.sql_handle) AS t
+                         WHERE t.text LIKE N'%ecr:jobqueue-enqueue%'
                         """).ToListAsync())[0];
                 }
 
