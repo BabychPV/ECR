@@ -28,6 +28,8 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
+    private const string OwnSheetRule = "NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100";
+
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
     private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_viewwork");
@@ -90,10 +92,23 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             var current = await SnapshotAsync(prefixes);
             Assert.All(actions, x => Assert.Equal("Unchanged", x));
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
+            var withRule = 0;
             foreach (var (name, text) in golden.Views)
             {
-                Assert.True(string.Equals(text, current.Views[name], StringComparison.Ordinal), $"view {name} differs (routing {routing})");
+                // The one meant difference: the rows by month of a monthly version take each month only from its own sheet.
+                // Golden knows no such condition; without it the texts are the same.
+                var now = current.Views[name];
+                var rule = name.EndsWith("_m", StringComparison.Ordinal) ? now.IndexOf(OwnSheetRule, StringComparison.Ordinal) : -1;
+                if (rule >= 0)
+                {
+                    withRule++;
+                    now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
+                }
+
+                Assert.True(string.Equals(text, now, StringComparison.Ordinal), $"view {name} differs (routing {routing})");
             }
+
+            Assert.True(withRule > 0, "no view by month of a monthly version");
 
             Assert.Equal(golden.Slots, current.Slots);
         }

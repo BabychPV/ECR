@@ -634,8 +634,9 @@ GO
 --      code of the column of the first month.
 -- NULL - no rule fits, the column stays as it is. Two families that would both have the code of the table take rule 4's name.
 CREATE OR ALTER FUNCTION rpt.fn_MonthFamilies (@TableDefId int)
-RETURNS @r TABLE (ColumnDefId int NOT NULL PRIMARY KEY, Code nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NULL,
-                  Family nvarchar(128) NULL, OtherName nvarchar(128) NULL)
+RETURNS @r TABLE (ColumnDefId int NOT NULL, Code nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NULL,
+                  Family nvarchar(128) NULL, OtherName nvarchar(128) NULL,
+                  INDEX IX_MonthFamilies UNIQUE CLUSTERED (ColumnDefId))   -- a PRIMARY KEY here gets a new name at every run of the script
 AS
 BEGIN
     -- Fam - what one column of a view can hold together: numbers of any kind are one, any other type stands alone.
@@ -724,7 +725,7 @@ GO
 -- the same month is not given again if one version has both columns: two values would be mixed. Born - the version that brought the name.
 CREATE OR ALTER FUNCTION rpt.fn_MonthNames (@TableDefIds nvarchar(max))
 RETURNS @r TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NOT NULL,
-                  Born int NOT NULL, PRIMARY KEY (Code, Name))
+                  Born int NOT NULL, INDEX IX_MonthNames UNIQUE CLUSTERED (Code, Name))
 AS
 BEGIN
     DECLARE @f TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, Mo tinyint NOT NULL, RuleNo tinyint NULL, Name nvarchar(128) NULL,
