@@ -1,5 +1,6 @@
 // src/Ecr.Application/Ports/IMethodologyStore.cs
 
+using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -694,6 +695,36 @@ public sealed record CalculationFreshness(
     /// a number for the document counts as a calculation: <see cref="CalculatedAt"/> is empty then, and this is <c>false</c>.
     /// </summary>
     public bool NeverCalculated { get; init; }
+
+    /// <summary>Start of the last current run of the month, also of one that ended without a number for the document.</summary>
+    public DateTime? RunStartedAt { get; init; }
+
+    /// <summary>Last change of the inputs, not older than the oldest moment of <see cref="Sheets"/>; <c>null</c> - none since then.</summary>
+    public DateTime? LastInputAt { get; init; }
+
+    /// <summary>The run was partial: since when the numbers of each sheet hold what was entered.</summary>
+    public SheetMoments? Sheets { get; init; }
+
+    /// <summary>
+    /// The same for one sheet with methodologies: the last run answers for it only if it calculated it, and a change after a run without
+    /// numbers counts too.
+    /// </summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    public CalculationFreshness OfSheet(int sheetDefId)
+    {
+        if (NeverCalculated || IsStale)
+        {
+            return this;
+        }
+
+        var (calculated, at) = Sheets?.Of(sheetDefId) ?? (true, null);
+        if (!calculated)
+        {
+            return this with { NeverCalculated = true, CalculatedAt = null };
+        }
+
+        return LastInputAt > (at ?? RunStartedAt) ? this with { InputsChangedAt = LastInputAt } : this;
+    }
 
     /// <summary>Чи змінилися входи після розрахунку — числа застарілі.</summary>
     public bool IsStale => InputsChangedAt is not null;

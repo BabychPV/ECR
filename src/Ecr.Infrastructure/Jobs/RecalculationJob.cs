@@ -816,6 +816,8 @@ public sealed partial class RecalculationJob(
 
         // fx-registry-use-complete: the run a partial run inherits from (PartialRunInheritance).
         var previousRunIds = new Dictionary<int, long?>();
+        var previousRuns = new Dictionary<int, SheetMoments.PreviousRun?>();
+        var calculatedSheets = new Dictionary<int, IReadOnlyList<int>>();
 
         // ✎ P-1123-20: стан джерел, які бачить прогін (знято на старті разом із межею), і стан попереднього актуального.
         string? sourceStates = null;
@@ -838,11 +840,18 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
                     previousRunIds[periodKey] = previous?.Id;
+                    previousRuns[periodKey] = previous is null
+                        ? null
+                        : new(
+                            previous.StartedAt,
+                            previous.FullAsOfUtc == previous.StartedAt
+                            || ModuleProfile.ReadInputsScope(previous.ModulesProfileJson) == ModuleProfile.DocumentInputsScope,
+                            previous.ModulesProfileJson);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                 }
@@ -1271,6 +1280,7 @@ public sealed partial class RecalculationJob(
                             : ModuleProfile.DocumentInputsScope);
                     }
 
+                    calculatedSheets[period] = bindingPlan.CalculatedSheets.GetValueOrDefault(period) ?? [];
                     if (!completionGuards.TryGetValue(period, out var periodGuards))
                     {
                         completionGuards[period] = periodGuards = [];
@@ -1383,9 +1393,15 @@ public sealed partial class RecalculationJob(
             // позначку). Не цілком перерахований період — min з межею попереднього актуального прогону; невідома — NULL.
             if (request.DocumentId > 0)
             {
-                foreach (var (period, (run, _)) in periodRuns)
+                foreach (var (period, (run, runProfile)) in periodRuns)
                 {
                     var partial = partialAll || !fullPeriods.Contains(period);
+                    if (partial)
+                    {
+                        runProfile.RecordSheets(SheetMoments.AfterPartialRun(
+                            previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? [], run.StartedAt));
+                    }
+
                     var watermark = EffectiveInputsWatermark(
                         inputsWatermark, partial, previousInputsWatermarks.GetValueOrDefault(period));
 
@@ -4029,6 +4045,19 @@ public sealed partial class RecalculationJob(
             CarryOverInstanceIds = carryInstances.ToDictionary(
                 pair => pair.Key, pair => (IReadOnlyCollection<long>)[.. pair.Value.Instances.Order()]),
             CarryOverHeld = heldByPeriod,
+            CalculatedSheets = instances
+                .GroupBy(i => i.PeriodKeyValue)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (IReadOnlyList<int>)
+                    [
+                        .. g.GroupBy(i => i.SheetDefId, methodologiesOf)
+                            .Where(sheet => !(skippedSheets.TryGetValue(g.Key, out var approved) && approved.Contains(sheet.Key))
+                                            && sheet.Any(m => m.Count > 0)
+                                            && sheet.All(m => m.TrueForAll(id => touchedByPeriod.GetValueOrDefault(g.Key)?.Contains(id) ?? false)))
+                            .Select(sheet => sheet.Key)
+                            .Order(),
+                    ]),
         };
     }
 
@@ -4192,6 +4221,10 @@ public sealed partial class RecalculationJob(
         /// <summary>R4: what only the approvals hold: the methodologies and the table instances of the approved sheets.</summary>
         public IReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>> CarryOverHeld { get; init; }
             = ReadOnlyDictionary<int, IReadOnlyList<HeldCarryOver>>.Empty;
+
+        /// <summary>By month: the sheets all of whose methodologies the run calculates, the one asked for and those that only read it.</summary>
+        public IReadOnlyDictionary<int, IReadOnlyList<int>> CalculatedSheets { get; init; }
+            = ReadOnlyDictionary<int, IReadOnlyList<int>>.Empty;
 
         /// <summary>Порожній план: нічого не рахується й не переноситься.</summary>
         public static readonly BindingPlan Empty = new(

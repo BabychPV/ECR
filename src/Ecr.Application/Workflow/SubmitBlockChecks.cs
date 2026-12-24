@@ -136,9 +136,15 @@ public static class SubmitBlockChecks
         var freshnessTables = await FreshnessTablesAsync(
             versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, ct).ConfigureAwait(false);
         // ✎ P-1204-ISSUES-ONE-SOURCE: свіжість — лише через SheetMonthState (одна функція для подання, «Перевірити», Issues, чипа).
+        // One sheet asks: the last run may have calculated another one only.
         var freshness = await Documents.Issues.SheetMonthState
             .FreshnessAsync(methodologies, documentId, periodKey, freshnessTables, ct)
             .ConfigureAwait(false);
+        if (snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => sheetTableIds.Contains(t.Id))) is { } sheet)
+        {
+            freshness = freshness.OfSheet(sheet.Id);
+        }
+
         if (!freshness.IsStale)
         {
             return freshness.NeverCalculated
