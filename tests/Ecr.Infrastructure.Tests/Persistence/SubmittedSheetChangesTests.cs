@@ -6,6 +6,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -335,6 +336,48 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         {
             await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
         }
+    }
+
+    /// <summary>
+    /// A sheet that shows the columns of all months of its year: one seek into each month of the year for each month of the journal,
+    /// and the newest records of all of them together.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_window_over_twelve_months_holds_the_newest_records_and_asks_each_month_once()
+    {
+        const int months = 12;
+        const int window = 5;
+        var (doc, db) = await ArrangeAsync(rows: 3, period: 202507);
+        await using var _ = db;
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, 9).Select(i => Cell(doc, i % 3, 0, 1 + i, $"{i / 3}", $"{1 + (i / 3)}"))]);
+        var store = new AuditReader(db);
+        var one = Scope(doc) with { ColumnDefIds = [doc.ColumnDefIds[0]] };
+        var year = one with
+        {
+            SharedColumns = [.. Enumerable.Range(1, months).Where(m => m != 7)
+                .Select(m => new CellChangeOwnerColumns(202500 + m, [doc.ColumnDefIds[0]]))],
+        };
+        await store.ReadCellsAsync(year, 1, window, null, CancellationToken.None);
+
+        var before = await MomentSeeksAsync();
+        var cells = await store.ReadCellsAsync(year, 3, window, null, CancellationToken.None);
+        var seeks = await MomentSeeksAsync() - before;
+        var partitions = (await JournalAccessAsync()).Months;
+
+        Assert.Equal(["0->3", "0->3", "0->3"], cells.Cells.Select(c => $"{c.OldValue}->{c.NewValue}"));
+        Assert.InRange(seeks, 1, months * partitions);
+
+        async Task<long> MomentSeeksAsync()
+            => await db.Database.SqlQueryRaw<long>(
+                """
+                SELECT ISNULL(SUM(s.range_scan_count), 0) AS [Value]
+                  FROM sys.dm_db_index_operational_stats(DB_ID(), OBJECT_ID(N'aud.CellChange'), NULL, NULL) AS s
+                  JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id
+                 WHERE i.name = N'IX_CellChange_DocPeriodChanged'
+                """).SingleAsync();
     }
 
     private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync(int rows = 3, int period = 202601)
