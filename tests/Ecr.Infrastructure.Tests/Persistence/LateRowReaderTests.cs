@@ -48,7 +48,7 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
     [InlineData(DocumentStatus.Draft, WorkflowMode.SubmitApprove, true)]
     public async Task The_answer_is_that_of_the_rule(DocumentStatus status, WorkflowMode workflow, bool markIsKnown)
     {
-        var w = await ArrangeAsync(tables: 1, rows: 2, late: 3, status, markIsKnown);
+        var w = await ArrangeAsync(tables: 1, rows: 2, late: 3, status, markIsKnown, november: true);
         await SetVersionAsync(w, workflow, TemplateLayout.YearWithMonthColumns);
         var (mark, rows) = await RowsAsync(w);
         var approval = new SheetMonthApproval(w.First.SheetDefId, null, Jan, status, workflow, mark);
@@ -69,8 +69,13 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         Assert.Equal(expected, await LateAsync(w, LateRowsOf.Page));
         Assert.Equal(expected, await LateInReportsAsync(w, copyId: null, Jan));
 
-        // Not in a copy of the sheet and not in a month that has an earlier one in its year.
+        // Not in a copy of the sheet and not in a month that has an earlier one in its year: November's rows, all above the mark.
         Assert.Empty(await LateInReportsAsync(w, copyId: 1, Jan));
+        await using (var db = w.Builder.CreateContext())
+        {
+            Assert.InRange(await AddAsync(Store(db, w), w), 1, int.MaxValue);
+        }
+
         Assert.Empty(await LateInReportsAsync(w, copyId: null, Nov));
     }
 
@@ -300,7 +305,7 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
             [.. w.Tables.Select(t => t.TableInstanceId)], new PeriodKey(Jan), view, default)).Order()];
     }
 
-    /// <summary>The rows of January that <c>rpt.fn_LateRow</c> calls late, asked as for a sheet copy or for another month.</summary>
+    /// <summary>The rows of a month that <c>rpt.fn_LateRow</c> calls late by the approval of January, also asked as for a sheet copy.</summary>
     private static async Task<List<long>> LateInReportsAsync(World w, long? copyId, int period)
     {
         await using var db = w.Builder.CreateContext();
@@ -312,9 +317,9 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
             JOIN   cfg.SheetDef sd       ON sd.Id = td.SheetDefId
             JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
             JOIN   doc.TableRow r        ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
-            LEFT JOIN wf.ApprovalState a ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = ti.PeriodKey AND a.SheetCopyId IS NULL
-            CROSS APPLY rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, v.Layout, v.WorkflowMode, {copyId}, d.ProjectId, {period}) AS late
-            WHERE  ti.PeriodKey = {Jan} AND ti.DocumentId = {w.First.DocumentId} AND late.Late = 1
+            LEFT JOIN wf.ApprovalState a ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = {Jan} AND a.SheetCopyId IS NULL
+            CROSS APPLY rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, v.Layout, v.WorkflowMode, {copyId}, d.ProjectId, ti.PeriodKey, ti.Id) AS late
+            WHERE  ti.PeriodKey = {period} AND ti.DocumentId = {w.First.DocumentId}
             ORDER BY r.Id
             """).ToListAsync();
     }
