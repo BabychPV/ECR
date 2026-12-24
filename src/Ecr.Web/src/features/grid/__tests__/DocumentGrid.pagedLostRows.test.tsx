@@ -12,7 +12,7 @@ import { compactSlice } from '../sliceFetch';
  * page is loaded, and their number when there are more than the server lists. A table of one page asks nothing.
  */
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (next: { source?: { __rowKey?: string }[] }) => <div data-testid="revogrid-stub" data-first={next.source?.[0]?.__rowKey ?? ''} data-placeholder={String(next.source?.[1499]?.__rowKey ?? '')} />,
+  RevoGrid: (next: { source?: { __rowKey?: string }[] }) => <div data-testid="revogrid-stub" data-first={next.source?.[0]?.__rowKey ?? ''} data-next={String(next.source?.[PageRows]?.__rowKey ?? '')} data-placeholder={String(next.source?.[1499]?.__rowKey ?? '')} />,
 }));
 configure({ asyncUtilTimeout: 8_000 });
 vi.setConfig({ testTimeout: 40_000 });
@@ -130,6 +130,23 @@ describe('rows with a lost reference of a long table', () => {
     await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
     await waitFor(() => expect(attention()?.rows).toHaveLength(2));
     expect(attention()?.lostUnread).toBe(false);
+  });
+
+  it.each([['500', 500], ['403', 403], ['no answer', null]] as const)('the read fails (%s): the rows stay on the screen and the next page still comes', async (_name, status) => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (!url.pathname.endsWith('/rows/lost-references')) return Promise.resolve(answer(input));
+      asked.push(url.pathname);
+      if (status === null) return new Promise<Response>(() => undefined);
+
+      return Promise.resolve(new Response(JSON.stringify({ title: 'x', status }), { status, headers: { 'Content-Type': 'application/json' } }));
+    }));
+    const { attention } = await open();
+    await waitFor(() => expect(asked).not.toEqual([]));
+    if (status !== null) await waitFor(() => expect(attention()?.lostUnread).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.next).toBe('R51'));
+    expect(screen.getByTestId('revogrid-stub').dataset.first).toBe('R1');
+    expect(attention()?.rows.map((row) => row.rowKey)).toEqual(['R4']);
   });
 
   it('closed months are one sentence about the columns, not a list of the rows that happen to be loaded', async () => {
