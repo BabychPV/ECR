@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
