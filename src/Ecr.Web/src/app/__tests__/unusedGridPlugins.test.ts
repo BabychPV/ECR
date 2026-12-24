@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { dropUnusedGridPlugins, RevoGridPluginsModule, UnusedGridPlugins } from '../../../scripts/drop-unused-grid-plugins.mjs';
+import { dropUnusedGridPlugins, IdleGridPlugins, RevoGridPluginsModule, UnusedGridPlugins } from '../../../scripts/drop-unused-grid-plugins.mjs';
 
 /** The build leaves out the RevoGrid plugins no grid turns on (`scripts/drop-unused-grid-plugins.mjs`). */
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -28,9 +28,28 @@ it('the unused plugins are left as a constructor that names the property and thi
 it('the plugins every grid runs, and what the module exports, stay as they were', () => {
   const built = dropUnusedGridPlugins(installed);
 
-  for (const name of ['SortingPlugin', 'GroupingRowPlugin']) expect(classText(built, name)).toBe(classText(installed, name));
+  expect(classText(built, 'SortingPlugin')).toBe(classText(installed, 'SortingPlugin'));
   const exportsOf = (code: string): string => code.slice(code.indexOf('\nexport {'));
   expect(exportsOf(built)).toBe(exportsOf(installed));
+});
+
+it('grouping of rows: the library starts it only for a grid with the property, and then it is refused by name', () => {
+  const { option, start } = IdleGridPlugins.GroupingRowPlugin;
+  const whole = classText(installed, 'GroupingRowPlugin');
+  // Nothing of it runs before `setGrouping`: the constructor only keeps what it was given, and listening starts at the end of `setGrouping`.
+  const constructor = whole.slice(whole.indexOf('    constructor('), whole.indexOf('\n    }\n', whole.indexOf('    constructor(')));
+  expect(constructor.split('\n').slice(1).map((line) => line.trim())).toEqual(['super(revogrid, providers);', 'this.revogrid = revogrid;', 'this.providers = providers;']);
+  expect(whole.split('this.subscribe()').length).toBe(2);
+  expect(whole.indexOf('this.subscribe()')).toBeGreaterThan(whole.indexOf(`    ${start}(options) {`));
+
+  const grid = readFileSync(path.join(dir, 'revo-grid.entry.js'), 'utf8');
+  expect(grid.split(`.${start}(newVal`).length).toBe(2);
+  expect(grid).toContain(`if (this.${option} && Object.keys(this.${option}).length > 0) {`);
+
+  const text = classText(dropUnusedGridPlugins(installed), 'GroupingRowPlugin');
+  expect(text.length).toBeLessThan(250);
+  expect(text).toContain(`${start}() {`);
+  expect(text).toContain(`RevoGrid "${option}" is not in the build: scripts/drop-unused-grid-plugins.mjs`);
 });
 
 it('a library whose text differs stops the build', () => {
@@ -42,7 +61,7 @@ it('no grid of the product turns such a plugin on', () => {
     .filter((name) => /\.tsx$/.test(name) && !name.includes('__tests__'))
     .map((name) => ({ name, text: readFileSync(path.join(root, 'src', name), 'utf8') }))
     .filter(({ text }) => text.includes('@revolist/react-datagrid'));
-  const options = Object.values(UnusedGridPlugins).join('|');
+  const options = [...Object.values(UnusedGridPlugins), ...Object.values(IdleGridPlugins).map(({ option }) => option)].join('|');
 
   expect(sources.length).toBeGreaterThan(0);
   for (const { name, text } of sources) {
