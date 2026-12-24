@@ -4796,20 +4796,37 @@ public sealed partial class RecalculationJob(
         var sheetOfInstance = (await db.TableInstances
                 .AsNoTracking()
                 .Where(i => submittedDocuments.Contains(i.DocumentId) && i.PeriodKeyValue == period)
-                .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { i.Id, td.SheetDefId, i.SheetCopyId })
+                .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { i.Id, i.TableDefId, td.SheetDefId, i.SheetCopyId })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .ToDictionary(x => x.Id, x => (x.SheetDefId, x.SheetCopyId));
+            .ToDictionary(x => x.Id, x => (x.SheetDefId, x.SheetCopyId, x.TableDefId));
 
-        var resultNumbers = new Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>();
+        var changesOf = new List<(SheetGuard Guard, IReadOnlyList<ChangedResultScope> Changed)>();
         foreach (var guard in recalculated.Where(g => submittedDocuments.Contains(g.DocumentId)))
         {
-            var changed = await runs
+            changesOf.Add((guard, await runs
                 .ChangedResultsAsync(runId, guard.DocumentId, [.. guard.Bindings.Select(b => b.MethodologyId).Distinct()], ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)));
+        }
 
+        // fx-held-year-submitted-false-mark: a sheet copy has results of its own and shows them itself.
+        var elsewhere = await ShownByOtherMonthsAsync(
+                period,
+                changesOf
+                    .SelectMany(c => c.Changed, (c, change) => (c.Guard.DocumentId, Instance: change.TableInstanceId ?? 0L))
+                    .Where(c => sheetOfInstance.TryGetValue(c.Instance, out var of) && of.SheetCopyId is null)
+                    .Select(c => (c.DocumentId, c.Instance, sheetOfInstance[c.Instance].TableDefId))
+                    .ToHashSet(),
+                ct)
+            .ConfigureAwait(false);
+
+        var resultNumbers = new Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>();
+        foreach (var (guard, changed) in changesOf)
+        {
             foreach (var change in changed)
             {
+                var shownElsewhere = change is { TableInstanceId: { } instance, OutputCode: { } output }
+                    && elsewhere.Contains((instance, change.MethodologyId, output.ToUpperInvariant()));
                 IEnumerable<long> tables = change.TableInstanceId is { } table
                     ? new[] { table }
                     : guard.Bindings.Where(b => b.MethodologyId == change.MethodologyId).Select(b => b.TableInstanceId);
@@ -4824,6 +4841,12 @@ public sealed partial class RecalculationJob(
                     var scopeKey = (guard.DocumentId, sheet.SheetDefId, sheet.SheetCopyId ?? 0L);
                     if (submitted.Contains(scopeKey))
                     {
+                        // A number of the year is told by the run of the first month (YearResultChangesAsync).
+                        if (shownElsewhere)
+                        {
+                            continue;
+                        }
+
                         changes.Add(guard.DocumentId, period, sheet.SheetDefId, sheet.SheetCopyId);
                         resultNumbers[scopeKey] = resultNumbers.GetValueOrDefault(scopeKey) + change.Numbers;
                     }
