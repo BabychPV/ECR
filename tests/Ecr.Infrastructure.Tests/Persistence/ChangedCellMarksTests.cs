@@ -76,6 +76,29 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         Assert.InRange(cache.Count, 1, (int)(ChangedCellMarkCache.SizeLimit / 2000));
     }
 
+    /// <summary>A long text weighs as many cells as it takes memory: a hundred answers with a text of a million characters aren't all kept.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public void The_ceiling_of_the_cache_counts_the_length_of_the_texts()
+    {
+        const int length = 1_000_000;
+        using var cache = new ChangedCellMarkCache();
+        var text = new string('x', length);
+        var inCell = new ChangedCells(
+            [new ChangedStoredCell(202601, "T", "R", "C", text, Submitted, null, (1, 1, 1))], false, [],
+            new Dictionary<long, IReadOnlyDictionary<string, string?>>(), 0);
+        var inRow = new ChangedCells(
+            [], false, [], new Dictionary<long, IReadOnlyDictionary<string, string?>> { [1] = new Dictionary<string, string?> { ["1"] = text } }, 0);
+        for (var i = 0; i < 100; i++)
+        {
+            cache.Set(i.ToString(CultureInfo.InvariantCulture), i % 2 == 0 ? inCell : inRow);
+        }
+
+        // 50 MB hold 25 texts of 2 MB.
+        Assert.InRange(cache.Count, 1, 25);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -103,33 +126,49 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// The read looks at a limited number of the newest records of the document in these months, those of other sheets among them: what is
-    /// older is said, not looked for. Without the limit it read the journal of all documents since the submission.
+    /// The changes of the other sheets of the document don't push a change of this one out of sight, however many of them are newer: the
+    /// columns are told apart in the indexes, before anything is counted.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task Records_of_other_sheets_have_a_limit_too()
+    public async Task A_change_is_found_behind_any_number_of_newer_ones_of_other_sheets()
     {
-        const int looked = 10_000;
+        const int others = 10_500;
         var (doc, db) = await ArrangeAsync(3);
         await using var _ = db;
         IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, [doc.ColumnDefIds[1]])];
-        CellChangeRecord Other(int n)
+        await WriteAsync(db, doc, Cell(doc, 0, 1, "1", "2"));
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, others).Select(n =>
         {
             var record = Cell(doc, 1, 2 + n, "1", "2");
             return record with { Address = record.Address with { ColumnDefId = doc.ColumnDefIds[0] } };
-        }
+        })]);
 
-        await WriteAsync(db, doc, Cell(doc, 0, 1, "1", "2"));
-        await WriteAsync(db, doc, [.. Enumerable.Range(0, looked - 2).Select(Other)]);
-        var within = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
-        Assert.Equal((1, false), (within.Stored.Count, within.MoreStored));
+        var read = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
 
-        await WriteAsync(db, doc, Other(looked), Other(looked + 1));
-        var beyond = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
-        Assert.Equal((0, true), (beyond.Stored.Count, beyond.MoreStored));
+        Assert.Equal((1, false), (read.Stored.Count, read.MoreStored));
+    }
+
+    /// <summary>A row is deleted: its frame isn't counted any more, not even from the kept answer.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_deleted_row_is_not_counted_from_the_kept_answer()
+    {
+        var (doc, db) = await ArrangeAsync(2);
+        await using var _ = db;
+        await WriteAsync(db, doc, Cell(doc, 0, 1, "1", "2"), Cell(doc, 1, 1, "1", "2"));
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, doc.ColumnDefIds)];
+        using var cache = new ChangedCellMarkCache();
+        Assert.Equal(2, (await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None)).Stored.Count);
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE doc.TableRow SET IsDeleted = 1 WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {doc.RowIds[0]}");
+
+        Assert.Single((await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None)).Stored);
     }
 
     /// <summary>

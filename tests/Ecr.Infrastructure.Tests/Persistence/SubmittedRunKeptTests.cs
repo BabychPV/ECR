@@ -1,7 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SubmittedRunKeptTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -142,6 +144,65 @@ public sealed class SubmittedRunKeptTests(SqlServerFixture sql)
             await PurgeAsync(f, kept);
             Assert.Equal([current], await RunsAsync(f));
         }
+    }
+
+    /// <summary>
+    /// A submission has taken its moment and isn't committed yet, while a run finished after that moment takes over: the replaced run is the
+    /// one of the submission, and nobody can see it. Nothing of it may go, or the rest of it is kept as if it were whole. Two connections;
+    /// with and without a copy of the sheet.
+    /// </summary>
+    [Theory]
+    [InlineData(202707, false)]
+    [InlineData(202708, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_submission_that_is_not_committed_yet_keeps_its_run_whole(int period, bool ofACopy)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, period);
+        await using var db = f.Builder.CreateContext();
+        var submitted = await PurgeKit.AddRunAsync(db, f, CalculationRun.SupersededStatus, T0);
+        await PurgeKit.InsertRowsAsync(db, f, submitted, results: 2, steps: 1, inputs: 1, "SUBMITTED");
+        await PurgeKit.AddRunAsync(db, f, "Current", T0.AddHours(2));
+        long? copyId = null;
+        if (ofACopy)
+        {
+            var original = new DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId);
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync();
+            copyId = copy.Id;
+            var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+            db.TableInstances.Add(new TableInstance(new PeriodKey(period), instance, f.Document.DocumentId, f.Document.TableDefId, T0, copyId));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var submission = f.Builder.CreateContext())
+        {
+            await using var transaction = await submission.Database.BeginTransactionAsync();
+            var resource = SheetEditGate.ResourceOf(f.Document.DocumentId, f.Document.SheetDefId, period, copyId);
+            await submission.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0");
+            var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, period, copyId);
+            state.Submit(1, T0.AddHours(1));
+            submission.ApprovalStates.Add(state);
+            await submission.SaveChangesAsync();
+
+            await PurgeAsync(f, submitted);
+            Assert.Equal((2, 1, 1), await PurgeKit.CountsAsync(db, submitted));
+
+            await transaction.CommitAsync();
+        }
+
+        await PurgeAsync(f, submitted);
+        Assert.Equal((2, 1, 1), await PurgeKit.CountsAsync(db, submitted));
+
+        // A submission that is given up releases the run: the next pass takes it.
+        await ChangeAsync(f, state => state.Reject(1, "again", T0.AddHours(3)));
+        await PurgeAsync(f, submitted);
+        Assert.False(await PurgeKit.RunExistsAsync(db, submitted));
     }
 
     /// <summary>The condition as it was approved with the exception to D-560, one question per run: the list must stay the same.</summary>
