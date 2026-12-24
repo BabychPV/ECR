@@ -72,6 +72,8 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
         await b.Db.Database.ExecuteSqlRawAsync(
             "EXEC sp_getapplock @Resource = {0}, @LockMode = 'Exclusive', @LockOwner = 'Session';", other);
 
+        Exception? refusal;
+        int open;
         await using (var holder = await a.Db.Database.BeginTransactionAsync())
         {
             await HoldAsync(a, target);
@@ -82,21 +84,22 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
             var back = Task.Run(() => a.Db.Database.ExecuteSqlRawAsync(
                 "EXEC sp_getapplock @Resource = {0}, @LockMode = 'Exclusive', @LockOwner = 'Transaction';", other));
 
-            var refusal = await Assert.ThrowsAsync<SqlException>(() => request.WaitAsync(Soon));
-
-            Assert.Equal(SqlStallClassifier.JobTargetNotLockedNumber, refusal.Number);
+            // The assertions come after everybody has let go: an open command would hide them.
+            refusal = await Record.ExceptionAsync(() => request.WaitAsync(Soon));
             if (tx is not null)
             {
                 await tx.RollbackAsync();
                 await tx.DisposeAsync();
             }
 
-            Assert.Equal(0, await NumberAsync(b.Db, "SELECT @@TRANCOUNT AS [Value]"));
+            open = await NumberAsync(b.Db, "SELECT @@TRANCOUNT AS [Value]");
             await b.Db.Database.ExecuteSqlRawAsync("EXEC sp_releaseapplock @Resource = {0}, @LockOwner = 'Session';", other);
             await back.WaitAsync(Soon);
             await holder.RollbackAsync();
         }
 
+        Assert.Equal(SqlStallClassifier.JobTargetNotLockedNumber, Assert.IsType<SqlException>(refusal).Number);
+        Assert.Equal(0, open);
         await using var db = Sql.CreateContext();
         Assert.Equal(0, await db.JobProgresses.CountAsync(p => p.TargetKey == target));
     }
