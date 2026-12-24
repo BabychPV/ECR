@@ -41,6 +41,29 @@ public sealed class ApprovedContentHealthTests(SqlServerFixture sql)
         await content.Received(1).CountMissingAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <summary>MUTATION: do not ask for the marks - red.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [InlineData(0)]
+    [InlineData(7)]
+    public async Task The_card_counts_sheets_without_a_row_mark_too(int missing)
+    {
+        var content = Substitute.For<IApprovedContentStore>();
+        content.CountMissingAsync(Arg.Any<CancellationToken>()).Returns(missing);
+        content.CountWithoutRowMarkAsync(Arg.Any<CancellationToken>()).Returns(9);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var check = new ApprovedContentHealthCheck(content, memory, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>());
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+        await check.CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("without a row mark: 9. ", result.Description, StringComparison.Ordinal);
+        Assert.Contains("Freeze-ApprovedBindings.sql", result.Description, StringComparison.Ordinal);
+        Assert.Equal(missing > 0, result.Description!.Contains("without stored result bindings: 7. ", StringComparison.Ordinal));
+        await content.Received(1).CountWithoutRowMarkAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     public async Task Without_an_answer_of_the_database_the_card_names_no_number()

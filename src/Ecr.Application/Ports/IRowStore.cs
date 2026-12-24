@@ -423,6 +423,20 @@ public interface IRowStore
         => Task.FromResult(0);
 
     /// <summary>
+    /// R4: the months in which a row created now would be later than the approval of the sheet (<c>LateRowRule</c>). One command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet, the original.</param>
+    /// <param name="periods">Months to ask about.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The caller holds the locks of the sheet in these months. The default knows no approvals (hand-written doubles in tests).
+    /// </remarks>
+    public Task<IReadOnlySet<int>> MonthsApprovedBeforeNewRowsAsync(
+        long documentId, int sheetDefId, IReadOnlyCollection<int> periods, CancellationToken ct)
+        => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
+
+    /// <summary>
     /// Q-17: ВУЗЬКО створює (або повертає наявний) екземпляр однієї таблиці за період — без створення решти таблиць
     /// документа за цей період (на відміну від <see cref="EnsureTableInstancesAsync"/>). Новий екземпляр отримує
     /// Fixed-рядки шаблону і (за прапором) дзеркала рядків якоря. Під спільним <c>doc-structure</c>, у транзакції.

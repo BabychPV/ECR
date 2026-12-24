@@ -1,5 +1,7 @@
 using Ecr.Application.Documents.Dto;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;
@@ -277,7 +279,13 @@ public sealed partial class PatchCellsHandler
         CancellationToken ct)
     {
         var keys = context.Creations.Select(r => RowKey.Create(r.RowKey)).ToList();
-        var (batches, _) = await MirroredRowCreation.BatchesAsync(rowStore, mirror, keys, ordinal: 0, ct).ConfigureAwait(false);
+        // R4: a month approved before the row doesn't get it, as with an added empty row.
+        var (batches, _) = await MirroredRowCreation
+            .BatchesAsync(
+                rowStore, mirror, keys, ordinal: 0, ct,
+                new MirroredRowCreation.ApprovedMonths(
+                    context.Table.SheetDefId, [context.Instance.TableInstanceId, context.MirrorAnchor!.TableInstanceId]))
+            .ConfigureAwait(false);
         var created = await rowStore.CreateRowsBatchAsync(batches, ct).ConfigureAwait(false);
 
         var own = batches.FindIndex(b => b.TableInstanceId == context.Instance.TableInstanceId);
@@ -303,6 +311,36 @@ public sealed partial class PatchCellsHandler
         }
 
         return (created[own], journal);
+    }
+
+    /// <summary>R4: new rows of a year table while an approved month is shown - refused, as an added empty row is.</summary>
+    /// <param name="context">The request; its mirror instances are prepared.</param>
+    /// <param name="status">State of the sheet in the month of the request, read under its lock.</param>
+    private static void EnsureNewRowsShown(RequestContext context, DocumentStatus status)
+    {
+        if (context.Creations.Count > 0 && context.MirrorInstances is not null && status == DocumentStatus.Approved)
+        {
+            throw NewRowsOfApprovedMonth(context);
+        }
+    }
+
+    /// <remarks>
+    /// No <c>reason</c>: with it the grid shows its own short text for the cell, without the month and the ways out.
+    /// </remarks>
+    private static AccessDeniedException NewRowsOfApprovedMonth(RequestContext context)
+    {
+        var month = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"{context.PeriodKey.Sequence:00}.{context.PeriodKey.Year}");
+        return new AccessDeniedException(
+            "ECR-ACCS-0403",
+            $"No rows can be added while {month} is shown: the sheet is approved for that month.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-ACCS-0403.addRowsMonthApproved",
+                ["month"] = month,
+                ["count"] = context.Creations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["rowKeys"] = string.Join(", ", context.Creations.Take(MaxConflictDetails).Select(r => r.RowKey)),
+            });
     }
 
     private async Task<RoutedWrite?> RouteForeignOwnersAsync(

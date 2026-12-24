@@ -291,6 +291,12 @@ public sealed class ReopenDocumentHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // R4: the rows added to the year after the approval belong to the month again.
+            if (fromStatus == DocumentStatus.Approved)
+            {
+                await workflow.ShowHiddenRowsAsync(state, innerCt).ConfigureAwait(false);
+            }
+
             toRecalculate = unlocked is null || approvedAt is null
                 ? []
                 : await unlocked

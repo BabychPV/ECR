@@ -2075,6 +2075,7 @@ public sealed partial class PatchCellsHandler(
         if (context.Creations.Count > 0)
         {
             newRows ??= new Dictionary<string, NewRowAccess>();
+            var ownMonthApproved = 0;
 
             foreach (var row in context.Creations)
             {
@@ -2131,6 +2132,14 @@ public sealed partial class PatchCellsHandler(
                     else if (!decision.IsAllowed)
                     {
                         denied.Add(decision);
+
+                        // R4: a value of the month on the screen in a new row of a year table.
+                        if (decision is { Reason: EditDenyReason.DocumentApproved, AnnualPeriods: null }
+                            && (decision.ColumnPeriod ?? context.PeriodKey.Value) == context.PeriodKey.Value
+                            && allowed.Row.AnnualPeriods is { Count: > 0 })
+                        {
+                            ownMonthApproved++;
+                        }
                     }
                     else if (decision.RequiresConfirmation)
                     {
@@ -2155,6 +2164,11 @@ public sealed partial class PatchCellsHandler(
 
                     NoteFormulaOverride(context, decision, row.RowKey, columnDefId);
                 }
+            }
+
+            if (ownMonthApproved > 0 && ownMonthApproved == denied.Count)
+            {
+                throw NewRowsOfApprovedMonth(context);
             }
         }
 
@@ -4019,6 +4033,7 @@ public sealed partial class PatchCellsHandler(
 
         var status = lockedStatuses[context.PeriodKey.Value];
         NoteSubmitted(context, lockedStatuses);
+        EnsureNewRowsShown(context, status);
 
         // ✎ P2-A: стан аркуша ПЕРІОДУ ЕКЗЕМПЛЯРА керує записом, лише коли в батчі є його комірка; комірки місячних
         // колонок інших місяців підлягають станам своїх періодів (нижче). Блокування періоду екземпляра береться
