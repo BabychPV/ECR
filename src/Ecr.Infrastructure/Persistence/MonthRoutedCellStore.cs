@@ -36,8 +36,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// на період перегляду і 1 запит комірок власників на документ (відбір <c>ColumnDefId IN (…)</c>, ≤ 13 партицій).
 /// </para>
 /// <para>
-/// ⚠ Не маршрутизується: заархівований рік (його екземпляри відсутні в гарячій схемі, роутер їх не резолвить →
-/// читання фізичне, з архіву) і рядок власника без рядка з тим самим <c>RowKey</c> в екземплярі перегляду (дзеркальні
+/// archived-year-owner-month: an archived year follows the same rule, with the rows and the owners read from the archive
+/// (<see cref="ArchivedOwnerCells"/>), outside the session cache.
+/// </para>
+/// <para>
+/// ⚠ Не маршрутизується: рядок власника без рядка з тим самим <c>RowKey</c> в екземплярі перегляду (дзеркальні
 /// рядки — окремий комміт Q-17; до них такі значення у зрізі перегляду не видно).
 /// </para>
 /// </remarks>
@@ -767,7 +770,7 @@ public sealed class MonthRoutedCellStore(
             ];
         }
 
-        foreach (var byDocument in plan.GroupBy(e => e.Instance.Document.DocumentId))
+        foreach (var byDocument in plan.GroupBy(e => (e.Instance.Document.DocumentId, e.Instance.Archived)))
         {
             await OverlayDocumentAsync([.. byDocument], result, ct, rowFilter, columnFilter).ConfigureAwait(false);
         }
@@ -789,16 +792,19 @@ public sealed class MonthRoutedCellStore(
         IReadOnlySet<long>? rowFilter = null, IReadOnlySet<int>? columnFilter = null)
     {
         var documentId = entries[0].Instance.Document.DocumentId;
+        var archived = entries[0].Instance.Archived;
 
         // Рядки екземплярів перегляду: RowKey → TableRow.Id — один запит на період перегляду.
         var viewRows = new Dictionary<long, Dictionary<string, long>>();
         foreach (var byPeriod in entries.GroupBy(e => e.Instance.PeriodKey))
         {
             IReadOnlyList<long> ids = [.. byPeriod.Select(e => e.Instance.TableInstanceId)];
-            var rows = await RowStore.RowsBatchQuery(db, ids, byPeriod.Key)
-                .Select(r => new { r.TableInstanceId, r.Id, r.RowKeyValue })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+            var rows = archived
+                ? await ArchivedOwnerCells.RowsAsync(db, [.. byPeriod.Select(e => e.Instance)], ct).ConfigureAwait(false)
+                : await RowStore.RowsBatchQuery(db, ids, byPeriod.Key)
+                    .Select(r => new OwnerViewRow(r.TableInstanceId, r.Id, r.RowKeyValue))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
 
             foreach (var row in rows)
             {
@@ -813,16 +819,26 @@ public sealed class MonthRoutedCellStore(
                     viewRows[row.TableInstanceId] = map = new Dictionary<string, long>(StringComparer.Ordinal);
                 }
 
-                map.TryAdd(row.RowKeyValue, row.Id);
+                map.TryAdd(row.RowKey, row.Id);
             }
+        }
+
+        IReadOnlyCollection<string>? rowKeys = rowFilter is null
+            ? null
+            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
+        if (archived)
+        {
+            var cells = await ArchivedOwnerCells
+                .CellsAsync(db, documentId, [.. entries.SelectMany(e => e.ForeignColumns.Values)], rowKeys, ct)
+                .ConfigureAwait(false);
+            AddComputed(entries, viewRows, result, cells);
+            AddInputs(entries, viewRows, result, cells.Where(c => !c.IsCalculated));
+            return;
         }
 
         // ✎ LAND-YEAR L1: записи без чужих ВВЕДЕНИХ колонок у запит введених комірок не йдуть (у спадковому режимі
         // таких записів немає — набір і запит ті самі, що до L1).
         var inputEntries = entries.Where(e => e.ForeignInputs.Count > 0).ToList();
-        IReadOnlyCollection<string>? rowKeys = rowFilter is null
-            ? null
-            : [.. viewRows.Values.SelectMany(m => m.Keys).Distinct(StringComparer.Ordinal)];
         // The rows of the viewed months are known here; a table has about as many in its other months.
         var largeTable = inputEntries.Exists(e =>
             viewRows.TryGetValue(e.Instance.TableInstanceId, out var rows) && rows.Count >= LargeTableRows);
@@ -837,6 +853,16 @@ public sealed class MonthRoutedCellStore(
             return;
         }
 
+        AddInputs(inputEntries, viewRows, result, ownerCells);
+    }
+
+    /// <summary>Puts the entered cells of the owner months on the rows of the opened month.</summary>
+    private static void AddInputs(
+        IReadOnlyCollection<Entry> inputEntries,
+        Dictionary<long, Dictionary<string, long>> viewRows,
+        Dictionary<long, List<CellRecord>> result,
+        IEnumerable<MonthOwnerCellRow> ownerCells)
+    {
         var byTable = ownerCells.ToLookup(c => c.TableDefId);
         foreach (var entry in inputEntries)
         {
@@ -932,6 +958,16 @@ public sealed class MonthRoutedCellStore(
             rows = await WithPendingOwnerCellsAsync(documentId, rows, pending, rowKeys, ct).ConfigureAwait(false);
         }
 
+        AddComputed(computedEntries, viewRows, result, rows);
+    }
+
+    /// <summary>Puts the cells of the computed columns, as the owner months hold them, on the rows of the opened month.</summary>
+    private static void AddComputed(
+        IReadOnlyCollection<Entry> computedEntries,
+        Dictionary<long, Dictionary<string, long>> viewRows,
+        Dictionary<long, List<CellRecord>> result,
+        IEnumerable<MonthOwnerCellRow> rows)
+    {
         var byTable = rows.ToLookup(c => c.TableDefId);
         foreach (var entry in computedEntries)
         {

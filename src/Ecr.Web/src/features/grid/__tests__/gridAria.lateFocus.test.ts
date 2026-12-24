@@ -81,6 +81,16 @@ describe('the focus after a step of the grid that is drawn late', () => {
     expect(document.activeElement).toBe(at.cell(0));
   });
 
+  it('the focus stood on the same control before the click, and the person has gone back to it', () => {
+    const at = stand();
+    at.outside.focus();
+    click(at, 0);
+    at.outside.focus();
+    drawn(at, 0);
+
+    expect(document.activeElement).toBe(at.outside);
+  });
+
   it('a jump from outside («Go to» of Issues) still brings the focus into the grid, also after a step that was never drawn', () => {
     const at = stand();
     click(at, 0);
