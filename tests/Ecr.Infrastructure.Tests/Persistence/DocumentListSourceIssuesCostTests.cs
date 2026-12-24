@@ -43,9 +43,8 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         var project = await MeasureAsync(documents: 2000, page: 200);
         var numbers = $"20 of 20: {small}\n200 of 200: {page}\n200 of 2000: {project}";
         output.WriteLine(numbers);
-        Assert.Fail(numbers);
+        Assert.True(numbers.Length == 0, numbers);
 
-        #pragma warning disable CS0162
         Assert.True(small.With.Commands == page.With.Commands && page.With.Commands == project.With.Commands, numbers);
         Assert.True(page.Added / 200.0 <= small.Added / 20.0 * 1.1, numbers);
         Assert.True(project.Added <= page.Added * 1.1, numbers);
@@ -59,6 +58,7 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         var large = await MeasureAsync(documents: 2000, page: 0);
         var numbers = $"counter of 200: {small}\ncounter of 2000: {large}";
         output.WriteLine(numbers);
+        Assert.True(numbers.Length == 0, numbers);
 
         Assert.True(small.With.Commands == large.With.Commands, numbers);
         Assert.True(large.Added / 2000.0 <= small.Added / 200.0 * 1.1, numbers);
