@@ -9,16 +9,13 @@ namespace Ecr.Application.Calculations;
 
 /// <summary>
 /// fx-binding-change-marks-months: a publication adds bindings, and the grid reads bindings live. A binding that would alter an approved
-/// month is therefore added switched off, and the person is told which one, because of which months and how to switch it on. The publication
+/// month approved before the update that keeps the bindings of an approval is therefore added switched off, and the person is told which one, because of which months and how to switch it on. The publication
 /// is not refused; switching the binding on later goes through the check of the save.
 /// </summary>
 internal static partial class PublicationApprovedBindings
 {
     /// <summary>Key of the warning: approved months are the reason.</summary>
     public const string ApprovedKey = "publish.warning.bindingAddedOff";
-
-    /// <summary>Key of the warning: a sheet was in use, so it is not known whether it is approved.</summary>
-    public const string InUseKey = "publish.warning.bindingAddedOffInUse";
 
     /// <summary>
     /// How many months the answer lists for one binding; the rest is a number. The answer is stored with the publication and shown in one
@@ -32,14 +29,8 @@ internal static partial class PublicationApprovedBindings
         + "switch the binding on in the list of bindings. If the methodology has no other binding that is switched on, its next version "
         + "cannot be published until then.";
 
-    private const string InUseText =
-        "Output {output} is bound to column {table}.{column}, but the binding is switched off: some sheets are in use right now, so it could "
-        + "not be checked whether they are approved. Sheets in use: {count}. For example (document, month): {examples}. Wait a moment, then "
-        + "switch the binding on in the list of bindings: the check is repeated there.";
-
     /// <summary>
-    /// Switches off the added bindings that would alter approved numbers. Call inside the transaction of the publication, after the golden set:
-    /// the locks of the sheets are then held for a short time.
+    /// Switches off the added bindings that would alter approved numbers. Call inside the transaction of the publication, after the golden set.
     /// </summary>
     /// <remarks>
     /// All added bindings are switched off and saved first, and each is asked about as about one to be switched on: two added bindings of one
@@ -47,14 +38,12 @@ internal static partial class PublicationApprovedBindings
     /// </remarks>
     /// <param name="added">Bindings the publication added.</param>
     /// <param name="months">Months of a table.</param>
-    /// <param name="gate">Locks of sheets.</param>
     /// <param name="bindings">Names of columns and tables.</param>
     /// <param name="uow">Saves the switched off state.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The bindings that stay switched off.</returns>
     public static async Task<IReadOnlyList<SwitchedOffBinding>> GuardAsync(
-        IReadOnlyList<CalculationBinding> added, IBindingMonthStore months, ISheetEditGate? gate, ICalculationBindingStore bindings,
-        IUnitOfWork uow, CancellationToken ct)
+        IReadOnlyList<CalculationBinding> added, IBindingMonthStore months, ICalculationBindingStore bindings, IUnitOfWork uow, CancellationToken ct)
     {
         foreach (var binding in added)
         {
@@ -69,18 +58,17 @@ internal static partial class PublicationApprovedBindings
         // One question per output of a table: its twelve month columns have the same answer.
         foreach (var same in added.GroupBy(b => (b.TableDefId, b.OutputCode)).OrderBy(g => g.Key.TableDefId))
         {
-            var look = await ApprovedBindingNumbers.LookAsync(months, gate, QuestionOf(same.First()), ct).ConfigureAwait(false);
-            var harmful = look.Approved.Count + look.InUse.Count > 0;
+            var approved = await months.ListApprovedWithNumbersAsync(QuestionOf(same.First()), ct).ConfigureAwait(false);
             foreach (var binding in same.OrderBy(b => b.ColumnDefId))
             {
-                if (!harmful)
+                if (approved.Count == 0)
                 {
                     binding.Update(binding.MatchJson, isActive: true);
                     continue;
                 }
 
                 var column = await bindings.FindColumnAsync(binding.ColumnDefId, ct).ConfigureAwait(false);
-                result.Add(Describe(binding, tables.GetValueOrDefault(binding.TableDefId)?.Code, column?.Code, look));
+                result.Add(Describe(binding, tables.GetValueOrDefault(binding.TableDefId)?.Code, column?.Code, approved));
             }
         }
 
@@ -107,8 +95,8 @@ internal static partial class PublicationApprovedBindings
         };
 
         return strings is null
-            ? UiStringResolver.Format(binding.InUse ? InUseText : ApprovedText, values)
-            : UiStringResolver.Format(UiStringResolver.Resolve(strings, binding.InUse ? InUseKey : ApprovedKey), values);
+            ? UiStringResolver.Format(ApprovedText, values)
+            : UiStringResolver.Format(UiStringResolver.Resolve(strings, ApprovedKey), values);
     }
 
     /// <summary>The same for the operator.</summary>
@@ -122,41 +110,34 @@ internal static partial class PublicationApprovedBindings
         {
             LogSwitchedOff(
                 log, methodology, version, binding.OutputCode, binding.TableCode, binding.ColumnCode,
-                binding.InUse ? "sheets in use" : "approved months", binding.MonthCount, binding.Examples);
+                binding.MonthCount, binding.Examples);
         }
     }
 
-    private static SwitchedOffBinding Describe(CalculationBinding binding, string? table, string? column, SignedSheetLook look)
-    {
-        var inUse = look.Approved.Count == 0;
-        var sheets = inUse ? look.InUse : look.Approved;
-        return new SwitchedOffBinding(
+    private static SwitchedOffBinding Describe(CalculationBinding binding, string? table, string? column, IReadOnlyList<ApprovedSheetNumbers> approved)
+        => new(
             binding.OutputCode,
             table ?? string.Create(CultureInfo.InvariantCulture, $"#{binding.TableDefId}"),
             column ?? string.Create(CultureInfo.InvariantCulture, $"#{binding.ColumnDefId}"),
-            inUse,
-            ApprovedBindingNumbers.MonthsOf(sheets),
-            [.. sheets.Select(s => new SwitchedOffBindingMonth(s.DocumentId, s.PeriodKey)).Distinct().Take(MaxListedMonths)],
-            ApprovedBindingNumbers.ExamplesOf(sheets));
-    }
+            ApprovedBindingNumbers.MonthsOf(approved),
+            [.. approved.Select(s => new SwitchedOffBindingMonth(s.DocumentId, s.PeriodKey)).Distinct().Take(MaxListedMonths)],
+            ApprovedBindingNumbers.ExamplesOf(approved));
 
     [LoggerMessage(EventId = 7346, Level = LogLevel.Warning,
-        Message = "Publication of methodology {Methodology} version {Version} added the binding of output {Output} to column {Table}.{Column} switched off because of {Reason}: {Months}. First (document, month): {Examples}.")]
+        Message = "Publication of methodology {Methodology} version {Version} added the binding of output {Output} to column {Table}.{Column} switched off because of approved months: {Months}. First (document, month): {Examples}.")]
     private static partial void LogSwitchedOff(
-        ILogger logger, string methodology, string version, string output, string table, string column, string reason, int months,
-        string examples);
+        ILogger logger, string methodology, string version, string output, string table, string column, int months, string examples);
 }
 
 /// <summary>A binding that a publication added switched off.</summary>
 /// <param name="OutputCode">Output.</param>
 /// <param name="TableCode">Table.</param>
 /// <param name="ColumnCode">Column.</param>
-/// <param name="InUse"><c>true</c> - the sheets are in use now and it is not known whether they are approved; <c>false</c> - approved.</param>
 /// <param name="MonthCount">How many months of documents are the reason.</param>
 /// <param name="Months">The first of them.</param>
 /// <param name="Examples">The first three as text; "(+)" marks a copy of a sheet.</param>
 public sealed record SwitchedOffBinding(
-    string OutputCode, string TableCode, string ColumnCode, bool InUse, int MonthCount, IReadOnlyList<SwitchedOffBindingMonth> Months,
+    string OutputCode, string TableCode, string ColumnCode, int MonthCount, IReadOnlyList<SwitchedOffBindingMonth> Months,
     string Examples);
 
 /// <summary>A month of a document.</summary>

@@ -172,7 +172,7 @@ function SwitchedOffBindings({
           return (
             <Stack gap="xs" key={`${binding.tableCode}|${binding.columnCode}|${binding.outputCode}`}>
               <Text size="sm">
-                {binding.inUse ? t('methodologies.switchedOffInUse', values) : t('methodologies.switchedOffApproved', values)}
+                {t('methodologies.switchedOffApproved', values)}
               </Text>
               {binding.months.map((month) => (
                 <Anchor

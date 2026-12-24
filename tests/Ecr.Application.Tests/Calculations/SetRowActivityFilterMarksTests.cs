@@ -59,15 +59,14 @@ public sealed class SetRowActivityFilterMarksTests
                 return new SourceCascadeEnqueued("job", periods);
             });
 
-        // Two tables of one document: one job all the same.
+        // Two tables: one question for both, and one job for the document.
         _bindings.ListAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns((IReadOnlyList<CalculationBinding>)
                 [new CalculationBinding(TableDefId, 42, 7, "OUT1", "{}"), new CalculationBinding(OtherTableDefId, 43, 7, "OUT2", "{}")]);
-        _months.ListCalculatedAsync(TableDefId, Arg.Any<CancellationToken>())
+        _months.ListCalculatedAsync(
+                Arg.Is<IReadOnlyCollection<int>>(t => t.Order().SequenceEqual(new[] { TableDefId, OtherTableDefId }.Order())), Arg.Any<CancellationToken>())
             .Returns((IReadOnlyList<CalculatedTableMonth>)
-                [Month(100, Closed), Month(100, 202608, approved: true), Month(100, 202609)]);
-        _months.ListCalculatedAsync(OtherTableDefId, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<CalculatedTableMonth>)[Month(100, 202609), Month(100, 202610)]);
+                [Month(100, Closed), Month(100, 202608, approved: true), Month(100, 202609), Month(100, 202610)]);
     }
 
     [Theory]
@@ -133,7 +132,7 @@ public sealed class SetRowActivityFilterMarksTests
     [Trait("Requirement", "fx-row-filter-change-marks-months")]
     public async Task Filter_that_reaches_no_calculated_month_leaves_a_record_that_marks_nothing()
     {
-        _months.ListCalculatedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<CalculatedTableMonth>)[]);
+        _months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<CalculatedTableMonth>)[]);
 
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
 
@@ -150,7 +149,7 @@ public sealed class SetRowActivityFilterMarksTests
     {
         var now = new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc);
         _clock.UtcNow.Returns(_ => now = now.AddSeconds(1));
-        _months.RunOverlapsAsync(OtherTableDefId, Arg.Any<DateTime>(), false, Arg.Any<CancellationToken>()).Returns(true);
+        _months.RunOverlapsAsync(Arg.Is<IReadOnlyCollection<int>>(t => t.Contains(OtherTableDefId)), Arg.Any<DateTime>(), false, Arg.Any<CancellationToken>()).Returns(true);
 
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
 

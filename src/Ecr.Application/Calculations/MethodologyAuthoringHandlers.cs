@@ -792,27 +792,8 @@ public sealed class SetMethodologyRowActivityFilterHandler(
     /// as approved only when every reached table in it lies on an approved sheet.
     /// </summary>
     private async Task<IReadOnlyList<CalculatedTableMonth>> ReachedMonthsAsync(Methodology methodology, CancellationToken ct)
-    {
-        var reached = new Dictionary<(long DocumentId, int PeriodKey), CalculatedTableMonth>();
-        foreach (var table in await TablesAsync(methodology, ct).ConfigureAwait(false))
-        {
-            foreach (var month in await bindingMonths.ListCalculatedAsync(table, ct).ConfigureAwait(false))
-            {
-                if (methodology.VersionOn(month.PeriodEnd)?.Engine != MethodologyEngine.Formulas)
-                {
-                    continue;
-                }
-
-                var key = (month.DocumentId, month.PeriodKey);
-                if (!reached.TryGetValue(key, out var known) || (known.Approved && !month.Approved))
-                {
-                    reached[key] = month;
-                }
-            }
-        }
-
-        return [.. reached.Values];
-    }
+        => [.. (await bindingMonths.ListCalculatedAsync(await TablesAsync(methodology, ct).ConfigureAwait(false), ct).ConfigureAwait(false))
+            .Where(m => methodology.VersionOn(m.PeriodEnd)?.Engine == MethodologyEngine.Formulas)];
 
     /// <summary>
     /// Marks the months of a calculation that ran during the save and queues the open months. Never throws: the filter is already saved, and
@@ -973,7 +954,6 @@ public sealed class SaveCalculationBindingHandler(
     ICalculationRowStatusStore? rowStatuses = null,
     IBindingMonthStore? bindingMonths = null,
     ICalculationTrigger? recalculation = null,
-    ISheetEditGate? sheetGate = null,
     IPeriodStore? periods = null,
     ILogger<SaveCalculationBindingHandler>? logger = null)
 {
@@ -1041,11 +1021,6 @@ public sealed class SaveCalculationBindingHandler(
         }, ct).ConfigureAwait(false);
 
         var months = saved!.Months;
-        if (saved.Question is { } question)
-        {
-            await ApprovedBindingNumbers.LogLateApprovalsAsync(bindingMonths, logger, [question]).ConfigureAwait(false);
-        }
-
         // A calculation that ran during the save: its months are marked by a second record and listed again.
         if (saved.Record is { } record && bindingMonths is not null)
         {
@@ -1303,7 +1278,7 @@ public sealed class SaveCalculationBindingHandler(
         Methodology methodology, int tableDefId, CancellationToken ct)
         => bindingMonths is null
             ? []
-            : [.. (await bindingMonths.ListCalculatedAsync(tableDefId, ct).ConfigureAwait(false))
+            : [.. (await bindingMonths.ListCalculatedAsync([tableDefId], ct).ConfigureAwait(false))
                 .Where(m => methodology.VersionOn(m.PeriodEnd) is not null)];
 
     /// <summary>The change does not alter a number that is already approved.</summary>
@@ -1316,7 +1291,7 @@ public sealed class SaveCalculationBindingHandler(
             return;
         }
 
-        var approved = await ApprovedBindingNumbers.FindAsync(bindingMonths, sheetGate, change, ct).ConfigureAwait(false);
+        var approved = await bindingMonths.ListApprovedWithNumbersAsync(change, ct).ConfigureAwait(false);
         if (approved.Count == 0)
         {
             return;

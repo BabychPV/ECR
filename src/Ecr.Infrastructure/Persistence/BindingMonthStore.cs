@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,36 +13,40 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
 {
     /// <inheritdoc />
-    public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(int tableDefId, CancellationToken ct)
-        => await db.Database
-            .SqlQuery<CalculatedTableMonth>(FormattableStringFactory.Create($$"""
-                SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd,
-                       CAST(CASE WHEN EXISTS (SELECT 1
-                                                FROM {{SheetOfTable}}
-                                                JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id
-                                               WHERE td.Id = {0}
-                                                 AND a.DocumentId = d.Id
-                                                 AND a.PeriodKey = pe.PeriodKey
-                                                 AND a.SheetCopyId IS NULL
-                                                 AND a.Status = 2) THEN 1 ELSE 0 END AS bit) AS Approved
-                  FROM (SELECT DISTINCT ti.DocumentId AS DocumentId, ti.PeriodKey / 100 AS Yr
-                          FROM doc.TableInstance AS ti
-                         WHERE ti.TableDefId = {0}) AS y
-                  JOIN doc.Document AS d ON d.Id = y.DocumentId
-                  JOIN doc.Period AS pe
-                    ON pe.ProjectId = d.ProjectId
-                   AND pe.PeriodKey BETWEEN y.Yr * 100 + 1 AND y.Yr * 100 + 99
-                 WHERE EXISTS (SELECT 1
-                                 FROM calc.CalculationRun AS r
-                                WHERE r.ProjectId = d.ProjectId
-                                  AND r.PeriodKey = pe.PeriodKey
-                                  AND r.Status = N'Current'
-                                  AND (r.DocumentId = d.Id OR r.DocumentId IS NULL))
-                   AND {{StaleBindingChanges.NoSnapshot("pe.PeriodKey")}}
-                """, tableDefId))
-            .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+    /// <remarks>⛔ The hash join reads the instances once; joined table by table it was the whole index for each of them.</remarks>
+    public async Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
+            ? []
+            : await db.Database
+                .SqlQuery<CalculatedTableMonth>(FormattableStringFactory.Create($$"""
+                    SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd,
+                           CAST(MIN(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END) AS bit) AS Approved
+                      FROM (SELECT DISTINCT ti.DocumentId AS DocumentId, ti.PeriodKey / 100 AS Yr, td.SheetDefId AS SheetDefId,
+                                   tv.WorkflowMode AS WorkflowMode
+                              FROM (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({0}) AS j) AS t
+                              JOIN cfg.TableDef AS td ON td.Id = t.Id
+                              JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                              JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                             INNER HASH JOIN doc.TableInstance AS ti ON ti.TableDefId = td.Id) AS y
+                      JOIN doc.Document AS d ON d.Id = y.DocumentId
+                      JOIN doc.Period AS pe
+                        ON pe.ProjectId = d.ProjectId
+                       AND pe.PeriodKey BETWEEN y.Yr * 100 + 1 AND y.Yr * 100 + 99
+                      LEFT JOIN wf.ApprovalState AS a
+                        ON a.DocumentId = d.Id AND a.SheetDefId = y.SheetDefId AND a.PeriodKey = pe.PeriodKey
+                       AND a.SheetCopyId IS NULL AND y.WorkflowMode = 0
+                     WHERE EXISTS (SELECT 1
+                                     FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = d.ProjectId
+                                      AND r.PeriodKey = pe.PeriodKey
+                                      AND r.Status = N'Current'
+                                      AND (r.DocumentId = d.Id OR r.DocumentId IS NULL))
+                       AND {{StaleBindingChanges.NoSnapshot("pe.PeriodKey")}}
+                     GROUP BY d.Id, pe.PeriodKey, pe.PeriodEnd
+                    """, JsonSerializer.Serialize(tableDefIds)))
+                .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
 
     /// <inheritdoc />
     /// <remarks>
@@ -52,17 +57,16 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
     /// bring a new number into it.
     /// Results without an instance count for every table: it is not known whose they are.
     /// </remarks>
-    public async Task<IReadOnlyList<SignedSheetMonth>> ListSignedWithNumbersAsync(
+    public async Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(
         BindingNumbersQuestion change, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(change);
 
         return await db.Database
-            .SqlQuery<SignedSheetMonth>(FormattableStringFactory.Create($$"""
-                SELECT a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey, a.SheetDefId AS SheetDefId, a.SheetCopyId AS SheetCopyId,
-                       CAST(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END AS bit) AS Approved, sd.TemplateVersionId AS TemplateVersionId
+            .SqlQuery<ApprovedSheetNumbers>(FormattableStringFactory.Create($$"""
+                SELECT a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey, a.SheetDefId AS SheetDefId, a.SheetCopyId AS SheetCopyId
                   FROM {{SheetOfTable}}
-                  JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status IN (1, 2)
+                  JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL
                  WHERE td.Id = {0}
                    AND {{StaleBindingChanges.NoSnapshot("a.PeriodKey")}}
                    AND EXISTS (SELECT 1
@@ -86,29 +90,36 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
                                                               AND own.PeriodKey = a.PeriodKey
                                                               AND own.DocumentId = a.DocumentId))))
                 """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode, change.SwitchesOn))
-            .OrderByDescending(s => s.Approved).ThenBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
+            .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the change.</remarks>
-    public async Task<bool> RunOverlapsAsync(int tableDefId, DateTime since, bool alsoRunning, CancellationToken ct)
-        => await db.Database
+    /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the
+    /// change. A run of a whole year names no month: it counts whatever its tables are, at worst the months are marked twice.</remarks>
+    public async Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct)
+    {
+        var tables = JsonSerializer.Serialize(tableDefIds);
+        return await db.Database
             .SqlQuery<int>($"""
                 SELECT CASE WHEN EXISTS (
                          SELECT 1
                            FROM calc.CalculationRun AS r
                           WHERE r.Status IN (N'Running', N'Current')
                             AND (r.StartedAt >= {since.AddMilliseconds(-1)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
-                            AND EXISTS (SELECT 1
+                            AND (r.PeriodKey IS NULL
+                                 OR EXISTS (SELECT 1
                                           FROM doc.Document AS d
-                                          JOIN doc.TableInstance AS ti ON ti.DocumentId = d.Id AND ti.TableDefId = {tableDefId}
-                                         WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)))
+                                          JOIN doc.TableInstance AS ti
+                                            ON ti.DocumentId = d.Id AND ti.PeriodKey BETWEEN r.PeriodKey / 100 * 100 + 1 AND r.PeriodKey / 100 * 100 + 99
+                                           AND ti.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({tables}) AS j)
+                                         WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id))))
                        THEN 1 ELSE 0 END AS Value
                 """)
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
+    }
 
     /// <summary>The table with its sheet, when the version has approval at all: without it an old state locks nothing.</summary>
     private const string SheetOfTable =

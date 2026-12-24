@@ -61268,8 +61268,6 @@ export interface components {
             columnCode: string;
             /** @description The first three as text; "(+)" marks a copy of a sheet. */
             examples: string;
-            /** @description `true` - the sheets are in use now and it is not known whether they are approved; `false` - approved. */
-            inUse: boolean;
             /**
              * Format: int32
              * @description How many months of documents are the reason.

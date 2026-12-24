@@ -43183,10 +43183,6 @@
             "description": "The first three as text; \"(+)\" marks a copy of a sheet.",
             "type": "string"
           },
-          "inUse": {
-            "description": "`true` - the sheets are in use now and it is not known whether they are approved; `false` - approved.",
-            "type": "boolean"
-          },
           "monthCount": {
             "description": "How many months of documents are the reason.",
             "format": "int32",
@@ -43212,7 +43208,6 @@
           "outputCode",
           "tableCode",
           "columnCode",
-          "inUse",
           "monthCount",
           "months",
           "examples"

@@ -25,11 +25,11 @@ public sealed partial class DocumentStaleResultsStoreTests
             await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
             var store = new BindingMonthStore(db);
 
-            var month = Assert.Single(await store.ListCalculatedAsync(chain.TableDefId, CancellationToken.None));
+            var month = Assert.Single(await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
             Assert.Equal((chain.DocumentId, YearMonth, false), (month.DocumentId, month.PeriodKey, month.Approved));
 
             await ApprovedAsync(db, chain, Now.AddHours(1));
-            Assert.True(Assert.Single(await store.ListCalculatedAsync(chain.TableDefId, CancellationToken.None)).Approved);
+            Assert.True(Assert.Single(await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None)).Approved);
         }
         finally
         {
@@ -54,16 +54,29 @@ public sealed partial class DocumentStaleResultsStoreTests
             BindingNumbersQuestion Ask(string output, bool on)
                 => new(chain.TableDefId, chain.ColumnDefIds[1], version.MethodologyId, output, on);
 
-            Assert.Empty(await store.ListSignedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
+            Assert.Empty(await store.ListApprovedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
 
-            await ApprovedAsync(db, chain, Now.AddHours(1));
-            var signed = Assert.Single(await store.ListSignedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
-            Assert.Equal(new SignedSheetMonth(chain.DocumentId, YearMonth, chain.SheetDefId, null, Approved: true, chain.TemplateVersionId), signed);
+            var state = await ApprovedAsync(db, chain, Now.AddHours(1));
+            var signed = Assert.Single(await store.ListApprovedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
+            Assert.Equal(new ApprovedSheetNumbers(chain.DocumentId, YearMonth, chain.SheetDefId, null), signed);
 
-            Assert.Empty(await store.ListSignedWithNumbersAsync(Ask(OutputWithoutResults, false), CancellationToken.None));
+            Assert.Empty(await store.ListApprovedWithNumbersAsync(Ask(OutputWithoutResults, false), CancellationToken.None));
 
             // Results without a table instance: the next run would calculate the approved sheet, so a binding switched on counts.
-            Assert.Single(await store.ListSignedWithNumbersAsync(Ask(OutputWithoutResults, true), CancellationToken.None));
+            Assert.Single(await store.ListApprovedWithNumbersAsync(Ask(OutputWithoutResults, true), CancellationToken.None));
+
+            // An approval that holds its bindings keeps its number: no change of a binding counts, so the open months are not blocked by it.
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                var held = await new ApprovedContentStore(db).CaptureAsync(chain.SheetDefId, CancellationToken.None);
+                state.HoldApprovedContent(held.BindingSetId, held.RowMark);
+                await db.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+
+            Assert.Empty(await store.ListApprovedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
+            Assert.Empty(await store.ListApprovedWithNumbersAsync(Ask(OutputWithResults, true), CancellationToken.None));
+            Assert.Empty(await store.ListApprovedWithNumbersAsync(Ask(OutputWithoutResults, true), CancellationToken.None));
         }
         finally
         {
@@ -88,7 +101,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             var version = await BoundVersionAsync(db, chain, OutputWithResults);
             var store = new BindingMonthStore(db);
             Task<bool> AskAsync(DateTime since, bool alsoRunning)
-                => store.RunOverlapsAsync(chain.TableDefId, since, alsoRunning, CancellationToken.None);
+                => store.RunOverlapsAsync([chain.TableDefId], since, alsoRunning, CancellationToken.None);
 
             Assert.False(await AskAsync(Now, alsoRunning: true));
 

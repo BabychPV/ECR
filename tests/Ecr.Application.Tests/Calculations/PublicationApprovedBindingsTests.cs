@@ -27,7 +27,6 @@ public sealed class PublicationApprovedBindingsTests
     private const int VersionId = 50;
     private const int TableDefId = 100;
     private const int SheetDefId = 11;
-    private const int TemplateVersionId = 10;
     private const string Text = "rows from T1;\nvar h = row.Hours;\noutput OUT_A : t = h;\noutput OUT_B : t = h;";
     private static readonly DateOnly From = new(2099, 6, 1);
     private static readonly DateTime Now = new(2099, 3, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -37,12 +36,11 @@ public sealed class PublicationApprovedBindingsTests
     private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly IBindingMonthStore _months = Substitute.For<IBindingMonthStore>();
-    private readonly ISheetEditGate _gate = Substitute.For<ISheetEditGate>();
     private readonly ICalculationModule _module = Substitute.For<ICalculationModule>();
     private readonly LogLines _log = new();
     private readonly List<CalculationBinding> _added = [];
     private readonly List<PublicationEventRecord> _events = [];
-    private readonly Dictionary<string, SignedSheetMonth[]> _signed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ApprovedSheetNumbers[]> _signed = new(StringComparer.Ordinal);
     private readonly List<(string Output, bool AnySavedSwitchedOn, bool SwitchesOn)> _asked = [];
     private bool _anySavedSwitchedOn;
 
@@ -58,7 +56,7 @@ public sealed class PublicationApprovedBindingsTests
         _bindings.ListTableNamesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns((IReadOnlyDictionary<int, BoundTableName>)new Dictionary<int, BoundTableName> { [TableDefId] = new("T1", Name("T1")) });
         _audit.WritePublicationEventAsync(Arg.Do<PublicationEventRecord>(_events.Add), Arg.Any<CancellationToken>());
-        _months.ListSignedWithNumbersAsync(Arg.Any<BindingNumbersQuestion>(), Arg.Any<CancellationToken>())
+        _months.ListApprovedWithNumbersAsync(Arg.Any<BindingNumbersQuestion>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 var question = call.Arg<BindingNumbersQuestion>();
@@ -80,8 +78,8 @@ public sealed class PublicationApprovedBindingsTests
     {
         _signed["OUT_A"] =
         [
-            Sheet(100, 209901, approved: true), Sheet(100, 209902, approved: true), Sheet(100, 209902, approved: true, copy: 5),
-            Sheet(200, 209901, approved: true),
+            Sheet(100, 209901), Sheet(100, 209902), Sheet(100, 209902, copy: 5),
+            Sheet(200, 209901),
         ];
 
         var diff = await PublishAsync();
@@ -95,7 +93,7 @@ public sealed class PublicationApprovedBindingsTests
 
         Assert.DoesNotContain("OUT_B", warning, StringComparison.Ordinal);
         var named = Assert.Single(diff.SwitchedOffBindings ?? []);
-        Assert.Equal(("OUT_A", "T1", false, 3), (named.OutputCode, named.TableCode, named.InUse, named.MonthCount));
+        Assert.Equal(("OUT_A", "T1", 3), (named.OutputCode, named.TableCode, named.MonthCount));
         Assert.Equal([(100L, 209901), (100L, 209902), (200L, 209901)], named.Months.Select(m => (m.DocumentId, m.PeriodKey)));
         Assert.Contains("OUT_A", Assert.Single(_events).ResultDiffJson, StringComparison.Ordinal);
         Assert.Contains("switched off", Assert.Single(_log.Written, l => l.Level == LogLevel.Warning).Text, StringComparison.Ordinal);
@@ -117,36 +115,6 @@ public sealed class PublicationApprovedBindingsTests
         Assert.All(_added, b => Assert.True(b.IsActive));
     }
 
-    /// <summary>A sheet whose approval has just finished, or that cannot be locked, counts as approved; the publication goes on.</summary>
-    [Theory]
-    [InlineData(DocumentStatus.Submitted, false, true)]
-    [InlineData(DocumentStatus.Approved, false, false)]
-    [InlineData(null, true, false)]
-    [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    [Trait("Requirement", "fx-binding-change-marks-months")]
-    public async Task Submitted_sheet_is_read_again_under_its_lock(DocumentStatus? after, bool busy, bool active)
-    {
-        _signed["OUT_A"] = [Sheet(100, 209901, approved: false)];
-        _gate.EnterEditsAsync(Arg.Any<IReadOnlyList<SheetEditTarget>>(), Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<SheetEditEntry>)
-                [new SheetEditEntry(TemplateVersionId, null, busy ? new ConcurrencyConflictException("ECR-DOC-4091", "busy") : null, after)]);
-
-        var diff = await PublishAsync();
-
-        // A sheet that could not be locked is not called approved: the text says it is in use and to repeat.
-        if (!active)
-        {
-            Assert.Equal(busy, Assert.Single(diff.SwitchedOffBindings ?? []).InUse);
-            Assert.Contains(busy ? "in use right now" : "already approved", Assert.Single(diff.Warnings ?? []), StringComparison.Ordinal);
-        }
-
-        Assert.Equal(active, _added.Single(b => b.OutputCode == "OUT_A").IsActive);
-        Assert.True(_added.Single(b => b.OutputCode == "OUT_B").IsActive);
-        await _gate.Received(1).EnterEditsAsync(
-            Arg.Is<IReadOnlyList<SheetEditTarget>>(t => t.Single() == new SheetEditTarget(100, 209901, SheetDefId, null, TemplateVersionId)),
-            Arg.Any<CancellationToken>());
-    }
-
     /// <summary>Control: a publication that adds no binding asks nothing and warns of nothing.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -161,7 +129,7 @@ public sealed class PublicationApprovedBindingsTests
 
         Assert.Empty(_added);
         Assert.Empty(diff.Warnings ?? []);
-        await _months.DidNotReceiveWithAnyArgs().ListSignedWithNumbersAsync(default!, default);
+        await _months.DidNotReceiveWithAnyArgs().ListApprovedWithNumbersAsync(default!, default);
     }
 
     private async Task<MethodologyPublicationDiff> PublishAsync()
@@ -201,11 +169,11 @@ public sealed class PublicationApprovedBindingsTests
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(Now);
 
-        // By type, so that the tests also compile against a handler that does not take the gate of the sheets yet (red run).
+        // By type: only the services the constructor asks for.
         object[] services =
         [
             _module, new[] { _module }, store, Substitute.For<IFormulaEngine>(), _bindings, ScriptTestKit.Catalog(), _uow, _audit, access, user,
-            clock, checks, _log, _months, _gate,
+            clock, checks, _log, _months,
         ];
         var constructor = typeof(PublishMethodologyHandler).GetConstructors().Single();
         var handler = (PublishMethodologyHandler)constructor.Invoke(
@@ -214,8 +182,8 @@ public sealed class PublicationApprovedBindingsTests
         return await handler.HandleAsync(VersionId, "new outputs", From, CancellationToken.None);
     }
 
-    private static SignedSheetMonth Sheet(long documentId, int period, bool approved, long? copy = null)
-        => new(documentId, period, SheetDefId, copy, approved, TemplateVersionId);
+    private static ApprovedSheetNumbers Sheet(long documentId, int period, long? copy = null)
+        => new(documentId, period, SheetDefId, copy);
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 

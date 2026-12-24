@@ -27,16 +27,10 @@ internal static class OverlappingRunMark
         Func<CancellationToken, Task<IReadOnlyList<CalculatedTableMonth>>> relistAsync, IUnitOfWork uow, IAuditWriter audit, IClock clock)
     {
         var marked = CalculationBindingChange.MarksMonths(change.EntityType, change.Operation);
-        var overlaps = false;
-        foreach (var table in tables)
-        {
-            // Without a mark any run counts that has not finished: it may have read the settings before the commit.
-            if (await months.RunOverlapsAsync(table, change.ChangedAt, alsoRunning: !marked, CancellationToken.None).ConfigureAwait(false))
-            {
-                overlaps = true;
-                break;
-            }
-        }
+
+        // Without a mark any run counts that has not finished: it may have read the settings before the commit.
+        var overlaps = tables.Count > 0
+                       && await months.RunOverlapsAsync(tables, change.ChangedAt, alsoRunning: !marked, CancellationToken.None).ConfigureAwait(false);
 
         if (marked && !overlaps)
         {

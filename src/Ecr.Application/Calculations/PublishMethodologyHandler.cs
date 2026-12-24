@@ -50,7 +50,6 @@ public sealed class PublishMethodologyHandler(
     Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null,
     // fx-binding-change-marks-months: a binding that would alter approved months is added switched off; absent (tests) - no check.
     IBindingMonthStore? bindingMonths = null,
-    ISheetEditGate? sheetGate = null,
     // integ-recalc-self-heal (A3): the range recalculation as an intent in the publish transaction; `null` (manual assembly,
     // tests) — the old after-commit enqueue.
     IRecalcOutbox? recalcOutbox = null) : IFormulaLinkRebuilder, IGoldenSetGate
@@ -1929,7 +1928,7 @@ public sealed class PublishMethodologyHandler(
                 if (added.Count > 0 && bindingMonths is not null)
                 {
                     switchedOff = await PublicationApprovedBindings
-                        .GuardAsync(added, bindingMonths, sheetGate, bindings, uow, token).ConfigureAwait(false);
+                        .GuardAsync(added, bindingMonths, bindings, uow, token).ConfigureAwait(false);
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
                 }
 
@@ -1960,11 +1959,6 @@ public sealed class PublishMethodologyHandler(
         {
             PublicationApprovedBindings.Log(logger, methodology.Code, version.Version, binding);
         }
-
-        await ApprovedBindingNumbers.LogLateApprovalsAsync(
-                bindingMonths, logger,
-                [.. added.Where(b => b.IsActive).DistinctBy(b => (b.TableDefId, b.OutputCode)).Select(PublicationApprovedBindings.QuestionOf)])
-            .ConfigureAwait(false);
 
         return diff!;
     }

@@ -3987,11 +3987,11 @@ approved. A month saved with the archive (`arc.CalcSnapshotPeriod`) is never ret
 ```csharp
 public interface IBindingMonthStore
 {
-    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(int tableDefId, CancellationToken ct);
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
-    public Task<IReadOnlyList<SignedSheetMonth>> ListSignedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
+    public Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
 
-    public Task<bool> RunOverlapsAsync(int tableDefId, DateTime since, bool alsoRunning, CancellationToken ct);
+    public Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct);
 }
 ```
 
@@ -5350,7 +5350,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-SCHM-0422.migrateTargetNotPublished` | 422 | цільова версія — чернетка (рядок шкали не може вказувати на неопубліковану версію) |
 | `err.ECR-SCHM-0422.migrateResumeMismatch` | 422 | перенос проєкту обірвано (маркер `migratingTo` у `doc.Project.ExternalSettingsJson`); повтор іде з ІНШОЮ мапою (колонки, рядки, таблиці, аркуші, шапка, нові рядки, Lookup), ніж збережена (відбиток `planHash`); нічого не змінено. Ручне зняття маркера — лише DBA, SQL у коміті переносу |
 | `err.ECR-SCHM-0422.migrateBindingsNotMapped` | 422 | D-13: активна прив'язка виходу методології (`cfg.CalculationBinding`) до колонки вихідної версії не має відповідника в цільовій — колонки там немає або на ній нема активної прив'язки тієї ж методології й виходу (`refusals` має `bindingsNotMapped`); клон версії шаблону тепер копіює прив'язки сам |
-| `err.ECR-DOC-0409.migrateBindingsChanged` | 409 | fx-binding-change-marks-months: the bindings of a submitted or approved sheet were changed while the data was being moved; the move stays unfinished and goes on when the bindings of both versions are equal again. The same difference found by the plan is the refusal `migrateLockedMonths`; items of the kind `BindingsDiffer` give the bindings before and after |
+| `err.ECR-DOC-0409.migrateBindingsChanged` | 409 | fx-binding-change-marks-months: the bindings of a sheet approved before the update that keeps the bindings of an approval were changed while the data was being moved; the move stays unfinished and goes on when the bindings of both versions are equal again. The same difference found by the plan is the refusal `migrateLockedMonths`; items of the kind `BindingsDiffer` give the bindings before and after |
 | `err.ECR-SCHM-0422.migrateMethodologyKeysNotMapped` | 422 | D1: методологія, прив'язана до цільової версії, має опубліковану версію, чиї правила (`MatchJson`) або обов'язкові входи посилаються на колонки ІНШОЇ версії того самого шаблону (`refusals` має `methodologyKeysNotMapped`); 422 несе `details.methodologyKeys` — до 20 підписів «методологія версія правило\|вхід: аркуш.таблиця.колонка»; сухий прогін дає лише `canApply=false`; публікацію шаблону не блокує |
 | `err.ECR-SCHM-0422.migrateStructural` | 422 | перенос версії в режимі `Presentation` відхилено через структурну зміну |
 | `err.ECR-TMPL-0422.migrateOtherTemplate` | 422 | цільова версія належить іншому шаблону |

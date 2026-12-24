@@ -39,7 +39,7 @@ function show(switchedOffBindings: MethodologyPublicationDiff['switchedOffBindin
 }
 
 const Binding = {
-  outputCode: 'OUT_A', tableCode: 'T1', columnCode: 'C1', inUse: false, monthCount: 30, examples: '',
+  outputCode: 'OUT_A', tableCode: 'T1', columnCode: 'C1', monthCount: 30, examples: '',
   months: [{ documentId: 100, periodKey: 209901 }],
 };
 
@@ -54,12 +54,6 @@ describe('PublishVersionDialogs: bindings added switched off', () => {
     expect(screen.getByRole('link', { name: '⟦methodologies.switchedOffOpenBindings⟧' }).getAttribute('href')).toBe(
       '/admin/methodologies/5/versions',
     );
-  });
-
-  it('a sheet in use is not called approved', async () => {
-    show([{ ...Binding, inUse: true, monthCount: 1 }]);
-    expect(await screen.findByText('⟦methodologies.switchedOffInUse (output=OUT_A, column=T1.C1, count=1)⟧')).toBeTruthy();
-    expect(screen.queryByText(/switchedOffMore/)).toBeNull();
   });
 
   it('an answer without the field (an older server) shows the result as before', async () => {
