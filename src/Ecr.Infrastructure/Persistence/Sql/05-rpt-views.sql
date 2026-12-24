@@ -52,6 +52,26 @@ SELECT a.Id AS ApprovalStateId, CAST(1 AS tinyint) AS Marked
                           N':', CAST(a.PeriodKey AS nvarchar(10))));
 GO
 
+-- fx-one-cell-two-numbers: the month whose instance holds the number of a cell. In a year layout (cfg.TemplateVersion.Layout = 1, table
+-- "months in columns" or "one per period", monthly project, original of the sheet) a COMPUTED cell belongs to the month of its column, or to the first month of the
+-- year if the column has none; the copies in the other months stay stored, but are no longer worked out. The same rule: ForeignColumn.OwnerComputes in
+-- C# and @owner in the two procedures below. Any other cell belongs to its own month.
+CREATE OR ALTER FUNCTION rpt.fn_CellOwner (
+    @IsCalculated bit, @Layout tinyint, @LayoutKind tinyint, @PeriodKind tinyint, @SheetCopyId bigint, @ProjectId int, @PeriodKey int,
+    @IsMonthColumn bit, @MonthNumber tinyint)
+RETURNS TABLE
+AS
+RETURN
+SELECT COALESCE(CASE WHEN @IsCalculated = 1 AND @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
+                     THEN (SELECT MIN(o.PeriodKey)
+                             FROM doc.Period AS o
+                            WHERE o.ProjectId = @ProjectId
+                              AND o.PeriodKey BETWEEN CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber
+                                                           ELSE (@PeriodKey / 100) * 100 END
+                                                  AND CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber
+                                                           ELSE @PeriodKey END) END, @PeriodKey) AS PeriodKey;
+GO
+
 -- ══ Шар СИРИХ даних документів для SSRS ════════════════════════════════════
 -- Рішення людини 2026-09-30: «для SSRS ми маємо просто підготувати сирі дані
 -- на основі яких він буде формувати звіти сам». Отже тут — лише дані
@@ -85,8 +105,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        sd.Code AS SheetCode, td.Code AS TableCode,
        r.Id AS RowId, r.RowKey, r.Ordinal AS RowOrdinal,
        cd.Code AS ColumnCode, cd.DataType,
-       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
-       cv.ValueRegistryEntryId, cv.ValueUnitId, vu.Code AS ValueUnitCode,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueString ELSE oc.ValueString END AS ValueString,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueNumeric ELSE oc.ValueNumeric END AS ValueNumeric,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueDate ELSE oc.ValueDate END AS ValueDate,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueBool ELSE oc.ValueBool END AS ValueBool,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueRegistryEntryId ELSE oc.ValueRegistryEntryId END AS ValueRegistryEntryId,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueUnitId ELSE oc.ValueUnitId END AS ValueUnitId,
+       vu.Code AS ValueUnitCode,
        cu.Code AS ColumnUnitCode,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
@@ -110,7 +135,15 @@ JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
-LEFT JOIN uom.Unit          AS vu ON vu.Id = cv.ValueUnitId
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+               FROM doc.TableInstance AS oi
+               JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
+               JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
+              WHERE own.PeriodKey <> cv.PeriodKey
+                AND oi.PeriodKey = own.PeriodKey AND oi.DocumentId = d.Id AND oi.TableDefId = ti.TableDefId AND oi.SheetCopyId IS NULL) AS oc
+LEFT JOIN uom.Unit          AS vu ON vu.Id = CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueUnitId ELSE oc.ValueUnitId END
 LEFT JOIN uom.Unit          AS cu ON cu.Id = cd.UnitId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
@@ -131,8 +164,13 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        sd.Code AS SheetCode, td.Code AS TableCode,
        r.Id AS RowId, r.RowKey, r.Ordinal AS RowOrdinal,
        cd.Code AS ColumnCode, cd.DataType,
-       cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
-       cv.ValueRegistryEntryId, cv.ValueUnitId, vu.Code AS ValueUnitCode,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueString ELSE oc.ValueString END AS ValueString,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueNumeric ELSE oc.ValueNumeric END AS ValueNumeric,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueDate ELSE oc.ValueDate END AS ValueDate,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueBool ELSE oc.ValueBool END AS ValueBool,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueRegistryEntryId ELSE oc.ValueRegistryEntryId END AS ValueRegistryEntryId,
+       CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueUnitId ELSE oc.ValueUnitId END AS ValueUnitId,
+       vu.Code AS ValueUnitCode,
        cu.Code AS ColumnUnitCode,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
@@ -156,7 +194,15 @@ JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
-LEFT JOIN uom.Unit          AS vu ON vu.Id = cv.ValueUnitId
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+               FROM arc.TableInstance AS oi
+               JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
+               JOIN arc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
+              WHERE own.PeriodKey <> cv.PeriodKey
+                AND oi.PeriodKey = own.PeriodKey AND oi.DocumentId = d.Id AND oi.TableDefId = ti.TableDefId AND oi.SheetCopyId IS NULL) AS oc
+LEFT JOIN uom.Unit          AS vu ON vu.Id = CASE WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueUnitId ELSE oc.ValueUnitId END
 LEFT JOIN uom.Unit          AS cu ON cu.Id = cd.UnitId
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
@@ -3090,7 +3136,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
        CAST(COALESCE(sp.IsSplit, 0) AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
-       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
+       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric
+            WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueNumeric ELSE oc.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(0 AS bit) AS IsArchived
@@ -3102,6 +3149,15 @@ JOIN doc.Project            AS p  ON p.Id = d.ProjectId
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
+JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+               FROM doc.TableInstance AS oi
+               JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
+               JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
+              WHERE own.PeriodKey <> cv.PeriodKey
+                AND oi.PeriodKey = own.PeriodKey AND oi.DocumentId = d.Id AND oi.TableDefId = ti.TableDefId AND oi.SheetCopyId IS NULL) AS oc
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
@@ -3201,7 +3257,8 @@ SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        CAST(CASE WHEN rp.ColumnDefId IS NOT NULL THEN N'row' ELSE N'header' END AS nvarchar(6)) AS PermitSource,
        CAST(COALESCE(sp.IsSplit, 0) AS bit) AS IsPart,
        pp.PartNo, pp.DayFrom, pp.DayTo,
-       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric ELSE cv.ValueNumeric END AS ValueNumeric,
+       CASE WHEN sp.IsSplit = 1 THEN pp.ValueNumeric
+            WHEN own.PeriodKey = cv.PeriodKey THEN cv.ValueNumeric ELSE oc.ValueNumeric END AS ValueNumeric,
        cv.IsCalculated,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS Status,
        CAST(1 AS bit) AS IsArchived
@@ -3213,6 +3270,15 @@ JOIN doc.Project            AS p  ON p.Id = d.ProjectId
 JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (1, 2)
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
+JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
+               FROM arc.TableInstance AS oi
+               JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
+               JOIN arc.CellValue AS x ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id AND x.ColumnDefId = cv.ColumnDefId AND x.IsEmpty = 0
+              WHERE own.PeriodKey <> cv.PeriodKey
+                AND oi.PeriodKey = own.PeriodKey AND oi.DocumentId = d.Id AND oi.TableDefId = ti.TableDefId AND oi.SheetCopyId IS NULL) AS oc
 LEFT JOIN wf.ApprovalState  AS a  ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = cv.PeriodKey
                                  AND (a.SheetCopyId = ti.SheetCopyId OR (a.SheetCopyId IS NULL AND ti.SheetCopyId IS NULL))
 LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId
