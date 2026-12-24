@@ -5,6 +5,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -19,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
+public sealed partial class ApprovedContentFreezeScriptTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Period = 204701;
     private const int ArchivedPeriod = 204702;
@@ -32,7 +33,7 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
 
         var list = await RunAsync("DryRun", "");
         Assert.Equal(0, await FrozenAsync(doc));
-        var token = Assert.IsType<string>(list.Tables[3].Rows[0]["Token"]);
+        var token = Assert.IsType<string>(list.Tables[^1].Rows[0]["Token"]);
         Assert.Equal(64, token.Length);
         Assert.Contains(list.Tables[0].AsEnumerable(), r => (int)r["Bindings"] >= 1);
 
@@ -42,7 +43,7 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
         Assert.Equal(51904, stale.Number);
         Assert.Equal(0, await FrozenAsync(doc));
 
-        await RunAsync("Apply", (string)(await RunAsync("DryRun", "")).Tables[3].Rows[0]["Token"]);
+        await RunAsync("Apply", (string)(await RunAsync("DryRun", "")).Tables[^1].Rows[0]["Token"]);
         Assert.Equal(1, await FrozenAsync(doc));
         Assert.Equal(1, await ScalarAsync($"""
             SELECT COUNT(*) FROM wf.ApprovalState a JOIN cfg.ApprovedBindingSetItem i ON i.SetId = a.ApprovedBindingSetId
@@ -52,8 +53,8 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
         // Nothing is left, and what is frozen stays as it is although the binding goes on changing.
         await ExecuteAsync($"UPDATE cfg.CalculationBinding SET OutputCode = N'AGAIN' WHERE Id = {binding};");
         var rest = await RunAsync("DryRun", "");
-        Assert.Equal(0, (int)rest.Tables[3].Rows[0]["Approvals"]);
-        await RunAsync("Apply", (string)rest.Tables[3].Rows[0]["Token"]);
+        Assert.Equal(0, (int)rest.Tables[^1].Rows[0]["Approvals"]);
+        await RunAsync("Apply", (string)rest.Tables[^1].Rows[0]["Token"]);
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.ApprovedBindingSetItem WHERE BindingId = {binding} AND OutputCode = N'AGAIN'"));
         Assert.Equal(0, await MissingAsync());
     }
@@ -67,7 +68,7 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
         var list = await RunAsync("DryRun", "");
 
         Assert.True(await MissingAsync() >= 1);
-        Assert.Equal((int)list.Tables[3].Rows[0]["Approvals"], await MissingAsync());
+        Assert.Equal((int)list.Tables[^1].Rows[0]["Approvals"], await MissingAsync());
     }
 
     /// <summary>
@@ -141,7 +142,7 @@ public sealed class ApprovedContentFreezeScriptTests(SqlServerFixture sql)
             Assert.DoesNotContain(list.Tables[1].AsEnumerable(), r => (long)r["DocumentId"] == archived.DocumentId);
             Assert.Contains(list.Tables[2].AsEnumerable(), r => (string)r["NotTouched"] == "archived");
 
-            await RunAsync("Apply", (string)list.Tables[3].Rows[0]["Token"]);
+            await RunAsync("Apply", (string)list.Tables[^1].Rows[0]["Token"]);
             Assert.Equal((1, 0, 1), (await FrozenAsync(changed), await FrozenAsync(archived), await FrozenAsync(working)));
             Assert.Equal(0, await MissingAsync());
         }

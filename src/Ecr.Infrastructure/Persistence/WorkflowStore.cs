@@ -530,6 +530,38 @@ public sealed class WorkflowStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The row of the year is read under a lock: a deletion that runs at the same time does not find the hidden row, so it either
+    /// ends before this reads, or finds the row shown again.
+    /// </remarks>
+    public Task ShowHiddenRowsAsync(ApprovalState state, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        return db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @state bigint = {state.Id}, @period int = {state.PeriodKey};
+            IF EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow WHERE ApprovalStateId = @state)
+            BEGIN
+                DECLARE @first int = (SELECT MIN(p.PeriodKey) FROM doc.Period p JOIN doc.Document d ON d.ProjectId = p.ProjectId
+                                      WHERE d.Id = {state.DocumentId} AND p.PeriodKey / 100 = @period / 100);
+                UPDATE r
+                SET    r.IsDeleted = 0
+                FROM   wf.ApprovedHiddenRow h
+                JOIN   doc.TableRow r       ON r.PeriodKey = @period AND r.Id = h.TableRowId
+                JOIN   doc.TableInstance ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+                JOIN   doc.TableInstance fi ON fi.PeriodKey = @first AND fi.DocumentId = ti.DocumentId AND fi.TableDefId = ti.TableDefId
+                                           AND fi.SheetCopyId IS NULL
+                JOIN   doc.TableRow y WITH (UPDLOCK) ON y.PeriodKey = @first AND y.TableInstanceId = fi.Id AND y.RowKey = r.RowKey
+                                           AND y.IsDeleted = 0
+                WHERE  h.ApprovalStateId = @state AND r.IsDeleted = 1;
+                DELETE FROM wf.ApprovedHiddenRow WHERE ApprovalStateId = @state;
+            END;
+            """,
+            ct);
+    }
+
+    /// <inheritdoc />
     public async Task AddEventAsync(ApprovalEvent approvalEvent, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(approvalEvent);

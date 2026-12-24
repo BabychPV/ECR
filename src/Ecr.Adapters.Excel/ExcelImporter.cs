@@ -268,6 +268,11 @@ public sealed class ExcelImporter(
         var versionsBatch = await rowStore.GetRowVersionsBatchAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
         var slicesBatch = await cellStore.ReadSlicesAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
 
+        // R4: the same rows as in the workbook.
+        (rowIdsBatch, slicesBatch) = await Ecr.Application.Security.LateRows
+            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, period, rowIdsBatch, slicesBatch, ct)
+            .ConfigureAwait(false);
+
         // ⛔ P1 (live pass 2026-10-01): export writes into the `Calculated` column the
         // methodology NUMBER (`CalculatedCellOverlay`, F-02), not a formula, so
         // the "calculated with a formula" skip does not fire, and `doc.CellValue` has no

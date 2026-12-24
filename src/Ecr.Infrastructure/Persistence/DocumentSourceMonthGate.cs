@@ -43,8 +43,29 @@ public sealed class DocumentSourceMonthGate(
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
     /// <inheritdoc />
-    public async Task<IReadOnlySet<int>> ConsumerTemplateIdsAsync(CancellationToken ct)
-        => (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Select(d => d.ConsumerTemplateId).ToHashSet();
+    public Task<Ecr.Application.Documents.Issues.CheckSourceNote?> CheckNoteAsync(long documentId, int periodKey, CancellationToken ct)
+        => new DocumentSourceNotes(db, graph, mentions).OfCheckAsync(documentId, periodKey, () => NotedAsync(documentId, periodKey, ct), ct);
+
+    /// <summary>
+    /// The kinds that no finding of a check has: they block nothing. A draft month calculated from older source data refuses the
+    /// submission, so the check has it; only in a month closed for good it is noted here, and only such a month is asked about it.
+    /// </summary>
+    private async Task<IReadOnlyCollection<(string Kind, long SourceDocumentId, int MonthNumber)>> NotedAsync(
+        long documentId, int periodKey, CancellationToken ct)
+    {
+        List<(string, long, int)> noted =
+        [
+            .. (await ListEmptyMonthsAsync(documentId, [periodKey], ct).ConfigureAwait(false)).Select(m => (m.Kind, m.SourceDocumentId, m.MonthNumber)),
+        ];
+        if ((await ClosedMonths.OfAsync(periods, documentId, [periodKey], ct).ConfigureAwait(false)).Count > 0)
+        {
+            noted.AddRange((await ListOutdatedMonthsAsync(documentId, [periodKey], ct).ConfigureAwait(false))
+                .Where(r => r.Kind == ISourceIssueReader.SourceChangedInClosedMonth)
+                .Select(r => (r.Kind, r.SourceDocumentId, r.MonthNumber)));
+        }
+
+        return noted;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(

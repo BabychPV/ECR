@@ -154,6 +154,7 @@ public static class DependencyInjection
         services.AddScoped<ITableFillStore, TableFillStore>();
         services.AddScoped<IDocumentListSummaryStore, DocumentListSummaryStore>();
         services.AddScoped<ICampaignSummaryStore, CampaignSummaryStore>();
+        services.AddScoped<IProjectRecalculationFailures, Jobs.ProjectRecalculationFailures>();
         services.AddScoped<ICampaignDocumentStore, CampaignDocumentStore>(); // ✎ campaign-attention (B1/B2)
         services.AddSingleton(new Application.Reporting.CampaignProgressPolicy(Math.Max(0,
             ReadInt(configuration, "Campaign:AtRiskDays", Application.Reporting.CampaignProgressPolicy.DefaultAtRiskDays))));
@@ -325,6 +326,7 @@ public static class DependencyInjection
         services.AddScoped<ICalculationTraceReader, CalculationTraceReader>(); // ✎ D-565: кроки рядка й факт прогону
         services.AddScoped<IFormulaErrorStore, FormulaErrorStore>(); // ✎ C-1: стан помилок формул
         services.AddScoped<ICalculationBindingStore, CalculationBindingStore>();
+        services.AddScoped<IBindingMonthStore, BindingMonthStore>();
         services.AddScoped<ITemplateConnectionStore, TemplateConnectionStore>();
         services.AddScoped<IOrphanScanner, OrphanScanner>();
         services.AddScoped(typeof(IRepository<,>), typeof(Repository<,>));
@@ -419,7 +421,7 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(),
             sp.GetRequiredService<CacheLifetimes>()));
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
-        services.AddSingleton<IRegistryEntryCache, Caching.RegistryEntryCache>();
+        services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.
@@ -648,7 +650,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<Jobs.SourceBindingGateCache>(),
             sp.GetRequiredService<IDependencyGraphProvider>(), sp.GetRequiredService<IPeriodStore>(), sp.GetRequiredService<IClock>(),
             sp.GetService<Application.Common.ICurrentUser>(), sp.GetRequiredService<Jobs.PublishPlanProblems>(),
-            sp.GetRequiredService<IBackgroundJobScheduler>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
+            sp.GetRequiredService<IBackgroundJobScheduler>(), sp.GetRequiredService<IConfiguration>())); // F5: Submit/Approve споживача — не поки місяць чекає каскаду джерела (і ланок до нього)
         services.AddSingleton<Jobs.PublishPlanProblems>();
         // ✎ Прогноз каскаду — окремий екземпляр задачі (кеш читачів не ділиться з прогоном у тій самій області).
         services.AddScoped<Jobs.ISourceCascadePlanner>(sp => ActivatorUtilities.CreateInstance<Jobs.RecalculationJob>(sp));

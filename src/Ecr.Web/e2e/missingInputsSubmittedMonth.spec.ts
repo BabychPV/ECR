@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { submitWhenRecalcDone } from './calcIdle';
 import { signIn } from './multiSheet';
 import { openIssuesPanel, revealCalcPanels } from './notices';
 import {
@@ -86,9 +87,7 @@ async function runScenario(page: Page, arranged: Arranged, state: { submitted: b
   await expect(page.locator('[data-testid="document-calc-issue"][data-kind="missingInputs"]')).toHaveCount(1, { timeout: 60_000 });
 
   // (б) Подання місяця: сервер не віддає MissingInputs; панелі проблем немає. Попередження підтверджено (acknowledgeWarnings).
-  const submit = await page.request.post(`/api/v1/documents/${String(arranged.documentId)}/submit`, {
-    data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true },
-  });
+  const submit = await submitWhenRecalcDone(page.request, arranged.documentId, { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true });
   expect(submit.status(), `submit: ${String(submit.status())} ${await submit.text()}`).toBe(204);
   state.submitted = true;
   expect(await issuesOf(page, arranged), 'у поданого місяця немає MissingInputs («Required» не показується)').toHaveLength(0);

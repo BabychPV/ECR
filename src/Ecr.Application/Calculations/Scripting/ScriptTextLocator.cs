@@ -24,6 +24,9 @@ public static class ScriptEnvironmentCodes
 
     /// <summary>The value exists only by month, and the script reads it without a month.</summary>
     public const string ReadByMonth = "readByMonth";
+
+    /// <summary>The same for a column of another table, read through its alias.</summary>
+    public const string AliasReadByMonth = "aliasReadByMonth";
 }
 
 /// <summary>Пошук місця згадки в тексті скрипта для діагностик, у яких компілятор не дав позиції.</summary>

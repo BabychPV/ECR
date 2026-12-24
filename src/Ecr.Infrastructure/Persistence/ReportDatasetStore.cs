@@ -20,24 +20,11 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     private const int UniqueIndexViolation = 2601;
     private const int UniqueConstraintViolation = 2627;
 
-    /// <summary>Межа переліку наборів: їх десятки (по одному на звіт), а не тисячі — стеля лише від необмеженого читання.</summary>
-    private const int MaxListed = 500;
-
-    /// <summary>Межа пар перейменувань однієї таблиці (колонок у таблиці — до 250, версій — десятки).</summary>
-    private const int MaxRenames = 5000;
-
-    /// <summary>Межі читання історії таблиць для покриття: версій шаблонів, таблиць і колонок у них.</summary>
-    private const int MaxHistoryVersions = 2000;
-
-    private const int MaxHistoryTables = 10000;
-
-    private const int MaxHistoryColumns = 200000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReportDatasetListItem>> ListAsync(string? templateCode, bool includeArchived, CancellationToken ct)
     {
         var datasets = await db.ReportDatasets.AsNoTracking().Where(d => includeArchived || d.IsActive)
-            .OrderBy(d => d.Code).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
+            .OrderBy(d => d.Code).ToListAsync(ct).ConfigureAwait(false);
         var revisions = await db.ReportDatasetRevisions.AsNoTracking()
             .Where(r => r.Status != ReportDatasetRevisionStatus.Superseded)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -354,7 +341,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
             join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
             where template.Code == templateCode && sheet.Code == sheetCode && table.Code == tableCode && before.Code != after.Code
-            select new { From = before.Code, To = after.Code }).Distinct().OrderBy(p => p.From).ThenBy(p => p.To).Take(MaxRenames).ToListAsync(ct).ConfigureAwait(false);
+            select new { From = before.Code, To = after.Code }).Distinct().OrderBy(p => p.From).ThenBy(p => p.To).ToListAsync(ct).ConfigureAwait(false);
 
         return pairs.Select(p => new DatasetColumnRename(p.From, p.To)).ToList();
     }
@@ -367,7 +354,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             join revision in db.ReportDatasetRevisions.AsNoTracking() on dataset.Id equals revision.DatasetId
             where dataset.IsActive && revision.Status == ReportDatasetRevisionStatus.Published && (datasetId == null || dataset.Id == datasetId)
             orderby dataset.Id
-            select dataset.Id).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
+            select dataset.Id).ToListAsync(ct).ConfigureAwait(false);
 
         var result = new List<ReportDatasetRevisionSpec>(ids.Count);
         foreach (var id in ids)
@@ -401,24 +388,28 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             where templateCodes.Contains(template.Code) && (version.Status != TemplateVersionStatus.Draft || version.Id == candidateVersionId)
             orderby version.Id
             select new { version.Id, TemplateCode = template.Code, version.Version, version.PublishedAt })
-            .Take(MaxHistoryVersions).ToListAsync(ct).ConfigureAwait(false);
+            .ToListAsync(ct).ConfigureAwait(false);
         var versionIds = versions.Select(v => v.Id).ToList();
 
-        var tableRows = await (
-            from table in db.TableDefs.AsNoTracking()
-            join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
-            where versionIds.Contains(sheet.TemplateVersionId) && sheetCodes.Contains(sheet.Code) && tableCodes.Contains(table.Code)
-                && !sheet.IsDeleted && !table.IsDeleted
-            orderby table.Id
-            select new { TableId = table.Id, sheet.TemplateVersionId, SheetCode = sheet.Code, TableCode = table.Code })
-            .Take(MaxHistoryTables).ToListAsync(ct).ConfigureAwait(false);
+        var tableRows = await IdPortions.ReadAsync(
+            versionIds,
+            portion =>
+                from table in db.TableDefs.AsNoTracking()
+                join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                where portion.Contains(sheet.TemplateVersionId) && sheetCodes.Contains(sheet.Code) && tableCodes.Contains(table.Code)
+                    && !sheet.IsDeleted && !table.IsDeleted
+                orderby table.Id
+                select new { TableId = table.Id, sheet.TemplateVersionId, SheetCode = sheet.Code, TableCode = table.Code },
+            ct).ConfigureAwait(false);
         var tableIds = tableRows.Select(t => t.TableId).ToList();
 
-        var columnRows = await db.ColumnDefs.AsNoTracking()
-            .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
-            .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
-            .Select(c => new { c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null })
-            .Take(MaxHistoryColumns).ToListAsync(ct).ConfigureAwait(false);
+        var columnRows = await IdPortions.ReadAsync(
+            tableIds,
+            portion => db.ColumnDefs.AsNoTracking()
+                .Where(c => portion.Contains(c.TableDefId) && !c.IsDeleted)
+                .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
+                .Select(c => new { c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null }),
+            ct).ConfigureAwait(false);
         var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType, c.Month));
 
         var result = new List<TemplateTableHistory>(tables.Count);
@@ -538,14 +529,10 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
         }
     }
 
-    /// <summary>Стеля переліку потоків розрахунку для вибору джерела.</summary>
-    private const int MaxCalcSubjects = 1000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<DatasetCalcSubject>> CalcSubjectsAsync(CancellationToken ct)
     {
-        // Потоків розрахунку — одиниці й десятки; стеля лише від некерованого переліку.
-        var subjects = await NotShadow().OrderBy(s => s.Code).Take(MaxCalcSubjects).ToListAsync(ct).ConfigureAwait(false);
+        var subjects = await NotShadow().OrderBy(s => s.Code).ToListAsync(ct).ConfigureAwait(false);
         return await ToDatasetSubjectsAsync(subjects, ct).ConfigureAwait(false);
     }
 

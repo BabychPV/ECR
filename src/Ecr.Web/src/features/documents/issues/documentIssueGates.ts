@@ -7,7 +7,8 @@ import type { ValidationFindingDto } from '@/api/types';
  * - `sourceMonth` / `sourceProject` — the source month (HSE400) is not approved / the project has no source document;
  * - `sourceMonthHidden` — the same source month for a reader who may not open the source document: there is nothing to open;
  * - `sourceOutdated` — the month was calculated from source data that has changed since; recalculating the sheet clears it;
- * - `recalcPending` — a document recalculation or a cascade from the source is running (passes by itself);
+ * - `recalcPending` — a document recalculation or a cascade from the source is running or about to be queued (passes by itself);
+ * - `recalcOverdue` — a warning: the recalculation could not be queued for a long time; it does not stop the submission;
  * - `orphans` — rows with a lost reference to a registry;
  * - `hidden` — the depersonalized «there are remarks outside your visibility» (S6): no place by design;
  * - `other` — an unknown (new) gate key: shown with the server text, without guesses about the reason.
@@ -18,6 +19,7 @@ export type GateKind =
   | 'sourceProject'
   | 'sourceOutdated'
   | 'recalcPending'
+  | 'recalcOverdue'
   | 'orphans'
   | 'hidden'
   | 'other';
@@ -33,6 +35,8 @@ export const GateKeys = {
   sourceOutdated: 'err.ECR-SUB-4221.sourceDataChanged',
   cascadePending: 'err.ECR-SUB-4221.sourceCascadePending',
   ownRecalculation: 'err.ECR-SUB-4221.ownRecalculationPending',
+  notQueued: 'err.ECR-SUB-4221.recalculationNotQueued',
+  overdue: 'err.ECR-SUB-4221.recalculationOverdue',
   // A job of many documents that has not queued this one yet: it passes by itself as well.
   projectRecalculation: 'err.ECR-SUB-4221.projectRecalculationPending',
   registryRecalculation: 'err.ECR-SUB-4221.registryRecalculationPending',
@@ -62,10 +66,13 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
       return 'sourceOutdated';
     case GateKeys.cascadePending:
     case GateKeys.ownRecalculation:
+    case GateKeys.notQueued:
     case GateKeys.projectRecalculation:
     case GateKeys.registryRecalculation:
     case GateKeys.publishWaiting:
       return 'recalcPending';
+    case GateKeys.overdue:
+      return 'recalcOverdue';
     case GateKeys.orphans:
       return 'orphans';
     default:

@@ -50,7 +50,10 @@ public sealed class ValidateDocumentHandler(
     ISourceMonthApprovalGate? sourceMonthGate = null,
     ISourceCascadePendingGate? cascadeGate = null,
     IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
-    IMonthColumnRouter? monthRouter = null)    // Q-17: owner month of a column; `null` - tests.
+    IMonthColumnRouter? monthRouter = null,    // Q-17: owner month of a column; `null` - tests.
+
+    // What the check says about the source document, for the document list. `null` (tests) — nothing: the list shows «N+».
+    ISourceIssueReader? sourceIssues = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -193,6 +196,10 @@ public sealed class ValidateDocumentHandler(
         var rowIdsByInstance = await rowStore
             .GetRowIdsBatchAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
 
+        // R4: an approved month is not checked for the rows added after its approval.
+        (rowIdsByInstance, cellsByInstance) = await Security.LateRows
+            .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, rowIdsByInstance, cellsByInstance, ct).ConfigureAwait(false);
+
         // ⛔ Шапка документа читається РЕАЛЬНО (раніше HDR.X у правилах
         // валідації завжди давав Null). Один запит на весь документ: шапка
         // та сама для кожної з до ~90 таблиць, повторювати запит у циклі
@@ -265,6 +272,8 @@ public sealed class ValidateDocumentHandler(
             IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> extraRows = unread.Count == 0
                 ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
                 : await rowStore.GetRowIdsBatchAsync(unread, periodKey, ct).ConfigureAwait(false);
+            (extraRows, extraCells) = await Security.LateRows
+                .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, extraRows, extraCells, ct).ConfigureAwait(false);
 
             // ✎ Огляд H4: не більше MaxRequiredInputMessages знахідок входів у результаті; решта — одним зауваженням з числом.
             var listed = 0;
@@ -370,6 +379,9 @@ public sealed class ValidateDocumentHandler(
             }
         }
 
+        var source = sourceIssues is null
+            ? null
+            : await sourceIssues.CheckNoteAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
@@ -380,7 +392,7 @@ public sealed class ValidateDocumentHandler(
             JsonSerializer.Serialize(messages))
         {
             // For the document list: it counts by sheet and does not read the findings.
-            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable),
+            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable) with { Source = source },
         };
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).
@@ -433,5 +445,6 @@ public sealed class ValidateDocumentHandler(
                 snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));
+        Issues.SheetMonthState.DropCoveredOverdueWarning(messages);
     }
 }
