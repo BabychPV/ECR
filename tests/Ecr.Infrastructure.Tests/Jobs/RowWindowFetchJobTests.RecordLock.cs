@@ -22,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class RowWindowFetchJobTests
 {
     /// <summary>
-    /// One run at a time per table holds only the records themselves: one command to wait, one to take the old records off and one for each 42 new ones; nothing of the document
+    /// One run at a time per table holds only the records themselves: one command to wait, one to look at what others have left, one to take the old records off and one for each 42 new ones; nothing of the document
     /// or of its approval is locked, and a person's edit of the same row goes through while it is held.
     /// </summary>
     /// <remarks>Mutation: read or write a cell inside the transaction of the records (a table of <c>doc</c> among the locks).</remarks>
@@ -56,7 +56,7 @@ public sealed partial class RowWindowFetchJobTests
         output.WriteLine($"{rows} row(s): {watch.Commands} command(s) for the records, held {watch.Held.TotalMilliseconds:F1} ms, "
             + $"a person's edit meanwhile {edit.ElapsedMilliseconds} ms, locks: {string.Join("; ", locks)}");
 
-        Assert.Equal(2 + (int)Math.Ceiling(rows / 42d), watch.Commands);
+        Assert.Equal(3 + (int)Math.Ceiling(rows / 42d), watch.Commands);
         Assert.Contains(locks, l => l.Contains("ext.RowWindowValue", StringComparison.Ordinal));
         Assert.DoesNotContain(locks, l => l.Contains(" doc.", StringComparison.Ordinal) || l.Contains(" wf.", StringComparison.Ordinal));
         Assert.Equal(42m, (await CellsAsync(stand, "R1"))[stand.VolumeColumn].Numeric);
@@ -122,6 +122,7 @@ public sealed partial class RowWindowFetchJobTests
         private void Saw(DbCommand command)
         {
             if (command.CommandText.Contains("sp_getapplock", StringComparison.Ordinal)
+                || _held.IsRunning
                 || (command.CommandText.Contains("[RowWindowValue]", StringComparison.Ordinal)
                     && !command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)))
             {
