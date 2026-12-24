@@ -115,7 +115,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             foreach (var hint in new[] { "RECOMPILE", "OPTIMIZE FOR UNKNOWN" })
             {
                 var cost = await CostAsync(command with { Text = command.Text + $"\nOPTION ({hint})" });
-                Assert.True(cost.ResultRows <= SeekRows + 2, $"{hint}: {cost}");
+                Assert.True(cost.ResultRows <= SeekRows + 2, $"{hint}, statement {capture.Commands.ToList().IndexOf(command) + 1}: {cost}\n{_operators}");
                 Assert.True(cost.ResultReads <= 50, $"{hint}: {cost}");
 
                 // Nor per run in another table: a plan that starts from the runs of the month looks up the document for each of them.
