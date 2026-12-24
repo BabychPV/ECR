@@ -18,7 +18,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class TableFillMonthRoutedReadsTests
 {
     private static readonly string[] States =
-        ["auto", "stale-all", "full-after", "sampled-after", "stale-cells", "stale-rows", "plan-of-tiny-document"];
+        ["right counts", "MonthOwnerPrefetch cleanup as it is", "MonthOwnerPrefetch cleanup WITH COUNT_ROWS"];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -29,7 +29,15 @@ public sealed partial class TableFillMonthRoutedReadsTests
         for (var i = 0; i < 21; i++)
         {
             var state = States[i % States.Length];
-            await ProbeSqlAsync("DBCC FREEPROCCACHE WITH NO_INFOMSGS;");
+            await ProbeSqlAsync("DBCC FREEPROCCACHE WITH NO_INFOMSGS; DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
+            if (state != States[0])
+            {
+                await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue IX_CellValue_Fill WITH ROWCOUNT = 100000000, PAGECOUNT = 10000000;");
+                await ProbeSqlAsync(state == States[1]
+                    ? "DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;"
+                    : "DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
+            }
+
             if (state is "stale-all" or "stale-cells" or "stale-rows")
             {
                 await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;");
@@ -65,6 +73,14 @@ public sealed partial class TableFillMonthRoutedReadsTests
 
             var commands = await ProbeCommandsAsync(table.Doc);
             var line = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"#{i} {state}:"));
+            await using (var counts = new SqlConnection(sql.ConnectionString))
+            {
+                await counts.OpenAsync();
+                await using var ask = counts.CreateCommand();
+                ask.CommandText = "SELECT STRING_AGG(CONCAT(x.name, ' rows ', x.r, ' pages ', x.p), '; ') FROM (SELECT i.name, SUM(s.row_count) AS r, SUM(s.used_page_count) AS p FROM sys.dm_db_partition_stats AS s JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id WHERE s.object_id = OBJECT_ID('doc.CellValue') AND i.index_id IN (1, INDEXPROPERTY(s.object_id, 'IX_CellValue_Fill', 'IndexID')) GROUP BY i.name) AS x;";
+                line.Append(" [").Append((string?)await ask.ExecuteScalarAsync()).Append(']');
+            }
+
             for (var c = 0; c < commands.Count; c++)
             {
                 var (pages, scans, plan) = ProbeReplay(commands[c], commands[c].Text);
