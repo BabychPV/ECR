@@ -314,6 +314,7 @@ public sealed class TemplateVersion : Entity<int>
                     // Той самий контракт, що AddHeaderField нижче.
                     ["messageKey"] = "err.ECR-TMPL-0409.sheetCodeTaken",
                     ["sheetCode"] = sheet.Code,
+                    ["sheetName"] = sheet.NameL10n.Labelled(sheet.Code),
                 });
         }
 

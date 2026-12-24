@@ -124,6 +124,8 @@ public sealed class SaveColumnDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0422.columnCodeTakenByDeleted",
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["columnCode"] = code,
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
+                    ["columnName"] = table.Columns.First(c => c.IsDeleted && string.Equals(c.Code, ecrCode.Value, StringComparison.Ordinal)).HeaderL10n.Labelled(code),
                 });
         }
 
@@ -139,12 +141,13 @@ public sealed class SaveColumnDefHandler(
                 {
                     ["messageKey"] = "err.ECR-TMPL-0422.columnDataTypeImmutable",
                     ["columnCode"] = code,
+                    ["columnName"] = existing.HeaderL10n.Labelled(code),
                     ["oldDataType"] = existing.DataType.ToString(),
                     ["newDataType"] = command.DataType.ToString(),
                 });
         }
 
-        await RequireKnownUnitAsync(units, command.UnitId, code, ct).ConfigureAwait(false);
+        await RequireKnownUnitAsync(units, command.UnitId, code, ct, header).ConfigureAwait(false);
 
         // ⛔ A1-04: `StyleId` приходить з тіла запиту, а ключа на `cfg.StyleDef` у колонки немає. Стиль ЧУЖОЇ версії
         // (чи неіснуючий) записувався мовчки: показ читав би чужий вигляд, клон версії лишав би посилання порожнім.
@@ -176,7 +179,7 @@ public sealed class SaveColumnDefHandler(
         {
             await LookupRegistryGuard
                 .RequireForColumnAsync(
-                    registries, access, userId, command.LookupRegistryDefId, existing?.LookupRegistryDefId, code, ct)
+                    registries, access, userId, command.LookupRegistryDefId, existing?.LookupRegistryDefId, code, ct, header)
                 .ConfigureAwait(false);
         }
 
@@ -213,7 +216,7 @@ public sealed class SaveColumnDefHandler(
             if (bindsRegistry)
             {
                 await LookupRegistryGuard
-                    .RequireActiveUnderLockAsync(bindingLock, command.LookupRegistryDefId, code, headerField: false, innerCt)
+                    .RequireActiveUnderLockAsync(bindingLock, command.LookupRegistryDefId, code, headerField: false, innerCt, header)
                     .ConfigureAwait(false);
             }
 
@@ -311,7 +314,7 @@ public sealed class SaveColumnDefHandler(
     /// </remarks>
     /// <exception cref="BusinessRuleException"><c>ECR-TMPL-0422</c>, ключ <c>unknownUnit</c>.</exception>
     internal static async Task RequireKnownUnitAsync(
-        IUnitCatalog units, int? unitId, string code, CancellationToken ct)
+        IUnitCatalog units, int? unitId, string code, CancellationToken ct, LocalizedText? name = null)
     {
         if (unitId is not { } id)
         {
@@ -331,6 +334,7 @@ public sealed class SaveColumnDefHandler(
             {
                 ["messageKey"] = "err.ECR-TMPL-0422.unknownUnit",
                 ["columnCode"] = code,
+                ["columnName"] = (name ?? new LocalizedText()).Labelled(code),
                 ["unitId"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
     }
@@ -507,6 +511,7 @@ public sealed class GetColumnDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.columnCode",
                     ["columnCode"] = code,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
 
         return SaveColumnDefHandler.Map(column);
@@ -572,6 +577,7 @@ public sealed class DeleteColumnDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.columnCode",
                     ["columnCode"] = code,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
 
         var hasDocuments = await store.HasDocumentsAsync(templateVersionId, ct).ConfigureAwait(false);

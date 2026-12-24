@@ -320,6 +320,8 @@ public sealed class SaveFormulaDefHandler(
                 ["messageKey"] = "err.ECR-TMPL-4227.formulaOnManualColumn",
                 ["tableCode"] = table.Code,
                 ["columnCode"] = column.Code,
+                ["tableName"] = table.NameL10n.Labelled(table.Code),
+                ["columnName"] = column.HeaderL10n.Labelled(column.Code),
                 ["dataType"] = column.DataType.ToString(),
             });
     }
@@ -383,6 +385,7 @@ public sealed class SaveFormulaDefHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.row",
                     ["rowKey"] = target,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
 
         if (scope == FormulaScope.Cell)
@@ -512,7 +515,7 @@ public sealed class DeleteFormulaDefHandler(
         version.EnsureStructurallyMutable();
         version.TouchDraft(userId, clock.UtcNow);
 
-        var (_, formula, _, _) = SaveFormulaDefHandler.FindTarget(version, tableDefId, scope, target, columnTarget);
+        var (table, formula, _, _) = SaveFormulaDefHandler.FindTarget(version, tableDefId, scope, target, columnTarget);
 
         if (formula is null)
         {
@@ -531,6 +534,7 @@ public sealed class DeleteFormulaDefHandler(
                     ["scope"] = scope.ToString(),
                     ["target"] = target,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
         }
 
