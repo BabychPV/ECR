@@ -188,7 +188,7 @@ public sealed class LookupRegistryReferenceApiTests(SqlServerFixture sql)
         var response = await PublishAsync(client, draft);
 
         Assert.True(
-            response.StatusCode == HttpStatusCode.NoContent,
+            response.StatusCode == HttpStatusCode.OK,
             $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     }
 

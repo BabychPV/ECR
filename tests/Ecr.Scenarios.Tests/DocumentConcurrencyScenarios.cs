@@ -444,7 +444,7 @@ public sealed class DocumentConcurrencyScenarios(SqlServerFixture sql)
         var publish = await client.PostAsJsonAsync(
             new Uri($"/api/v1/template-versions/{versionId}/publish", UriKind.Relative),
             new { reason = "Побудова структури для сценарію одночасності" });
-        Assert.True(publish.StatusCode == HttpStatusCode.NoContent, $"{publish.StatusCode}: {app.ErrorsText}");
+        Assert.True(publish.StatusCode == HttpStatusCode.OK, $"{publish.StatusCode}: {app.ErrorsText}");
 
         return (versionId, sheetDefId);
     }

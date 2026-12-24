@@ -17,6 +17,7 @@ namespace Ecr.Api.Controllers;
 public sealed class TemplateVersionsController(
     CloneTemplateVersionHandler clone,
     PublishTemplateVersionHandler publish,
+    GetTemplateConnectionsHandler connections,
     DiffTemplateVersionsHandler diff,
     PatchPresentationHandler patchPresentation,
     ReplaceHeaderGroupsHandler replaceHeaderGroups,
@@ -198,9 +199,9 @@ public sealed class TemplateVersionsController(
     /// журналі не відповідає на питання «чому саме цю версію ввели в обіг».
     /// </remarks>
     [HttpPost("publish")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<TemplateConnectionsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<IActionResult> Publish(
+    public async Task<ActionResult<TemplateConnectionsDto>> Publish(
         int id, [FromBody] PublishVersionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -208,9 +209,17 @@ public sealed class TemplateVersionsController(
         // A cycle in the formula graph, unresolved references, incompatible units and
         // an empty reason are PUBLICATION errors, and the handler throws them.
         // The controller only passes through.
-        await publish.PublishAsync(id, UserId, request.Reason, ct).ConfigureAwait(false);
-        return NoContent();
+        return await publish.PublishAsync(id, UserId, request.Reason, ct).ConfigureAwait(false);
     }
+
+    /// <summary>What the publication would connect to the methodologies. Permission <c>Template.Publish</c>.</summary>
+    /// <remarks>Changes nothing. The publication answers with the same list, about what it has done.</remarks>
+    /// <param name="id">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("publish-connections")]
+    [ProducesResponseType<TemplateConnectionsDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<TemplateConnectionsDto>> PublishConnections(int id, CancellationToken ct)
+        => await connections.HandleAsync(id, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Виводить версію з обігу. Право <c>Template.Publish</c>.

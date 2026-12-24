@@ -9349,6 +9349,35 @@
         ],
         "type": "object"
       },
+      "ConnectedColumnsDto": {
+        "description": "Columns of one table connected to one methodology.",
+        "properties": {
+          "columns": {
+            "description": "Number of columns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodologyNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Methodology name."
+          },
+          "sheetNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Sheet name."
+          },
+          "tableNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Table name."
+          }
+        },
+        "required": [
+          "sheetNameL10n",
+          "tableNameL10n",
+          "methodologyNameL10n",
+          "columns"
+        ],
+        "type": "object"
+      },
       "ConsistencyCheckTally": {
         "description": "Одне правило прогону.",
         "properties": {
@@ -19918,6 +19947,51 @@
           "code",
           "nameNative",
           "isDefault"
+        ],
+        "type": "object"
+      },
+      "LeftColumnsDto": {
+        "description": "Columns of one table that stay empty for one reason.",
+        "properties": {
+          "columnNamesL10n": {
+            "description": "Names of the first columns.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "description": "Number of columns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodologies": {
+            "description": "Names of the methodologies the reason is about; empty when there are none.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/UnconnectedReason",
+            "description": "Reason."
+          },
+          "sheetNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Sheet name."
+          },
+          "tableNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Table name."
+          }
+        },
+        "required": [
+          "reason",
+          "sheetNameL10n",
+          "tableNameL10n",
+          "columnNamesL10n",
+          "columns",
+          "methodologies"
         ],
         "type": "object"
       },
@@ -44525,6 +44599,42 @@
         ],
         "type": "object"
       },
+      "TemplateConnectionsDto": {
+        "description": "What the publication of a template version connects by itself, before the press and after it.",
+        "properties": {
+          "connected": {
+            "description": "The connected columns by table and methodology; the first ones of a long list.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedColumnsDto"
+            },
+            "type": "array"
+          },
+          "connectedColumns": {
+            "description": "Columns connected to a methodology.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "left": {
+            "description": "The columns that stay empty by table and reason; the first ones of a long list.",
+            "items": {
+              "$ref": "#/components/schemas/LeftColumnsDto"
+            },
+            "type": "array"
+          },
+          "leftColumns": {
+            "description": "Result columns that stay empty.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectedColumns",
+          "leftColumns",
+          "connected",
+          "left"
+        ],
+        "type": "object"
+      },
       "TemplateDependents": {
         "description": "Скільки всього посилається на шаблон — ціна архівування.",
         "properties": {
@@ -47881,6 +47991,18 @@
           "pending"
         ],
         "type": "object"
+      },
+      "UnconnectedReason": {
+        "description": "Why a result column is not connected by the publication of a template version.",
+        "enum": [
+          "NoResult",
+          "SeveralResults",
+          "SwitchedOff",
+          "ChangedByPerson",
+          "SeveralTemplates",
+          "YearColumn",
+          "Cycle"
+        ]
       },
       "UncoveredColumn": {
         "description": "Колонка документа, за якою не стоїть нічого.",
@@ -101337,8 +101459,25 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              }
+            },
+            "description": "OK"
           },
           "422": {
             "content": {
@@ -101362,6 +101501,50 @@
           }
         },
         "summary": "Публікує версію. Право `Template.Publish`.",
+        "tags": [
+          "TemplateVersions"
+        ]
+      }
+    },
+    "/api/v1/template-versions/{id}/publish-connections": {
+      "get": {
+        "description": "Changes nothing. The publication answers with the same list, about what it has done.",
+        "parameters": [
+          {
+            "description": "Template version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the publication would connect to the methodologies. Permission `Template.Publish`.",
         "tags": [
           "TemplateVersions"
         ]

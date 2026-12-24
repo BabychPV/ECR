@@ -1328,7 +1328,7 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
         var publish = await client.PostAsJsonAsync(
             new Uri($"/api/v1/template-versions/{versionId}/publish", UriKind.Relative),
             new { reason = "Побудова структури для сценарію" });
-        Assert.True(publish.StatusCode == HttpStatusCode.NoContent, $"{publish.StatusCode}: {app.ErrorsText}");
+        Assert.True(publish.StatusCode == HttpStatusCode.OK, $"{publish.StatusCode}: {app.ErrorsText}");
 
         return new TemplateStructure(versionId, sheetDefId, tableDefId, rowKeys, formulaColumnDefId);
     }

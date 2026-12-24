@@ -5552,6 +5552,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/templates/versions` | `Template.View` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/clone` | `Template.Edit` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/publish` | `Template.Publish` | 1 |
+| `GET` | `/api/v1/template-versions/{id}/publish-connections` | `Template.Publish` | 7 |
 | `POST` | `/api/v1/template-versions/{id}/deprecate` | `Template.Publish` | 1 |
 | `DELETE` | `/api/v1/template-versions/{id}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/diff/{otherId}` | `Template.View` | 1 |
@@ -8073,7 +8074,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     ще не перевірявся. `404` — набору немає.
   - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
     `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
-    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
+    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` не змінює — попередження читається
     окремим запитом, а не каналом у відповіді публікації.
   - **Приєднання джерела** (`sources[].joins[]`, PLAN.md розд. 14) — довідкові вʼюхи, з яких гілка бере додаткові
     колонки: `{ alias, kind, target: { permitType, table, registry }, keys: [{ source, target, from }] }`. `kind`:

@@ -36518,12 +36518,16 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description No Content */
-                204: {
+                /** @description OK */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
                 };
                 /** @description Unprocessable Entity */
                 422: {
@@ -36538,6 +36542,50 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/publish-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the publication would connect to the methodologies. Permission `Template.Publish`.
+         * @description Changes nothing. The publication answers with the same list, about what it has done.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -45219,6 +45267,20 @@ export interface components {
              */
             recalculateApproved: boolean;
         };
+        /** @description Columns of one table connected to one methodology. */
+        ConnectedColumnsDto: {
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
+        };
         /** @description Одне правило прогону. */
         ConsistencyCheckTally: {
             /** @description Перевірено повністю (D-480); `false` — уперлося в стелю, старі знахідки правила лишились. */
@@ -50430,6 +50492,24 @@ export interface components {
             isDefault: boolean;
             /** @description Назва мови нею самою: «Русский», «Қазақша». */
             nameNative: string;
+        };
+        /** @description Columns of one table that stay empty for one reason. */
+        LeftColumnsDto: {
+            /** @description Names of the first columns. */
+            columnNamesL10n: components["schemas"]["LocalizedText"][];
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Names of the methodologies the reason is about; empty when there are none. */
+            methodologies: components["schemas"]["LocalizedText"][];
+            /** @description Reason. */
+            reason: components["schemas"]["UnconnectedReason"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
         };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
@@ -61995,6 +62075,23 @@ export interface components {
              */
             widthPx?: null | number;
         };
+        /** @description What the publication of a template version connects by itself, before the press and after it. */
+        TemplateConnectionsDto: {
+            /** @description The connected columns by table and methodology; the first ones of a long list. */
+            connected: components["schemas"]["ConnectedColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Columns connected to a methodology.
+             */
+            connectedColumns: number;
+            /** @description The columns that stay empty by table and reason; the first ones of a long list. */
+            left: components["schemas"]["LeftColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Result columns that stay empty.
+             */
+            leftColumns: number;
+        };
         /** @description Скільки всього посилається на шаблон — ціна архівування. */
         TemplateDependents: {
             /**
@@ -63218,6 +63315,11 @@ export interface components {
              */
             projectId: number;
         };
+        /**
+         * @description Why a result column is not connected by the publication of a template version.
+         * @enum {unknown}
+         */
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */

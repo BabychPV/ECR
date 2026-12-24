@@ -53,7 +53,7 @@ public sealed class FixedRowReferenceRecalculationTests(SqlServerFixture sql)
         var source = $"[{s.Table}].[{s.RowKeys[2]}].[{s.InputColumn}]";
         var expression = $"([Period].Sequence = 1 ? {source} : {source})";
         await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s, expression)).ConfigureAwait(true);
-        await ExpectAsync(app, HttpStatusCode.NoContent, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
 
         // 1. Вхід у рядки R1/R2 і фіксований R3 = 1000: міст = 1000 у кожному рядку (не власний вхід рядка).
         await PatchAsync(app, client, s, (s.RowKeys[0], 2.5m), (s.RowKeys[1], 7m), (s.RowKeys[2], 1000m)).ConfigureAwait(true);
