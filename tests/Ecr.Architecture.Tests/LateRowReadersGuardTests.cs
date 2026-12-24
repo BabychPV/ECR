@@ -70,6 +70,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Application/Security/LateRows.cs"] = (Use.Shown, 1, "Rows of a table that is read in pages: its sums, filter, sort and manual cells count the rows the grid shows."),
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] = (Use.Shown, 2, "Permit checks of the month."),
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = (Use.Shown, 1, "Relation checks of the month."),
+        ["src/Ecr.Application/Workflow/ApprovalSnapshotRefresh.cs"] = (Use.Known, 1, "Checks before the approval of a submitted month, so no row of it is late."),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Known, 2, "Checks before the submission of a month that is not approved, so no row of it is late."),
         ["src/Ecr.Calculations/CalculationInputBuilder.cs"] = (Use.Open, 2, "Input of a calculation, also from another month. Still reads the late rows of the first month."),
         ["src/Ecr.Calculations/MethodologyResolver.cs"] = (Use.Known, 3, "Rows of the month that is being calculated; an approved month is not, see RecalculationService."),
