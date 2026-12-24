@@ -1,10 +1,15 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -86,7 +91,7 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <summary>A document whose January was never opened: a row stands in its first month, no value is lost.</summary>
+    /// <summary>A document whose January was never opened: its rows still stand for the year (its first period), and no value is lost.</summary>
     [Fact]
     [Trait("Requirement", "rpt-shared-value-once")]
     public async Task A_row_that_starts_later_in_the_year_is_not_lost()
@@ -99,7 +104,7 @@ public sealed partial class ReportViewYearComputedTests
             var row = Assert.Single(await QueryAsync(
                 $"SELECT _PeriodKey, [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
-            Assert.Equal((209904, 5m), ((int)row[0]!, (decimal)row[1]!));
+            Assert.Equal((209901, 5m), ((int)row[0]!, (decimal)row[1]!));
         }
         finally
         {
@@ -145,6 +150,107 @@ public sealed partial class ReportViewYearComputedTests
         {
             await CleanupAsync();
         }
+    }
+
+    /// <summary>
+    /// A report asks for a period or a year and names no project. The rows of a year are put together from twelve months, and still the months of
+    /// the other years are not read: one year of three costs about a third of the pages, a year without data next to nothing.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_report_for_one_year_does_not_read_the_others()
+    {
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddMixedVersionAsync(templateId);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            await using (var db = _sql.CreateContext())
+            {
+                var projectId = await db.Documents.Where(d => d.Id == doc).Select(d => d.ProjectId).FirstAsync();
+                for (var month = 0; month < 24; month++)
+                {
+                    var start = new DateOnly(2097, 1, 1).AddMonths(month);
+                    db.Periods.Add(new Period(
+                        projectId, PeriodKey.Create(start.Year, start.Month), (byte)start.Month, start, start.AddMonths(1).AddDays(-1)));
+                }
+
+                await db.SaveChangesAsync();
+            }
+
+            // 402 rows in every month of three years; a shared value in January and one of September in each of 400.
+            foreach (var year in new[] { 2097, 2098, 2099 })
+            {
+                for (var month = 1; month <= 12; month++)
+                {
+                    var period = (year * 100) + month;
+                    var instance = (await InstanceAsync(doc, period, v.TableId)).Instance;
+                    var column = month switch { 1 => v.Cols["SHARED"], 9 => v.Cols["N_M09"], _ => 0 };
+                    await ExecuteAsync($"""
+                        INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                        SELECT {period}, NEXT VALUE FOR doc.TableRowSeq, {instance}, CONCAT(N'L', n.N), 10 + n.N, SYSUTCDATETIME()
+                          FROM (SELECT TOP (400) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns) AS n;
+                        INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                        SELECT {period}, r.Id, {column}, {v.TableId}, {year}, 0
+                          FROM doc.TableRow AS r WHERE {column} > 0 AND r.PeriodKey = {period} AND r.TableInstanceId = {instance} AND r.RowKey LIKE N'L%';
+                        """);
+                }
+            }
+
+            await GenerateAsync(v.VersionId, routing: false);
+            await ExecuteAsync("UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS doc.TableInstance;");
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var (rows, all) = await PagesAsync($"SELECT COUNT(*), MIN([Shared]) FROM rpt.[{view}]");
+            Assert.Equal(3 * 402, rows);
+            foreach (var filter in new[] { "_PeriodKey BETWEEN 209801 AND 209812", "_PeriodKey / 100 = 2098" })
+            {
+                var (found, pages) = await PagesAsync($"SELECT COUNT(*), MIN([Shared]) FROM rpt.[{view}] WHERE {filter}");
+                Assert.Equal(402, found);
+                Assert.True(pages < all * 0.45, $"{filter}: {pages} pages of {all} for three years");
+            }
+
+            var (none, few) = await PagesAsync($"SELECT COUNT(*), MIN([Shared]) FROM rpt.[{view}] WHERE _PeriodKey BETWEEN 209601 AND 209612");
+            Assert.Equal(0, none);
+            Assert.True(few < all * 0.05, $"a year without data: {few} pages of {all}");
+        }
+        finally
+        {
+            await CleanupAsync(209701);
+        }
+    }
+
+    /// <summary>The number the query gives and the pages it read, the second time: with its plan made and the metadata in memory.</summary>
+    private async Task<(int Rows, long Pages)> PagesAsync(string query)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        var pages = 0L;
+        connection.InfoMessage += (_, message) =>
+        {
+            foreach (Match read in Regex.Matches(message.Message, "logical reads ([0-9]+)"))
+            {
+                pages += long.Parse(read.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+        };
+        var rows = 0;
+        for (var time = 0; time < 2; time++)
+        {
+            pages = 0;
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 300;
+            command.CommandText = "SET STATISTICS IO ON; " + query;
+            await using var reader = await command.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            rows = reader.GetInt32(0);
+            while (await reader.NextResultAsync())
+            {
+                // The pages come as messages after the rows.
+            }
+        }
+
+        return (rows, pages);
     }
 
     /// <summary>A table too wide for a row of a grouping (8,060 bytes): the values are carried as text and come back exactly.</summary>

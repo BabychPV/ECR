@@ -169,6 +169,36 @@ RETURN
                              AND ta.TableDefId IN (SELECT t.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t)) AS x) AS i;
 GO
 
+-- What a source with year rows is asked for: a line for every project and year (Lo..Hi - the months, KeyPeriod - the first period of the year,
+-- the _PeriodKey of its rows), and one for every month that has rows which stay as they are (IsYear = 0: a copy of a sheet, a monthly
+-- version). It is small and stands BEFORE the wide view: a filter of a report by project, period or year is applied here, so the months of
+-- the other years are never read, although the rows of a year are put together from twelve of them.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetYearList (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
+RETURNS TABLE
+AS
+RETURN
+    SELECT pr.Id AS ProjectId, y.KeyPeriod, y.KeyPeriod / 100 * 100 + 1 AS Lo, y.KeyPeriod / 100 * 100 + 12 AS Hi, 1 AS IsYear
+      FROM doc.Project AS pr
+      JOIN (SELECT pe.ProjectId, MIN(pe.PeriodKey) AS KeyPeriod FROM doc.Period AS pe GROUP BY pe.ProjectId, pe.PeriodKey / 100) AS y
+        ON y.ProjectId = pr.Id
+     WHERE pr.PeriodKind = 0
+    UNION ALL
+    SELECT pe.ProjectId, pe.PeriodKey, pe.PeriodKey, pe.PeriodKey, 0
+      FROM doc.Period AS pe
+      JOIN doc.Project AS pr ON pr.Id = pe.ProjectId
+     WHERE pr.PeriodKind <> 0
+        OR EXISTS (SELECT 1
+                     FROM (SELECT ti.PeriodKey, ti.DocumentId, ti.TableDefId, ti.SheetCopyId FROM doc.TableInstance AS ti
+                           UNION ALL
+                           SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
+                     JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = pe.ProjectId
+                     JOIN cfg.TableDef AS td ON td.Id = i.TableDefId AND td.Code = @TableCode
+                     JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
+                     JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                     JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
+                    WHERE i.PeriodKey = pe.PeriodKey AND (i.SheetCopyId IS NOT NULL OR tv.Layout <> 1 OR td.LayoutKind <> 0));
+GO
+
 -- Text of the wide view with one row a year for its year sheets (in brackets, to stand after FROM or JOIN):
 --   * a month column (cfg.ColumnDef.MonthNumber) - from the row of its own month. The first row alone is not enough: the stable view gives a
 --     month's value in the rows of the other months only when all versions of the table have months in columns. Any other column - from the
@@ -177,7 +207,8 @@ GO
 --     when all of them are. A shared value counts for the first month. No value at all - the status of the first month;
 --   * _RecalculatedAfterSubmission - of any month with a value; _ValuePeriodKey - the last month with a value (a permit "in force at the
 --     end of the period" is asked for its last day);
---   * rows of monthly versions and of copies of a sheet stay as they are.
+--   * rows of monthly versions and of copies of a sheet stay as they are;
+--   * _PeriodKey - the first period of the year, also when the table was opened later; see rpt.fn_DatasetYearList for the filters.
 -- @Used - text that names the columns taken as <alias>.[Column]; only those are in the result. Bounds of the source go inside: they never cut
 -- a year in two (rds.check.yearRowBounds).
 CREATE OR ALTER PROCEDURE rpt.usp_DatasetYearSource
@@ -230,7 +261,9 @@ BEGIN
     -- Service columns: the keys of the row stand in the grouping (so a filter of the report reaches the tables), the others - of the first row.
     DECLARE @keys TABLE (Name sysname NOT NULL PRIMARY KEY);
     INSERT INTO @keys VALUES (N'_ProjectId'), (N'_ProjectCode'), (N'_DocumentId'), (N'_DocumentKey'), (N'_RowKey'), (N'_SheetCopyOrdinal');
-    DECLARE @svc nvarchar(max) = (SELECT N', ' + CASE WHEN c.name COLLATE DATABASE_DEFAULT IN (SELECT k.Name COLLATE DATABASE_DEFAULT FROM @keys AS k)
+    DECLARE @svc nvarchar(max) = (SELECT N', ' + CASE WHEN c.name = N'_PeriodKey' THEN N'l.KeyPeriod AS [_PeriodKey]'
+                                                      WHEN c.name = N'_ProjectId' THEN N'l.ProjectId AS [_ProjectId]'
+                                                      WHEN c.name COLLATE DATABASE_DEFAULT IN (SELECT k.Name COLLATE DATABASE_DEFAULT FROM @keys AS k)
                                                       THEN N'w.' + QUOTENAME(c.name)
                                                       ELSE N'CAST(MAX(CASE WHEN p.IsFirst = 1 THEN '
                                                            + CASE TYPE_NAME(c.system_type_id) WHEN N'bit' THEN N'CAST(w.' + QUOTENAME(c.name) + N' AS tinyint)'
@@ -250,7 +283,10 @@ BEGIN
                                      FROM @col AS n ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @counts nvarchar(200) = N'CASE WHEN h.HasMonth = 1 OR (h.HasShared = 1 AND p.IsFirst = 1) THEN ';
 
-    SET @Sql = CONCAT(N'(SELECT ', STUFF(@svc, 1, 2, N''), N',
+    DECLARE @codes nvarchar(1000) = CONCAT(N'N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''), N''', N''',
+                                           REPLACE(@TableCode, N'''', N''''''), N'''');
+    SET @Sql = CONCAT(N'(SELECT a.* FROM rpt.fn_DatasetYearList(', @codes, N') AS l
+  CROSS APPLY (SELECT ', STUFF(@svc, 1, 2, N''), N',
         CAST(COALESCE(CASE MIN(', @counts, N'CASE w.[_Status] WHEN 0 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 ELSE 3 END END)
                            WHEN 0 THEN 0 WHEN 1 THEN 3 WHEN 2 THEN 1 WHEN 3 THEN 2 END,
                       MAX(CASE WHEN p.IsFirst = 1 THEN w.[_Status] END)) AS tinyint) AS [_Status],
@@ -258,15 +294,14 @@ BEGIN
              AS tinyint) AS [_RecalculatedAfterSubmission],
         COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, N'
    FROM rpt.', QUOTENAME(OBJECT_NAME(@ObjectId)), N' AS w
-  CROSS APPLY rpt.fn_DatasetYearRow(N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''), N''', N''',
-        REPLACE(@TableCode, N'''', N''''''), N''', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS p
+  CROSS APPLY rpt.fn_DatasetYearRow(', @codes, N', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS p
   CROSS APPLY (SELECT ', COALESCE(N'CASE w.[_PeriodKey] % 100' + @hasMonth + N' ELSE 0 END', N'0'), N' AS HasMonth, ',
-        COALESCE(N'CASE WHEN ' + @hasShared + N' THEN 1 ELSE 0 END', N'0'), N' AS HasShared) AS h',
+        COALESCE(N'CASE WHEN ' + @hasShared + N' THEN 1 ELSE 0 END', N'0'), N' AS HasShared) AS h
+  WHERE w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
+  GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]) AS a',
         CASE WHEN @From IS NULL AND @To IS NULL THEN N''
              ELSE CONCAT(N'
-  WHERE w.[_PeriodKey] BETWEEN ', COALESCE(@From, 0), N' AND ', COALESCE(@To, 999912)) END, N'
-  GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal], w.[_PeriodKey] / 100,
-           CASE WHEN p.IsYear = 1 THEN 0 ELSE w.[_PeriodKey] END)');
+  WHERE l.Lo >= ', COALESCE(@From, 0), N' AND l.Hi <= ', COALESCE(@To, 999912)) END, N')');
 END;
 GO
 
