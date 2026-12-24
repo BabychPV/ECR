@@ -68,8 +68,8 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
     }
 
     /// <summary>
-    /// A live month without rows is a live month: neither the fill nor the comparison looks into the archive. The archive holds a row
-    /// of the same document and month here, which cannot happen in a real one, so an answer from there would be seen.
+    /// A live month without rows is a live month: neither the fill nor the comparison takes rows or values of the archive. The archive holds a
+    /// row of the same document and month here, as after a move that failed, so an answer from there would be seen.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -99,7 +99,9 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
             Assert.Empty(await new DocumentVersionStore(db, new NormalizedCellStore(db, archive), router: null, archive)
                 .ReadCurrentAsync(doc.DocumentId, month, CancellationToken.None));
             Assert.NotEmpty(recorder.Commands);
-            Assert.DoesNotContain(recorder.Commands, c => c.Text.Contains("arc.", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                recorder.Commands,
+                c => c.Text.Contains("arc.TableRow", StringComparison.Ordinal) || c.Text.Contains("arc.CellValue", StringComparison.Ordinal));
             Assert.Empty(await new TableFillStore(db).GetFillCountsAsync(doc.DocumentId, month, [], CancellationToken.None));
 
             // The same document without its live table is one of the archive: this is what the test would see.

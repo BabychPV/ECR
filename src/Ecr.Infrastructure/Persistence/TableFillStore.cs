@@ -63,22 +63,35 @@ public sealed partial class TableFillStore(
         //
         // All three statements of this class start from the tables of the document and name their indexes, so that the server can't
         // start from the rows of a month, which belong to all documents.
-        var archived = await ArchivedDocumentMonth.HoldsAsync(db, documentId, key, ct).ConfigureAwait(false);
-        var rowCounts = await (archived ? ArchivedRowCountsAsync(documentId, key, ct) : db.Database
-            .SqlQuery<TableRowCountRow>($"""
+        //
+        // A month of the archive answers nothing here, also when a part of it is live already: the next statement reads it there.
+        var rowCounts = await db.Database
+            .SqlQueryRaw<TableRowCountRow>(
+                "IF EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + """
+                SELECT TOP (0) 0 AS TableDefId, 0 AS [RowCount], CAST(0 AS bigint) AS TableInstanceId;
+                ELSE
                 SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
                 FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                 JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
-                  ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
-                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
+                  ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
+                WHERE t.SheetCopyId IS NULL AND t.DocumentId = {0} AND t.PeriodKey = {1}
                 GROUP BY t.TableDefId
-                OPTION (RECOMPILE, FORCE ORDER, LOOP JOIN)
-                """)
-            .ToListAsync(ct))
+                OPTION (RECOMPILE, FORCE ORDER, LOOP JOIN);
+                """,
+                documentId,
+                key)
+            .ToListAsync(ct)
             .ConfigureAwait(false);
-        if (rowCounts.Count == 0)
+
+        // Only a month without a live row to count asks further.
+        var archived = rowCounts.Count == 0;
+        if (archived)
         {
-            return [];
+            rowCounts = await ArchivedRowCountsAsync(documentId, key, ct).ConfigureAwait(false);
+            if (rowCounts.Count == 0)
+            {
+                return [];
+            }
         }
 
         // R4: the counters are those of the page: an approved month counts the rows it was approved with.

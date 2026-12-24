@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/ArchivedDocumentMonth.cs
+using Ecr.Domain.Entities.Integration;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -12,6 +13,21 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class ArchivedDocumentMonth
 {
+    /// <summary>
+    /// The question itself, for <c>EXISTS</c> in a statement that has something else to read as well: <c>{0}</c> is the document, <c>{1}</c> the month.
+    /// </summary>
+    public const string Question = $$"""
+        SELECT 1 AS [Value]
+          FROM arc.TableInstance AS a
+         WHERE a.PeriodKey = {1} AND a.DocumentId = {0}
+           AND (NOT EXISTS (SELECT 1 FROM doc.TableInstance AS l WHERE l.PeriodKey = {1} AND l.DocumentId = {0})
+                OR (SELECT TOP (1) r.Direction
+                      FROM itg.ArchiveRun AS r
+                      JOIN doc.Document AS d ON d.ProjectId = r.ProjectId
+                     WHERE d.Id = {0} AND r.Status = N'Completed' AND r.FromPeriodKey <= {1} AND r.ToPeriodKey >= {1}
+                     ORDER BY r.StartedAt DESC, r.Id DESC) = N'{{ArchiveRun.ToArchive}}')
+        """;
+
     /// <summary>Whether the month of the document is to be read from the archive. One statement.</summary>
     /// <param name="db">Database context.</param>
     /// <param name="documentId">Document.</param>
@@ -19,17 +35,7 @@ internal static class ArchivedDocumentMonth
     /// <param name="ct">Cancellation token.</param>
     public static async Task<bool> HoldsAsync(EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
         => (await db.Database
-            .SqlQuery<int>($"""
-                SELECT TOP (1) 1 AS [Value]
-                FROM arc.TableInstance AS a
-                WHERE a.PeriodKey = {periodKey} AND a.DocumentId = {documentId}
-                  AND (NOT EXISTS (SELECT 1 FROM doc.TableInstance AS l WHERE l.PeriodKey = {periodKey} AND l.DocumentId = {documentId})
-                       OR (SELECT TOP (1) r.Direction
-                             FROM itg.ArchiveRun AS r
-                             JOIN doc.Document AS d ON d.ProjectId = r.ProjectId
-                            WHERE d.Id = {documentId} AND r.Status = N'Completed' AND r.FromPeriodKey <= {periodKey} AND r.ToPeriodKey >= {periodKey}
-                            ORDER BY r.StartedAt DESC, r.Id DESC) = {Domain.Entities.Integration.ArchiveRun.ToArchive})
-                """)
+            .SqlQueryRaw<int>("SELECT 1 AS [Value] WHERE EXISTS (" + Question + ")", documentId, periodKey)
             .ToListAsync(ct)
             .ConfigureAwait(false)).Count > 0;
 }
