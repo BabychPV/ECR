@@ -196,7 +196,7 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             : null;
     }
 
-    private Task SaveStateAsync(int upTo, List<int> waiting, CancellationToken ct)
+    private Task<int> SaveStateAsync(int upTo, List<int> waiting, CancellationToken ct)
     {
         var value = string.Join(';', waiting.Prepend(upTo).Select(i => i.ToString(CultureInfo.InvariantCulture)));
         const string description = "Months of the rows of year tables: greatest version id of the update; ids of tables that still wait";
