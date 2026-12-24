@@ -23,7 +23,8 @@ public sealed partial class UnlockedMonthRecalculation(
     IBackgroundJobScheduler jobs,
     IRecalcOutbox outbox,
     IClock clock,
-    ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
+    ILogger<UnlockedMonthRecalculation>? logger = null,
+    IRowMonthAnchors? rowMonths = null) : IUnlockedMonthRecalculation
 {
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
 
@@ -67,6 +68,8 @@ public sealed partial class UnlockedMonthRecalculation(
             }
         }
 
+        targets = await WithKeeperOfRowsAsync(scope, targets, ct).ConfigureAwait(false);
+
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
         // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
         // after the commit: asking takes about half a second per document, and here the project is locked. Another queue is asked
@@ -86,6 +89,41 @@ public sealed partial class UnlockedMonthRecalculation(
         }
 
         return await outbox.TryAddAsync(RecalcIntents.ForDocumentPeriods(scope.ProjectId, targets), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The rows of a returned month may be kept in the first month of the year, and only the calculation of that month writes them: without it the
+    /// row would stay at the number of its approval.
+    /// </summary>
+    private async Task<IReadOnlyList<CalculationTarget>> WithKeeperOfRowsAsync(
+        UnlockedMonths scope, IReadOnlyList<CalculationTarget> targets, CancellationToken ct)
+    {
+        if (rowMonths is null || scope is not { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
+        {
+            return targets;
+        }
+
+        var keepers = new HashSet<CalculationTarget>();
+        foreach (var month in returned)
+        {
+            if (await rowMonths.KeeperOfRowsAsync(scope.ProjectId, sheet.SheetDefId, new PeriodKey(month), ct).ConfigureAwait(false) is { } keeper)
+            {
+                keepers.Add(new CalculationTarget(document, keeper));
+            }
+        }
+
+        keepers.ExceptWith(targets);
+        if (keepers.Count == 0)
+        {
+            return targets;
+        }
+
+        var added = await trigger.FilterRecalculableAsync(keepers, ct).ConfigureAwait(false);
+        await MarkOutOfDateAsync(
+                scope.ProjectId, [.. added.Select(t => new SheetMonth(t.DocumentId, t.PeriodKey.Value, sheet.SheetDefId))],
+                CellChangeOrigins.SheetReturned, ct)
+            .ConfigureAwait(false);
+        return [.. targets, .. added];
     }
 
     /// <inheritdoc />
