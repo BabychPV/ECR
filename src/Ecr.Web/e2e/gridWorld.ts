@@ -130,7 +130,14 @@ export async function openWorld(page: Page, world: World, language: 'en' | 'ru' 
 
     return json([]);
   });
-  await page.goto('/_key-commit-gate/document');
+  // The DEV route does not load the texts (the shell of the application does), so another one is opened first and the texts are loaded there.
+  await page.goto('/_key-commit-gate');
+  await page.evaluate(async (lang) => {
+    const i18n = (await import(/* @vite-ignore */ `${window.location.origin}/src/shared/i18n/index.ts`)) as { loadCatalog: (lang: string, scope: string) => Promise<void> };
+    await i18n.loadCatalog(lang, 'private');
+    window.history.pushState(null, '', '/_key-commit-gate/document');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, language);
   await page.addStyleTag({ content: '[data-stand]{width:100% !important}' });
   const grid = page.locator('revo-grid').first();
   await expect(grid.locator('revogr-data[type="rgRow"] .rgCell').first()).toBeVisible({ timeout: 100_000 });

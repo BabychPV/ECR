@@ -85,6 +85,6 @@ test('two entries with the same name from another program: nothing is pasted, th
   expect(sent).toEqual([]);
   for (const width of [1366, 1600]) {
     await page.setViewportSize({ width, height: 700 });
-    await page.screenshot({ path: info.outputPath(`refusal-${String(width)}.png`) });
+    await page.screenshot({ path: info.outputPath(`1-refusal-${String(width)}.png`) });
   }
 });

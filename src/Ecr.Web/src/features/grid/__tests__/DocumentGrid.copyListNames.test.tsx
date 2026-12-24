@@ -176,7 +176,41 @@ describe('a copy of a list column is the text on the screen', () => {
   it('a table with row names: the level, the type of a permit and a closed permit as shown; the number stays a number', async () => {
     const stub = await open(permits());
     select(stub, 1, 0, 3, 1);
-    expect(copy(stub).get('text/plain')).toBe('West\t0014 — Air\t5\nEast\t⟦grid.lookupClosedEntry⟧\t7.5\n');
+    expect(copy(stub).get('text/plain')).toBe('West\t0014 — Air\t5\nEast\t⟦grid.lookupClosedEntry (name=0009)⟧\t7.5\n');
+  });
+});
+
+describe('the grid library', () => {
+  /** What RevoGrid sends before it writes its own text over ours: its listener on the page does not look whether the copy is done. */
+  const library = (stub: HTMLElement, original: Event): boolean => stub.dispatchEvent(new CustomEvent('beforecopy', { bubbles: true, cancelable: true, detail: { event: original } }));
+  const event = (type: string, target: HTMLElement, board: Board): Event => {
+    const original = new Event(type, { cancelable: true });
+    Object.assign(original, { clipboardData: { setData: (kind: string, value: string) => board.set(kind, value) } });
+    Object.defineProperty(original, 'target', { value: target });
+
+    return original;
+  };
+
+  it('never puts its raw values on the clipboard; a cut gives the names as a copy does', async () => {
+    const stub = await open(equipment());
+    select(stub, 1, 0);
+    const board: Board = new Map();
+    expect(library(stub, event('cut', stub, board))).toBe(false);
+    expect(board.get('text/plain')).toBe('Pump, small\n');
+
+    const done = event('copy', stub, new Map());
+    done.preventDefault();
+    expect(library(stub, done), 'our copy is made already').toBe(false);
+  });
+
+  it('text chosen in a field is copied by the browser, not replaced by the table', async () => {
+    const stub = await open(equipment());
+    select(stub, 1, 0);
+    const field = stub.appendChild(document.createElement('input'));
+    const board = copy(field);
+    expect(board.size).toBe(0);
+    expect(library(stub, event('copy', field, board))).toBe(false);
+    expect(board.size).toBe(0);
   });
 });
 

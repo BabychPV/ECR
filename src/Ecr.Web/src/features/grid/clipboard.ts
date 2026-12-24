@@ -10,6 +10,7 @@
 import { formatLocale } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { readNumber } from './numberReading';
+import type { ReadCell } from './pastedIdentifier';
 import type { ClipboardMatrix } from './tsvClipboard';
 
 /** The cell into which the pasted value lands. */
@@ -27,9 +28,9 @@ export interface PasteRejection {
   /**
    * Why rejected: `guard` is permissions/"calculated by the system"/closed cell;
    * `ambiguous` means the number reads in two ways (T5-04: the window intro must
-   * name exactly this reason, not "read-only").
+   * name exactly this reason, not "read-only"); `entry` means the text names no single entry of the list of the column.
    */
-  kind: 'guard' | 'ambiguous';
+  kind: 'guard' | 'ambiguous' | 'entry';
 }
 
 /** Result of laying the clipboard out over the grid. */
@@ -104,6 +105,8 @@ export function planPaste(
   guard: CellGuard,
   isNumericColumn: (columnCode: string) => boolean = () => true,
   locale: string = formatLocale(),
+  /** The text of the buffer (its row and column there) → what is stored: for a list column the entry. */
+  read: (value: string, columnCode: string, row: number, column: number) => ReadCell = (value) => ({ value }),
 ): PastePlan {
   const targets: PasteTarget[] = [];
   const rejected: PasteRejection[] = [];
@@ -133,7 +136,13 @@ export function planPaste(
         continue;
       }
 
-      targets.push({ rowKey, columnCode, value });
+      const cell = read(value, columnCode, r, c);
+      if ('refused' in cell) {
+        rejected.push({ rowKey, columnCode, reason: cell.refused, kind: 'entry' });
+        continue;
+      }
+
+      targets.push({ rowKey, columnCode, value: cell.value });
     }
   }
 
