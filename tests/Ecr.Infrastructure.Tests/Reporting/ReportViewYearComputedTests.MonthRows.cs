@@ -65,7 +65,7 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    private async Task<Version> AddRowMonthVersionAsync(int templateId, bool rowMonths)
+    private async Task<Version> AddRowMonthVersionAsync(int templateId, bool rowMonths, byte first = 1, string second = "march")
     {
         await using var db = _sql.CreateContext();
         var version = new TemplateVersion(templateId, "1", 1, Now);
@@ -85,8 +85,16 @@ public sealed partial class ReportViewYearComputedTests
         var march = new RowDef(table.Id, RowKey.Create("R2"), 2, Name("R2"), RowKind.Item);
         if (rowMonths)
         {
-            january.SetMonthNumber(1);
-            march.SetMonthNumber(3);
+            january.SetMonthNumber(first);
+            march.SetMonthNumber(second == "march" ? (byte)3 : null);
+            if (second == "under march")
+            {
+                var top = new RowDef(table.Id, RowKey.Create("TOP"), 3, Name("TOP"), RowKind.Item);
+                top.SetMonthNumber(3);
+                db.RowDefs.Add(top);
+                await db.SaveChangesAsync();
+                march.SetParent(top.Id);
+            }
         }
 
         db.RowDefs.AddRange(january, march);
