@@ -183,6 +183,60 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Equal(3, counter.Tally.Snapshot().Total);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_mark_counts_the_row_records_of_its_own_tables_and_month_after_the_submission()
+    {
+        var (doc, db) = await ArrangeAsync();
+        await using var _ = db;
+        await WriteRowRecordsAsync(doc, 3);
+        await WriteRowRecordsAsync(doc, 1, minutes: -5);            // before the submission
+        await WriteRowRecordsAsync(doc, 1, table: int.MaxValue);    // a table of another sheet
+        await WriteRowRecordsAsync(doc, 1, period: 202602);         // another month
+        await WriteRowRecordsAsync(doc, 1, instance: long.MaxValue); // a sheet copy that is gone
+        var store = new AuditReader(db);
+
+        Assert.Equal(3, (await store.ReadMarkAsync(Scope(doc), 0, CancellationToken.None)).RowRecords);
+        Assert.Equal(0, (await store.ReadMarkAsync(Scope(doc) with { SheetCopyId = 1 }, 0, CancellationToken.None)).RowRecords);
+        Assert.Equal(0, (await store.ReadMarkAsync(Scope(doc) with { ColumnDefIds = [] }, 0, CancellationToken.None)).RowRecords);
+    }
+
+    /// <summary>The plan is made for a sheet with one row record and kept; the sheet with thousands must not pay for it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_mark_of_a_sheet_with_thousands_of_row_records_does_not_pay_for_the_plan_of_a_small_one()
+    {
+        const int records = 6_430;
+        var (small, db) = await ArrangeAsync();
+        await using var _ = db;
+        var (large, other) = await ArrangeAsync();
+        await using var __ = other;
+        await WriteRowRecordsAsync(small, 1);
+        await WriteRowRecordsAsync(large, records);
+        var store = new AuditReader(db);
+        await ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
+
+        Assert.Equal(1, (await store.ReadMarkAsync(Wide(small), 0, CancellationToken.None)).RowRecords);
+        var before = await PagesOfTheMarkAsync();
+        Assert.Equal(records, (await store.ReadMarkAsync(Wide(large), 0, CancellationToken.None)).RowRecords);
+        var after = await PagesOfTheMarkAsync();
+
+        // One plan served both, or the test says nothing about a kept one.
+        Assert.Equal((1, 2), (after.Plans, after.Runs));
+
+        // A record is looked up by its key once (three or four pages); its table is not looked for again.
+        var pages = after.Pages - before.Pages;
+        Assert.True(pages <= (5 * records) + 500, $"{pages} pages for {records} row records; {before.Pages} for one");
+
+        // A sheet of the usual width: 60 columns. The numbers beyond those of the document are nobody's.
+        static SubmittedSheetScope Wide(TestDocument doc)
+            => Scope(doc) with { ColumnDefIds = [.. doc.ColumnDefIds, .. Enumerable.Range(1, 58).Select(i => int.MaxValue - i)] };
+    }
+
     [Theory]
     [InlineData(6, 20)]
     [InlineData(1, 7)]
@@ -450,6 +504,49 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             Submitted.AddMinutes(minutes), new CellAddress(doc.PeriodKey, doc.RowIds[row], doc.ColumnDefIds[column]), doc.DocumentId,
             $"R{row}", OldValue: old, NewValue: now, ChangedByUserId: 1, Origin: origin, IsLateEdit: false, CorrelationId: correlation,
             Reason: reason);
+
+    /// <summary>Records of rows of the document's table, one second apart.</summary>
+    private Task WriteRowRecordsAsync(
+        TestDocument doc, int count, int minutes = 1, int? table = null, int? period = null, long? instance = null)
+        => ExecuteAsync($"""
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            SELECT DATEADD(second, n.N, '{Submitted.AddMinutes(minutes):yyyy-MM-ddTHH:mm:ss}'), {doc.DocumentId}, {period ?? doc.PeriodKey.Value},
+                   {instance ?? doc.TableInstanceId}, {table ?? doc.TableDefId}, n.N, CONCAT(N'R', n.N), 1, 1, N'Integration'
+              FROM (SELECT TOP ({count}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N
+                      FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+            """);
+
+    /// <summary>Pages read by the statements of the mark since the plans were cleared, how many plans it has and how often it ran.</summary>
+    private async Task<(long Pages, int Plans, long Runs)> PagesOfTheMarkAsync()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(
+            """
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID();
+
+            DECLARE @stats TABLE (sql_handle varbinary(64), plan_handle varbinary(64), Pages bigint, Runs bigint);
+            INSERT @stats
+            SELECT qs.sql_handle, qs.plan_handle, SUM(qs.total_logical_reads), MAX(qs.execution_count)
+              FROM sys.dm_exec_query_stats AS qs JOIN @own AS o ON o.plan_handle = qs.plan_handle
+             GROUP BY qs.sql_handle, qs.plan_handle;
+
+            SELECT ISNULL(SUM(s.Pages), 0), COUNT(DISTINCT s.plan_handle), ISNULL(SUM(s.Runs), 0)
+              FROM @stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS st
+             WHERE CHARINDEX(N'aud.RowChange', st.text) > 0 AND CHARINDEX(N'@known', st.text) > 0
+               AND CHARINDEX(N'dm_exec_query_stats', st.text) = 0;
+            """,
+            connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        return (reader.GetInt64(0), reader.GetInt32(1), reader.GetInt64(2));
+    }
 
     private async Task ExecuteAsync(string text)
     {
