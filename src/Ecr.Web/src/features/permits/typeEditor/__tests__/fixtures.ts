@@ -45,6 +45,7 @@ export function permitType(over: Partial<PermitType> = {}): PermitType {
     rowVersion: 'rv-1',
     headerFields,
     headerRoles,
+    furtherFields: [],
     tables: [
       table('Discharge', [
         column('Water_body', { key: true, required: true }),

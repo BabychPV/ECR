@@ -74,8 +74,6 @@ export function problemText(problem: DraftProblem): string {
       return t('err.ECR-PRM-0422.headerWithoutKey', p);
     case 'err.ECR-PRM-0422.headerRoleRequired':
       return t('err.ECR-PRM-0422.headerRoleRequired', p);
-    case 'err.ECR-PRM-0422.headerRequiredWithoutRole':
-      return t('err.ECR-PRM-0422.headerRequiredWithoutRole', p);
     case 'err.ECR-PRM-0422.roleTaken':
       return t('err.ECR-PRM-0422.roleTaken', p);
     case 'err.ECR-PRM-0422.roleType':

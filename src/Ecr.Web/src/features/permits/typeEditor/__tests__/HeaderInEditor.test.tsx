@@ -98,23 +98,12 @@ const saved = async (): Promise<PermitTypeColumn[]> => {
   return put.mock.calls.at(-1)![1].headerFields ?? [];
 };
 
-const NotOnForm = /The permit form doesn’t show this field yet/;
-
 describe('permit header in the type editor', () => {
-  it.each([
-    ['a field without a role: the inspector says that the permit form does not show it', 'Extended', 1],
-    ['a field with a role: nothing of the kind', 'Closed', 0],
-  ])('%s', async (_name, code, count) => {
-    await open(`&panel=${code}`);
-    expect(within(await screen.findByTestId('header-field-inspector')).queryAllByText(NotOnForm)).toHaveLength(count);
-  });
-
   it('adds a flag: the code comes from the name, and the whole header is saved', async () => {
     await open('');
     fireEvent.click(screen.getByRole('button', { name: 'Add flag' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a flag' });
     await waitFor(() => expect(within(dialog).getByText('It is empty in the 42 existing permits.')).toBeTruthy());
-    expect(within(dialog).getByText(NotOnForm)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText('Name (English)'), { target: { value: 'Goes to report C' } });
     expect((within(dialog).getByLabelText('Code') as HTMLInputElement).value).toBe('Goes_to_report_C');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add flag' }));
@@ -170,15 +159,18 @@ describe('permit header in the type editor', () => {
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeTruthy();
   });
 
-  it.each([
-    ['a required role is empty', { systemRole: null }, 'No field has the role “Actual end date”. It is required.'],
-    ['a required field has no role', { required: true }, /The permit form fills only fields with a role/],
-  ])('nothing to publish while %s', async (_name, over, text) => {
-    const target = 'systemRole' in over ? 'Closed' : 'Extended';
-    await open('&dialog=publish-type', publishedType({ headerFields: fields.map((field) => (field.code === target ? { ...field, ...over } : field)) }));
+  it('nothing to publish while a required role is empty', async () => {
+    await open('&dialog=publish-type', publishedType({ headerFields: fields.map((field) => (field.code === 'Closed' ? { ...field, systemRole: null } : field)) }));
     const dialog = await screen.findByRole('dialog', { name: /^Publish/ });
     expect(within(dialog).getByText('This version can’t be published')).toBeTruthy();
-    expect(within(dialog).getByText(text)).toBeTruthy();
+    expect(within(dialog).getByText('No field has the role “Actual end date”. It is required.')).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Publish' })).toBeNull();
+  });
+
+  it('a required field without a role is published: the permit form fills it', async () => {
+    await open('&dialog=publish-type', publishedType({ headerFields: fields.map((field) => (field.code === 'Extended' ? { ...field, required: true } : field)) }));
+    const dialog = await screen.findByRole('dialog', { name: /^Publish/ });
+    expect(within(dialog).queryByText('This version can’t be published')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeTruthy();
   });
 });
