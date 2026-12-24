@@ -112,7 +112,10 @@ function answer(input: RequestInfo | URL, init?: RequestInit): Response {
   if (init?.method === 'PATCH') {
     const body = JSON.parse(String(init.body)) as { rows: { rowKey: string; cells: { value: unknown }[] }[] };
     sent.push(...body.rows);
-    for (const row of body.rows) if (row.cells[0]?.value === null) manual = manual.filter((rowKey) => rowKey !== row.rowKey);
+    for (const row of body.rows) {
+      manual = manual.filter((rowKey) => rowKey !== row.rowKey);
+      if (row.cells[0]?.value !== null) manual = [...manual, row.rowKey].sort((a, b) => positionOf(a) - positionOf(b));
+    }
     version += 1;
     return json({ appliedCells: 1, rowVersions: Object.fromEntries(body.rows.map((row) => [row.rowKey, `v${String(version)}`])), validation: [] });
   }
@@ -379,6 +382,8 @@ describe('a long table: a jump from a remark', () => {
 describe('a long table: restoring the formula in a selection that reaches rows not loaded', () => {
   const button = (): HTMLButtonElement | null => document.querySelector('[data-restore-formula]');
   const unsaved = (): string[] => [...pendingSlice(1, Period).values()].map((edit) => `${edit.rowKey}=${String(edit.value)}`).sort();
+  const saved = (): string[] =>
+    (sent as { rowKey: string; cells: { value: unknown }[] }[]).map((row) => `${row.rowKey}=${String(row.cells[0]?.value)}`).sort();
   async function select(fromRow: number, toRow: number): Promise<void> {
     act(() => publishSelection(1, Period, { fromRow, toRow, fromColumn: 0, toColumn: 0 }));
     await waitFor(() => expect(button()).not.toBeNull());
@@ -391,11 +396,25 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     expect(button()?.textContent).toContain('grid.formulaOverride.restoreRows (count=150)');
     asked = [];
     fireEvent.click(button() as HTMLElement);
-    await waitFor(() => expect(unsaved()).toEqual(['R120=null', 'R4=null', 'R70=null']));
-    expect(asked.filter((url) => url.startsWith('rows?')).length).toBeLessThanOrEqual(1);
+    await waitFor(() => expect(saved()).toEqual(['R120=null', 'R4=null', 'R70=null']));
+    expect(asked.filter((url) => url.startsWith('rows?from=50&')).length).toBe(1);
+    expect(manual).toEqual(['R1980']);
+  });
 
-    fireEvent.keyDown(screen.getByTestId('revogrid-stub'), { key: 's', ctrlKey: true });
-    await waitFor(() => expect(manual).toEqual(['R1980']), { timeout: 5_000 });
+  it('one click is one step back: Ctrl+Z gives back all 60 manual values, more than the history has steps', async () => {
+    manual = keysFrom(0, 60);
+    await open();
+    await select(0, 149);
+    fireEvent.click(button() as HTMLElement);
+    await waitFor(() => expect(manual).toEqual([]));
+    await waitFor(() => expect(unsaved()).toEqual([]));
+    await wait(100);
+
+    sent = [];
+    fireEvent.keyDown(screen.getByTestId('revogrid-stub'), { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(manual).toEqual(keysFrom(0, 60)));
+    expect(saved()).toHaveLength(60);
+    expect(seen.warnings).toEqual([]);
   });
 
   it('a row that cannot be read: nothing is changed, not even in the loaded rows, and it is said', async () => {
@@ -404,7 +423,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     rowsFail = true;
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.restoreRowsNotRead'));
-    expect(unsaved()).toEqual([]);
+    expect([...unsaved(), ...saved()]).toEqual([]);
   });
 
   it('more rows than are read at once: the button is off and says how many are allowed', async () => {
@@ -419,7 +438,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     await select(60, 69);
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.restoreNothing'));
-    expect(unsaved()).toEqual([]);
+    expect([...unsaved(), ...saved()]).toEqual([]);
   });
 
   it('a manual value the person may not change stays, and it is said how many', async () => {
@@ -428,7 +447,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     await open();
     await select(0, 149);
     fireEvent.click(button() as HTMLElement);
-    await waitFor(() => expect(unsaved()).toEqual(['R120=null', 'R4=null']));
+    await waitFor(() => expect(saved()).toEqual(['R120=null', 'R4=null']));
     expect(seen.warnings.join()).toContain('grid.formulaOverride.restoredPart (done=2, count=3)');
   });
 
@@ -439,7 +458,7 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     expect(button()?.textContent).toContain('grid.formulaOverride.restoreMany (count=2)');
     asked = [];
     fireEvent.click(button() as HTMLElement);
-    await waitFor(() => expect(unsaved()).toEqual(['R4=null', 'R7=null']));
+    await waitFor(() => expect(saved()).toEqual(['R4=null', 'R7=null']));
     expect(asked.filter((url) => url.startsWith('rows'))).toEqual([]);
   });
 });
