@@ -252,19 +252,8 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var registryIds = ids.All.ToList();
-
-        var rows = await (
-                from use in db.RegistryUses.AsNoTracking().Named()
-                where use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId)
-                join result in db.CalculationResults.AsNoTracking() on use.SourceId equals result.MethodologyVersionId
-                join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
-                where run.Status == CalculationRun.CurrentStatus
-                join document in db.Documents.AsNoTracking() on result.DocumentId equals document.Id
-                join period in db.Periods.AsNoTracking()
-                    on new { document.ProjectId, result.PeriodKey } equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-                where period.State == PeriodState.Open || period.State == PeriodState.Grace
-                select new { use.RegistryDefId, result.PeriodKey })
+        var rows = await Dependents(ids)
+            .Select(r => new { r.RegistryDefId, r.PeriodKey })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -272,6 +261,50 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         return rows
             .GroupBy(r => r.RegistryDefId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(r => r.PeriodKey / 100).Distinct().Order()]);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<GasDependentDocument>> ListDependentDocumentsAsync(GasRegistryIds ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var rows = await Dependents(ids).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(r => new GasDependentDocument(r.RegistryDefId, r.ProjectId, r.DocumentId, r.PeriodKey))];
+    }
+
+    /// <summary>Open and grace months of documents calculated from a list of the gas composition: by a methodology or by a template formula.</summary>
+    private IQueryable<DependentRow> Dependents(GasRegistryIds ids)
+    {
+        var registryIds = ids.All.ToList();
+        var byMethodology =
+            from use in db.RegistryUses.AsNoTracking().Named()
+            where use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId)
+            join result in db.CalculationResults.AsNoTracking() on use.SourceId equals result.MethodologyVersionId
+            join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
+            where run.Status == CalculationRun.CurrentStatus
+            select new { use.RegistryDefId, result.DocumentId, result.PeriodKey };
+        var byFormula = RegistryImpactStore.FormulaReaders(db, registryIds)
+            .Select(r => new { r.RegistryDefId, DocumentId = (long?)r.DocumentId, r.PeriodKey });
+        return from read in byMethodology.Union(byFormula)
+               join document in db.Documents.AsNoTracking() on read.DocumentId equals document.Id
+               join period in db.Periods.AsNoTracking()
+                   on new { document.ProjectId, read.PeriodKey } equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
+               where period.State == PeriodState.Open || period.State == PeriodState.Grace
+               select new DependentRow
+               {
+                   RegistryDefId = read.RegistryDefId, ProjectId = document.ProjectId, DocumentId = document.Id, PeriodKey = read.PeriodKey,
+               };
+    }
+
+    /// <summary>Row of <see cref="Dependents"/>: property names, so EF translates what is composed over it.</summary>
+    private sealed class DependentRow
+    {
+        public int RegistryDefId { get; init; }
+
+        public int ProjectId { get; init; }
+
+        public long DocumentId { get; init; }
+
+        public int PeriodKey { get; init; }
     }
 
     /// <inheritdoc />

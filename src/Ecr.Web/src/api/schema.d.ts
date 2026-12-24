@@ -56509,7 +56509,7 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
-            /** @description Через що: `methodology:&lt;код&gt;`, впорядковано. */
+            /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
         /** @description Відповідь `GET /registries/{code}/impact`. */

@@ -32417,7 +32417,7 @@
             "type": "string"
           },
           "via": {
-            "description": "Через що: `methodology:&lt;код&gt;`, впорядковано.",
+            "description": "What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template.",
             "items": {
               "type": "string"
             },

@@ -90,7 +90,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'gasComposition.deleteVersionGap', N'ru', N'По {to} включительно у кейса не будет состава.'),
     (N'gasComposition.deleteVersionExtendsOpen', N'ru', N'Снова станет действующей предыдущая версия (с {from}), без даты окончания.'),
     (N'gasComposition.deleteVersionLast', N'ru', N'Это единственная версия: у кейса не останется состава.'),
-    (N'gasComposition.recalcQueued', N'ru', N'Пересчёт зависимых документов поставлен в очередь за {years}.'),
+    (N'gasComposition.recalcQueued', N'ru', N'Документы, которые читают этот состав, пересчитываются за {years}. Их листы можно будет подать и утвердить, когда пересчёт закончится; он закончится сам. Закрытые и утверждённые месяцы сохраняют свои числа.'),
     (N'gasComposition.recalcFailed', N'ru', N'Не удалось поставить пересчёт за {years} — пересчитайте вручную.'),
     (N'gasComposition.saved', N'ru', N'Сохранено.'),
     (N'gasComposition.deleted', N'ru', N'Удалено.'),
@@ -281,7 +281,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'gasComposition.deleteVersionGap', N'kz', N'{to} қоса алғанда кейстің құрамы болмайды.'),
     (N'gasComposition.deleteVersionExtendsOpen', N'kz', N'Алдыңғы нұсқа ({from} бастап) қайта қолданысқа енеді, аяқталу күнінсіз.'),
     (N'gasComposition.deleteVersionLast', N'kz', N'Бұл жалғыз нұсқа: кейстің құрамы қалмайды.'),
-    (N'gasComposition.recalcQueued', N'kz', N'Тәуелді құжаттарды қайта есептеу {years} бойынша кезекке қойылды.'),
+    (N'gasComposition.recalcQueued', N'kz', N'Осы құрамды оқитын құжаттар {years} бойынша қайта есептелуде. Олардың парақтарын қайта есептеу аяқталғаннан кейін ұсынуға және бекітуге болады; ол өзі аяқталады. Жабық және бекітілген айлар өз сандарын сақтайды.'),
     (N'gasComposition.recalcFailed', N'kz', N'{years} бойынша қайта есептеуді кезекке қою мүмкін болмады — қолмен қайта есептеңіз.'),
     (N'gasComposition.saved', N'kz', N'Сақталды.'),
     (N'gasComposition.deleted', N'kz', N'Жойылды.'),
@@ -481,7 +481,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'gasComposition.deleteVersionGap', N'en', N'Through {to} the case will have no composition.', 1),
     (N'gasComposition.deleteVersionExtendsOpen', N'en', N'The previous version (from {from}) becomes current again, with no end date.', 1),
     (N'gasComposition.deleteVersionLast', N'en', N'This is the only version: the case will have no composition left.', 1),
-    (N'gasComposition.recalcQueued', N'en', N'Recalculation of dependent documents queued for {years}.', 1),
+    (N'gasComposition.recalcQueued', N'en', N'The documents that read this composition are being recalculated for {years}. Their sheets can be submitted and approved when the recalculation is done; it ends by itself. Closed and approved months keep their numbers.', 1),
     (N'gasComposition.recalcFailed', N'en', N'Recalculation could not be queued for {years} — recalculate them manually.', 1),
     (N'gasComposition.saved', N'en', N'Saved.', 1),
     (N'gasComposition.deleted', N'en', N'Deleted.', 1),
@@ -596,6 +596,18 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
     (N'jobs.kind.flertCompositionSync', N'en', N'Gas composition sync from FLERT', N'Gas composition import from FLERT'),
     (N'jobs.kind.flertCompositionSync', N'ru', N'Синхронизация состава газа из FLERT', N'Импорт состава газа из FLERT'),
     (N'jobs.kind.flertCompositionSync', N'kz', N'FLERT-тен газ құрамын синхрондау', N'FLERT-тен газ құрамын импорттау')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- GAS:composition ── кінець секції ──
+
+-- GAS:composition ── changed text: what is recalculated after a change, and that submit and approval wait for it ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'gasComposition.recalcQueued', N'en', N'Recalculation of dependent documents queued for {years}.', N'The documents that read this composition are being recalculated for {years}. Their sheets can be submitted and approved when the recalculation is done; it ends by itself. Closed and approved months keep their numbers.'),
+    (N'gasComposition.recalcQueued', N'ru', N'Пересчёт зависимых документов поставлен в очередь за {years}.', N'Документы, которые читают этот состав, пересчитываются за {years}. Их листы можно будет подать и утвердить, когда пересчёт закончится; он закончится сам. Закрытые и утверждённые месяцы сохраняют свои числа.'),
+    (N'gasComposition.recalcQueued', N'kz', N'Тәуелді құжаттарды қайта есептеу {years} бойынша кезекке қойылды.', N'Осы құрамды оқитын құжаттар {years} бойынша қайта есептелуде. Олардың парақтарын қайта есептеу аяқталғаннан кейін ұсынуға және бекітуге болады; ол өзі аяқталады. Жабық және бекітілген айлар өз сандарын сақтайды.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
