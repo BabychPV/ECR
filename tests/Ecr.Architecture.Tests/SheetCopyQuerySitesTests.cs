@@ -76,6 +76,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "R3 F2: статуси рядків — за екземпляром таблиці (оригінал і копія мають власний TableInstanceId); рік — з SheetCopyId екземпляра",
 
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
+        ["src/Ecr.Infrastructure/Jobs/SourceFeeds.cs"] = "what a source feeds: the originals only, a collection writes no copies",
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
             "integ-recalc-self-heal: the approval state of the source sheet itself (SheetCopyId == null); a copy is no source",

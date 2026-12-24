@@ -71,11 +71,14 @@ export function calcStatusPollMs(
   // ✎ fx-ux-b48-meds AC-1: all running jobs are followed by the long request `…/jobs/{id}/settle` (the server waits for the end and returns the state) —
   // polling `calc-status` every second for them would duplicate it (≈ 3-4 extra requests per edit). The end of a job puts the state into the cache.
   if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
-  if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusActivePollMs;
+  if (localActive || (data?.activeJobs.length ?? 0) > 0 || refreshRuns(data?.sourceRefresh)) return CalcStatusActivePollMs;
   const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
   if (awaiting) return now - savedAt < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
   return data?.resultsStale === true ? CalcStatusStalePollMs : false;
 }
+
+/** The newest values of the source are on their way (a failure is the end of it, not a run). */
+export const refreshRuns = (refresh: DocumentCalcStatus['sourceRefresh']): boolean => refresh != null && refresh.state !== 'Failed';
 
 /** Document → the moment of the save after which `calc-status` already showed a job (`calcStatusPollMs`, `jobSeenFor`). */
 const jobSeenAfterSave = new Map<number, number>();

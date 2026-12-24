@@ -21,6 +21,7 @@ import { headSlotRef, useHeadSlot } from './header/headSlots';
 import { requestIssuesTab } from './notices/useOpenStatus';
 import { useStaleResultsReminder, type StaleReminderState } from './useStaleResultsReminder';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
+import { SourceRefreshItem, SourceRefreshLine } from './sourceRefresh/SourceRefresh';
 import { t } from '@/shared/i18n';
 
 // ⚠ `import()` — the same chunk as before in `DocumentPage` (`D-132`): the import
@@ -403,6 +404,8 @@ export function DocumentActionBar({
         </Text>
       </Menu.Item>
     ) : null,
+    // ⚠ Inside «More», mounted only while the menu is open: only then is the server asked whether and how old.
+    <SourceRefreshItem key="source-refresh" documentId={documentId} sheetDefId={sheetDefId} sheetCopyId={sheetCopyId} periodKey={shownMonth ?? periodKey} statusPeriodKey={periodKey} />,
     // ✎ PERF-01 (D-564a): the year's «Full recalculation» — only with the Calculation.Recalculate right (the boundary is on the server).
     actions.recalculate?.runFull != null ? (
       <Menu.Item
@@ -628,6 +631,8 @@ export function DocumentActionBar({
           </Button>
         )}
       </DocumentToolbar>
+
+      <SourceRefreshLine documentId={documentId} sheetDefId={sheetDefId} sheetCopyId={sheetCopyId} periodKey={shownMonth ?? periodKey} statusPeriodKey={periodKey} />
 
       {/* ✎ doc-head-a2: rows under the state — ONLY when there is a reason: decision summary, a warning with an action, «Waiting for you»,
           a return with a reason and «Reply» (⛔ `F-18`: WHY nothing can be changed here — right under the actions row). */}

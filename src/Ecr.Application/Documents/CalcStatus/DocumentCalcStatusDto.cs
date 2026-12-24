@@ -28,6 +28,7 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// Останній провалений перерахунок документа за добу, новіший за <see cref="CalculatedAt"/>; <c>null</c> — немає (або вже
 /// є новіший успішний прогін).
 /// </param>
+/// <param name="SourceRefresh">The newest values of the sources are on their way to the month on the screen, or did not come; <c>null</c> - neither.</param>
 public sealed record DocumentCalcStatusDto(
     long DocumentId,
     int PeriodKey,
@@ -38,7 +39,15 @@ public sealed record DocumentCalcStatusDto(
     IReadOnlyList<CalcStaleMonthDto> StaleMonths,
     IReadOnlyList<CalcActiveJobDto> ActiveJobs,
     DateTime? CalculatedAt,
-    CalcFailureDto? LastFailure);
+    CalcFailureDto? LastFailure,
+    SourceRefreshStateDto? SourceRefresh = null);
+
+/// <summary>The newest values of the sources are on their way to the document, or did not come.</summary>
+/// <param name="State"><c>Waiting</c>, <c>Reading</c>, <c>Writing</c> or <c>Failed</c>.</param>
+/// <param name="Percent">How far it is; 0 for <c>Failed</c>.</param>
+/// <param name="Sources">Names of the sources it waits for or that did not answer; <c>null</c> - unknown, or hidden from a limited reader.</param>
+/// <param name="FailedAt">When it failed (UTC).</param>
+public sealed record SourceRefreshStateDto(string State, int Percent, string? Sources, DateTime? FailedAt);
 
 /// <summary>Застарілий місяць документа.</summary>
 /// <param name="PeriodKey">Місяць (<c>yyyyMM</c>).</param>

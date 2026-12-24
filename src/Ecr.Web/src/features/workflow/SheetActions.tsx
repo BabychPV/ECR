@@ -14,7 +14,7 @@ import type {
 } from '@/api/types';
 import { locksDataActions, type DocumentLock } from '@/features/documents/documentLock';
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
-import { calcStatusKey, getCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, getCalcStatus, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
@@ -1631,6 +1631,9 @@ export function useSheetActions({
     ? (calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade' && job.state === 'Running') ??
       calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade'))
     : undefined;
+  // The newest values of the source are on their way: the server refuses with `sourceRefreshPending` until they are written.
+  const sourceRefreshing = refreshRuns(calcStatus.data?.sourceRefresh);
+  const refreshReason = sourceRefreshing ? t('err.ECR-SUB-4221.sourceRefreshPending') : null;
   const recalcWaitText = !ownRecalcPending
     ? null
     : ownJob !== undefined && ownJob.state === 'Queued' && ownJob.queuePosition != null
@@ -1643,9 +1646,7 @@ export function useSheetActions({
       ? null
       : unapprovedSource !== null
         ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : ownRecalcPending
-          ? t('document.notices.submitWaitsRecalc')
-          : null;
+        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1699,9 +1700,7 @@ export function useSheetActions({
       ? null
       : approveSource !== null
         ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) })
-        : ownRecalcPending
-          ? t('document.notices.submitWaitsRecalc')
-          : null;
+        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
 
   // ⛔ Stage 3 audit, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
   // a human finding with a screenshot): `DocumentPage.tsx` renders ONE

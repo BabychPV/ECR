@@ -17,6 +17,8 @@ export function sourceRefreshText(reason: string | null | undefined): string {
       return t('workflow.sourceRefreshed.rowsWaitToRemove', { count });
     case 'permitCells':
       return t('workflow.sourceRefreshed.permitCells', { count });
+    case 'refreshRequested':
+      return t('workflow.sourceRefreshed.refreshRequested');
     default:
       return reason ?? '';
   }

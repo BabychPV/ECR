@@ -8714,3 +8714,21 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`ScriptMaterializer`): таблицю названо в `rows from`, колонка обчислювана, її код — код виходу або `<вихід>_M<мм>`.
   Порівнюється скрипт, чинний сьогодні; немає чинного — найновіша чернетка.
 - Кількість команд SQL не залежить від кількості прив'язок. Прив'язки, розрахунок і схема БД не змінилися.
+
+## ✎ 2026-12-24 Newest values of the source (fx-source-refresh-button-and-hold)
+
+- `POST /api/v1/documents/{id}/source-refresh` `{ sheetDefId, periodKey, sheetCopyId? }` → `202` `SourceRefreshStartedDto { jobId, joined }`.
+  Allowed with `Document.View` to whoever may edit the sheet or decides about it (`IAccessDecisionService.TakesPartInSheetAsync`); otherwise
+  `403` `err.ECR-ACCS-0403.sourceRefreshNotParticipant`, an unseen document `404`. Approved sheet `409` `err.ECR-DOC-0409.sourceRefreshApproved`,
+  month not open `409` `…sourceRefreshPeriodNotOpen`, no source `422` `err.ECR-DOC-0422.sourceRefreshNoSources`. The state of the sheet stays; the
+  history gets one line with the name of the person (`SourceRefreshed`, `refreshRequested=1`).
+- `GET /api/v1/documents/{id}/source-refresh?sheetDefId=&periodKey=&sheetCopyId=` → `SourceRefreshOptionDto { available, deniedKey, lastValuesAt }`,
+  asked when the menu opens.
+- `GET …/calc-status` has `sourceRefresh: { state, percent, sources, failedAt } | null` (`Waiting`, `Reading`, `Writing`, `Failed`; a failure is
+  shown for a day or until a later refresh succeeds).
+- `ISourceRefreshJob`: one job per document and month (`doc{id}-p{period}-source-refresh`). A source is read once per month for everybody
+  (`refresh-e{source}-{start}`), and a reading that ended well within `Integration:SourceRefresh:ReuseMinutes` (2) before the press is used
+  again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Until
+  the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
+  (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
+- No new database objects, no migration.

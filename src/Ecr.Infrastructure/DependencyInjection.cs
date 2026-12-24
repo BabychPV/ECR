@@ -800,6 +800,9 @@ public static class DependencyInjection
         // `PeriodStateJob`, ставиться розкладом у `RecurringScheduleService`). Знімок колонок вікна — одиночка:
         // хук питає його на кожен запис комірок.
         services.AddScoped<IRowWindowFetchJob, Jobs.RowWindowFetchJob>();
+        services.AddScoped<ISourceRefreshJob, Jobs.SourceRefreshJob>();
+        services.AddScoped<ISourceRefreshStore, SourceRefreshStore>();
+        services.AddSingleton(Jobs.SourceRefreshSettings.Read(configuration));
         services.AddScoped<Jobs.RowWindowRefetchJob>();
         services.AddScoped<Jobs.ProjectRolloverJob>(); // project-window (етап 5b): щогодинний перехід року
         services.AddScoped<Jobs.ProjectAutoArchiveJob>(); // project-window (етап 7): автопозначка архіву, типово вимкнена

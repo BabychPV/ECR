@@ -257,6 +257,7 @@ internal static class MaterializationTargets
     /// <param name="periodStartNotAfter">Грубий фільтр: період починається не пізніше цієї дати.</param>
     /// <param name="limit">Стеля; найсвіжіші періоди першими.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="documentId">Only this document; its cell bindings too.</param>
     public static async Task<List<MaterializationTarget>> FindAsync(
         EcrDbContext db,
         int? sourceEntityId,
@@ -265,7 +266,8 @@ internal static class MaterializationTargets
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
         int limit,
-        CancellationToken ct)
+        CancellationToken ct,
+        long? documentId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -338,6 +340,11 @@ internal static class MaterializationTargets
 
         var query = direct.Concat(foreign);
 
+        if (documentId is { } document)
+        {
+            query = query.Where(x => x.DocumentId == document);
+        }
+
         if (sourceEntityId is { } entity)
         {
             query = query.Where(x => x.SourceEntityId == entity);
@@ -385,7 +392,7 @@ internal static class MaterializationTargets
             .ToList();
 
         await AddBindingTargetsAsync(
-                db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, ct)
+                db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, ct, documentId)
             .ConfigureAwait(false);
 
         return targets;
@@ -409,7 +416,8 @@ internal static class MaterializationTargets
         IReadOnlyCollection<int>? periodKeys,
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
-        CancellationToken ct)
+        CancellationToken ct,
+        long? documentId)
     {
         var bound =
             from b in db.CellSourceBindings.AsNoTracking()
@@ -420,6 +428,7 @@ internal static class MaterializationTargets
             join p in db.Periods.AsNoTracking()
                 on new { d.ProjectId, t.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
             join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
+            where documentId == null || t.DocumentId == documentId
             select new
             {
                 m.SourceEntityId,
