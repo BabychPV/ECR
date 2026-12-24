@@ -19,6 +19,7 @@ import {
   EditableColumnDataTypes,
   whyCannotSaveColumn,
 } from './column';
+import { ColumnResultField } from './ColumnResultField';
 import { dataTypeLabel } from './enumLabels';
 import { emptyStyleDraft, styleDraftOf, type StyleDefDto } from './style';
 
@@ -52,6 +53,7 @@ export function ColumnEditor({
   disabled,
   saving,
   templateVersionId,
+  tableId,
   onChange,
   onSubmit,
   onCancel,
@@ -66,6 +68,9 @@ export function ColumnEditor({
    * reuse); the column itself is saved by the caller.
    */
   templateVersionId: number;
+
+  /** The table of the column: which results it can show. Without it there is no field for the result. */
+  tableId?: number | undefined;
   onChange: (next: ColumnDraft) => void;
   onSubmit: () => void;
   onCancel: () => void;
@@ -251,6 +256,16 @@ export function ColumnEditor({
         clearable
         onChange={(value) => onChange({ ...draft, monthNumber: value === null ? null : Number(value) })}
       />
+
+      {tableId !== undefined && draft.dataType === 'Calculated' && (
+        <ColumnResultField
+          templateVersionId={templateVersionId}
+          tableId={tableId}
+          draft={draft}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      )}
 
       <TextInput
         label={t('columns.defaultValue')}

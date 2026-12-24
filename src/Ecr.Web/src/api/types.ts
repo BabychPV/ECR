@@ -562,6 +562,10 @@ export type CloneVersionRequest = Schemas['CloneVersionRequest'];
 export type PublishVersionRequest = Schemas['PublishVersionRequest'];
 export type TemplateConnectionsDto = Schemas['TemplateConnectionsDto'];
 export type LeftColumnsDto = Schemas['LeftColumnsDto'];
+export type TableResultsDto = Schemas['TableResultsDto'];
+export type AvailableResultDto = Schemas['AvailableResultDto'];
+export type ColumnShownResultDto = Schemas['ColumnShownResultDto'];
+export type SetColumnResultRequest = Schemas['SetColumnResultRequest'];
 
 /** Виведення версії шаблону з обігу (`ФВ-7.8`). */
 export type DeprecateVersionRequest = Schemas['DeprecateVersionRequest'];

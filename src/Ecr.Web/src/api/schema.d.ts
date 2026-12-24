@@ -37940,6 +37940,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Chooses which result a month column of a draft shows. Permission `Template.Edit`.
+         * @description A name no methodology has yet is accepted: the column stays empty until a methodology with such a result is published. An empty name
+         *     removes the choice, then the code of the column decides.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Draft. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                    /** @description Column. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetColumnResultRequest"];
+                    "application/json": components["schemas"]["SetColumnResultRequest"];
+                    "text/json": components["schemas"]["SetColumnResultRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/tables/{tableId}/header-groups": {
         parameters: {
             query?: never;
@@ -38008,6 +38093,60 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/tables/{tableId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Results of methodologies that the month columns of a table show, and the ones that can be chosen. Permission `Template.Edit`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableResultsDto"];
+                        "text/json": components["schemas"]["TableResultsDto"];
+                        "text/plain": components["schemas"]["TableResultsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -42072,6 +42211,15 @@ export interface components {
          * @enum {unknown}
          */
         AuthProvider: "Windows" | "Local";
+        /** @description A result of a published methodology. */
+        AvailableResultDto: {
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Name of the result in the script. */
+            result: string;
+            /** @description Unit. */
+            unitCode: string;
+        };
         /** @description Тіло прив'язки. */
         BindRegistryExternalKeyCommand: {
             /**
@@ -45082,6 +45230,28 @@ export interface components {
             required: boolean;
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
+        };
+        /** @description The result a month column shows. */
+        ColumnShownResultDto: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description Column name. */
+            columnNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Group of the column header.
+             */
+            headerGroupId: null | number;
+            headerGroupNameL10n: null | components["schemas"]["LocalizedText"];
+            /** @description `true` - chosen by the author; `false` - the code of the column gives it. */
+            isChosen: boolean;
+            /**
+             * Format: int32
+             * @description Month 1..12.
+             */
+            monthNumber: number;
+            /** @description Name of the result; `null` - none. */
+            result: null | string;
         };
         /** @description Група комірок однієї колонки з однаковим значенням. */
         CompactCellGroupDto: {
@@ -59331,6 +59501,16 @@ export interface components {
             /** @description Причина зміни; обов'язкова, іде в журнал. */
             reason: null | string;
         };
+        /** @description Which result a month column shows. */
+        SetColumnResultRequest: {
+            /** @description Name of the result; empty - no choice. */
+            result: null | string;
+            /**
+             * @description The same for the other month columns of its header group, each in its own month.
+             * @default false
+             */
+            wholeGroup: boolean;
+        };
         /** @description Запит на зміну поточного періоду. */
         SetCurrentPeriodRequest: {
             /**
@@ -61750,6 +61930,15 @@ export interface components {
             isEditable: boolean;
             /** @description Зв'язки в порядку коду; порожньо — таблиці незалежні. */
             relations: components["schemas"]["TableRelationDto"][];
+        };
+        /** @description Which results of methodologies the month columns of a table show, and which ones can be chosen. */
+        TableResultsDto: {
+            /** @description Results of the published methodologies that calculate the table. */
+            available: components["schemas"]["AvailableResultDto"][];
+            /** @description The version and the table have their months in columns: only there a column can be given a result. */
+            canChoose: boolean;
+            /** @description Calculated month columns of the table. */
+            columns: components["schemas"]["ColumnShownResultDto"][];
         };
         /** @description ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону. */
         TableRowExclusionDto: {

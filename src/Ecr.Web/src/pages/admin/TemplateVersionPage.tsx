@@ -1597,6 +1597,7 @@ function TemplateVersionEditor(): JSX.Element {
                     disabled={!canEditSheets}
                     saving={saveColumnMutation.isPending}
                     templateVersionId={id}
+                    tableId={columnEdit.tableId}
                     onChange={setDraft}
                     onSubmit={() => saveColumnMutation.mutate({ tableId: columnEdit.tableId, draft })}
                     onCancel={() => setColumnEdit(null)}
