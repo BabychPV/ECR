@@ -127,6 +127,8 @@ public sealed partial class SheetCopyQuerySitesTests
 
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
             "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
+        ["src/Ecr.Infrastructure/Persistence/ArchivedSourceDocuments.cs"] =
+            "A source is the original of a sheet (SheetCopyId IS NULL), as in SourceDocumentCompositionReader",
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] =
             "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в SourceDocumentCompositionReader",
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] =

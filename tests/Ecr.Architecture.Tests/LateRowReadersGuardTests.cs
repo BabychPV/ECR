@@ -129,6 +129,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (Use.Store, 21, "The rows themselves; it creates them and answers for an instance. Never filter here: the first month holds the rows of the whole year."),
         ["src/Ecr.Infrastructure/Persistence/RuleCoverageReader.cs"] = (Use.Whole, 1, "Combinations of values no rule covers."),
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] = (Use.Known, 2, "Which rows changed since a moment, so that an open page reads them again."),
+        ["src/Ecr.Infrastructure/Persistence/ArchivedSourceDocuments.cs"] = (Use.Known, 2, "The archived twin of SourceDocumentCompositionReader."),
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] = (Use.Known, 2, "Values of month columns; an approved month takes none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] = (Use.Whole, 1, "Newest change of the year; a late row makes it newer once and changes no value."),
         ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] = (Use.Known, 1, "Starts from results; an approved month has none for a late row."),
