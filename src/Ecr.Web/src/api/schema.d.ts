@@ -11995,6 +11995,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the
+         *     submitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; without it — the original. */
+                    sheetCopyId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                    /** @description Sheet. */
+                    sheetDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangedCellsDto"];
+                        "text/json": components["schemas"]["ChangedCellsDto"];
+                        "text/plain": components["schemas"]["ChangedCellsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/sheets/{sheetDefId}/changes": {
         parameters: {
             query?: never;
@@ -44568,6 +44630,43 @@ export interface components {
             level: null | components["schemas"]["StreamEnforcement"];
             /** @description Причина; обов'язкова. */
             reason: null | string;
+        };
+        /** @description A cell of a submitted sheet that isn't the submitted one any more. */
+        ChangedCellDto: {
+            /**
+             * Format: date-time
+             * @description When the present value came, UTC.
+             */
+            changedAt: string;
+            /** @description Column. */
+            columnCode: string;
+            /** @description A result of a methodology. */
+            isResult: boolean;
+            /**
+             * Format: int32
+             * @description Month the cell belongs to.
+             */
+            periodKey: number;
+            /** @description Row. */
+            rowKey: string;
+            /** @description Code of the source the present value came from; `null` — it was calculated. */
+            source: null | string;
+            /** @description The submitted value in the storage format; `null` — the cell was empty. */
+            submittedValue: null | string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description The cells of a sheet to frame in the table. */
+        ChangedCellsDto: {
+            /** @description In the order of the sheet: table, row, column. */
+            cells: components["schemas"]["ChangedCellDto"][];
+            /** @description Only the newest changes have been looked at: older ones have no frame. */
+            moreCells: boolean;
+            /**
+             * Format: int32
+             * @description Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.
+             */
+            resultsNotCompared: number;
         };
         /** @description A page of what changed in a sheet since it was submitted. */
         ChangesSinceSubmissionPage: {

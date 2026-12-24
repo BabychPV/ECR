@@ -1,0 +1,120 @@
+// src/Ecr.Application/Audit/CellsChangedSinceSubmission.cs
+using System.Globalization;
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Audit;
+
+/// <summary>A cell of a submitted sheet that isn't the submitted one any more.</summary>
+/// <param name="PeriodKey">Month the cell belongs to.</param>
+/// <param name="TableCode">Table.</param>
+/// <param name="RowKey">Row.</param>
+/// <param name="ColumnCode">Column.</param>
+/// <param name="SubmittedValue">The submitted value in the storage format; <c>null</c> — the cell was empty.</param>
+/// <param name="ChangedAt">When the present value came, UTC.</param>
+/// <param name="Source">Code of the source the present value came from; <c>null</c> — it was calculated.</param>
+/// <param name="IsResult">A result of a methodology.</param>
+public sealed record ChangedCellDto(
+    int PeriodKey, string TableCode, string RowKey, string ColumnCode, string? SubmittedValue, DateTime ChangedAt, string? Source, bool IsResult);
+
+/// <summary>The cells of a sheet to frame in the table.</summary>
+/// <param name="Cells">In the order of the sheet: table, row, column.</param>
+/// <param name="MoreCells">Only the newest changes have been looked at: older ones have no frame.</param>
+/// <param name="ResultsNotCompared">
+/// Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.
+/// </param>
+public sealed record ChangedCellsDto(IReadOnlyList<ChangedCellDto> Cells, bool MoreCells, int ResultsNotCompared);
+
+/// <summary>
+/// The cells of the opened sheet whose value isn't the submitted one any more, for the frame in the table
+/// (fx-source-changed-cells-in-grid). Reads only.
+/// </summary>
+/// <remarks>
+/// A cell is compared with the submission of the month it belongs to, whatever month is opened: a year sheet shows the cells of all its
+/// months, and a column kept once a year belongs to the month it is kept in. A month that isn't submitted gives nothing. The bounds of
+/// reading are those of the list of the approval (<see cref="SheetChangesSinceSubmission.ScopeAsync"/>).
+/// </remarks>
+public sealed class CellsChangedSinceSubmission(
+    SheetChangesSinceSubmission changes, IWorkflowStore workflow, IChangedCellMarkStore store)
+{
+    /// <summary>
+    /// How many records of the journal one read looks at. Measured on a month with 6,700 records after the submission: 2,000 records
+    /// cost 0.14 s of processor time; a month with a few changes and 576 results cost 0.05 s.
+    /// </summary>
+    public const int RecordsPerRead = 2000;
+
+    private static readonly ChangedCellsDto Nothing = new([], false, 0);
+
+    /// <summary>The marks of the opened sheet.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Opened period.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<ChangedCellsDto> HandleAsync(
+        long documentId, int sheetDefId, int periodKey, long? sheetCopyId, CancellationToken ct)
+    {
+        var scope = await changes.ScopeAsync(documentId, sheetDefId, PeriodKey.Parse(periodKey), sheetCopyId, ct).ConfigureAwait(false);
+        var owners = scope.SharedColumns ?? [];
+        var foreign = owners.SelectMany(o => o.ColumnDefIds).ToHashSet();
+        var columns = owners
+            .GroupBy(o => o.PeriodKey)
+            .ToDictionary(g => g.Key, g => (IReadOnlyCollection<int>)[.. g.SelectMany(o => o.ColumnDefIds).Distinct()]);
+        columns[periodKey] = [.. scope.ColumnDefIds.Where(c => !foreign.Contains(c))];
+
+        var states = await workflow.GetSheetsForPeriodsAsync(documentId, [.. columns.Keys], ct).ConfigureAwait(false);
+        var months = new List<SubmittedMonthColumns>();
+        foreach (var (period, ids) in columns.OrderBy(c => c.Key))
+        {
+            var state = states.GetValueOrDefault(period)?.FirstOrDefault(s => s.SheetDefId == sheetDefId && s.SheetCopyId == sheetCopyId);
+            if (state is { Status: DocumentStatus.Submitted, SubmittedAt: { } submittedAt } && ids.Count > 0)
+            {
+                months.Add(new SubmittedMonthColumns(period, submittedAt, ids));
+            }
+        }
+
+        if (months.Count == 0)
+        {
+            return Nothing;
+        }
+
+        var read = await store.ReadAsync(documentId, sheetCopyId, months, RecordsPerRead, ct).ConfigureAwait(false);
+        var cells = read.Stored
+            .Select(c => (c.Order, Cell: new ChangedCellDto(
+                c.PeriodKey, c.TableCode, c.RowKey, c.ColumnCode, c.SubmittedValue, c.ChangedAt, c.Source, IsResult: false)))
+            .Concat(ChangedResults(read))
+            .OrderBy(c => c.Order.Table).ThenBy(c => c.Order.Row).ThenBy(c => c.Order.Column)
+            .ThenBy(c => c.Cell.TableCode, StringComparer.Ordinal).ThenBy(c => c.Cell.RowKey, StringComparer.Ordinal)
+            .Select(c => c.Cell)
+            .DistinctBy(c => (c.TableCode, c.RowKey, c.ColumnCode));
+        return new ChangedCellsDto([.. cells], read.MoreStored, read.ResultsNotCompared);
+    }
+
+    /// <summary>
+    /// The number the grid shows for a cell is the one of the newest binding that has a number and whose rule the row meets
+    /// (<see cref="CalculatedCellOverlay"/>); the submitted and the present number are chosen by it alike.
+    /// </summary>
+    private static IEnumerable<((int Table, int Row, int Column) Order, ChangedCellDto Cell)> ChangedResults(ChangedCells read)
+    {
+        foreach (var cell in read.Results.GroupBy(r => (r.TableRowId, r.ColumnCode)))
+        {
+            var first = cell.First();
+            var shown = cell
+                .Where(r => CalculatedResultMatching.IsCatchAll(r.MatchJson)
+                            || (read.RowTexts.TryGetValue(r.TableRowId, out var texts)
+                                && Domain.Entities.Calculations.MethodologyRuleMatcher.Matches(r.MatchJson, texts)))
+                .OrderByDescending(r => r.BindingId)
+                .ToList();
+            var submitted = shown.Find(r => r.Submitted is not null)?.Submitted;
+            var present = shown.Find(r => r.Present is not null)?.Present;
+            if (submitted != present)
+            {
+                yield return (first.Order, new ChangedCellDto(
+                    first.PeriodKey, first.TableCode, first.RowKey, first.ColumnCode,
+                    submitted?.ToString(CultureInfo.InvariantCulture), first.ChangedAt, Source: null, IsResult: true));
+            }
+        }
+    }
+}

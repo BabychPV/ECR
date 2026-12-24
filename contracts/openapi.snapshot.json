@@ -7746,6 +7746,89 @@
         ],
         "type": "object"
       },
+      "ChangedCellDto": {
+        "description": "A cell of a submitted sheet that isn't the submitted one any more.",
+        "properties": {
+          "changedAt": {
+            "description": "When the present value came, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "isResult": {
+            "description": "A result of a methodology.",
+            "type": "boolean"
+          },
+          "periodKey": {
+            "description": "Month the cell belongs to.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Code of the source the present value came from; `null` — it was calculated.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedValue": {
+            "description": "The submitted value in the storage format; `null` — the cell was empty.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "periodKey",
+          "tableCode",
+          "rowKey",
+          "columnCode",
+          "submittedValue",
+          "changedAt",
+          "source",
+          "isResult"
+        ],
+        "type": "object"
+      },
+      "ChangedCellsDto": {
+        "description": "The cells of a sheet to frame in the table.",
+        "properties": {
+          "cells": {
+            "description": "In the order of the sheet: table, row, column.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedCellDto"
+            },
+            "type": "array"
+          },
+          "moreCells": {
+            "description": "Only the newest changes have been looked at: older ones have no frame.",
+            "type": "boolean"
+          },
+          "resultsNotCompared": {
+            "description": "Results of methodologies calculated again after the submission whose submitted numbers aren't kept: whether they differ isn't known.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "moreCells",
+          "resultsNotCompared"
+        ],
+        "type": "object"
+      },
       "ChangesSinceSubmissionPage": {
         "description": "A page of what changed in a sheet since it was submitted.",
         "properties": {
@@ -67331,6 +67414,98 @@
           }
         },
         "summary": "Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)\nі дії процесу з коментарем; найновіші перші, keyset (50 за замовчуванням, до 100). Право `Document.View`;\nаркуш, закритий читачеві, - `404`, як неіснуючий документ; закриті таблиці в журнал не потрапляють.",
+        "tags": [
+          "DocumentWorkflowHistory"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sheet.",
+            "in": "path",
+            "name": "sheetDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Copy of the sheet; without it — the original.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedCellsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the\nsubmitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.",
         "tags": [
           "DocumentWorkflowHistory"
         ]

@@ -1,0 +1,61 @@
+// src/Ecr.Application/Ports/IChangedCellMarkStore.cs
+namespace Ecr.Application.Ports;
+
+/// <summary>A submitted month of a sheet and the columns whose cells belong to it; already authorised.</summary>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="SubmittedAt">Moment of its submission, UTC.</param>
+/// <param name="ColumnDefIds">Columns the reader sees, those of earlier versions of the template included.</param>
+public sealed record SubmittedMonthColumns(int PeriodKey, DateTime SubmittedAt, IReadOnlyCollection<int> ColumnDefIds);
+
+/// <summary>A stored cell whose value isn't the submitted one.</summary>
+/// <param name="PeriodKey">Month the value is kept in.</param>
+/// <param name="TableCode">Table.</param>
+/// <param name="RowKey">Row.</param>
+/// <param name="ColumnCode">Column.</param>
+/// <param name="SubmittedValue">The submitted value in the storage format; <c>null</c> — the cell was empty.</param>
+/// <param name="ChangedAt">The last change, UTC.</param>
+/// <param name="Source">Code of the source the present value came from; <c>null</c> — calculated or written by the system.</param>
+/// <param name="Order">Place of the cell on the sheet: table, row, column.</param>
+public sealed record ChangedStoredCell(
+    int PeriodKey, string TableCode, string RowKey, string ColumnCode, string? SubmittedValue, DateTime ChangedAt, string? Source,
+    (int Table, int Row, int Column) Order);
+
+/// <summary>A result of a methodology a cell may show: the number of the run of the submission and the present one.</summary>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="TableCode">Table.</param>
+/// <param name="TableRowId">Row; its cells are in <see cref="ChangedCells.RowTexts"/> when the rule of the binding asks for them.</param>
+/// <param name="RowKey">Key of the row.</param>
+/// <param name="ColumnCode">Column.</param>
+/// <param name="BindingId">Binding; of several for one cell the newest that has a number counts, as in the grid.</param>
+/// <param name="MatchJson">Which rows the binding gives a number to.</param>
+/// <param name="Submitted">The number of the submission; <c>null</c> — there was none.</param>
+/// <param name="Present">The present number; <c>null</c> — there is none.</param>
+/// <param name="ChangedAt">When the present run took over, UTC.</param>
+/// <param name="Order">Place of the cell on the sheet.</param>
+public sealed record ResultCandidate(
+    int PeriodKey, string TableCode, long TableRowId, string RowKey, string ColumnCode, int BindingId, string MatchJson,
+    decimal? Submitted, decimal? Present, DateTime ChangedAt, (int Table, int Row, int Column) Order);
+
+/// <summary>What one read of the marks brings.</summary>
+/// <param name="Stored">Stored cells that differ.</param>
+/// <param name="MoreStored">Only the newest records of the journal have been looked at.</param>
+/// <param name="Results">Candidates of the cells whose result may differ.</param>
+/// <param name="RowTexts">Row → column → text, for the rows whose bindings have a rule.</param>
+/// <param name="ResultsNotCompared">Results that were calculated again while the run of the submission isn't kept.</param>
+public sealed record ChangedCells(
+    IReadOnlyList<ChangedStoredCell> Stored, bool MoreStored, IReadOnlyList<ResultCandidate> Results,
+    IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>> RowTexts, int ResultsNotCompared);
+
+/// <summary>The cells of a sheet whose value isn't the submitted one any more.</summary>
+/// <remarks>One command, whatever the number of months, cells and results.</remarks>
+public interface IChangedCellMarkStore
+{
+    /// <summary>Reads the marks.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+    /// <param name="months">Submitted months with their columns.</param>
+    /// <param name="window">How many records of the journal are looked at: the price of the read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<ChangedCells> ReadAsync(
+        long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct);
+}
