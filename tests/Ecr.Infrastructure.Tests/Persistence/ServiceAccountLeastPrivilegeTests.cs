@@ -202,6 +202,25 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
     }
 
     /// <summary>
+    /// The service account sees the key that lets the consistency check skip a read. Without the right to see it the check would read
+    /// every row again and report the key as missing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Consistency_key_is_visible_to_the_service_account()
+    {
+        await using var db = database.LowPrivContext();
+
+        var (guarantee, name) = await TrustedForeignKey.StateAsync(
+            db, "doc.TableRow", "doc.TableInstance", [("PeriodKey", "PeriodKey"), ("TableInstanceId", "Id")], CancellationToken.None);
+
+        Assert.Equal(ForeignKeyGuarantee.Trusted, guarantee);
+        Assert.Equal("FK_TableRow_Instance", name);
+    }
+
+    /// <summary>
     /// PSS-27 (аудит 20.11): служба кличе лише публічну <c>arc.usp_ArchiveAudit</c> (підлога 120 міс., «сьогодні» не з
     /// майбутнього); внутрішня <c>arc.usp_ArchiveAuditBefore</c> з довільною межею їй НЕ видана — інакше обмеження
     /// публічної обходилися б одним викликом. Мутація: додати процедуру в <see cref="ServiceAccountGrants.Procedures"/> —

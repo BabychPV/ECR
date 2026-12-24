@@ -417,9 +417,9 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
         var columnRows = await db.ColumnDefs.AsNoTracking()
             .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
             .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
-            .Select(c => new { c.TableDefId, c.Code, c.DataType })
+            .Select(c => new { c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null })
             .Take(MaxHistoryColumns).ToListAsync(ct).ConfigureAwait(false);
-        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType));
+        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType, c.Month));
 
         var result = new List<TemplateTableHistory>(tables.Count);
         foreach (var key in tables)

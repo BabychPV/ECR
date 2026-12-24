@@ -55,7 +55,8 @@ public sealed partial class DocumentVersionMigrationTests
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         try
         {
-            await AssertPendingAsync(client, s, action).ConfigureAwait(true);
+            // Nothing runs, and the refusal does not say that something does.
+            await AssertPendingAsync(client, s, action, Ecr.Application.Workflow.SourceCascadePendingCheck.QueueFailingMessageKey).ConfigureAwait(true);
 
             var key = string.Create(CultureInfo.InvariantCulture, $"project{s.Doc.ProjectId}");
             var intent = await db.Set<Ecr.Domain.Entities.Integration.RecalcOutboxItem>().AsNoTracking()

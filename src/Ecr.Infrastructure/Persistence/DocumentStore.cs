@@ -1644,6 +1644,37 @@ public sealed class DocumentStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<LocalizedText?> FindSheetDisplayNameAsync(
+        long documentId, int sheetDefId, long? sheetCopyId, CancellationToken ct)
+    {
+        var rows = await (
+                from sheet in db.SheetDefs.AsNoTracking()
+                where sheet.Id == sheetDefId
+                from part in db.DocumentSheets.Where(p => p.DocumentId == documentId && p.SheetDefId == sheet.Id).DefaultIfEmpty()
+                select new
+                {
+                    sheet.NameL10n,
+                    Id = (long?)part!.Id,
+                    part.CopyOfId,
+                    Ordinal = (short?)part.CopyOrdinal,
+                    part.NameOverrideL10n,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var name = SheetCopyNaming.Display(
+            SheetCopyNaming.Effective(rows[0].NameL10n, rows.FirstOrDefault(r => r.Id is not null && r.CopyOfId is null)?.NameOverrideL10n),
+            rows.FirstOrDefault(r => r.Id == sheetCopyId && sheetCopyId is not null)?.Ordinal ?? DocumentSheet.OriginalOrdinal,
+            sheetCopyId is not null || rows.Exists(r => r.CopyOfId is not null));
+
+        return name.Values.Values.All(string.IsNullOrWhiteSpace) ? null : name;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> GetIncludedSheetIdsAsync(long documentId, CancellationToken ct)
         => await db.DocumentSheets
             .AsNoTracking()

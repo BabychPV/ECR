@@ -40,7 +40,10 @@ public sealed class GetCalculationIssuesHandler(
     ISourceIssueReader? sourceIssues = null,
 
     // ✎ D-565: факт прогону «чиї кроки записано» для StepError; `null` (старі тести) — поля немає.
-    ICalculationTraceReader? traces = null)
+    ICalculationTraceReader? traces = null,
+
+    // months-by-data: names of the months for the messages; `null` (old tests) - no months by the name in a column code.
+    IUiStringCatalog? texts = null)
 {
     private readonly CalculationIssueHints? hints =
         rowStore is null || cellStore is null || metadata is null || periods is null || methodologies is null
@@ -53,7 +56,7 @@ public sealed class GetCalculationIssuesHandler(
         || formulaEngine is null
             ? null
             : new CalculationRejectionReasons(
-                rowStore, cellStore, metadata, periods, methodologies, formulaEngine, columnMapper, results, monthRouter);
+                rowStore, cellStore, metadata, periods, methodologies, formulaEngine, columnMapper, results, monthRouter, texts);
 
     /// <summary>
     /// Reference path for the parity test: read the row keys of whole periods (as before the row-key fix) instead of only the keys of the

@@ -3,6 +3,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Domain.Entities.Documents;
 
@@ -17,21 +18,28 @@ namespace Ecr.Domain.Entities.Documents;
 /// </remarks>
 public static class DraftDocumentDeletion
 {
-    /// <summary>Кидає, якщо документ не чернетка.</summary>
-    /// <param name="sheetStates">Усі стани аркуш × період документа.</param>
-    /// <param name="hasWorkflowHistory">Чи є в документа події погодження або зрізи подання.</param>
-    /// <exception cref="DomainException"><c>ECR-DOC-0409</c> із причиною.</exception>
-    public static void EnsureDraft(IReadOnlyCollection<ApprovalState> sheetStates, bool hasWorkflowHistory)
+    /// <summary>The sheet that forbids the deletion; <c>null</c> - every sheet is a draft.</summary>
+    /// <param name="sheetStates">States of the sheets.</param>
+    public static ApprovalState? Blocking(IReadOnlyCollection<ApprovalState> sheetStates)
     {
         ArgumentNullException.ThrowIfNull(sheetStates);
 
         // Найвагоміша причина першою: погоджений аркуш важить більше за поданий.
-        var blocking = sheetStates
+        return sheetStates
             .Where(s => s.Status != DocumentStatus.Draft)
             .OrderByDescending(s => Weight(s.Status))
             .FirstOrDefault();
+    }
 
-        if (blocking is not null)
+    /// <summary>Кидає, якщо документ не чернетка.</summary>
+    /// <param name="sheetStates">Усі стани аркуш × період документа.</param>
+    /// <param name="hasWorkflowHistory">Чи є в документа події погодження або зрізи подання.</param>
+    /// <param name="sheetName">Name of the <see cref="Blocking"/> sheet for the text; <c>null</c> - it stays a number.</param>
+    /// <exception cref="DomainException"><c>ECR-DOC-0409</c> із причиною.</exception>
+    public static void EnsureDraft(
+        IReadOnlyCollection<ApprovalState> sheetStates, bool hasWorkflowHistory, LocalizedText? sheetName = null)
+    {
+        if (Blocking(sheetStates) is { } blocking)
         {
             throw new DomainException(
                 ErrorCodes.DocumentSubmitted,
@@ -41,6 +49,7 @@ public static class DraftDocumentDeletion
                     ["messageKey"] = "err.ECR-DOC-0409.deleteNotDraft",
                     ["reason"] = blocking.Status.ToString(),
                     ["sheetDefId"] = blocking.SheetDefId.ToString(CultureInfo.InvariantCulture),
+                    ["sheetName"] = sheetName,
                     ["periodKey"] = blocking.PeriodKey.ToString(CultureInfo.InvariantCulture),
                 });
         }
