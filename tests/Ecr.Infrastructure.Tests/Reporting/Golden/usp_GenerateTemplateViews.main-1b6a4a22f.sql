@@ -1,6 +1,5 @@
 -- GOLDEN: rpt.usp_GenerateTemplateViews from origin/main 1b6a4a22f (per-column loop, before the set-based rewrite),
--- unchanged except the name and one rule, marked fx-one-cell-two-numbers: in a year layout an entered column shows the number of the month that
--- owns it, and a copy of the sheet is never the owner (changed on purpose, 12.2026; written here in the old per-column form). Reference for ReportViewGenerationWorkTests (AC-4): the set-based procedure must give byte-identical views.
+-- unchanged except the name. Reference for ReportViewGenerationWorkTests (AC-4): the set-based procedure must give byte-identical views.
 CREATE OR ALTER PROCEDURE rpt.usp_GenerateTemplateViews_GoldenMain1221
     @TemplateVersionId int = NULL,
     @MonthRouting bit = 0,
@@ -368,7 +367,9 @@ BEGIN
                 BEGIN
                     SET @valueCol = N'COALESCE(sc.cv' + CAST(@n AS nvarchar(10)) + N', '
                                   + N'fam.v' + CAST(@n AS nvarchar(10)) + N', pc.v' + CAST(@n AS nvarchar(10)) + N')';
-                    IF @rc = 1   -- fx-one-cell-two-numbers
+                    -- fx-one-cell-two-numbers, changed on purpose 12.2026, here in the old per-column form: in a year layout an entered column shows the
+                    -- number of the month that owns it; a copy of the sheet is never the owner ("OR @rc = 1" at SheetCopyId below).
+                    IF @rc = 1
                         SET @valueCol = N'CASE WHEN ' + @owner + N' THEN COALESCE(fam.v' + CAST(@n AS nvarchar(10)) + N', CASE WHEN sc.cv'
                                       + CAST(@n AS nvarchar(10)) + N' IS NULL THEN pc.v' + CAST(@n AS nvarchar(10)) + N' END) ELSE pc.v'
                                       + CAST(@n AS nvarchar(10)) + N' END';
