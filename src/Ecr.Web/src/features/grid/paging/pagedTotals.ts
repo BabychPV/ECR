@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
-import { effectiveDefault } from '../rowDefaults';
+import { storedOrDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
 import { isDataRow } from '../tableQueryBasics';
 import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
@@ -165,7 +165,7 @@ function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, Totals
 }
 
 function shownValue(row: RowDto, column: ColumnDto): unknown {
-  return row.cells[column.code] ?? effectiveDefault(row, column) ?? '';
+  return storedOrDefault(row, column);
 }
 
 function deltaOf(column: ColumnDto, before: unknown, after: unknown, rowVersion: string): TotalsDelta[] {

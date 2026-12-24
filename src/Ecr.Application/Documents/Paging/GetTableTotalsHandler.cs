@@ -17,7 +17,8 @@ namespace Ecr.Application.Documents.Paging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The value of a cell is the one the grid shows (<c>gridTotals.ts</c>): cell, else row default, else column default; summed
+/// The value of a cell is the one the grid shows (<c>gridTotals.ts</c>): cell, else row default, else column default (a cell left empty
+/// on purpose has none, D-491); summed
 /// columns are the same four types; an empty or non-numeric value is not an addend; a column without addends is absent. Ordinary
 /// rows only (<see cref="TableQueryEngine.IsDataRow(string)"/>, client <c>isDataRow</c>): a balance or a group row holds a sum of
 /// other rows already; <see cref="TableTotalsDto.TotalRows"/> still counts every row. Read
@@ -175,12 +176,7 @@ public sealed class GetTableTotalsHandler(
             var shown = 0;
             foreach (var group in byColumn[column.Id])
             {
-                // One rule for what a cell value is, shared with the grid: a cell that holds nothing falls to the default.
-                if (CellValueMapping.ToRuleValue(group.Value) is not { } value)
-                {
-                    continue;
-                }
-
+                // One rule for what a cell value is, shared with the grid. A cell left empty on purpose is no addend and has no default.
                 shown += group.Cells;
                 if (group.Value.ValueNumeric is { } sum)
                 {
@@ -188,7 +184,7 @@ public sealed class GetTableTotalsHandler(
                 }
                 else
                 {
-                    pass.Add(column.Code, value, group.Cells);
+                    pass.Add(column.Code, CellValueMapping.ToRuleValue(group.Value), group.Cells);
                 }
             }
 
@@ -204,7 +200,6 @@ public sealed class GetTableTotalsHandler(
         var values = cells
             .Where(c => chosen is null || chosen.Contains(c.Address.TableRowId)) // the projected read is by column, not by row
             .Select(c => (c.Address.ColumnDefId, c.Address.TableRowId, Value: CellValueMapping.ToRuleValue(c.Value)))
-            .Where(c => c.Value is not null)
             .ToLookup(c => c.ColumnDefId);
         foreach (var column in projected.Concat(visible.Where(c => masked.Contains(c.Id))))
         {

@@ -59,9 +59,10 @@ public static class TableQueryEngine
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(column);
-        if (row.Cells.TryGetValue(column.Code, out var value) && value is not null)
+        // A null under the key is a cell left empty on purpose: it has no default (02b 6.3, D-491).
+        if (row.Cells.TryGetValue(column.Code, out var value))
         {
-            return value;
+            return value ?? string.Empty;
         }
 
         if (row.Defaults is not null && row.Defaults.TryGetValue(column.Code, out var own) && own is not null)

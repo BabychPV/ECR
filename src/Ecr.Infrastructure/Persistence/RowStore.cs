@@ -799,9 +799,18 @@ public sealed class RowStore(
     }
 
     /// <inheritdoc />
-    /// <remarks>The hot rows only: an archived row never has the flag, and an answer as long as the table is not needed for a few rows.</remarks>
+    /// <remarks>
+    /// Asked from the hot rows first: an answer as long as the table is not needed for a few rows. A table without hot rows may be
+    /// archived, and the archive keeps the flag (audit D4): then the flags are read as the slice reads them.
+    /// </remarks>
     public async Task<IReadOnlyList<long>> GetOrphanedRowIdsOfTableAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
-        => await RowsQuery(db, tableInstanceId, periodKey).Where(r => r.IsOrphaned).Select(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+    {
+        var hot = RowsQuery(db, tableInstanceId, periodKey);
+        var lost = await hot.Where(r => r.IsOrphaned).Select(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        return lost.Count > 0 || archive is null || await hot.AnyAsync(ct).ConfigureAwait(false)
+            ? lost
+            : [.. (await GetOrphanFlagsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)).Where(r => r.Value).Select(r => r.Key)];
+    }
 
     /// <inheritdoc />
     /// <remarks>
