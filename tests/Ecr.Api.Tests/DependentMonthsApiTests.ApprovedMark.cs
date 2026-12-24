@@ -1,7 +1,6 @@
 // tests/Ecr.Api.Tests/DependentMonthsApiTests.ApprovedMark.cs
 using System.Net;
 using Ecr.Domain.Entities.Calculations;
-using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -53,7 +52,12 @@ public sealed partial class DependentMonthsApiTests
         await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
         Assert.Single(await MarksAsync(s).ConfigureAwait(true));
 
-        await SetStatusAsync(s, 11, DocumentStatus.Rejected).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"DELETE FROM wf.ApprovalState WHERE DocumentId = {s.Doc.DocumentId} AND PeriodKey = {November}").ConfigureAwait(true);
+        }
+
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 9m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
 
