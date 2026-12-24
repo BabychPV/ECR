@@ -299,6 +299,11 @@ public sealed partial class ReportViewGenerator(
                     continue;
                 }
 
+                if (!string.Equals(reader.GetString(1), "Skipped", StringComparison.Ordinal))
+                {
+                    status?.RowWidth(reader.GetString(0), TooWide(reader.IsDBNull(2) ? null : reader.GetString(2)));
+                }
+
                 if (!reader.IsDBNull(2) && logger is not null)
                 {
                     LogStableWarning(logger, reader.GetString(0), reader.GetString(2));
@@ -315,6 +320,17 @@ public sealed partial class ReportViewGenerator(
 
         return (sawSkipped && !sawOther, blocked);
     }
+
+    /// <summary>How <c>rpt.usp_GenerateStableViews</c> begins the warning of a row that does not fit.</summary>
+    private const string TooWidePrefix = "row too wide: ";
+
+    /// <summary>The table and the bytes out of the warning of the procedure; <c>null</c> - it says nothing about the width.</summary>
+    /// <param name="warning">Text of the column <c>Warning</c>.</param>
+    /// <returns>The remark or <c>null</c>.</returns>
+    internal static string? TooWide(string? warning)
+        => warning is null || !warning.StartsWith(TooWidePrefix, StringComparison.Ordinal)
+            ? null
+            : warning[TooWidePrefix.Length..].Split("; type conflict across versions", 2)[0];
 
     /// <summary>
     /// ✎ B126: очікування замка шаблону (<c>@LockTimeoutMs</c>) для виклику з версією — половина стелі команди (друга половина —

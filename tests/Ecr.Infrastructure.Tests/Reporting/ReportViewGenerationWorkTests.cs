@@ -245,6 +245,11 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     [InlineData("PROCEDURE rpt.usp_GenerateStableViews")]
     [InlineData("PROCEDURE rpt.usp_GenerateMonthView")]
     [InlineData("FUNCTION rpt.fn_ViewBranchSources")]
+    [InlineData("FUNCTION rpt.fn_ViewRowBytes")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockPack")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockRefs")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockLists")]
+    [InlineData("FUNCTION rpt.fn_BlockViewName")]
     public async Task An_update_with_another_generator_builds_the_views_again(string generator)
     {
         var a = await CreateTemplateAsync("UG", [

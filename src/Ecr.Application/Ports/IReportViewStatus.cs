@@ -69,6 +69,20 @@ public interface IReportViewStatus
     {
     }
 
+    /// <summary>
+    /// A stable view was generated: <paramref name="tooWide"/> says that its row does not fit into what SQL Server can group or sort even with
+    /// the numbers in blocks (table, bytes, limit); <c>null</c> - it fits, an earlier remark is dropped.
+    /// </summary>
+    /// <param name="viewName">Name of the view.</param>
+    /// <param name="tooWide">The remark or <c>null</c>.</param>
+    public void RowWidth(string viewName, string? tooWide)
+    {
+    }
+
+    /// <summary>Remarks of <see cref="RowWidth"/>, by name of the view.</summary>
+    /// <returns>A copy.</returns>
+    public IReadOnlyList<string> TooWide() => [];
+
     /// <summary>Поточні незакриті збої.</summary>
     /// <returns>Знімок.</returns>
     public IReadOnlyList<ReportViewFailure> Snapshot();

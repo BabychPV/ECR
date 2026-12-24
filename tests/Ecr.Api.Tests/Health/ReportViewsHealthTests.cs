@@ -113,6 +113,25 @@ public sealed class ReportViewsHealthTests
         Assert.Empty(status.PendingTemplates());
     }
 
+    /// <summary>A table too wide even in blocks: the card names the table and what to do, stays green, and forgets it once the table fits.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_table_too_wide_for_one_row_is_named_until_it_fits()
+    {
+        var status = new ReportViewStatus();
+        status.RowWidth("v_A_S_T", "template A, sheet S, table T, all versions: 9000 bytes, the limit is 8060");
+
+        var wide = await CheckAsync(status);
+
+        Assert.Equal(HealthStatus.Healthy, wide.Status);
+        Assert.Contains("template A, sheet S, table T, all versions: 9000 bytes", wide.Description, StringComparison.Ordinal);
+        Assert.Contains("split the table", wide.Description, StringComparison.Ordinal);
+        Assert.Equal(1, wide.Data["tooWide"]);
+
+        status.RowWidth("v_A_S_T", null);
+        Assert.DoesNotContain("too wide", (await CheckAsync(status)).Description, StringComparison.Ordinal);
+    }
+
     private static Task<HealthCheckResult> CheckAsync(IReportViewStatus status)
     {
         var user = Substitute.For<ICurrentUser>();

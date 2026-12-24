@@ -515,7 +515,7 @@ BEGIN
             -- ✎ D-573: генератор вʼюх «місяць - рядок» (_m) теж входить: зміна його тексту => перегенерація.
             N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''),
             -- ✎ P5: джерела гарячої й архівної гілок.
-            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         -- D-474: розкладка версії (Layout = 1 - маршрутизація місяців лише для неї) входить у відбиток: зміна => перегенерація.
         -- B138: режим погодження версії (_WorkflowMode - літерал у тексті вʼюх) теж входить у відбиток.
         N';tpl=', CAST((SELECT t.Id AS i, t.Code AS c, tv.Id AS v, tv.[Version] AS n, tv.Layout AS l, tv.WorkflowMode AS w
@@ -574,7 +574,7 @@ WITH g AS (
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateStableViews')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewsFingerprintOf')), N''), N'|',
             COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateMonthView')), N''), N'|',
-            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
+            COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBranchSources')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_OwnerConditionSql')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewRowBytes')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockPack')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockRefs')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_ViewBlockLists')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_BlockViewName')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthFamilies')), N''), N'|', COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.fn_MonthNames')), N''))), 2),
         N';rn=', CONVERT(varchar(64), HASHBYTES('SHA2_256', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                                                                      FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId
                                                                       FOR XML RAW(N'r'), TYPE) AS nvarchar(max))), 2),
@@ -950,6 +950,154 @@ WHERE ' + @ownSheet END, N';');
 END;
 GO
 
+-- rpt-wide-view-row-size: a grouping or a hash join keeps rows of at most 8,060 bytes, and SQL Server counts every fixed column of all layers of
+-- a wide view (own cell, owner's cell, own computed cell, results of the runs) - error 8618 for a report that takes all columns. A view whose
+-- row would not fit carries its NUMBERS between the layers in blocks of fifty (varbinary, off-row when needed); the select list takes each
+-- number out of its block, so names, types and values stay. Any narrower view keeps its text byte for byte.
+-- @Cols: one object a column: n slot, w column of doc.CellValue with its value ('' - text made of several), u number, f / c the layers fam / sc,
+-- s its text is in the view too, t typed values apart, r / o results (rv / orv), i given once more as <Code>_Id, fa / pa / ca / ra fragments.
+-- Bytes - the row as it is, BlockBytes - with the blocks, OutBytes - the row the view gives. Sizes come from doc.CellValue itself.
+CREATE OR ALTER FUNCTION rpt.fn_ViewRowBytes (@Cols nvarchar(max))
+RETURNS TABLE
+AS
+RETURN
+    WITH j AS (
+        SELECT c.n, c.u, c.f, c.c, c.s, c.t, c.r, c.o, c.i, (c.n - 1) / 50 AS B,
+               COALESCE((SELECT CASE WHEN TYPE_NAME(x.system_type_id) LIKE N'%char' THEN 2 ELSE x.max_length END
+                           FROM sys.columns AS x WHERE x.object_id = OBJECT_ID(N'doc.CellValue') AND x.name = c.w), 2) AS W
+          FROM OPENJSON(@Cols) WITH (n int N'$.n', w sysname N'$.w', u bit N'$.u', f bit N'$.f', c bit N'$.c', s bit N'$.s',
+                                     t bit N'$.t', r bit N'$.r', o bit N'$.o', i bit N'$.i') AS c),
+    k AS (
+        SELECT COALESCE(SUM(W * (1 + f + c + t + r + o) + 2 * s * (1 + f)), 0) AS Bytes,
+               COALESCE(SUM(CASE WHEN u = 0 THEN W * (1 + f + c) ELSE 0 END + 2 * s * (1 + f)), 0) AS Others,
+               COALESCE(SUM(W * (1 + i) + 2 * s), 0) AS OutBytes
+          FROM j),
+    -- A block that went off-row leaves a pointer of 24 bytes.
+    b AS (SELECT COALESCE(SUM(24 * (1 + f + c + t + r + o)), 0) AS Bytes
+            FROM (SELECT B, MAX(CAST(f AS int)) AS f, MAX(CAST(c AS int)) AS c, MAX(CAST(t AS int)) AS t, MAX(CAST(r AS int)) AS r, MAX(CAST(o AS int)) AS o
+                    FROM j WHERE u = 1 GROUP BY B) AS g)
+    -- 100: keys of the row and the bitmaps of empty values.
+    SELECT 100 + k.Bytes AS Bytes, 100 + k.Others + b.Bytes AS BlockBytes, 100 + k.OutBytes AS OutBytes, 8060 AS Limit
+      FROM k CROSS JOIN b;
+GO
+
+-- Fifty values of one block as text: the place of a value is its slot. decimal -> binary(20) never gives twenty zeros, so 0x00 is "no value".
+CREATE OR ALTER FUNCTION rpt.fn_ViewBlockPack (@Slot nvarchar(20), @When nvarchar(60), @Value nvarchar(60))
+RETURNS nvarchar(max)
+AS
+BEGIN
+    RETURN N'CAST(' + STUFF((
+        SELECT N' + ISNULL(' + CASE WHEN @Value = N'q.Pack' THEN N'' ELSE N'CAST(' END + N'MAX(CASE WHEN (' + @Slot + N' - 1) % 50 = '
+             + CAST(d.N * 10 + e.N AS nvarchar(3)) + @When + N' THEN ' + @Value + N' END)'
+             + CASE WHEN @Value = N'q.Pack' THEN N'' ELSE N' AS binary(20))' END + N', 0x00)'
+          FROM (VALUES (0), (1), (2), (3), (4)) AS d (N) CROSS JOIN (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)) AS e (N)
+         ORDER BY d.N * 10 + e.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'') + N' AS varbinary(1250))';
+END;
+GO
+
+-- The select fragments of the NUMBER column @N: each layer's column (fam.v12, pc.v12, sc.cv12, pc.t12, r.rv12, rv.rv12, orv.rv12) -> its place in the block.
+CREATE OR ALTER FUNCTION rpt.fn_ViewBlockRefs (@Text nvarchar(max), @N int)
+RETURNS nvarchar(max)
+AS
+BEGIN
+    DECLARE @c nvarchar(10) = CAST(@N AS nvarchar(10)), @b nvarchar(10) = CAST((@N - 1) / 50 AS nvarchar(10)), @at int = (@N - 1) % 50;
+    DECLARE @h nvarchar(60) = N'CAST(NULLIF(SUBSTRING(', @t nvarchar(80) = N', ' + CAST(@at * 20 + 1 AS nvarchar(5)) + N', 20), 0x00) AS decimal(34, 16))';
+    DECLARE @p nvarchar(300) = N'CASE WHEN SUBSTRING(#, ' + CAST(@at * 25 + 5 AS nvarchar(5)) + N', 1) = 0x01 THEN CAST(SUBSTRING(#, '
+                             + CAST(@at * 25 + 6 AS nvarchar(5)) + N', 20) AS decimal(34, 16)) END';
+    SET @Text = REPLACE(@Text, N'orv.rv' + @c, REPLACE(@p, N'#', N'orv.b' + @b));
+    SET @Text = REPLACE(@Text, N'rv.rv' + @c, @h + N'rv.b' + @b + @t);
+    SET @Text = REPLACE(@Text, N'r.rv' + @c, REPLACE(@p, N'#', N'r.b' + @b));
+    SET @Text = REPLACE(@Text, N'fam.v' + @c, @h + N'fam.b' + @b + @t);
+    SET @Text = REPLACE(@Text, N'sc.cv' + @c, @h + N'sc.b' + @b + @t);
+    SET @Text = REPLACE(@Text, N'pc.v' + @c, @h + N'pc.b' + @b + @t);
+    RETURN REPLACE(@Text, N'pc.t' + @c, @h + N'pc.y' + @b + @t);
+END;
+GO
+
+-- Column lists of the layers with blocks: Out - of the outer grouping (one row again), In - of the inner one (a row a block, column B).
+CREATE OR ALTER FUNCTION rpt.fn_ViewBlockLists (@Cols nvarchar(max))
+RETURNS @r TABLE (FamOut nvarchar(max) NULL, FamIn nvarchar(max) NULL, PcOut nvarchar(max) NULL, PcIn nvarchar(max) NULL, ScOut nvarchar(max) NULL,
+                  ScIn nvarchar(max) NULL, RvOut nvarchar(max) NULL, RvRow nvarchar(max) NULL, RvIn nvarchar(max) NULL, RvOne nvarchar(max) NULL,
+                  OrvOut nvarchar(max) NULL, OrvIn nvarchar(max) NULL, OrvNone nvarchar(max) NULL)
+AS
+BEGIN
+    DECLARE @c TABLE (N int NOT NULL PRIMARY KEY, U bit NOT NULL, F bit NOT NULL, C bit NOT NULL, S bit NOT NULL, T bit NOT NULL, R bit NOT NULL,
+                      O bit NOT NULL, Fa nvarchar(max) NULL, Pa nvarchar(max) NULL, Ca nvarchar(max) NULL, Ra nvarchar(max) NULL);
+    INSERT INTO @c (N, U, F, C, S, T, R, O, Fa, Pa, Ca, Ra)
+    SELECT j.n, j.u, j.f, j.c, j.s, j.t, j.r, j.o, j.fa, j.pa, j.ca, j.ra
+      FROM OPENJSON(@Cols) WITH (n int N'$.n', u bit N'$.u', f bit N'$.f', c bit N'$.c', s bit N'$.s', t bit N'$.t', r bit N'$.r', o bit N'$.o',
+                                 fa nvarchar(max) N'$.fa', pa nvarchar(max) N'$.pa', ca nvarchar(max) N'$.ca', ra nvarchar(max) N'$.ra') AS j;
+    -- L: 1 fam, 2 pc, 3 sc, 4 results of the own period, 5 of the owner months, 6 typed values (pc).
+    DECLARE @b TABLE (L tinyint NOT NULL, B int NOT NULL, Txt nvarchar(10) NOT NULL, PRIMARY KEY (L, B));
+    INSERT INTO @b (L, B, Txt)
+    SELECT DISTINCT l.L, (c.N - 1) / 50, CAST((c.N - 1) / 50 AS nvarchar(10))
+      FROM @c AS c CROSS APPLY (VALUES (1, c.F), (2, CAST(1 AS bit)), (3, c.C), (4, c.R), (5, c.O), (6, c.T)) AS l (L, Has)
+     WHERE c.U = 1 AND l.Has = 1;
+    DECLARE @o TABLE (L tinyint NOT NULL PRIMARY KEY, Out nvarchar(max) NOT NULL);
+    INSERT INTO @o (L, Out)
+    SELECT l.L, COALESCE((SELECT N', MAX(CASE WHEN k.B = ' + b.Txt + CASE WHEN l.L = 6 THEN N' THEN k.T END) AS y' ELSE N' THEN k.P END) AS b' END + b.Txt
+                            FROM @b AS b WHERE b.L = l.L ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+      FROM (VALUES (1), (2), (3), (4), (5), (6)) AS l (L);
+
+    DECLARE @s nvarchar(max) = COALESCE((SELECT N', MAX(k.s' + CAST(c.N AS nvarchar(10)) + N') AS s' + CAST(c.N AS nvarchar(10))
+                                           FROM @c AS c WHERE c.U = 1 AND c.S = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
+            @sf nvarchar(max) = COALESCE((SELECT N', MAX(k.s' + CAST(c.N AS nvarchar(10)) + N') AS s' + CAST(c.N AS nvarchar(10))
+                                           FROM @c AS c WHERE c.U = 1 AND c.S = 1 AND c.F = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'');
+    INSERT INTO @r (FamOut, FamIn, PcOut, PcIn, ScOut, ScIn, RvOut, RvRow, RvIn, RvOne, OrvOut, OrvIn, OrvNone)
+    SELECT (SELECT Out FROM @o WHERE L = 1)
+           + COALESCE((SELECT N', MAX(k.v' + CAST(c.N AS nvarchar(10)) + N') AS v' + CAST(c.N AS nvarchar(10)) FROM @c AS c WHERE c.U = 0 AND c.F = 1
+                        ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'') + @sf,
+           N', (fm.Slot - 1) / 50 AS B'
+           + COALESCE((SELECT c.Fa AS [text()] FROM @c AS c WHERE c.U = 0 AND c.F = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+           + COALESCE((SELECT N', MAX(CASE WHEN fm.Slot = ' + CAST(c.N AS nvarchar(10)) + N' THEN c.ValueString END) AS s' + CAST(c.N AS nvarchar(10))
+                         FROM @c AS c WHERE c.U = 1 AND c.S = 1 AND c.F = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 1) THEN N', ' + rpt.fn_ViewBlockPack(N'fm.Slot', N'', N'c.ValueNumeric') + N' AS P' ELSE N'' END,
+           (SELECT Out FROM @o WHERE L = 2) + (SELECT Out FROM @o WHERE L = 6)
+           + COALESCE((SELECT N', MAX(k.v' + CAST(c.N AS nvarchar(10)) + N') AS v' + CAST(c.N AS nvarchar(10)) FROM @c AS c WHERE c.U = 0
+                        ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'') + @s,
+           N', (m.Slot - 1) / 50 AS B'
+           + COALESCE((SELECT c.Pa AS [text()] FROM @c AS c WHERE c.U = 0 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+           + COALESCE((SELECT N', MAX(CASE WHEN m.Slot = ' + CAST(c.N AS nvarchar(10)) + N' THEN x.ValueString END) AS s' + CAST(c.N AS nvarchar(10))
+                         FROM @c AS c WHERE c.U = 1 AND c.S = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+           + N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N'', N'x.ValueNumeric') + N' AS P'
+           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 6)
+                  THEN N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N' AND x.IsCalculated = 0', N'x.ValueNumeric') + N' AS T' ELSE N'' END,
+           (SELECT Out FROM @o WHERE L = 3)
+           + COALESCE((SELECT N', MAX(k.cv' + CAST(c.N AS nvarchar(10)) + N') AS cv' + CAST(c.N AS nvarchar(10)) FROM @c AS c WHERE c.U = 0 AND c.C = 1
+                        ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
+           N', (m.Slot - 1) / 50 AS B'
+           + COALESCE((SELECT c.Ca AS [text()] FROM @c AS c WHERE c.U = 0 AND c.C = 1 ORDER BY c.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+           + CASE WHEN EXISTS (SELECT 1 FROM @b WHERE L = 3) THEN N', ' + rpt.fn_ViewBlockPack(N'm.Slot', N'', N'x.ValueNumeric') + N' AS P' ELSE N'' END,
+           (SELECT Out FROM @o WHERE L = 4),
+           COALESCE((SELECT N', rvx.b' + b.Txt FROM @b AS b WHERE b.L = 4 ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
+           N', (vm.Slot - 1) / 50 AS B, ' + rpt.fn_ViewBlockPack(N'vm.Slot', N'', N'q.Pack') + N' AS P',
+           -- One row (bindings with a condition): the finished numbers of a block side by side.
+           (SELECT N', CAST(' + STUFF((SELECT N' + ' + COALESCE(N'ISNULL(CAST('
+                                                + (SELECT SUBSTRING(c.Ra, 3, LEN(c.Ra) - 2 - LEN(N' AS rv' + CAST(c.N AS nvarchar(10))))
+                                                     FROM @c AS c WHERE c.N = b.B * 50 + d.N * 10 + e.N + 1 AND c.R = 1 AND c.U = 1)
+                                                + N' AS binary(20)), 0x00)', N'CAST(0x00 AS binary(20))')
+                                         FROM (VALUES (0), (1), (2), (3), (4)) AS d (N)
+                                        CROSS JOIN (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)) AS e (N)
+                                        ORDER BY d.N * 10 + e.N FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'') + N' AS varbinary(1250)) AS b' + b.Txt
+              FROM @b AS b WHERE b.L = 4 ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'),
+           (SELECT Out FROM @o WHERE L = 5),
+           N', (q.Slot - 1) / 50 AS B, ' + rpt.fn_ViewBlockPack(N'q.Slot', N'', N'q.Pack') + N' AS P',
+           (SELECT N', CAST(NULL AS varbinary(1250)) AS b' + b.Txt FROM @b AS b WHERE b.L = 5 ORDER BY b.B FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)');
+    RETURN;
+END;
+GO
+
+-- Name of the view beside a very wide one (rpt.usp_GenerateStableViews): the same rows, its numbers still in blocks. For the data sets only
+-- (rpt.usp_DatasetYearSource): nobody picks it, the screens know views by template, sheet and table. Its slots stand in rpt.ViewSlot.
+CREATE OR ALTER FUNCTION rpt.fn_BlockViewName (@View nvarchar(130))
+RETURNS nvarchar(130)
+AS
+BEGIN
+    RETURN CASE WHEN LEN(@View) + 2 > 128 THEN LEFT(@View + N'_b', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', @View + N'_b'), 2), 12)
+                ELSE @View + N'_b' END;
+END;
+GO
+
 -- ⛔ D-14/D-66: застосунок DDL НЕ виконує. Він лише ВИКЛИКАЄ процедуру (при
 -- публікації версії шаблону — ПІСЛЯ коміту публікації, «найкращим зусиллям»:
 -- збій не відкочує публікацію, а лягає в журнал і в /health/ready; і на
@@ -1226,6 +1374,10 @@ BEGIN
                        IsMonth bit NOT NULL, MonthNo tinyint NULL, Raw1 nvarchar(32) NOT NULL, Routed bit NOT NULL, RcCol bit NOT NULL,
                        HasText bit NOT NULL, N nvarchar(10) NOT NULL, I nvarchar(10) NOT NULL);
 
+    -- rpt-wide-view-row-size: the row of the view is too wide - its numbers go in blocks; the texts around the lists of the layers (N'' = as before).
+    DECLARE @vc nvarchar(max), @blk bit, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
+            @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
+
     DECLARE @tvId int;
     DECLARE cur_views CURSOR LOCAL FAST_FORWARD FOR
         SELECT TableDefId, SheetDefId, Header, ViewName, TemplateVersionId FROM @tables ORDER BY TableDefId;
@@ -1252,6 +1404,7 @@ BEGIN
         SET @rc = CASE WHEN EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                      WHERE lsd.Id = @sheet AND ltv.Layout = 1) THEN 1 ELSE 0 END;
         SELECT @rcSlots = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'', @orvExprs = N'', @orvStub = N'', @orvText = N'', @orvOn = 0;
+        SELECT @blk = 0, @famHead = N'', @famTail = N'', @pcHead = N'', @pcTail = N'', @scHead = N'', @rvHead = N'', @rvTail = N'', @rvSlot = N'', @orvTail = N'', @orvEnd = N'';
         -- Q-17.perf: чи є в таблиці активна прив'язка з предикатом MatchJson (тоді rv - посередній apply на рядок, нижче).
         -- rv наборового варіанта стає колонками apply-джерела рядків r (alias r), посередній - окремим apply rv.
         -- ✎ P5: живі прив'язки АБО прив'язки знімка заархівованого періоду (архівна гілка читає знімок тією самою формою rv).
@@ -1408,6 +1561,21 @@ N' AND a.PeriodKey = ti.PeriodKey
                @monthMask = COALESCE(MAX(CASE WHEN f.Routed = 1 AND f.IsMonth = 1 THEN 1 ELSE 0 END), 0),
                @needAnchor = COALESCE(MAX(CASE WHEN f.Routed = 1 AND f.IsMonth = 0 THEN 1 ELSE 0 END), 0)
           FROM @cf AS f;
+        -- rpt-wide-view-row-size: does the row fit; if not, the numbers go in blocks (below, once the lists are joined).
+        SET @vc = (SELECT f.Seq AS n, f.Raw1 AS w, CAST(CASE WHEN f.Raw1 = N'ValueNumeric' THEN 1 ELSE 0 END AS bit) AS u, f.Routed AS f,
+                          CAST(CASE WHEN f.Routed = 1 AND f.RcCol = 0 THEN 1 ELSE 0 END AS bit) AS c, f.HasText AS s, CAST(0 AS bit) AS t,
+                          CAST(CASE WHEN f.DataType = 8 THEN 1 ELSE 0 END AS bit) AS r,
+                          CAST(CASE WHEN f.DataType = 8 AND f.RcCol = 1 THEN 1 ELSE 0 END AS bit) AS o, CAST(0 AS bit) AS i,
+                          CASE WHEN f.Raw1 <> N'ValueNumeric' THEN a.FamAgg END AS fa, CASE WHEN f.Raw1 <> N'ValueNumeric' THEN a.PlainAggS END AS pa,
+                          CASE WHEN f.Raw1 <> N'ValueNumeric' THEN a.ScAggS END AS ca, a.RvAgg AS ra
+                     FROM @cf AS f JOIN @acc AS a ON a.Seq = f.Seq ORDER BY f.Seq FOR JSON PATH);
+        IF EXISTS (SELECT 1 FROM rpt.fn_ViewRowBytes(@vc) AS w WHERE w.Bytes > w.Limit) AND EXISTS (SELECT 1 FROM @cf WHERE Raw1 = N'ValueNumeric')
+        BEGIN
+            SET @blk = 1;
+            UPDATE a SET Sel = rpt.fn_ViewBlockRefs(a.Sel, a.Seq), SelText = rpt.fn_ViewBlockRefs(a.SelText, a.Seq),
+                         SelRv = rpt.fn_ViewBlockRefs(a.SelRv, a.Seq), SelTextRv = rpt.fn_ViewBlockRefs(a.SelTextRv, a.Seq)
+              FROM @acc AS a JOIN @cf AS f ON f.Seq = a.Seq WHERE f.Raw1 = N'ValueNumeric';
+        END
         -- ✎ PERF: склеювання фрагментів колонок - один прохід на кожен текст (за Seq). Порожня таблиця - N'' (як ініціалізація вище).
         SELECT @select = COALESCE((SELECT a.Sel AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @selectText = COALESCE((SELECT a.SelText AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
@@ -1430,6 +1598,22 @@ N' AND a.PeriodKey = ti.PeriodKey
                @rcSlots = COALESCE((SELECT a.RcSlots AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'');
         SET @select = @select + @selectText;
         SET @selectRv = @selectRv + @selectTextRv;   -- AN-147: супутники й у варіанті з rv (Calculated числом методології)
+        IF @blk = 1
+        BEGIN
+            SELECT @famAgg = CASE WHEN @famAgg = N'' THEN N'' ELSE b.FamIn END, @plainAggS = b.PcIn, @scAggS = CASE WHEN @scAggS = N'' THEN N'' ELSE b.ScIn END,
+                   @rvPack = CASE WHEN @rvPack = N'' THEN N'' ELSE b.RvIn END, @rvExprs = b.RvRow, @rvAgg = COALESCE(b.RvOne, N''),
+                   @orvPack = CASE WHEN @orvPack = N'' THEN N'' ELSE b.OrvIn END, @orvExprs = b.OrvOut,
+                   @orvStub = COALESCE(b.OrvNone, N''),
+                   @famHead = N'SELECT k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
+                   @famTail = N', (fm.Slot - 1) / 50) AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
+                   @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / 50) AS k',
+                   @scHead = N'SELECT ' + STUFF(b.ScOut, 1, 2, N'') + N' FROM (',
+                   @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / 50) AS k GROUP BY k.SourceRowKey',
+                   @orvTail = N', (q.Slot - 1) / 50', @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
+              FROM rpt.fn_ViewBlockLists(@vc) AS b;
+            SET @rvSlot = N'
+                  JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId';
+        END
 
         -- Q-17.7: приєднання власників — по одному екземпляру/рядку на потрібний місяць і на якір.
         -- Усі з'єднання — по ключах: UQ_TableInstance (PeriodKey, DocumentId, TableDefId) і UQ_TableRow_Key
@@ -1437,7 +1621,7 @@ N' AND a.PeriodKey = ti.PeriodKey
         -- (якір — похідна таблиця по doc.Period, обчислюється один раз на запит). Лише Monthly-проєкти:
         -- у квартальних/річних ключ Year*100+Sequence означає не місяць.
         -- Q-17.slotmap: вʼюха з маршрутизованими колонками читає мапу слотів rpt.ViewSlot (pc, sc, fam); решта - як була.
-        SET @useSlots = CASE WHEN @monthMask <> 0 OR @needAnchor = 1 THEN 1 ELSE 0 END;
+        SET @useSlots = CASE WHEN @monthMask <> 0 OR @needAnchor = 1 OR @blk = 1 THEN 1 ELSE 0 END;
         -- AN-163 (Land T3_00 1.0.14.0, Аудит-2 10.11: 7-19,6 с при бюджеті 5 с): pc/sc читають комірки рядка ЛИШЕ seek-ом по ОБОХ
         -- ключах (PeriodKey, TableRowId) кластерного індексу (id 1, ім'я не потрібне). Без підказки план, складений на іншому
         -- документі (параметри sp_executesql/SSRS), seek-ав лише PeriodKey і на КОЖЕН рядок перечитував усю партицію періоду:
@@ -1445,8 +1629,8 @@ N' AND a.PeriodKey = ti.PeriodKey
         IF @plainCnt > 0
         BEGIN
             SET @joins = @joins + CASE WHEN @useSlots = 1 THEN N'
-OUTER APPLY (SELECT ' + STUFF(@plainAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
-                + N' AND m.ColumnDefId = x.ColumnDefId WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id) AS pc' ELSE N'
+OUTER APPLY (' + @pcHead + N'SELECT ' + STUFF(@plainAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
+                + N' AND m.ColumnDefId = x.ColumnDefId WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id' + @pcTail + N') AS pc' ELSE N'
 OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id) AS pc' END;
             SET @extra = @extra + 1 - @plainCnt + @useSlots;   -- pc замість c<n> на кожну нероутовану колонку (+ мапа слотів)
         END
@@ -1466,7 +1650,7 @@ OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x
             -- Q-17.slotmap: мапа fm - рядки rpt.ViewSlot цієї вʼюхи з Mo IS NOT NULL (замість inline VALUES; та сама умова власника).
             SET @extra = @extra + 1;   -- fm (rpt.ViewSlot)
             SET @ownerRows = N'
-LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
+LEFT HASH JOIN (' + @famHead + N'SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                   FROM rpt.ViewSlot AS fm
                   INNER HASH JOIN (SELECT oi.DocumentId, oi.PeriodKey / 100 AS Yr, oi.PeriodKey, pa.AnchorKey, ow.RowKey, x.ColumnDefId,
                                           x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
@@ -1485,7 +1669,7 @@ LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
-                 GROUP BY c.DocumentId, c.Yr, c.RowKey) AS fam
+                 GROUP BY c.DocumentId, c.Yr, c.RowKey' + @famTail + N') AS fam
        ON p.PeriodKind = 0 AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey';
             -- Власна обчислена (sc) - OUTER APPLY з умовною агрегацією (B1) лише по обчислених комірках МАРШРУТИЗОВАНИХ колонок
             -- (seek мапи по (вʼюха, ColumnDefId) з Mo IS NOT NULL): обчислені Formula/Calculated у агрегацію більше не йдуть
@@ -1497,10 +1681,10 @@ LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
             BEGIN
                 SET @extra = @extra + 2;   -- sc + його мапа
                 SET @ownerCells = N'
-OUTER APPLY (SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
+OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
                     + N' AND m.ColumnDefId = x.ColumnDefId AND m.Mo IS NOT NULL'
                     + CASE WHEN @rcSlots <> N'' THEN N' AND m.Slot NOT IN (' + STUFF(@rcSlots, 1, 1, N'') + N')' ELSE N'' END
-                    + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id AND x.IsCalculated = 1) AS sc';
+                    + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id AND x.IsCalculated = 1' + @pcTail + N') AS sc';
             END
 
             -- Порядок: приєднання власників-рядків ідуть ДО комірок власників; власні копії нероутованих колонок (c<n>) - між ними.
@@ -1588,7 +1772,7 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
                                                          WHERE oi.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND oi.SheetCopyId IS NULL' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('WHERE', NULL, NULL) ELSE N'' END + N') AS u
                                                  GROUP BY u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, u.SubstanceEntryId) AS g
                                          GROUP BY g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot) AS t) AS q
-                         GROUP BY q.DocumentId, q.Yr, q.SourceRowKey) AS k) AS orv
+                         GROUP BY q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
        ON ' + @owner + N' AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
         IF @rvIds <> N'' AND @rvPred = 0 AND @n + @extra + 7 <= 250
@@ -1596,7 +1780,7 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
             SET @rowApply = N'
 CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
              FROM doc.TableRow AS r0
-             LEFT HASH JOIN (SELECT q.SourceRowKey' + @rvPack + N'
+             LEFT HASH JOIN (' + @rvHead + N'SELECT q.SourceRowKey' + @rvPack + N'
                   FROM (SELECT t.SourceRowKey, t.ColumnDefId,
                                CAST(t.BindingId AS binary(4)) + CAST(CASE WHEN t.Total IS NULL THEN 0 ELSE 1 END AS binary(1))
                                + CAST(COALESCE(t.Total, 0) AS binary(20)) AS Pack
@@ -1625,8 +1809,8 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                             AND (cr.TableInstanceId = ti.Id
  OR cr.TableInstanceId IS NULL)) AS u
                                     GROUP BY u.SourceRowKey, u.BindingId, u.ColumnDefId, u.Own, u.SubstanceEntryId) AS g
-                              GROUP BY g.SourceRowKey, g.BindingId, g.ColumnDefId) AS t) AS q
-                  GROUP BY q.SourceRowKey) AS rvx ON rvx.SourceRowKey = r0.RowKey
+                              GROUP BY g.SourceRowKey, g.BindingId, g.ColumnDefId) AS t) AS q' + @rvSlot + N'
+                  GROUP BY q.SourceRowKey' + @rvTail + N') AS rvx ON rvx.SourceRowKey = r0.RowKey
              WHERE r0.PeriodKey = ti.PeriodKey AND r0.TableInstanceId = ti.Id AND r0.IsDeleted = 0) AS r';
             SET @select = @selectRv;
             SET @extra = @extra + 7;
@@ -2316,8 +2500,9 @@ BEGIN
                         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
                                            WHERE s.Kind = 'S' AND s.Id = gt.TemplateId
                                              AND s.ViewsSig = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e, ob.object_id AS k, CONVERT(varchar(27), ob.modify_date, 121) AS f
                FROM @groups AS g2
+               LEFT JOIN sys.objects AS ob ON ob.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_BlockViewName(g2.ViewName)), N'V')
                LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
                LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
               WHERE g2.TemplateId = gt.TemplateId ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2)))
@@ -2360,8 +2545,9 @@ BEGIN
             IF EXISTS (SELECT 1 FROM @sfp AS f JOIN rpt.ViewFingerprint AS s ON s.Kind = 'S' AND s.Id = f.TemplateId
                         WHERE f.TemplateId = @dTid
                           AND s.ViewsSig = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e, ob.object_id AS k, CONVERT(varchar(27), ob.modify_date, 121) AS f
                FROM @groups AS g2
+               LEFT JOIN sys.objects AS ob ON ob.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_BlockViewName(g2.ViewName)), N'V')
                LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
                LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
               WHERE g2.TemplateId = @dTid ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2))
@@ -2454,6 +2640,7 @@ BEGIN
     DECLARE @g int, @header nvarchar(400), @view sysname, @tids nvarchar(max), @sheetCase nvarchar(max), @verCase nvarchar(max), @wfCase nvarchar(max);
     DECLARE @select nvarchar(max), @selectText nvarchar(max), @joins nvarchar(max), @sql nvarchar(max), @existing nvarchar(max), @message nvarchar(2048);
     -- R-1 (D-498): shared SELECT head and FROM..WHERE tail; the archive tail is the same text with three tables replaced by arc.*.
+    DECLARE @selHeadB1 nvarchar(max), @selHeadB2 nvarchar(max);
     DECLARE @selHead nvarchar(max), @tail nvarchar(max), @tailArc nvarchar(max);
     DECLARE @marker nvarchar(64) = N'-- Згенеровано rpt.usp_GenerateStableViews';
     DECLARE @failure nvarchar(2048), @warning nvarchar(2000);
@@ -2505,7 +2692,7 @@ BEGIN
     -- ✎ PERF (B-rpt 23.11): фрагменти тексту колонки - рядком на колонку (Seq), склеюються ОДИН раз після циклу (FOR XML PATH,
     -- D-101). Дописування до nvarchar(max) у циклі копіює весь рядок щоразу: 1036 колонок - 16,6 с, 2000 - хвилини (квадратично+).
     -- Порядок і байти тексту ті самі: фрагменти йдуть за Seq, як і раніше йшли дописування.
-    DECLARE @acc TABLE (Seq int NOT NULL PRIMARY KEY, Sel nvarchar(max) NOT NULL, SelText nvarchar(max) NOT NULL, SelRv nvarchar(max) NOT NULL,
+    DECLARE @acc TABLE (Seq int NOT NULL PRIMARY KEY, Info nvarchar(max) NULL, Sel nvarchar(max) NOT NULL, SelText nvarchar(max) NOT NULL, SelRv nvarchar(max) NOT NULL,
                         SelTextRv nvarchar(max) NOT NULL, PlainAgg nvarchar(max) NOT NULL, PlainAggS nvarchar(max) NOT NULL,
                         ScAggS nvarchar(max) NOT NULL, FamAgg nvarchar(max) NOT NULL, RvIds nvarchar(max) NOT NULL, RvAgg nvarchar(max) NOT NULL,
                         RvPack nvarchar(max) NOT NULL, RvExprs nvarchar(max) NOT NULL, OrvIds nvarchar(max) NOT NULL, OrvSlots nvarchar(max) NOT NULL,
@@ -2517,11 +2704,18 @@ BEGIN
 
     -- The views of a template change together at the END: an ALTER VIEW holds Sch-M until the commit, so with the changes inside the loop
     -- below the first changed view stayed locked for its readers until the text of the last one was built (minutes for a large template).
+    -- rpt-wide-view-row-size: the row of the view is too wide - its numbers go in blocks; the texts around the lists of the layers (N'' = as before).
+    DECLARE @vc nvarchar(max), @blk bit, @famHead nvarchar(max), @famTail nvarchar(300), @pcHead nvarchar(max), @pcTail nvarchar(100), @scHead nvarchar(max),
+            @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
+    -- The view beside (rpt.fn_BlockViewName), for a view whose own row would not fit: @blkCol - number columns: block, place in it, expression.
+    DECLARE @beside nvarchar(130), @besideSql nvarchar(max), @besideOld nvarchar(max), @besideMark nvarchar(100), @besideSel nvarchar(max), @besideDiff bit, @tight nvarchar(600);
+    DECLARE @blkCol TABLE (Seq int NOT NULL PRIMARY KEY, Blk int NOT NULL, At int NOT NULL, Expr nvarchar(max) NOT NULL);
+    DECLARE @changeBeside TABLE (No int NOT NULL PRIMARY KEY);
     DECLARE @change TABLE (No int IDENTITY(1, 1) PRIMARY KEY, ViewName sysname NOT NULL, Header nvarchar(400) NULL, Ddl nvarchar(max) NULL,
                            MapDiff bit NOT NULL, MonthCodes nvarchar(max) NULL);
     DECLARE @changeSlot TABLE (ViewName sysname NOT NULL, ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL,
                                PRIMARY KEY (ViewName, ColumnDefId, Slot, Scope));
-    DECLARE @changeNo int;
+    DECLARE @changeNo int, @info nvarchar(max);
 
     DECLARE cur_views CURSOR LOCAL FAST_FORWARD FOR
         SELECT GroupId, Header, ViewName FROM @groups ORDER BY GroupId;
@@ -2589,6 +2783,9 @@ BEGIN
                    + CASE WHEN EXISTS (SELECT 1 FROM @gt WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND (Rc = 0 OR LayoutKind <> 0))
                           THEN N' AND ti.TableDefId IN (' + COALESCE(@rcTids, N'0') + N')' ELSE N'' END;
         SELECT @rcSlots = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'', @orvExprs = N'', @orvText = N'';
+        SELECT @blk = 0, @famHead = N'', @famTail = N'', @pcHead = N'', @pcTail = N'', @scHead = N'', @rvHead = N'', @rvTail = N'', @rvSlot = N'', @orvTail = N'', @orvEnd = N'';
+        SELECT @beside = rpt.fn_BlockViewName(@view), @besideSql = NULL, @tight = NULL;
+        DELETE FROM @blkCol;
         -- ✎ P5: прив'язки з предикатом - живі АБО знімка заархівованого періоду (архівна гілка читає знімок тією самою формою rv).
         SET @rvPred = CASE WHEN EXISTS (SELECT 1 FROM cfg.CalculationBinding AS cb JOIN @gt AS x ON x.TableDefId = cb.TableDefId
                                          WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND cb.IsActive = 1 AND REPLACE(cb.MatchJson, CHAR(32), N'') <> N'{}')
@@ -2886,12 +3083,37 @@ N' AND a.PeriodKey = ti.PeriodKey
        ' + @valueColRv + N' AS ' + QUOTENAME(@colCode + N'_Id');
                 SET @extra = @extra + 1;
             END
-            INSERT INTO @acc (Seq, Sel, SelText, SelRv, SelTextRv, PlainAgg, PlainAggS, ScAggS, FamAgg, RvIds, RvAgg, RvPack, RvExprs,
+            -- rpt-wide-view-row-size: what rpt.fn_ViewRowBytes and rpt.fn_ViewBlockLists need of the column (@conflict - text made of several).
+            SET @info = (SELECT @n AS n, CASE WHEN @conflict = 1 THEN N'' ELSE @raw1 END AS w, CAST(CASE WHEN @conflict = 0 AND @raw1 = N'ValueNumeric' THEN 1 ELSE 0 END AS bit) AS u,
+                                CAST(CASE WHEN @famAgg <> N'' THEN 1 ELSE 0 END AS bit) AS f, CAST(CASE WHEN @scAggS <> N'' THEN 1 ELSE 0 END AS bit) AS c, @hasText AS s,
+                                CAST(CASE WHEN @typedAgg <> N'' THEN 1 ELSE 0 END AS bit) AS t, CAST(CASE WHEN @rvAgg <> N'' THEN 1 ELSE 0 END AS bit) AS r,
+                                CAST(CASE WHEN @orvPack <> N'' THEN 1 ELSE 0 END AS bit) AS o, @hasId AS i,
+                                CASE WHEN @conflict = 1 OR @raw1 <> N'ValueNumeric' THEN @famAgg END AS fa, CASE WHEN @conflict = 1 OR @raw1 <> N'ValueNumeric' THEN @plainAggS END AS pa,
+                                CASE WHEN @conflict = 1 OR @raw1 <> N'ValueNumeric' THEN @scAggS END AS ca, @rvAgg AS ra
+                            FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+            INSERT INTO @acc (Seq, Info, Sel, SelText, SelRv, SelTextRv, PlainAgg, PlainAggS, ScAggS, FamAgg, RvIds, RvAgg, RvPack, RvExprs,
                               OrvIds, OrvSlots, OrvPack, OrvExprs, RcSlots, ConflictCodes)
-            VALUES (@seq, @select, @selectText, @selectRv, @selectTextRv, @plainAgg, @plainAggS, @scAggS, @famAgg, @rvIds, @rvAgg, @rvPack,
+            VALUES (@seq, @info, @select, @selectText, @selectRv, @selectTextRv, @plainAgg, @plainAggS, @scAggS, @famAgg, @rvIds, @rvAgg, @rvPack,
                     @rvExprs, @orvIds, @orvSlots, @orvPack, @orvExprs, @rcSlots, @conflictCodes);
             SET @seq = (SELECT TOP (1) Seq FROM @cols WHERE Seq > @seq ORDER BY Seq);   -- ✎ PERF: TOP (1) - пошук першого, не діапазон до кінця
         END
+        -- rpt-wide-view-row-size: does the row fit; if not, the numbers go in blocks (below, once the lists are joined). Slot @n = the order of @acc.
+        SET @vc = N'[' + STUFF((SELECT N',' + a.Info FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']';
+        DECLARE @no TABLE (Seq int NOT NULL PRIMARY KEY, N int NOT NULL);
+        DELETE FROM @no;
+        INSERT INTO @no (Seq, N)
+        SELECT a.Seq, CAST(JSON_VALUE(a.Info, N'$.n') AS int) FROM @acc AS a WHERE JSON_VALUE(a.Info, N'$.u') = N'true';
+        DECLARE @rowBytes int = 0, @outBytes int = 0, @fit int = 8060;
+        SELECT @rowBytes = w.Bytes, @outBytes = w.OutBytes, @fit = w.Limit FROM rpt.fn_ViewRowBytes(@vc) AS w;
+        IF @rowBytes > @fit AND EXISTS (SELECT 1 FROM @no)
+        BEGIN
+            SELECT @blk = 1, @rowBytes = w.BlockBytes FROM rpt.fn_ViewRowBytes(@vc) AS w;
+            UPDATE a SET Sel = rpt.fn_ViewBlockRefs(a.Sel, k.N), SelText = rpt.fn_ViewBlockRefs(a.SelText, k.N),
+                         SelRv = rpt.fn_ViewBlockRefs(a.SelRv, k.N), SelTextRv = rpt.fn_ViewBlockRefs(a.SelTextRv, k.N)
+              FROM @acc AS a JOIN @no AS k ON k.Seq = a.Seq;
+        END
+        IF @rowBytes > @fit
+            SET @tight = CONCAT(N'row too wide: ', @header, N': ', @rowBytes, N' bytes, the limit is ', @fit);
         -- ✎ PERF: склеювання фрагментів колонок - один прохід на кожен текст (за Seq). Порожня група - N'' (як ініціалізація вище).
         SELECT @select = COALESCE((SELECT a.Sel AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @selectText = COALESCE((SELECT a.SelText AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
@@ -2913,6 +3135,19 @@ N' AND a.PeriodKey = ti.PeriodKey
                @conflictCodes = COALESCE(STUFF((SELECT a.ConflictCodes AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N''), N'');
         SET @select = @select + @selectText;
         SET @selectRv = @selectRv + @selectTextRv;
+        IF @blk = 1
+        BEGIN
+            SELECT @famAgg = CASE WHEN @famAgg = N'' THEN N'' ELSE b.FamIn END, @plainAggS = b.PcIn, @scAggS = CASE WHEN @scAggS = N'' THEN N'' ELSE b.ScIn END,
+                   @rvPack = CASE WHEN @rvPack = N'' THEN N'' ELSE b.RvIn END, @rvExprs = b.RvRow, @rvAgg = COALESCE(b.RvOne, N''),
+                   @orvPack = CASE WHEN @orvPack = N'' THEN N'' ELSE b.OrvIn END, @orvExprs = b.OrvOut,
+                   @famHead = N'SELECT k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
+                   @famTail = N', (fm.Slot - 1) / 50) AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
+                   @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / 50) AS k',
+                   @scHead = N'SELECT ' + STUFF(b.ScOut, 1, 2, N'') + N' FROM (',
+                   @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / 50) AS k GROUP BY k.SourceRowKey',
+                   @orvTail = N', (q.Slot - 1) / 50', @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
+              FROM rpt.fn_ViewBlockLists(@vc) AS b;
+        END
 
         -- B6 L8: the _Text companions count too (they were not counted, and 4505 stopped the run instead of 50422).
         SET @extra = @extra + @limText;
@@ -2929,7 +3164,7 @@ N' AND a.PeriodKey = ti.PeriodKey
         -- by slot it is one seek of the map and one int comparison per aggregate. Values are the same (the map holds every id of
         -- the code in its slot; a type-conflict code keeps its IN lists, they are inside @plainAggS too). Requires @MonthRouting
         -- (the OFF text stays as it was).
-        SET @useSlots = CASE WHEN @monthMask <> 0 OR @needAnchor = 1 THEN 1
+        SET @useSlots = CASE WHEN @monthMask <> 0 OR @needAnchor = 1 OR @blk = 1 THEN 1
                              WHEN @MonthRouting = 1 AND (SELECT COUNT(*) FROM @slot) > @n THEN 1 ELSE 0 END;
         -- B129: рядки мапи скоупу s - лише для проєктів скоупу s (скоуп рядка - вираз за проєктом); без них текст як до B129.
         SET @scopeD = N'';
@@ -2941,10 +3176,13 @@ N' AND a.PeriodKey = ti.PeriodKey
             SET @scopeC = N' AND fm.Scope IN (0, c.Sc)';
             SET @scopeD = N' AND m.Scope IN (0, sp.Sc)';
         END
+        IF @blk = 1
+            SET @rvSlot = N'
+                  JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId' + REPLACE(@scopeD, N' m.', N' vm.');
         IF @plainCnt > 0
             SET @joins = @joins + CASE WHEN @useSlots = 1 THEN N'
-OUTER APPLY (SELECT ' + STUFF(@plainAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId)))' + @spJoin + N' INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
-                + N' AND m.ColumnDefId = x.ColumnDefId' + @scopeD + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id) AS pc' ELSE N'
+OUTER APPLY (' + @pcHead + N'SELECT ' + STUFF(@plainAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId)))' + @spJoin + N' INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
+                + N' AND m.ColumnDefId = x.ColumnDefId' + @scopeD + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id' + @pcTail + N') AS pc' ELSE N'
 OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId)))' + @spJoin + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id) AS pc' END;
 
         IF @monthMask <> 0 OR @needAnchor = 1
@@ -2953,7 +3191,7 @@ OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x
             -- (document, year, RowKey) by one set-based pass, as in the _vN views (Q-17.perf2), over the OWNED cells only (Q-17.perf3):
             -- the owner map is the view's rpt.ViewSlot rows with Mo (Q-17.slotmap; was an inline VALUES list of every id x slot).
             SET @ownerRows = N'
-LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
+LEFT HASH JOIN (' + @famHead + N'SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                   FROM rpt.ViewSlot AS fm
                   INNER HASH JOIN (SELECT oi.DocumentId, oi.PeriodKey / 100 AS Yr, oi.PeriodKey, pa.AnchorKey, ow.RowKey, x.ColumnDefId,
                                           x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId'
@@ -2975,17 +3213,17 @@ LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))' + @scopeC + N'
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
-                 GROUP BY c.DocumentId, c.Yr, c.RowKey) AS fam
+                 GROUP BY c.DocumentId, c.Yr, c.RowKey' + @famTail + N') AS fam
        ON p.PeriodKind = 0 AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey' + @mixedGuard;
             -- Own computed cell (sc): only the computed cells of ROUTED columns (map rows with Mo) reach the aggregate.
             -- ✎ L5: not the slots of routed computed columns; no routed input column at all - no sc (STUFF(N'') is NULL).
             SET @ownerCells = N'';
             IF @scAggS <> N''
                 SET @ownerCells = N'
-OUTER APPLY (SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId)))' + @spJoin + N' INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
+OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId)))' + @spJoin + N' INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
                     + N' AND m.ColumnDefId = x.ColumnDefId AND m.Mo IS NOT NULL'
                     + CASE WHEN @rcSlots <> N'' THEN N' AND m.Slot NOT IN (' + STUFF(@rcSlots, 1, 1, N'') + N')' ELSE N'' END
-                    + @scopeD + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id AND x.IsCalculated = 1) AS sc';
+                    + @scopeD + N' WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id AND x.IsCalculated = 1' + @pcTail + N') AS sc';
             SET @joins = @ownerRows + @joins + @ownerCells;
         END
 
@@ -2999,7 +3237,7 @@ OUTER APPLY (SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.CellValue AS x W
             SET @rowApply = N'
 CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
              FROM doc.TableRow AS r0
-             LEFT HASH JOIN (SELECT q.SourceRowKey' + @rvPack + N'
+             LEFT HASH JOIN (' + @rvHead + N'SELECT q.SourceRowKey' + @rvPack + N'
                   FROM (SELECT t.SourceRowKey, t.ColumnDefId,
                                CAST(t.BindingId AS binary(4)) + CAST(CASE WHEN t.Total IS NULL THEN 0 ELSE 1 END AS binary(1))
                                + CAST(COALESCE(t.Total, 0) AS binary(20)) AS Pack
@@ -3028,8 +3266,8 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                             AND (cr.TableInstanceId = ti.Id
  OR cr.TableInstanceId IS NULL)) AS u
                                     GROUP BY u.SourceRowKey, u.BindingId, u.ColumnDefId, u.Own, u.SubstanceEntryId) AS g
-                              GROUP BY g.SourceRowKey, g.BindingId, g.ColumnDefId) AS t) AS q' + @spJoin + N'
-                  GROUP BY q.SourceRowKey) AS rvx ON rvx.SourceRowKey = r0.RowKey
+                              GROUP BY g.SourceRowKey, g.BindingId, g.ColumnDefId) AS t) AS q' + @spJoin + @rvSlot + N'
+                  GROUP BY q.SourceRowKey' + @rvTail + N') AS rvx ON rvx.SourceRowKey = r0.RowKey
              WHERE r0.PeriodKey = ti.PeriodKey AND r0.TableInstanceId = ti.Id AND r0.IsDeleted = 0) AS r';
             SET @select = @selectRv;
         END
@@ -3128,7 +3366,7 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
                                                          WHERE oi.TableDefId IN (' + COALESCE(@rcTids, N'0') + N') AND oi.SheetCopyId IS NULL' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('WHERE', NULL, NULL) ELSE N'' END + N') AS u
                                                  GROUP BY u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, u.SubstanceEntryId) AS g
                                          GROUP BY g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot) AS t) AS q
-                         GROUP BY q.DocumentId, q.Yr, q.SourceRowKey) AS k) AS orv
+                         GROUP BY q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
        ON ' + @owner + N' AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
         SET @pkExpr = CASE WHEN @rowApply = N'' THEN N'r.PeriodKey' ELSE N'ti.PeriodKey' END;
@@ -3163,14 +3401,16 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
              FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn ON gsn.DocumentId = d.Id AND gsn.SheetDefId = ', @sheetCase);
 
-        SET @selHead = CONCAT(
+        SET @selHeadB1 = CONCAT(
 N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
        d.Id AS _DocumentId, d.BusinessKey AS _DocumentKey,
        ', @pkExpr, N' AS _PeriodKey,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS _Status,
        r.Id AS _RowId, r.RowKey AS _RowKey, r.Ordinal AS _RowOrdinal,
-       ', @verCase, N' AS _TemplateVersion', @select, @copyCols, N',
+       ', @verCase, N' AS _TemplateVersion');
+        SET @selHeadB2 = CONCAT(@copyCols, N',
        CAST(');
+        SET @selHead = CONCAT(@selHeadB1, @select, @selHeadB2);
         -- ✎ B138 (B75, D-537): _WorkflowMode - режим погодження версії РЯДКА (CASE за таблицею рядка, як _TemplateVersion), а не
         -- версії з параметра процедури; ОСТАННЬОЮ колонкою обох гілок. _Status не змінюється.
         -- ✎ B138 / B146 (D-536, людина 16.11): _RecalculatedAfterSubmission - аркуш рядка поданий і після подання перерахований
@@ -3211,6 +3451,62 @@ UNION ALL
 
         SET @warning = CASE WHEN @conflictCodes = N'' THEN NULL
                             ELSE LEFT(CONCAT(N'type conflict across versions, exposed as nvarchar: ', @conflictCodes), 2000) END;
+
+        -- The row the view gives does not fit either, so a source with one row a year cannot group it: the view beside gives the same rows with
+        -- the numbers in blocks, made in each branch, below the UNION. Together in a block: columns of one month and of one kind.
+        SET @besideMark = @marker + N', numbers in blocks';
+        IF @blk = 1 AND @outBytes > @fit
+        BEGIN
+            DECLARE @nl nvarchar(20) = N',
+       ';
+            INSERT INTO @blkCol (Seq, Blk, At, Expr)
+            SELECT g.Seq, DENSE_RANK() OVER (ORDER BY g.Mo, g.Comp, (g.Rn - 1) / 50) - 1, (g.Rn - 1) % 50,
+                   SUBSTRING(g.Txt, LEN(@nl + N'.'), LEN(g.Txt) - LEN(@nl + N'.') + 1 - LEN(N' AS ' + QUOTENAME(g.Code)))
+              FROM (SELECT k.Seq, c.Code, x.Mo, x.Comp, CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS Txt,
+                           ROW_NUMBER() OVER (PARTITION BY x.Mo, x.Comp ORDER BY k.Seq) AS Rn
+                      FROM @no AS k JOIN @cols AS c ON c.Seq = k.Seq JOIN @acc AS a ON a.Seq = k.Seq
+                     CROSS APPLY (SELECT CASE WHEN c.LastIsMonth = 1 THEN COALESCE(c.LastMonthNo, 0) ELSE 0 END AS Mo,
+                                         CASE WHEN JSON_VALUE(a.Info, N'$.t') = N'true' THEN 2 WHEN c.LastType IN (6, 8) THEN 1 ELSE 0 END AS Comp) AS x) AS g;
+            SET @besideSel = COALESCE((SELECT CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS [text()] FROM @acc AS a
+                                        WHERE a.Seq NOT IN (SELECT k.Seq FROM @no AS k) ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
+                           + CASE WHEN @rvIds <> N'' THEN @selectTextRv ELSE @selectText END
+                           + (SELECT @nl + N'CAST(' + STUFF((SELECT N' + ISNULL(CAST(' + e.Expr + N' AS binary(20)), 0x00)' FROM @blkCol AS e WHERE e.Blk = b.Blk
+                                                              ORDER BY e.At FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'')
+                                     + N' AS varbinary(1000)) AS [_b' + CAST(b.Blk AS nvarchar(5)) + N']'
+                                FROM (SELECT DISTINCT Blk FROM @blkCol) AS b ORDER BY b.Blk FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)');
+            SET @besideSql = CONCAT(
+N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@beside), N'
+AS
+', @besideMark, N': ', @header, N'. Do not edit. Only the data sets read it; reports take rpt.', QUOTENAME(@view), N'
+', @selHeadB1, @besideSel, @selHeadB2, N'0', @tail, N'
+UNION ALL
+', @selHeadB1, @besideSel, @selHeadB2, N'1', @tailArc, N';');
+        END
+        SET @besideOld = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@beside)));
+        IF (@besideOld IS NOT NULL AND CHARINDEX(@besideMark, @besideOld) = 0) OR EXISTS (SELECT 1 FROM @groups AS g3 WHERE g3.ViewName = @beside)
+            SET @besideSql = NULL;   -- another view has this name or will get it: it is not touched, the data sets do without
+        ELSE
+        BEGIN
+            SET @besideDiff = CASE WHEN EXISTS (SELECT i.ColId, b.Blk * 50 + b.At FROM @blkCol AS b JOIN @cols AS c ON c.Seq = b.Seq JOIN @ci AS i ON i.Code = c.Code WHERE @besideSql IS NOT NULL
+                                                EXCEPT SELECT ColumnDefId, Slot FROM rpt.ViewSlot WHERE ViewName = @beside)
+                                     OR EXISTS (SELECT ColumnDefId, Slot FROM rpt.ViewSlot WHERE ViewName = @beside
+                                                EXCEPT SELECT i.ColId, b.Blk * 50 + b.At FROM @blkCol AS b JOIN @cols AS c ON c.Seq = b.Seq JOIN @ci AS i ON i.Code = c.Code WHERE @besideSql IS NOT NULL)
+                                   THEN 1 ELSE 0 END;
+            IF @besideSql IS NULL AND @besideOld IS NOT NULL
+                SET @besideSql = N'DROP VIEW rpt.' + QUOTENAME(@beside) + N';';
+            ELSE IF SUBSTRING(@besideOld, CHARINDEX(@besideMark, @besideOld), LEN(@besideOld)) COLLATE Latin1_General_BIN2
+                    = SUBSTRING(@besideSql, CHARINDEX(@besideMark, @besideSql), LEN(@besideSql)) COLLATE Latin1_General_BIN2
+                SET @besideSql = NULL;
+            IF @besideSql IS NOT NULL OR @besideDiff = 1
+            BEGIN
+                INSERT INTO @change (ViewName, Header, Ddl, MapDiff, MonthCodes) VALUES (@beside, @header, @besideSql, @besideDiff, NULL);
+                INSERT INTO @changeBeside (No) VALUES (SCOPE_IDENTITY());
+                IF @besideDiff = 1
+                    INSERT INTO @changeSlot (ViewName, ColumnDefId, Slot, Mo, Scope)
+                    SELECT @beside, i.ColId, b.Blk * 50 + b.At, NULL, 0 FROM @blkCol AS b JOIN @cols AS c ON c.Seq = b.Seq JOIN @ci AS i ON i.Code = c.Code;
+            END
+        END
+        SET @warning = CASE WHEN @tight IS NULL THEN @warning ELSE LEFT(@tight + COALESCE(N'; ' + @warning, N''), 2000) END;
         SET @existing = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
         SET @pos = CHARINDEX(@marker, @existing);
         SET @ddl = CASE WHEN @existing IS NULL OR @pos = 0
@@ -3299,10 +3595,13 @@ next_group:
             END
             IF @sql IS NOT NULL
                 EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
-            EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
-                 @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
-            EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
-                 @Apply = 1, @Action = @mAction OUTPUT, @Full = 1;
+            IF NOT EXISTS (SELECT 1 FROM @changeBeside WHERE No = @changeNo)
+            BEGIN
+                EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                     @Apply = 1, @Action = @mAction OUTPUT;   -- ✎ D-573
+                EXEC rpt.usp_GenerateMonthView @View = @view, @Header = @header, @Marker = @marker, @Codes = @mCodes, @DdlWrap = @ddlWrap,
+                     @Apply = 1, @Action = @mAction OUTPUT, @Full = 1;
+            END
             COMMIT TRANSACTION;
         END TRY
         BEGIN CATCH
@@ -3331,8 +3630,9 @@ next_group:
     IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND NOT EXISTS (SELECT 1 FROM @result WHERE Action = N'Blocked')
     BEGIN
         DECLARE @tvs varchar(64) = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e, ob.object_id AS k, CONVERT(varchar(27), ob.modify_date, 121) AS f
                FROM @groups AS g2
+               LEFT JOIN sys.objects AS ob ON ob.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_BlockViewName(g2.ViewName)), N'V')
                LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
                LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
               WHERE g2.TemplateId = @tid ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2);

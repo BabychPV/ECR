@@ -1,0 +1,461 @@
+// tests/Ecr.Infrastructure.Tests/Reporting/ReportViewYearComputedTests.WideTables.cs
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Errors;
+using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Reporting;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// rpt-wide-view-row-size: SQL Server groups and sorts rows of at most 8,060 bytes (error 8618). A report that takes every column of a wide
+/// table gets its numbers all the same: from the view, the data set, the rows by month and the preview. Without the blocks each is 8618.
+/// </summary>
+public sealed partial class ReportViewYearComputedTests
+{
+    private sealed record WideColumn(string Code, CellDataType Type, byte? Month = null);
+
+    /// <summary>A year in one row, twelve columns a quantity: entered, by formula and calculated in turn. Up to 468 numbers fit the row the view gives; with 480 the data set reads the view beside.</summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData(15, false)]
+    [InlineData(38, false)]
+    [InlineData(39, false)]
+    [InlineData(40, true)]
+    [InlineData(58, true)]
+    public async Task A_year_sheet_gives_all_its_columns_at_once(int groups, bool beside)
+    {
+        try
+        {
+            var columns = Enumerable.Range(1, groups).SelectMany(g => Enumerable.Range(1, 12)
+                .Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var methodology = await BindAsync(v, columns);
+            var expected = columns.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+            for (var month = 1; month <= 12; month++)
+            {
+                await SeedPeriodAsync(doc, v, methodology, 209900 + month, columns.Where(c => c.Month == month).ToList(), expected);
+            }
+
+            await GenerateAsync(v.VersionId, routing: false);
+
+            var stable = Sanitize($"v_{tpl}_S_T");
+            Assert.Equal(beside, await ExistsAsync(stable + "_b"));
+            foreach (var view in new[] { stable, stable + "_v1" })
+            {
+                var rows = await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _PeriodKey IN (209901, 209907)");
+                Assert.Equal(2, rows.Count);
+                Assert.All(rows, row => Same(expected, row));
+                Assert.Equal(
+                    [(columns.Count, "decimal", (byte)34, (byte)16)],
+                    (await QueryAsync($"SELECT COUNT(*), TYPE_NAME(user_type_id), [precision], scale FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'G__[_]M__' GROUP BY user_type_id, [precision], scale"))
+                        .Select(r => ((int)r[0]!, (string)r[1]!, (byte)r[2]!, (byte)r[3]!)));
+            }
+
+            var (revision, dataset) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns);
+            var year = Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{dataset}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+            Same(expected, year);
+            Assert.Equal(beside, (await DefinitionAsync(dataset)).Contains($"[{stable}_b]", StringComparison.Ordinal));
+            Same(expected, Assert.Single(await PreviewRowsAsync(revision, doc), r => (string)r["_RowKey"]! == "R1"));
+
+            // Rows by month over the same wide view: each month its own numbers.
+            var months = await NamedAsync($"SELECT * FROM rpt.[{stable}_m] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _Month BETWEEN 1 AND 12");
+            Assert.Equal(12, months.Count);
+            foreach (var row in months)
+            {
+                for (var g = 1; g <= groups; g++)
+                {
+                    Assert.Equal(YearNumber(YearCode(g, Convert.ToInt32(row["_Month"], CultureInfo.InvariantCulture))), row[string.Create(CultureInfo.InvariantCulture, $"G{g:00}")]);
+                }
+            }
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>Another table: a row a month, other widths (dates, texts, ids, flags beside the numbers), numbers with a text result.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task A_monthly_sheet_of_mixed_columns_gives_all_its_columns_at_once()
+    {
+        try
+        {
+            var columns = Codes("K", 300, CellDataType.Calculated).Concat(Codes("E", 60, CellDataType.Decimal)).Concat(Codes("D", 40, CellDataType.Date))
+                .Concat(Codes("S", 30, CellDataType.String)).Concat(Codes("B", 10, CellDataType.Bool)).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.PerPeriodInstance, columns);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var methodology = await BindAsync(v, columns);
+            var expected = columns.ToDictionary(c => c.Code, MixedValue, StringComparer.Ordinal);
+            expected["K007"] = "not measured";   // a calculation may answer with a text: it stands in K007_Text, the number is empty
+            await SeedPeriodAsync(doc, v, methodology, 209905, columns, expected);
+            await GenerateAsync(v.VersionId, routing: false);
+            expected["K007"] = null;
+            expected["K007_Text"] = "not measured";
+            expected["K001_Text"] = null;
+
+            var stable = Sanitize($"v_{tpl}_S_T");
+            foreach (var view in new[] { stable, stable + "_v1" })
+            {
+                Assert.Contains("rpt.ViewSlot AS vm", await DefinitionAsync(view), StringComparison.Ordinal);
+                Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' ORDER BY _RowOrdinal")));
+            }
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>The view beside goes with the columns that made it necessary, and a second run changes nothing.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task The_view_beside_is_made_kept_and_dropped_with_its_view()
+    {
+        try
+        {
+            var columns = Enumerable.Range(1, 41).SelectMany(g => Enumerable.Range(1, 12).Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            var beside = Sanitize($"v_{tpl}_S_T") + "_b";
+            await GenerateAsync(v.VersionId, routing: false);
+            Assert.True(await ExistsAsync(beside));
+            Assert.Equal(columns.Count, await SlotsAsync(beside));
+            var made = await ModifiedAsync(beside);
+
+            await GenerateAsync(v.VersionId, routing: false);
+            Assert.Equal(made, await ModifiedAsync(beside));
+
+            // One column retired: another view and another map, together.
+            await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {v.Cols[YearCode(1, 1)]}");
+            await GenerateAsync(v.VersionId, routing: false);
+            Assert.NotEqual(made, await ModifiedAsync(beside));
+            Assert.Equal(columns.Count - 1, await SlotsAsync(beside));
+
+            await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) > 5");
+            await GenerateAsync(v.VersionId, routing: false);
+            Assert.False(await ExistsAsync(beside));
+            Assert.Equal(0, await SlotsAsync(beside));
+
+            // A view of somebody else with that name is left alone.
+            await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 0 WHERE TableDefId = {v.TableId}");
+            await ExecuteAsync($"CREATE VIEW rpt.[{beside}] AS SELECT 1 AS Mine");
+            await GenerateAsync(v.VersionId, routing: false);
+            Assert.Equal("Mine", Assert.Single(await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{beside}]')"))[0]);
+            await ExecuteAsync($"DROP VIEW rpt.[{beside}]");
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>No numbers to put in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task A_table_that_does_not_fit_even_so_is_named_and_the_preview_explains()
+    {
+        try
+        {
+            var columns = Codes("D", 480, CellDataType.Date);
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            await InstanceAsync(doc, 209901, v.TableId);
+            var status = new ReportViewStatus();
+            await using (var db = _sql.CreateContext())
+            {
+                await new ReportViewGenerator(db, status).GenerateAsync(v.VersionId, default);
+            }
+
+            var remark = Assert.Single(status.TooWide());
+            Assert.Contains($"template {tpl}, sheet S, table T", remark, StringComparison.Ordinal);
+            Assert.EndsWith("bytes, the limit is 8060", remark, StringComparison.Ordinal);
+
+            var (revision, _) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns);
+            var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => PreviewRowsAsync(revision, doc));
+            Assert.Equal("err.ECR-RDS-0422.rowTooWide", refused.Details!["messageKey"]);
+            Assert.DoesNotContain("8060", refused.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>AC-P: the preview of a wide data set runs the same number of statements for one document and for two hundred.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task A_wide_data_set_takes_as_many_statements_for_two_hundred_documents_as_for_one()
+    {
+        try
+        {
+            var columns = Enumerable.Range(1, 40).SelectMany(g => Enumerable.Range(1, 12).Select(m => new WideColumn(YearCode(g, m), CellDataType.Decimal, (byte)m))).ToList();
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+            await SetLayoutAsync(v.VersionId, 1);
+            var first = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var expected = columns.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+            var january = columns.Where(c => c.Month == 1).ToList();
+            await SeedPeriodAsync(first, v, null, 209901, january, expected);
+            await GenerateAsync(v.VersionId, routing: false);
+            var (revision, _) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns);
+            var project = await ProjectOfAsync(first);
+            var one = await StatementsAsync($"EXEC rpt.usp_PreviewDataset @RevisionId = {revision}, @ProjectId = {project}, @Top = 1000");
+
+            await using (var db = _sql.CreateContext())
+            {
+                var more = Enumerable.Range(2, 199).Select(i => new Document(project, "WIDE" + i.ToString(CultureInfo.InvariantCulture), 1, Now)).ToList();
+                db.Documents.AddRange(more);
+                await db.SaveChangesAsync();
+                _documents.AddRange(more.Select(d => d.Id));
+            }
+
+            foreach (var id in _documents.Where(d => d != first).ToList())
+            {
+                await SeedPeriodAsync(id, v, null, 209901, january, expected);
+            }
+
+            var many = await StatementsAsync($"EXEC rpt.usp_PreviewDataset @RevisionId = {revision}, @ProjectId = {project}, @Top = 1000");
+
+            Assert.Equal((2, 400), (one.Rows, many.Rows));   // rows R1 and R2 of each document
+            Assert.True(one.Statements > 0);
+            Assert.Equal(one.Statements, many.Statements);
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    private static string YearCode(int group, int month) => string.Create(CultureInfo.InvariantCulture, $"G{group:00}_M{month:00}");
+
+    private static CellDataType GroupType(int group)
+        => (group % 3) switch { 1 => CellDataType.Decimal, 2 => CellDataType.Formula, _ => CellDataType.Calculated };
+
+    /// <summary>Zero, negative, the longest fraction and an empty cell are all among them.</summary>
+    private static decimal? YearNumber(string code)
+    {
+        var group = int.Parse(code[1..3], CultureInfo.InvariantCulture);
+        var month = int.Parse(code[5..], CultureInfo.InvariantCulture);
+        return group % 7 == 4 ? null : Number(group * 100 + month, group % 5);
+    }
+
+    private static decimal Number(int own, int kind)
+        => kind switch { 0 => 0m, 1 => -own - 0.1234567890123456m, 2 => 123456789012.1234567890123456m, _ => own };
+
+    private static List<WideColumn> Codes(string prefix, int count, CellDataType type)
+        => [.. Enumerable.Range(1, count).Select(i => new WideColumn(string.Create(CultureInfo.InvariantCulture, $"{prefix}{i:000}"), type))];
+
+    private static object? MixedValue(WideColumn column)
+    {
+        var i = int.Parse(column.Code[1..], CultureInfo.InvariantCulture);
+        return i % 7 == 4 ? null : column.Type switch
+        {
+            CellDataType.String => $"text {i}",
+            CellDataType.Date => new DateTime(2099, 1, 1).AddDays(i),
+            CellDataType.Bool => i % 2 == 0,
+            _ => Number(i, i % 5),
+        };
+    }
+
+    private static void Same(Dictionary<string, object?> expected, Dictionary<string, object?> row)
+    {
+        var wrong = expected.Where(e => !Equals(e.Value, row[e.Key])).Select(e => $"{e.Key}: {e.Value ?? "-"} <> {row[e.Key] ?? "-"}").ToList();
+        Assert.True(wrong.Count == 0, $"{wrong.Count} of {expected.Count}: {string.Join("; ", wrong.Take(10))}");
+    }
+
+    private async Task<Version> AddColumnsVersionAsync(int templateId, TableLayoutKind kind, List<WideColumn> wanted)
+    {
+        await using var db = _sql.CreateContext();
+        var version = new TemplateVersion(templateId, "1", 1, Now);
+        db.TemplateVersions.Add(version);
+        await db.SaveChangesAsync();
+        _versions.Add(version.Id);
+        var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, kind, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var columns = wanted.Select((c, i) =>
+        {
+            var column = new ColumnDef(table.Id, EcrCode.Create(c.Code), Name(c.Code), i + 1, c.Type);
+            if (c.Month is { } month)
+            {
+                column.SetMonth(true, month);
+            }
+
+            return column;
+        }).ToList();
+        db.ColumnDefs.AddRange(columns);
+        await db.SaveChangesAsync();
+        version.Publish(1, Now);
+        await db.SaveChangesAsync();
+        return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal));
+    }
+
+    /// <summary>A methodology with an output <c>O_code</c> for every calculated column.</summary>
+    private async Task<int> BindAsync(Version v, List<WideColumn> columns)
+    {
+        await using var db = _sql.CreateContext();
+        var methodology = new Methodology(EcrCode.Create("WID" + Guid.NewGuid().ToString("N")[..8]), Name("wide"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Now);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.AddRange(columns.Where(c => c.Type == CellDataType.Calculated)
+            .Select(c => new CalculationBinding(v.TableId, v.Cols[c.Code], methodology.Id, "O_" + c.Code, "{}")));
+        await db.SaveChangesAsync();
+        return version.Id;
+    }
+
+    /// <summary>The instance of the period and its cells in R1; a calculated number goes into a current run, a calculated text into the cell.</summary>
+    private async Task SeedPeriodAsync(
+        long documentId, Version v, int? methodologyVersion, int period, List<WideColumn> columns, Dictionary<string, object?> values)
+    {
+        var (instance, row, _) = await InstanceAsync(documentId, period, v.TableId);
+        var cells = JsonSerializer.Serialize(columns.Where(c => values[c.Code] is not null).Select(c => new
+        {
+            id = v.Cols[c.Code],
+            code = c.Code,
+            calc = c.Type is CellDataType.Calculated or CellDataType.Formula ? 1 : 0,
+            result = c.Type == CellDataType.Calculated && values[c.Code] is decimal ? 1 : 0,
+            n = values[c.Code] is decimal n ? n.ToString(CultureInfo.InvariantCulture) : null,
+            s = values[c.Code] as string,
+            d = values[c.Code] is DateTime d ? d.ToString("s", CultureInfo.InvariantCulture) : null,
+            b = values[c.Code] is bool b ? (b ? "1" : "0") : null,
+        }));
+        const string Shape = "WITH (id int, code nvarchar(64), calc bit, result bit, n decimal(34, 16), s nvarchar(100), d datetime2(3), b bit)";
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueString, ValueDate, ValueBool, IsCalculated)
+            SELECT {period}, {row}, j.id, {v.TableId}, j.n, j.s, j.d, j.b, j.calc FROM OPENJSON(N'{cells}') {Shape} AS j WHERE j.result = 0;
+            """);
+        if (methodologyVersion is null)
+        {
+            return;
+        }
+
+        await using var db = _sql.CreateContext();
+        var run = new CalculationRun(await ProjectOfAsync(documentId), period, triggeredByUserId: 1, Now, documentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        run.Complete("Completed", Now, profileJson: null, errorMessage: null);
+        run.MakeCurrent();
+        await db.SaveChangesAsync();
+        var unitId = await db.Units.Select(u => u.Id).FirstAsync();
+        await ExecuteAsync($"""
+            INSERT INTO calc.CalculationResult
+                (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
+            SELECT {period}, NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {methodologyVersion}, {documentId}, {instance}, N'R1', N'O_' + j.code, j.n, {unitId}, 0
+              FROM OPENJSON(N'{cells}') {Shape} AS j WHERE j.result = 1;
+            """);
+    }
+
+    private async Task<(int Revision, string View)> PublishColumnsAsync(string template, ReportDatasetSourceShape shape, List<WideColumn> columns)
+    {
+        var code = "Wide" + Guid.NewGuid().ToString("N")[..10];
+        var spec = new ReportDatasetSpec(
+            ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
+            [.. columns.Select(c => new DatasetColumnSpec(c.Code, c.Type == CellDataType.Date ? ReportDatasetColumnKind.Date : ReportDatasetColumnKind.Number))],
+            [
+                new DatasetSourceSpec(
+                    null, template, "S", "T", shape, null, null, null, null, null,
+                    columns.ToDictionary(c => c.Code, c => new DatasetMapSpec(ReportDatasetMapKind.Column, Column: c.Code)), null),
+            ]);
+        await using var db = _sql.CreateContext();
+        var store = new ReportDatasetStore(db);
+        var id = (await store.CreateAsync(spec, Now, default))!.Value;
+        var draft = await store.GetDraftAsync(id, default);
+        Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, 1, "test", Now, default));
+        var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
+        Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
+        return (draft.RevisionId, result.ViewName);
+    }
+
+    private async Task<List<Dictionary<string, object?>>> PreviewRowsAsync(int revision, long document)
+    {
+        await using var db = _sql.CreateContext();
+        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, await ProjectOfAsync(document), null, null, null, 100, default);
+        return [.. preview.Rows.Select(r => preview.Columns.Select((name, i) => (name, r[i])).ToDictionary(x => x.name, x => x.Item2, StringComparer.Ordinal))];
+    }
+
+    private async Task<int> ProjectOfAsync(long document)
+    {
+        await using var db = _sql.CreateContext();
+        return await db.Documents.Where(d => d.Id == document).Select(d => d.ProjectId).FirstAsync();
+    }
+
+    private async Task<bool> ExistsAsync(string view)
+        => (await QueryAsync($"SELECT 1 WHERE OBJECT_ID(N'rpt.[{view}]', N'V') IS NOT NULL")).Count == 1;
+
+    private async Task<DateTime> ModifiedAsync(string view)
+        => (DateTime)(await QueryAsync($"SELECT modify_date FROM sys.objects WHERE object_id = OBJECT_ID(N'rpt.[{view}]')"))[0][0]!;
+
+    private async Task<int> SlotsAsync(string view)
+        => (int)(await QueryAsync($"SELECT COUNT(*) FROM rpt.ViewSlot WHERE ViewName = N'{view}'"))[0][0]!;
+
+    private async Task<List<Dictionary<string, object?>>> NamedAsync(string query)
+    {
+        var rows = new List<Dictionary<string, object?>>();
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = query;
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(Enumerable.Range(0, reader.FieldCount)
+                .ToDictionary(reader.GetName, i => reader.IsDBNull(i) ? null : reader.GetValue(i), StringComparer.Ordinal));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Statements executed (each returns its plan) and rows of the widest answer among them.</summary>
+    private async Task<(int Statements, int Rows)> StatementsAsync(string text)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = "SET STATISTICS XML ON; " + text + "; SET STATISTICS XML OFF;";
+        var statements = 0;
+        var answer = 0;
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            var plan = reader.FieldCount == 1 && reader.GetName(0).Contains("Showplan", StringComparison.OrdinalIgnoreCase);
+            statements += plan ? 1 : 0;
+            var rows = 0;
+            while (await reader.ReadAsync())
+            {
+                rows++;
+            }
+
+            answer = plan ? answer : Math.Max(answer, rows);
+        }
+        while (await reader.NextResultAsync());
+
+        return (statements, answer);
+    }
+}
