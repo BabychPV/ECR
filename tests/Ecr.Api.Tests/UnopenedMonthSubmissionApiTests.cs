@@ -161,6 +161,49 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
             s.OfTheYear.Order(), SubmissionPayload.Read(payload).Select(c => c.Column).Where(s.OfTheYear.Contains).Order()));
     }
 
+    /// <summary>
+    /// The first submission opens the month, and a sheet that prints its own name is then calculated. While that runs the person is told to
+    /// wait and submit again, nothing else, and that is enough.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_sheet_that_prints_its_name_is_submitted_after_waiting()
+    {
+        var s = await ArrangeAsync(November.NeverOpened, faults: false).ConfigureAwait(true);
+        await using (var db = Context())
+        {
+            var column = s.Doc.ColumnDefIds[0];
+            await db.ColumnDefs.Where(c => c.Id == column)
+                .ExecuteUpdateAsync(x => x.SetProperty(c => c.DataType, CellDataType.Formula)).ConfigureAwait(true);
+            var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "SHEETNAME()", ExpressionDialect.Template);
+            formula.AssignColumn(column);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignInAsync(app, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+        var refused = 0;
+        var until = DateTime.UtcNow.AddMinutes(1);
+        while (true)
+        {
+            var (status, body) = await PostAsync(
+                author, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = Nov, acknowledgeWarnings = true }).ConfigureAwait(true);
+            if (status == HttpStatusCode.NoContent)
+            {
+                break;
+            }
+
+            refused++;
+            Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, body, StringComparison.Ordinal);
+            Assert.True(DateTime.UtcNow < until, $"{refused} times refused: {body} {app.ErrorsText}");
+            await Task.Delay(100).ConfigureAwait(true);
+        }
+
+        Assert.True(refused > 0, "the first submission was not asked to wait");
+    }
+
     private static async Task<((HttpStatusCode Status, string Body) Answer, long Ms)> TimedAsync(
         HttpClient client, Scenario s, int sheetDefId, int month)
     {
