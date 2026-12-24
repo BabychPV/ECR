@@ -197,7 +197,8 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
             new Repository<TemplateVersion, int>(db), new TemplateVersionStore(db), new RealFormulaEngine(), new CalculationBindingStore(db),
             new MetadataCache(memory, db), new UnitCatalog(db), Access("Template.Publish"), user, audit, new UnitOfWork(db, clock, user),
             clock, new Ecr.Infrastructure.Reporting.ReportViewGenerator(db),
-            registries: new RegistryStore(db), registryUses: new RegistryUseStore(db))
+            registries: new RegistryStore(db), registryUses: new RegistryUseStore(db),
+            fieldReaders: new RegistryFieldReaderStore(db))
             .PublishAsync(versionId, userId: 9, reason: "Test", CancellationToken.None);
     }
 
