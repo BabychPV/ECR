@@ -8,10 +8,13 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -182,26 +185,43 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
             await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
-        using var app = new EcrApiFactory(sql);
+        var sheet = new { sheetDefId = s.Doc.SheetDefId, periodKey = Nov, acknowledgeWarnings = true };
+
+        // Without the worker: it may finish the calculation inside the very request that asked for it, and then there is nothing to wait for.
+        var queue = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" };
+        using (var idle = new EcrApiFactory(sql)
+        {
+            Settings = queue,
+            ExtraServices = services => services.Remove(services.Single(
+                d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker))),
+        })
+        {
+            using var early = await SignInAsync(idle, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+            var first = await PostAsync(early, s, "submit", sheet).ConfigureAwait(true);
+            Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, first.Body, StringComparison.Ordinal);
+        }
+
+        using var app = new EcrApiFactory(sql) { Settings = queue };
         using var author = await SignInAsync(app, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
-        var refused = 0;
         var until = DateTime.UtcNow.AddMinutes(1);
         while (true)
         {
-            var (status, body) = await PostAsync(
-                author, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = Nov, acknowledgeWarnings = true }).ConfigureAwait(true);
+            var (status, body) = await PostAsync(author, s, "submit", sheet).ConfigureAwait(true);
             if (status == HttpStatusCode.NoContent)
             {
                 break;
             }
 
-            refused++;
             Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, body, StringComparison.Ordinal);
-            Assert.True(DateTime.UtcNow < until, $"{refused} times refused: {body} {app.ErrorsText}");
+            Assert.True(DateTime.UtcNow < until, $"{body} {app.ErrorsText}");
             await Task.Delay(100).ConfigureAwait(true);
         }
 
-        Assert.True(refused > 0, "the first submission was not asked to wait");
+        // Submitted with the name in it, not before it was printed.
+        await using var after = Context();
+        var kept = await after.SubmissionSnapshots.Where(x => x.DocumentId == s.Doc.DocumentId && x.PeriodKey == Nov)
+            .Select(x => x.PayloadJson).SingleAsync().ConfigureAwait(true);
+        Assert.Contains(SubmissionPayload.Read(kept), c => c.Column == s.Doc.ColumnDefIds[0] && !string.IsNullOrEmpty(c.Value));
     }
 
     private static async Task<((HttpStatusCode Status, string Body) Answer, long Ms)> TimedAsync(

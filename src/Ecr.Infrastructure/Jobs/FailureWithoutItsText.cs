@@ -8,9 +8,6 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 internal static class FailureWithoutItsText
 {
-    /// <summary>The innermost methods are enough to say what was waited for.</summary>
-    private const int MaxMethods = 4;
-
     /// <summary>The description of a failure.</summary>
     /// <param name="exception">Failure.</param>
     public static string Of(Exception exception)
@@ -27,8 +24,7 @@ internal static class FailureWithoutItsText
         var methods = (exception.StackTrace ?? string.Empty)
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(line => line.Contains(" Ecr.", StringComparison.Ordinal))
-            .Select(line => line[(line.IndexOf("Ecr.", StringComparison.Ordinal))..].Split('(')[0])
-            .Take(MaxMethods);
+            .Select(line => line[(line.IndexOf("Ecr.", StringComparison.Ordinal))..].Split('(')[0]);
 
         return $"{string.Join(" <- ", kinds)} at {string.Join(" <- ", methods)}";
     }
