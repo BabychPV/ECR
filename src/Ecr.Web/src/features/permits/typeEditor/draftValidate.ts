@@ -262,17 +262,12 @@ export function validateDraft(draft: TypeDraft, options: ValidateOptions): Draft
   return out;
 }
 
-/** What a draft may lack and a published version may not: a table, the required roles, a field the permit form can fill. */
+/** What a draft may lack and a published version may not: a table, the required roles. */
 export function validateForPublish(draft: TypeDraft, roles: readonly PermitHeaderRole[]): DraftProblem[] {
   const out: DraftProblem[] = draft.tables.length === 0 ? [problem('noTables')] : [];
   for (const role of roles) {
     if (role.required && !draft.headerFields.some((field) => field.systemRole === role.code)) {
       out.push(problem('headerRoleRequired', { role: role.code }));
-    }
-  }
-  for (const field of draft.headerFields) {
-    if ((field.required || field.key) && !roles.some((role) => role.code === field.systemRole)) {
-      out.push(problem('headerRequiredWithoutRole', { item: field.code }));
     }
   }
   return out;

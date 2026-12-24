@@ -138,12 +138,5 @@ public static partial class PermitTypeDefinitionValidator
         {
             throw Invalid($"No header field has role {missing.Code}.", "err.ECR-PRM-0422.headerRoleRequired", ("role", missing.Code));
         }
-
-        // The form of a permit fills the fields with a role only. A required field it can't fill would stop every new permit.
-        if (fields.FirstOrDefault(f => (f.Required || f.Key) && !roles.Any(r => r.Code == f.SystemRole)) is { } unfilled)
-        {
-            throw Invalid(
-                $"Header field {unfilled.Code} is required but has no role.", "err.ECR-PRM-0422.headerRequiredWithoutRole", ("item", unfilled.Code));
-        }
     }
 }

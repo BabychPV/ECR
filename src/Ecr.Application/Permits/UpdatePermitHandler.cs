@@ -89,6 +89,7 @@ public sealed class UpdatePermitHandler(
         }
 
         var values = PermitInput.HeaderValues(view.Header, number, location, request.IssueDate, request.ActualEnd, request.ReportingFlags, clearEmpty: true);
+        PermitFurtherFields.AddTo(view.Header, request.Fields, current.Further, takeOver: false, values, currentUser.Language);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {

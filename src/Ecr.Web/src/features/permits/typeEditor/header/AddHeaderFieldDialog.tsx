@@ -6,7 +6,6 @@ import type { PermitTypeColumn } from '../../api/types';
 import { codeFromName, uniqueCode } from '../dialogs/ops';
 import { isValidCode, newColumn, type ColumnDataType } from '../draftModel';
 import { headerTypeOptions } from './headerTypes';
-import { Note } from './Note';
 
 export interface AddHeaderFieldDialogProps {
   /** A flag is a Yes / No field: its type is not asked for. */
@@ -84,9 +83,6 @@ export function AddHeaderFieldDialog({ flag, existingCodes, permitCount, onApply
           <Text size="sm" c="dimmed">
             {permitCount > 0 ? t('permits.editor.header.add.emptyIn', { count: permitCount }) : t('permits.editor.header.add.empty')}
           </Text>
-          <Note tone="warning" role="status">
-            <Text size="sm">{t('permits.editor.header.notOnForm')}</Text>
-          </Note>
           <Group justify="flex-end" gap="xs">
             <Button variant="default" onClick={onClose}>
               {t('common.cancel')}

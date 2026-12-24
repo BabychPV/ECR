@@ -201,6 +201,62 @@ describe('шапка-форма', () => {
     expect(updatePermit).not.toHaveBeenCalled();
   });
 
+  const further = [
+    { code: 'Decision', nameL10n: { en: 'Decision number' }, dataType: 'String', required: true, value: null },
+    { code: 'Copies', nameL10n: { en: 'Copies' }, dataType: 'Int', required: false, value: '3' },
+    { code: 'Paper', nameL10n: { en: 'Paper copy' }, dataType: 'Bool', required: false, value: 'true' },
+  ];
+
+  it('fields without a role stand in "Further details": errors under the field, one save with the header', async () => {
+    updatePermit.mockResolvedValue(permit({ fields: further, rowVersion: 'permit-rv-2' }));
+    await open('/admin/permits/5', permit({ fields: further }));
+    const group = screen.getByRole('group', { name: 'Further details' });
+    fireEvent.change(within(group).getByRole('textbox', { name: /^Copies/ }), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(within(group).getByText('Fill in this field.')).toBeTruthy();
+    expect(within(group).getByText('Enter a whole number.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Nothing was saved. Correct the marked fields: 2.');
+    expect(updatePermit).not.toHaveBeenCalled();
+
+    fireEvent.change(within(group).getByRole('textbox', { name: /^Decision number/ }), { target: { value: 'D-1' } });
+    fireEvent.change(within(group).getByRole('textbox', { name: /^Copies/ }), { target: { value: '' } });
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'Paper copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updatePermit).toHaveBeenCalledTimes(1));
+    expect(updatePermit.mock.calls[0]?.[1]).toMatchObject({ number: 'KZ-100', fields: { Decision: 'D-1', Copies: '', Paper: 'false' } });
+  });
+
+  it('a required flag that was never saved can be saved as "No" without touching it', async () => {
+    updatePermit.mockResolvedValue(permit({ rowVersion: 'permit-rv-2' }));
+    await open('/admin/permits/5', permit({ fields: [{ code: 'Must', nameL10n: { en: 'Must copy' }, dataType: 'Bool', required: true, value: null }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updatePermit).toHaveBeenCalledTimes(1));
+    expect(updatePermit.mock.calls[0]?.[1]).toMatchObject({ fields: { Must: 'false' } });
+  });
+
+  it('a type without such fields has no such section; a finished permit shows the values', async () => {
+    await open();
+    expect(screen.queryByText('Further details')).toBeNull();
+    cleanup();
+    await open('/admin/permits/5', permit({ status: 'Expired', fields: further }));
+    // A pair without a value isn't drawn (D15-06), like the other pairs of a finished permit.
+    const text = screen.getByTestId('permit-further').textContent;
+    expect(text).toMatch(/Copies.*3.*Paper copy.*Yes/);
+    expect(text).not.toContain('Decision number');
+  });
+
+  it('a renewal asks for a required field the permit lacks and sends it', async () => {
+    renewPermit.mockResolvedValue(permit({ id: 6 }));
+    await open('/admin/permits/5?dialog=renew', permit({ status: 'Expired', fields: further }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create renewal' }));
+    expect(within(dialog).getByText('Fill in this field.')).toBeTruthy();
+    expect(renewPermit).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Decision number/ }), { target: { value: 'D-2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create renewal' }));
+    await waitFor(() => expect(renewPermit).toHaveBeenCalledWith(5, { validTo: null, fields: { Decision: 'D-2' } }));
+  });
+
   it('Discard повертає значення з сервера', async () => {
     await open();
     const number = screen.getByRole('textbox', { name: /^Number/ });

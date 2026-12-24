@@ -10610,6 +10610,16 @@
       "CreatePermitRequest": {
         "description": "Запит на заведення дозволу (чернеткою).",
         "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values of the header fields without a role by code, written as in the answer.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "issueDate": {
             "description": "Дата видачі.",
             "format": "date",
@@ -25701,6 +25711,13 @@
               "integer"
             ]
           },
+          "fields": {
+            "description": "Header fields without a header role, in the order of the type, with their values.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderFieldDto"
+            },
+            "type": "array"
+          },
           "id": {
             "description": "Ідентифікатор дозволу (запис шапки).",
             "format": "int64",
@@ -25811,7 +25828,8 @@
           "boundSheets",
           "rowVersion",
           "updatedAt",
-          "updatedByDisplayName"
+          "updatedByDisplayName",
+          "fields"
         ],
         "type": "object"
       },
@@ -25919,6 +25937,45 @@
           "nameL10n",
           "category",
           "headerRegistryCode"
+        ],
+        "type": "object"
+      },
+      "PermitHeaderFieldDto": {
+        "description": "A header field of a permit that has none of the header roles: the application knows only what its type says about it, so it is\nshown and filled by its own name (integ-permit-header-further-fields).",
+        "properties": {
+          "code": {
+            "description": "Code of the field in the type.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "`String`, `Int`, `Decimal`, `Date` or `Bool`.",
+            "type": "string"
+          },
+          "nameL10n": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Name in the languages of the catalogue.",
+            "type": "object"
+          },
+          "required": {
+            "description": "The permit isn't saved while the field is empty.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The value as text: a number invariant and without loss, a date `yyyy-MM-dd`, a flag `true` / `false`; `null` - empty.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "nameL10n",
+          "dataType",
+          "required",
+          "value"
         ],
         "type": "object"
       },
@@ -27117,6 +27174,13 @@
               "integer"
             ]
           },
+          "furtherFields": {
+            "description": "Header fields without a role in the published version, which a new permit is filled with; none has a value.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderFieldDto"
+            },
+            "type": "array"
+          },
           "hasUnpublishedChanges": {
             "description": "Чи показане визначення — чернетка.",
             "type": "boolean"
@@ -27200,7 +27264,8 @@
           "rules",
           "publishedAt",
           "updatedAt",
-          "headerRoles"
+          "headerRoles",
+          "furtherFields"
         ],
         "type": "object"
       },
@@ -34076,6 +34141,16 @@
       "RenewPermitRequest": {
         "description": "Необовʼязкові параметри поновлення дозволу.",
         "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values of the header fields without a role by code, over the ones of the renewed permit: a field that became required after that\npermit was made is filled here, because an ended permit can't be changed.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "validTo": {
             "description": "Кінець нового дозволу; `null` - рівно на рік після його початку.",
             "format": "date",
@@ -49348,6 +49423,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values of the header fields without a role by code, written as in the answer: `null` or an empty\ntext clears the field; a field that isn't named, or `null` for all of them, stays as it is.",
+            "type": [
+              "null",
+              "object"
             ]
           },
           "issueDate": {
