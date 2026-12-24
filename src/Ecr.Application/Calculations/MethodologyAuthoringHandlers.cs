@@ -849,7 +849,8 @@ public sealed class SaveCalculationBindingHandler(
     IRepository<TableDef, int> tables,
     IRepository<SheetDef, int> sheets,
     ICalculationIssueStore? issues = null,
-    ICalculationRowStatusStore? rowStatuses = null)
+    ICalculationRowStatusStore? rowStatuses = null,
+    IBackgroundJobScheduler? jobs = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -895,6 +896,7 @@ public sealed class SaveCalculationBindingHandler(
         var templateVersionId = await TemplateVersionOfColumnAsync(columnDefId, ct).ConfigureAwait(false);
 
         CalculationBindingDto? saved = null;
+        int? reads = null;
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -912,7 +914,18 @@ public sealed class SaveCalculationBindingHandler(
             saved = await SaveLockedAsync(
                 methodologyId, columnDefId, code, matchJson, isActive, userId,
                 templateVersionId, lockedStatus, innerCt).ConfigureAwait(false);
+
+            // fx-registry-use-complete: in a published version the binding works at once; in a draft its publication asks for the reading.
+            reads = isActive && lockedStatus is (TemplateVersionStatus.Published or TemplateVersionStatus.Deprecated) ? templateVersionId : null;
+            if (jobs is not null && reads is { } bound)
+            {
+                await RegistryUseTask.QueueAsync(jobs, bound, inTransaction: true, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
+        if (jobs is not null && reads is { } later)
+        {
+            await RegistryUseTask.QueueAsync(jobs, later, inTransaction: false, ct).ConfigureAwait(false);
+        }
 
         return saved!;
     }

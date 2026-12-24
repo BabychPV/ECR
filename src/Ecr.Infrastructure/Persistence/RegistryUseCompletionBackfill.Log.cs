@@ -28,6 +28,11 @@ public sealed partial class RegistryUseCompletionBackfill
                   + "registry may leave months unmarked, as before this version.")]
     private static partial void LogQueued(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Registry uses after the tables of template version {TemplateVersionId} got their methodologies: added {Uses} records for "
+                  + "{Versions} methodology versions; not read by now: {Failed}.")]
+    private static partial void LogRefreshed(ILogger logger, int templateVersionId, int uses, int versions, int failed);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Registry uses of published versions: another instance records them now.")]
     private static partial void LogElsewhere(ILogger logger);
 
