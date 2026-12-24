@@ -295,18 +295,31 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         Assert.False(await PurgeKit.RunExistsAsync(after, data.Superseded));
     }
 
+    /// <summary>Both cases twenty times: only on this ref, not for main.</summary>
+    public static TheoryData<int, bool, int> TwentyRounds()
+    {
+        var data = new TheoryData<int, bool, int>();
+        for (var round = 1; round <= 20; round++)
+        {
+            data.Add(202705, false, round);
+            data.Add(202707, true, round);
+        }
+
+        return data;
+    }
+
     /// <summary>
     /// A submission that isn't committed yet keeps its run whole, and the other runs go. In both forms of the pass: a database upgraded
     /// without its script has no indexes of the runs, and the pass goes by months.
     /// </summary>
     [Theory]
-    [InlineData(202705, false)]
-    [InlineData(202707, true)]
+    [MemberData(nameof(TwentyRounds))]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task A_submission_going_on_keeps_its_run_whole_and_the_other_runs_go(int period, bool byRun)
+    public async Task A_submission_going_on_keeps_its_run_whole_and_the_other_runs_go(int period, bool byRun, int round)
     {
+        Assert.InRange(round, 1, 20);
         var data = await ArrangeAsync(period);
         var document = data.Stand.Document;
         await using var db = data.Stand.Builder.CreateContext();

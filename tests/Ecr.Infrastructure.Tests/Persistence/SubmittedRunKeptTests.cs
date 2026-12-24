@@ -146,19 +146,32 @@ public sealed class SubmittedRunKeptTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>Both cases twenty times: only on this ref, not for main.</summary>
+    public static TheoryData<int, bool, int> TwentyRounds()
+    {
+        var data = new TheoryData<int, bool, int>();
+        for (var round = 1; round <= 20; round++)
+        {
+            data.Add(202707, false, round);
+            data.Add(202708, true, round);
+        }
+
+        return data;
+    }
+
     /// <summary>
     /// A submission has taken its moment and isn't committed yet, while a run finished after that moment takes over: the replaced run is the
     /// one of the submission, and nobody can see it. Nothing of it may go, or the rest of it is kept as if it were whole. Two connections;
     /// with and without a copy of the sheet.
     /// </summary>
     [Theory]
-    [InlineData(202707, false)]
-    [InlineData(202708, true)]
+    [MemberData(nameof(TwentyRounds))]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task A_submission_that_is_not_committed_yet_keeps_its_run_whole(int period, bool ofACopy)
+    public async Task A_submission_that_is_not_committed_yet_keeps_its_run_whole(int period, bool ofACopy, int round)
     {
+        Assert.InRange(round, 1, 20);
         var f = await PurgeKit.ArrangeAsync(sql, period);
         await using var db = f.Builder.CreateContext();
         var submitted = await PurgeKit.AddRunAsync(db, f, CalculationRun.SupersededStatus, T0);
