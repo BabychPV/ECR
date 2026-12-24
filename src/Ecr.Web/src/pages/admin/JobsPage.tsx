@@ -1,11 +1,14 @@
-import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { Button, Checkbox, Group, Modal, Progress, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, generatePath } from 'react-router-dom';
 import type { JobSummary } from '@/api/types';
 import { routes } from '@/app/routes';
+import { InfiniteListFooter } from '@/features/common/infiniteList/InfiniteListFooter';
+import { mergePages } from '@/features/common/infiniteList/mergePages';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { JobListCeiling, storedStateOf, useCancelJob, useRecentJobs } from '@/features/jobs/api';
+import { storedStateOf, useCancelJob } from '@/features/jobs/api';
+import { useJobList } from '@/features/jobs/useJobList';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { isProjectRecalculation, progressOf, projectRecalcTitle, recalcProgressText } from '@/features/recalc/recalcProgress';
@@ -180,8 +183,15 @@ export function JobsPage(): JSX.Element {
   // a surprise. ✎ UI-28: the flag is in the address (`?mine=1`), like the rest of
   // the row's filters: «Back» returns the whole view, not half.
   const mineOnly = mine === '1';
-  const jobs = useRecentJobs(mineOnly, { projectId: projectFilter, parentJobId: parent, state });
-  const all = jobs.data;
+  const jobs = useJobList(mineOnly, { projectId: projectFilter, parentJobId: parent, state });
+  const pages = jobs.data?.pages;
+  const loaded = useMemo(() => mergePages(pages, (job) => job.jobId), [pages]);
+  const all = loaded?.items;
+
+  // The list is polled, and a plain "next page" asked during a poll is answered by that poll, without the page:
+  // the person's request replaces it.
+  const { fetchNextPage } = jobs;
+  const loadNextPage = useCallback(() => fetchNextPage({ cancelRefetch: true }), [fetchNextPage]);
 
   const [finding, setFinding] = useState(false);
 
@@ -261,7 +271,11 @@ export function JobsPage(): JSX.Element {
 
   // These look through the jobs received only; the other filters are the server's.
   const searchesReceived = needle !== '' || type !== null || (state !== null && storedStateOf(state) !== state);
-  const newestOnly = searchesReceived && all !== undefined && all.length >= JobListCeiling;
+  const lastDayOnly = state === 'Failed' && since === FailedWindow;
+  // The list is newest first: past the first failure older than the window there is nothing more to find.
+  const oldest = all?.at(-1);
+  const hasMore = jobs.hasNextPage && !(lastDayOnly && oldest !== undefined && !isWithinLastDay(oldest.updatedAt));
+  const newestOnly = searchesReceived && hasMore;
 
   const summary = panel === null ? undefined : all?.find((job) => job.jobId === panel);
 
@@ -474,19 +488,20 @@ export function JobsPage(): JSX.Element {
         </Text>
         {newestOnly && (
           <Text size="sm" c="dimmed" mb="xs" role="status">
-            {t('jobs.newestOnly', { count: JobListCeiling })}
+            {t('jobs.newestOnly', { count: all?.length ?? 0 })}
           </Text>
         )}
         </>
       }
       table={
+        <>
         <DataTable<JobSummary>
           columns={columns}
           rows={shown}
           rowKey={(job) => job.jobId}
           urlSortParam="sort"
           isPending={jobs.isPending}
-          error={jobs.error}
+          error={jobs.isFetchNextPageError ? null : jobs.error}
           onRetry={() => void jobs.refetch()}
           emptyTitle={t('jobs.recentEmpty')}
           filtered={filtered}
@@ -496,6 +511,27 @@ export function JobsPage(): JSX.Element {
           onRowClick={(job) => setPanel(job.jobId)}
           selectedKey={panel ?? undefined}
         />
+        {all !== undefined && all.length > 0 && (
+          <InfiniteListFooter
+            key={JSON.stringify([mineOnly, projectFilter, parent, state, since, type, needle])}
+            pager={{
+              hasNextPage: hasMore,
+              isFetching: jobs.isFetching,
+              isFetchingNextPage: jobs.isFetchingNextPage,
+              isFetchNextPageError: jobs.isFetchNextPageError,
+              error: jobs.error,
+              fetchNextPage: loadNextPage,
+            }}
+            shown={all.length}
+            total={loaded?.totalCount}
+            found={
+              searchesReceived || lastDayOnly
+                ? t('jobs.foundInLoaded', { found: shown?.length ?? 0, count: all.length })
+                : undefined
+            }
+          />
+        )}
+        </>
       }
       detail={
         panel === null

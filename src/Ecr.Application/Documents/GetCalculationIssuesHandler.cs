@@ -533,7 +533,8 @@ public sealed class GetCalculationIssuesHandler(
         var roots = visible.Where(v => v.Row.Kind == Domain.Entities.Calculations.FormulaError.ErrorKind).ToList();
         var rootKeys = roots.Select(r => RootKey(r.Row)).ToHashSet();
         var dependents = visible
-            .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind)
+            .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind
+                        && v.Row.ErrorCode != Domain.Entities.Calculations.FormulaError.ApprovedCode)
             .GroupBy(v => SourceKey(v.Row))
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -542,6 +543,11 @@ public sealed class GetCalculationIssuesHandler(
         entries.AddRange(dependents
             .Where(pair => !rootKeys.Contains(pair.Key))
             .Select(pair => (pair.Value[0], pair.Value.Count)));
+
+        // fx-approved-month-mark: each marked number is an entry of its own (the person has to find it); after the errors, so the limit drops marks first.
+        entries.AddRange(visible
+            .Where(v => v.Row.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)
+            .Select(v => (v, 0)));
 
         // ⚠ Payload: стеля записів (коренів мало; записів «невидимих джерел» — не більше джерел).
         var shown = entries.Take(CalculationIssuesDto.MaxFormulaErrors)

@@ -247,8 +247,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
             $"Теплі заміри розходяться: {string.Join(", ", rounds.Select(r => r.Total))}.\n"
             + string.Join("\n", rounds.Select(r => r.Detail)));
 
-        Assert.True(
-            worst.Total == MaxCommands,
+        Assert.True(worst.Total == MaxCommands,
             $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {MaxCommands}. "
             + $"Заміри: {string.Join(", ", rounds.Select(r => r.Total))}.\n{worst.Detail}");
     }

@@ -117,6 +117,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovableMonths.cs"] =
+            "months with anything submitted, the original or a copy: they are only locked, so a submitted copy adds a month and never hides one",
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = "OriginalOnly: рядки з дозволу — лише оригіналу",
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] =
             "rule (h): місяці з даними документа для дозволу шапки — лише оригінали (OriginalOnly), як «Перевірити»",
@@ -236,6 +238,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── контракт (RS8): відповідь API знає копію ──
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] =
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
+            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =

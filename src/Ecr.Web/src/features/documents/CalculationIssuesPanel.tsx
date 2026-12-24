@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Collapse, Group, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
-import { calcErrorCause } from '@/features/grid/calcError';
+import { calcErrorCause, isApprovedNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { formatCount } from '@/shared/format/plural';
@@ -105,6 +105,8 @@ function causeTitle(cause: IssueCause): string {
         : t('document.calcIssues.hse400.titleAny');
     case 'formula':
       return t('document.calcIssues.formula.title', { cause: calcErrorCause(cause.errorCode ?? '') });
+    case 'approvedNumber':
+      return t('document.calcIssues.approvedNumber.title');
     case 'blocked':
       return t('document.calcIssues.blocked.title');
     case 'missingInputs':
@@ -187,7 +189,7 @@ export function CalculationIssuesPanel({
 
   // ✎ B80 N4: an unapproved source month also blocks submission and approval (`sourceMonthNotApproved`).
   const blocking =
-    rows.formulaErrors.length > 0 ||
+    rows.formulaErrors.some((error) => !isApprovedNumber(error)) ||
     causes.some((cause) => cause.kind === 'sourceNotApproved' || cause.kind === 'sourceProjectMissing');
   const truncated = formulaErrorsTruncated(rows);
   const period = formatPeriodKey(periodKey);
@@ -262,7 +264,9 @@ export function CalculationIssuesPanel({
             >
               <Badge
                 variant="light"
-                color={cause.unit === 'rows' || cause.unit === 'issues' ? 'brand' : 'statusError'}
+                color={
+                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' ? 'brand' : 'statusError'
+                }
                 miw={88}
                 style={{ flexShrink: 0 }}
                 data-testid="document-calc-issue-count"
