@@ -73,6 +73,7 @@ told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|ReadRowStepsAsy
 told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|Take(MaxSteps)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(AuditRowKeysCap)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(DeniedReasonsCap)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs|Take(MaxConflictDetails)|2|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the number of the rest is named

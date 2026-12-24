@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Dto;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Security;
@@ -932,6 +933,36 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
         Assert.Equal(4, await CountAsync(
             "SELECT COUNT(*) FROM aud.RowChange WHERE RowKey = N'B134NEW' AND Action = 1 " +
             $"AND DocumentId = {world.Doc.DocumentId}"));
+    }
+
+    /// <summary>
+    /// R4: a new row with values while an approved month is shown is refused, by PATCH and by a workbook: it would not be part of what
+    /// was approved, so nobody would see it there. The refusal names the month and the rows; nothing is written.
+    /// </summary>
+    /// <param name="book">As a workbook.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task R4_new_rows_are_refused_while_an_approved_month_is_shown(bool book)
+    {
+        var world = await ArrangeAsync(sum: true);
+        await ExecuteAsync(
+            $"INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status) VALUES ({world.Doc.DocumentId}, {world.Doc.SheetDefId}, {Period(ViewMonth)}, 2)");
+        var (jobs, _) = CapturingJobs();
+
+        // A month column of another month: the state of the month on the screen does not govern the value, only the row.
+        var refused = await Assert.ThrowsAsync<AccessDeniedException>(() => PatchAsync(
+            world, jobs, routing: true, book,
+            new PatchRow("R4ONE", null, [new PatchCell("M11", 1m)]), new PatchRow("R4TWO", null, [new PatchCell("M11", 2m)])));
+
+        Assert.Equal("err.ECR-ACCS-0403.addRowsMonthApproved", refused.Details!["messageKey"]);
+        Assert.Equal($"{ViewMonth:00}.{Period(ViewMonth) / 100}", refused.Details["month"]);
+        Assert.Equal("R4ONE, R4TWO", refused.Details["rowKeys"]);
+        Assert.Equal("2", refused.Details["count"]);
+        Assert.Empty(await RowPeriodsAsync(world, "R4ONE"));
     }
 
     /// <summary>
