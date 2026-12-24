@@ -102,6 +102,19 @@ async function arrange(request: APIRequestContext): Promise<{ readonly documentI
   return { documentId: document.documentId, january, sheetDefId };
 }
 
+/** The theme through the menu of the user: the server keeps the preference. */
+async function setScheme(page: Page, scheme: 'light' | 'dark'): Promise<void> {
+  const html = page.locator('html');
+  const menu = page.getByRole('button', { name: new RegExp(Admin.userName, 'i') }).first();
+  await expect(menu).toBeVisible({ timeout: 30_000 });
+  if ((await html.getAttribute('data-mantine-color-scheme')) !== scheme) {
+    await menu.click();
+    await page.getByText(scheme === 'dark' ? 'Dark' : 'Light', { exact: true }).first().click();
+    await page.keyboard.press('Escape');
+  }
+  await expect(html).toHaveAttribute('data-mantine-color-scheme', scheme, { timeout: 15_000 });
+}
+
 const framed = (page: Page) => page.locator('[data-since-submission="true"]');
 
 test('changed cells of a submitted sheet: frame, submitted value, next, and nothing after the return', async ({ page }) => {
@@ -125,10 +138,15 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
 
   for (const [width, scheme] of [[1366, 'light'], [1600, 'light'], [1366, 'dark']] as const) {
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript((value) => { window.localStorage.setItem('mantine-color-scheme-value', value); }, scheme);
     await page.goto(`/documents/${String(world.documentId)}?periodKey=${String(world.january)}`);
+    await setScheme(page, scheme);
     await expect(framed(page)).toHaveCount(2, { timeout: 60_000 });
-    await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
+    // Painted, not only marked: the styles of the grid itself take the outline of a cell away.
+    for (const cell of await framed(page).all()) {
+      await expect(cell).toHaveCSS('outline-style', 'solid');
+      await expect(cell).toHaveCSS('outline-width', '2px');
+      await expect(cell).toHaveCSS('outline-color', scheme === 'dark' ? 'rgb(59, 201, 219)' : 'rgb(11, 114, 133)');
+    }
     await expect(page.getByText('Changed since the submission: 2', { exact: false }).first()).toBeVisible();
 
     await page.getByTestId('since-submission-next').first().click();
@@ -139,6 +157,8 @@ test('changed cells of a submitted sheet: frame, submitted value, next, and noth
   }
 
   await expect(framed(page).first()).toHaveAttribute('title', /Submitted: 12\.40/);
+
+  await setScheme(page, 'light');
 
   // The sheet is returned: the frames go although the answer would still name them.
   await post(page.request, `${api}/approve`, { sheetDefId: world.sheetDefId, periodKey: world.january, approved: false, reason: 'e2e: once more' }, 'return');
