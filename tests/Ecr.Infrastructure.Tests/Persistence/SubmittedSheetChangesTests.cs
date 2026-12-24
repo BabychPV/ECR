@@ -287,9 +287,9 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// The window goes by the index of the document's moments, whatever the statistics say: that the journal is empty, or huge. By the
-    /// index of a cell it costs a seek for every column of the sheet in every month of the journal, and by the journal itself it reads
-    /// the records of all documents.
+    /// The window goes by the index of the document's moments, and by one pass over the document's part of the index of a cell, whatever the
+    /// statistics say: that the journal is empty, or huge. Asked cell by cell, the second one costs a seek for every column of the sheet in
+    /// every month of the journal, and the journal itself holds the records of all documents.
     /// </summary>
     [Theory]
     [InlineData(0, 202505)]
@@ -324,13 +324,63 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
                 Assert.Equal((cells, window), (whole.Count, page.Count));
                 Assert.True(all.Months > 12, $"The journal has only {all.Months} months, so the test proves nothing.");
 
-                // Everything is in the window: no seek for a cell. A full one asks for the older records of its cells, and stops early:
-                // the server reads some records ahead, but not the whole journal of the sheet.
-                Assert.Equal((columns, 0L, 0L), (columns, all.Seeks, all.Scans));
+                // Everything is in the window: no seek for a cell, one pass over the document in each month. A full one asks for the older
+                // records of its cells, and stops early: the server reads some records ahead, but not the whole journal of the sheet.
+                Assert.Equal((columns, 0L), (columns, all.Scans));
+                Assert.InRange(all.Seeks, 0, all.Months);
                 Assert.Equal((columns, 0L), (columns, newest.Scans));
-                Assert.InRange(newest.Seeks, 1, window * all.Months);
+                Assert.InRange(newest.Seeks, 1, (window + 1) * all.Months);
                 Assert.InRange(newest.Lookups, window, records / 2);
             }
+        }
+        finally
+        {
+            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
+        }
+    }
+
+    /// <summary>
+    /// The oldest ten records are of the sheet, two thousand newer ones of another sheet of the document and two thousand of another
+    /// document. The list and its count find the ten in the indexes: no other record of the journal is looked up, whatever the statistics say.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 202508)]
+    [InlineData(100_000_000, 202509)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task Changes_of_other_sheets_and_other_documents_cost_no_record_of_the_journal(int rowsSaid, int period)
+    {
+        const int own = 10;
+        const int others = 2000;
+        var (doc, db) = await ArrangeAsync(rows: own, period: period);
+        await using var _ = db;
+        var (neighbour, second) = await ArrangeAsync(rows: own, period: period);
+        await second.DisposeAsync();
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, own).Select(row => Cell(doc, row, 0, 1, "1", "2"))]);
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, others).Select(i => Cell(doc, i % own, 1, 2 + i, "1", "2"))]);
+        await WriteAsync(db, neighbour, [.. Enumerable.Range(0, others).Select(i => Cell(neighbour, i % own, 0, 2 + i, "1", "2"))]);
+        var store = new AuditReader(db);
+        var scope = Scope(doc) with { ColumnDefIds = [doc.ColumnDefIds[0]] };
+        try
+        {
+            await ExecuteAsync($"UPDATE STATISTICS aud.CellChange WITH ROWCOUNT = {rowsSaid}, PAGECOUNT = {rowsSaid / 50};");
+            var before = await JournalAccessAsync();
+            var records = await store.CountRecordsAsync(scope, CancellationToken.None);
+            var count = await JournalAccessAsync() - before;
+            before = await JournalAccessAsync();
+            var read = await store.ReadCellsAsync(scope, 50, 500, null, CancellationToken.None);
+            var list = await JournalAccessAsync() - before;
+
+            Assert.Equal((own, own, own, null), (records, read.Count, read.Cells.Count, read.ReadUpTo));
+
+            // Each own record once for the count; for the list once in the window and once with its names, with room for a read ahead.
+            Assert.Multiple(
+                () => Assert.Equal((0L, 0L), (count.Scans, list.Scans)),
+                () => Assert.InRange(count.Lookups, own, 2 * own),
+                () => Assert.InRange(list.Lookups, own, 4 * own),
+                () => Assert.InRange(count.Seeks, 0, count.Months),
+                () => Assert.InRange(list.Seeks, 0, list.Months));
         }
         finally
         {
