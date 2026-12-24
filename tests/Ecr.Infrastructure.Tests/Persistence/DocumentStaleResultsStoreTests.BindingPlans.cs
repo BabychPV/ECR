@@ -88,6 +88,14 @@ public sealed partial class DocumentStaleResultsStoreTests
             [BindingTable] = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM cfg.CalculationBinding"),
         };
 
+        // The statements read the marking changes of all methodologies, so those that other tests left in the shared database pass too.
+        var marks = await db.Database.SqlQuery<long>($"""
+            SELECT COUNT_BIG(*) AS Value FROM aud.StructureChange
+             WHERE EntityType IN ({CalculationBindingChange.BindingEntityType}, {CalculationBindingChange.RowFilterEntityType})
+               AND Operation IN ({CalculationBindingChange.CreatePublished}, {CalculationBindingChange.UpdatePublished})
+            """).SingleAsync();
+        Assert.True(marks >= changes, $"{marks} marking changes, {changes} were added");
+
         var red = new List<string>();
         foreach (var (state, scope, startedAt, stale) in new[]
                  {
@@ -140,7 +148,7 @@ public sealed partial class DocumentStaleResultsStoreTests
 
                 // Every change passes through a fixed number of operators, every document and every old run too.
                 var passed = cost[AllOperators].Rows - before[key][AllOperators].Rows;
-                var passLimit = (40L * changes) + (100L * documents) + (10L * oldRuns * documents);
+                var passLimit = (40L * marks) + (100L * documents) + (10L * oldRuns * documents);
                 if (passed > passLimit)
                 {
                     red.Add($"{state}, {key}, {AllOperators}: {passed} rows (limit {passLimit})");
