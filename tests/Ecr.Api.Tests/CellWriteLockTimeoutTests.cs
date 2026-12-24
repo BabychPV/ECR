@@ -3,9 +3,11 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
@@ -59,11 +61,22 @@ public sealed class CellWriteLockTimeoutTests(SqlServerFixture sql)
     public Task Правка_комірки_під_чужим_блокуванням_аудиту_чи_рядків_дає_швидку_409_а_не_500(string lockedTable)
         => AssertFastConflictThenSuccessAsync(lockedTable);
 
-    private async Task AssertFastConflictThenSuccessAsync(string lockedTable)
+    /// <summary>
+    /// The last thing a cell change waits for is the target of its own recalculation: held by somebody else, it is the same quick 409 and
+    /// not a 503 after the time of the command.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public Task Cell_change_while_the_target_of_its_job_is_held_is_a_quick_409()
+        => AssertFastConflictThenSuccessAsync(lockedTable: null);
+
+    /// <param name="lockedTable">Table held by somebody else; <c>null</c> - the target of the recalculation of the change.</param>
+    private async Task AssertFastConflictThenSuccessAsync(string? lockedTable)
     {
         var scenario = await ArrangeAsync().ConfigureAwait(true);
 
-        using var factory = new EcrApiFactory(sql);
+        using var factory = lockedTable is null ? FailFirstEnqueue.StoppedQueueHost(sql, plan: null) : new EcrApiFactory(sql);
         using var client = factory.CreateClient();
 
         var login = await client.PostAsJsonAsync(
@@ -106,7 +119,11 @@ public sealed class CellWriteLockTimeoutTests(SqlServerFixture sql)
         }
 
         // Ім'я таблиці — константа тесту ([InlineData]), не ввід.
-        var lockSql = "DECLARE @n int = (SELECT COUNT(*) FROM " + lockedTable + " WITH (TABLOCKX, HOLDLOCK));";
+        var target = lockedTable is null ? await TargetOfAsync(scenario).ConfigureAwait(true) : null;
+        var lockSql = target is null
+            ? "DECLARE @n int = (SELECT COUNT(*) FROM " + lockedTable + " WITH (TABLOCKX, HOLDLOCK));"
+            : "DECLARE @target nvarchar(200) = {0};\n" + DbJobQueue.LockWaitingOfTargetSql;
+        object[] lockArguments = target is null ? [] : [target];
 
         HttpResponseMessage blockedResponse;
         string blockedBody;
@@ -119,7 +136,7 @@ public sealed class CellWriteLockTimeoutTests(SqlServerFixture sql)
             {
                 // Блокування взяте, коли команда повернулась: далі PATCH гарантовано впирається в нього.
                 await holder.Database
-                    .ExecuteSqlRawAsync(lockSql)
+                    .ExecuteSqlRawAsync(lockSql, lockArguments)
                     .ConfigureAwait(true);
 
                 var clock = Stopwatch.StartNew();
@@ -154,6 +171,20 @@ public sealed class CellWriteLockTimeoutTests(SqlServerFixture sql)
         Assert.True(
             retry.IsSuccessStatusCode,
             $"Після звільнення блокування: {retry.StatusCode}\n{retryBody}\n{factory.ErrorsText}");
+        if (target is not null)
+        {
+            // The change does queue a job for exactly that target; the refused one left none. Nobody would run it here.
+            await using var db = scenario.Builder.CreateContext();
+            Assert.Equal(1, await db.JobProgresses.Where(p => p.TargetKey == target).ExecuteDeleteAsync().ConfigureAwait(true));
+        }
+    }
+
+    private static async Task<string> TargetOfAsync(Scenario scenario)
+    {
+        await using var db = scenario.Builder.CreateContext();
+        var userId = await db.Users.Where(u => u.UserName == scenario.UserName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
+        return DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(
+            FormulaRecalculationTarget.Of(scenario.Document.DocumentId, scenario.PeriodKey, userId));
     }
 
     private async Task<Scenario> ArrangeAsync()

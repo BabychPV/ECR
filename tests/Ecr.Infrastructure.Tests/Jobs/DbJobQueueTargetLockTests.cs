@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/DbJobQueueTargetLockTests.cs
 using System.Diagnostics;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -104,6 +105,121 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
         Assert.Equal(0, await db.JobProgresses.CountAsync(p => p.TargetKey == target));
     }
 
+    /// <summary>
+    /// A cell change limits every wait for a lock. The target of its job is held by somebody else: the change is refused as "the data are
+    /// busy" after that limit, not after the longer one of the command. One target is locked with its job, several before all jobs.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task Held_target_refuses_a_transaction_with_a_limit_as_busy(int count)
+    {
+        var targets = Enumerable.Range(0, count).Select(_ => Target()).ToList();
+        await using var a = NewHost();
+        await using var b = NewHost();
+        Exception? refusal;
+        TimeSpan waited;
+        await using (var holder = await a.Db.Database.BeginTransactionAsync())
+        {
+            await HoldAsync(a, targets[^1]);
+            var clock = Stopwatch.StartNew();
+            refusal = await Record.ExceptionAsync(() => new UnitOfWork(b.Db).ExecuteInTransactionAsync(
+                async ct =>
+                {
+                    await b.Db.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1000;", ct);
+                    if (count == 1)
+                    {
+                        await b.Queue.EnqueueAsync(Request(targets[0]), ct);
+                    }
+                    else
+                    {
+                        await b.Queue.EnqueueManyAsync([.. targets.Select(t => Request(t))], ct);
+                    }
+                },
+                CancellationToken.None));
+            waited = clock.Elapsed;
+            await holder.RollbackAsync();
+        }
+
+        var busy = Assert.IsType<ConcurrencyConflictException>(refusal);
+        Assert.Equal(LockWaitGuard.MessageKey, busy.Details!["messageKey"]);
+        Assert.InRange(waited, TimeSpan.FromMilliseconds(900), TimeSpan.FromSeconds(15));
+        await using var db = Sql.CreateContext();
+        Assert.Equal(0, await db.JobProgresses.CountAsync(p => targets.Contains(p.TargetKey!)));
+    }
+
+    /// <summary>
+    /// Somebody holds the waiting row and goes on to its entry in the index, as every enqueue does, while the waiting job is cancelled by
+    /// its target. The cancel must not hold the entry while it waits for the row.
+    /// </summary>
+    [Fact]
+    public async Task Cancel_by_target_takes_the_row_before_its_entry()
+    {
+        var target = Target();
+        var job = await EnqueueAsync(target);
+        await using var a = NewHost();
+        await using var b = NewHost();
+        await b.Db.Database.OpenConnectionAsync();
+        await b.Db.Database.ExecuteSqlRawAsync("SET DEADLOCK_PRIORITY LOW;");
+        var session = await SessionAsync(b);
+        var cancelled = false;
+        Exception? error;
+        await using (var holder = await a.Db.Database.BeginTransactionAsync())
+        {
+            await LockRowAsync(a, job);
+            var cancel = Task.Run(() => b.Queue.CancelQueuedByTargetAsync(target, null, CancellationToken.None));
+            await UntilWaitAsync([session]);
+            await a.Db.Database.ExecuteSqlRawAsync(
+                """
+                DECLARE @found nvarchar(100);
+                SELECT @found = JobId FROM itg.JobProgress WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
+                WHERE TargetKey = {0} AND TargetKey IS NOT NULL AND [State] = 'Queued';
+                """,
+                target);
+            await holder.CommitAsync();
+            error = await Record.ExceptionAsync(async () => cancelled = await cancel.WaitAsync(Soon));
+        }
+
+        Assert.Null(error);
+        Assert.True(cancelled);
+        Assert.Equal("Cancelled", (await RowAsync(job))!.State);
+        Assert.Equal(0, await NumberAsync(b.Db, "SELECT @@TRANCOUNT AS [Value]"));
+    }
+
+    /// <summary>
+    /// A batch without a transaction of the caller is the victim of a deadlock at its second job: that job is repeated, the first one is not
+    /// queued twice and the last one is not lost.
+    /// </summary>
+    [Fact]
+    public async Task Batch_without_a_transaction_repeats_the_job_that_was_the_victim()
+    {
+        List<string> targets = [Target(), Target(), Target()];
+        var waiting = await EnqueueAsync(targets[1]);
+        await using var a = NewHost();
+        await using var b = NewHost();
+        await b.Db.Database.OpenConnectionAsync();
+        await b.Db.Database.ExecuteSqlRawAsync("SET DEADLOCK_PRIORITY LOW;");
+        var session = await SessionAsync(b);
+        IReadOnlyList<JobEnqueueResult> results = [];
+        Exception? error;
+        await using (var holder = await a.Db.Database.BeginTransactionAsync())
+        {
+            // The batch holds the target and waits for the row; the holder of the row now asks for the target.
+            await LockRowAsync(a, waiting);
+            var batch = Task.Run(() => b.Queue.EnqueueManyAsync([.. targets.Select(t => Request(t))], CancellationToken.None));
+            await UntilWaitAsync([session]);
+            await HoldAsync(a, targets[1]);
+            await holder.CommitAsync();
+            error = await Record.ExceptionAsync(async () => results = await batch.WaitAsync(Soon));
+        }
+
+        Assert.Null(error);
+        Assert.Equal("Created CoalescedIntoQueued Created", string.Join(' ', results.Select(r => r.Outcome)));
+        Assert.Equal(waiting, results[1].JobId);
+        await using var db = Sql.CreateContext();
+        Assert.Equal(3, await db.JobProgresses.CountAsync(p => targets.Contains(p.TargetKey!) && p.State == "Queued"));
+    }
+
     /// <summary>Prints what the locks add to a batch of 1, 100 and 1000 documents; asserts only that all jobs are there.</summary>
     [Theory]
     [InlineData(1)]
@@ -202,6 +318,14 @@ public sealed class DbJobQueueTargetLockTests(SqlServerFixture sql, ITestOutputH
 
     private static Task<int> HoldAsync(Host host, string target)
         => host.Db.Database.ExecuteSqlRawAsync("DECLARE @target nvarchar(200) = {0};\n" + DbJobQueue.LockWaitingOfTargetSql, target);
+
+    private static Task<int> LockRowAsync(Host host, string jobId)
+        => host.Db.Database.ExecuteSqlRawAsync(
+            """
+            DECLARE @row nvarchar(100);
+            SELECT @row = JobId FROM itg.JobProgress WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK) WHERE JobId = {0};
+            """,
+            jobId);
 
     private static Task<int> SessionAsync(Host host) => NumberAsync(host.Db, "SELECT CONVERT(int, @@SPID) AS [Value]");
 

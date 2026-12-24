@@ -55,6 +55,7 @@ public sealed class TransientDatabaseFailureLogLevelTests
     [InlineData(-2, "timeout")]
     [InlineData(1205, "deadlock")]
     [InlineData(51205, "deadlock")]
+    [InlineData(51222, "lockTimeout")]
     [InlineData(1222, "lockTimeout")]
     [InlineData(10054, "other")]
     public void Вид_збою_для_метрики_db_busy_береться_з_номера_SqlException(int number, string expected)
