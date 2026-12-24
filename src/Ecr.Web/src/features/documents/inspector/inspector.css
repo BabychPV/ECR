@@ -127,8 +127,14 @@
 }
 
 .ecr-insp-tabs [role='tablist'] {
-  padding: 0 var(--mantine-spacing-sm);
+  padding: 0 calc(var(--mantine-spacing-xs) / 2);
   flex: none;
+}
+
+/* Four names with their counts stand on one line of the panel at its first width. */
+.ecr-insp-tabs [role='tab'] {
+  padding-inline: calc(var(--mantine-spacing-xs) * 0.6);
+  white-space: nowrap;
 }
 
 .ecr-insp-body {
