@@ -59,7 +59,10 @@ public sealed partial class MaterializeCollectedDataJob(
     ILogger<MaterializeCollectedDataJob>? logger = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : IMaterializeCollectedDataJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // The intent of the recalculation, in the transaction of the written cells (WrittenCellsHold).
+    IRecalcOutbox? outbox = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -403,6 +406,9 @@ public sealed partial class MaterializeCollectedDataJob(
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
         var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
+        var target = new CalculationTarget(task.DocumentId, periodKey);
+        using var hold = WrittenCellsHold.Begin(db, recalculation is null ? null : outbox);
+        hold.Expect(task.TableInstanceId, target);
         var (written, rejected) = await WriteAsync(
             task, periodKey, [.. aggregated.Select(c => c with { Source = source })], ct).ConfigureAwait(false);
 
@@ -470,6 +476,8 @@ public sealed partial class MaterializeCollectedDataJob(
         {
             await recalculation.RequestAsync(task.DocumentId, periodKey, ct).ConfigureAwait(false);
         }
+
+        await hold.ReleaseAsync([target], ct).ConfigureAwait(false);
 
         // ⛔ Після запису решти: несумісна одиниця одного мапінгу не зупиняє
         // перенесення інших полів, але й не губиться — задача завершується

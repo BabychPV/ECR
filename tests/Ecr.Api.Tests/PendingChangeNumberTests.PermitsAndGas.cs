@@ -56,7 +56,7 @@ public sealed partial class PendingChangeNumberTests
                 Assert.Equal(3, await db.TableRows.CountAsync(r => r.PeriodKeyValue == PeriodKeyValue && !r.IsDeleted
                     && db.TableInstances.Any(i => i.Id == r.TableInstanceId && i.DocumentId == doc.DocumentId && i.TableDefId == doc.TableDefId)));
             },
-            22.75m);
+            22.75m, refusalKey: "err.ECR-SUB-4221.sourceCascadePending");
 
         async Task<int> OpenTablesAsync(EcrApiFactory app)
         {
@@ -110,7 +110,7 @@ public sealed partial class PendingChangeNumberTests
                 using var editor = await SignInAsync(app, w.UserName);
                 await GasAsync(app, editor.PutAsJsonAsync(Gas($"versions/{version}"), Version(0.9m)));
             },
-            4.5m);
+            4.5m, refusalKey: "err.ECR-SUB-4221.sourceCascadePending");
 
         static object Version(decimal density) => new
         {

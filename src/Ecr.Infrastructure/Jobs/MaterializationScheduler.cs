@@ -34,8 +34,11 @@ public sealed partial class MaterializationScheduler(
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
     IMonthColumnRouter? monthRouter = null,
     IPermitBindingService? permits = null,
-    ILogger<MaterializationScheduler>? logger = null) : IMaterializationScheduler
+    ILogger<MaterializationScheduler>? logger = null,
+    Domain.Abstractions.IClock? clock = null) : IMaterializationScheduler
 {
+    private readonly Domain.Abstractions.IClock _clock = clock ?? new SystemClock();
+
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     /// <summary>Стеля пар «документ + період» для заведення екземплярів за один перехід.</summary>

@@ -48,7 +48,10 @@ public sealed partial class RowWindowFetchJob(
     IBackgroundJobScheduler? jobs = null,
     ICalculationTrigger? recalculation = null,
     ICoverageJournal? coverage = null,
-    ILogger<RowWindowFetchJob>? logger = null) : IRowWindowFetchJob
+    ILogger<RowWindowFetchJob>? logger = null,
+
+    // The intent of the recalculation, in the transaction of the written cells (WrittenCellsHold).
+    IRecalcOutbox? outbox = null) : IRowWindowFetchJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -57,6 +60,12 @@ public sealed partial class RowWindowFetchJob(
 
     /// <summary>Скільки рядків за один прогін; решту доганяє продовження, поставлене в кінці.</summary>
     public const int MaxRowsPerRun = 500;
+
+    /// <summary>
+    /// The job writes, reads the source for the next rows and enqueues once at the end: this long the dispatcher leaves that to it.
+    /// Submit and approval wait from the first write on.
+    /// </summary>
+    internal static readonly TimeSpan LongRunGrace = TimeSpan.FromMinutes(2);
 
     private const string WriteConflictCode = "ECR-CELL-0409";
     private const string NeedsConfirmationCode = "ECR-CELL-0422";
@@ -149,6 +158,9 @@ public sealed partial class RowWindowFetchJob(
         var budget = MaxRowsPerRun;
         var applied = 0;
         var truncated = false;
+        var target = new CalculationTarget(instance.DocumentId, periodKey);
+        using var hold = WrittenCellsHold.Begin(db, recalculation is null ? null : outbox, LongRunGrace);
+        hold.Expect(instance.Id, target);
 
         foreach (var view in views)
         {
@@ -174,6 +186,8 @@ public sealed partial class RowWindowFetchJob(
         {
             await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
         }
+
+        await hold.ReleaseAsync([target], ct).ConfigureAwait(false);
 
         await progress
             .ReportKeyAsync(

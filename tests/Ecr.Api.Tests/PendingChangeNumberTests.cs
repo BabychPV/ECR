@@ -96,9 +96,10 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
     /// <param name="failing">Job whose first enqueue fails.</param>
     /// <param name="change">The change, in an application whose queue only stores.</param>
     /// <param name="expected">The number of a full recalculation after the change.</param>
+    /// <param name="refusalKey">Message key of the refusal while the recalculation is not queued; <c>null</c> - not checked.</param>
     /// <param name="submitAfter">The sheet is submitted after the change (a submitted sheet gets no new rows).</param>
     private async Task AssertApprovedNumberAsync(
-        World w, Type failing, Func<EcrApiFactory, Task> change, decimal expected, bool submitAfter = false)
+        World w, Type failing, Func<EcrApiFactory, Task> change, decimal expected, bool submitAfter = false, string? refusalKey = null)
     {
         if (!submitAfter)
         {
@@ -164,6 +165,11 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
         Assert.True(plan.Failures == 1, $"The change queued nothing, so nothing is proven. {summary}");
         Assert.True(status == DocumentStatus.Approved, $"{summary}\n{refusal}\n{healed.ErrorsText}");
         Assert.True(approved == expected && (w.Read is null || read == expected), $"{summary}\n{refusal}");
+        if (refusalKey is not null)
+        {
+            Assert.True(early == HttpStatusCode.UnprocessableEntity, summary);
+            Assert.Contains(refusalKey, refusal, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>The real queue in the database with its worker, as in production.</summary>

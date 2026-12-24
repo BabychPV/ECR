@@ -4,6 +4,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -100,7 +101,43 @@ public sealed class DeleteDocumentSourceTriggerTests
         await _trigger.DidNotReceiveWithAnyArgs().OnSourceDocumentDeletedAsync(default!, default, default);
     }
 
-    private DeleteDocumentHandler Handler()
+    /// <summary>
+    /// integ-recalc-self-heal: the documents that read the deleted one are held after the deletion, inside its transaction, and the
+    /// trigger learns what to free. No consumers - nothing is held.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Consumers_are_held_in_the_transaction_of_the_deletion(bool read)
+    {
+        CalculationTarget[] consumers = read ? [new(77, new PeriodKey(209903))] : [];
+        var prepared = _prepared with { Consumers = consumers };
+        _trigger.PrepareDocumentDeletionAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(prepared);
+        var inTransaction = false;
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            inTransaction = true;
+            await call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1));
+            inTransaction = false;
+        });
+        var hold = new RecalcHold("s", []);
+        var outbox = Substitute.For<IRecalcOutbox>();
+        outbox.HoldAsync(consumers, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Assert.True(inTransaction);
+            return hold;
+        });
+
+        await Handler(outbox).HandleAsync(DocumentId, CancellationToken.None);
+
+        Assert.Equal(read ? 1 : 0, outbox.ReceivedCalls().Count());
+        await _trigger.Received(1).OnSourceDocumentDeletedAsync(
+            read ? prepared with { Hold = hold } : prepared, UserId, Arg.Any<CancellationToken>());
+    }
+
+    private DeleteDocumentHandler Handler(IRecalcOutbox? outbox = null)
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
@@ -117,6 +154,6 @@ public sealed class DeleteDocumentSourceTriggerTests
 
         return new DeleteDocumentHandler(
             _documents, _deletion, Substitute.For<IWorkflowStore>(), gate, access, _uow, Substitute.For<IAuditWriter>(),
-            user, new TestClock(DateTime.UnixEpoch), sourceTrigger: _trigger);
+            user, new TestClock(DateTime.UnixEpoch), sourceTrigger: _trigger, outbox: outbox);
     }
 }

@@ -901,6 +901,9 @@ public sealed class UnitOfWork(
         {
             await bypass.WriteAsync(ct).ConfigureAwait(false);
         }
+
+        // Last: its key locks are held only until the commit.
+        await WrittenCellsHold.BeforeCommitAsync(db, ct).ConfigureAwait(false);
     }
 
     /// <summary>

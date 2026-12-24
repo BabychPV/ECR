@@ -49,7 +49,10 @@ public sealed partial class GasCompositionService(
     IBackgroundJobScheduler jobs,
     IFlertSyncStatusReader importStatus,
     IClock clock,
-    ILogger<GasCompositionService>? logger = null)
+    ILogger<GasCompositionService>? logger = null,
+
+    // The dependents are held in the transaction of the change until their recalculation is enqueued.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Подія журналу безпеки: одна на дію людини.</summary>
     public const string ChangedEventType = "GasCompositionChanged";
@@ -218,6 +221,7 @@ public sealed partial class GasCompositionService(
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw StreamNotFound(streamEntryId);
 
         var calcChanged = false;
+        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
@@ -250,11 +254,12 @@ public sealed partial class GasCompositionService(
                     ["before"] = new { stream.Name, stream.Number, stream.IsOnshore, stream.IsSour, stream.IsHmb, stream.HmbDoc, stream.Group, stream.Hidden },
                     ["after"] = new { Name = name, request.Number, request.IsOnshore, request.IsSour, request.IsHmb, request.HmbDoc, request.Group, request.Hidden },
                 }, tx).ConfigureAwait(false);
+                hold = calcChanged ? await HoldAsync(ids, null, [ids.Stream], tx).ConfigureAwait(false) : null;
             },
             ct).ConfigureAwait(false);
 
         var (queued, failed) = calcChanged
-            ? await EnqueueAsync(ids, null, [ids.Stream], userId, $"Gas composition: stream {streamEntryId} changed", ct).ConfigureAwait(false)
+            ? await EnqueueAsync(ids, null, [ids.Stream], userId, $"Gas composition: stream {streamEntryId} changed", hold, ct).ConfigureAwait(false)
             : ([], []);
         return new GasChangeResultDto(await DetailAsync(ids, streamEntryId, canEdit: true, ct).ConfigureAwait(false), queued, failed);
     }
@@ -268,6 +273,7 @@ public sealed partial class GasCompositionService(
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw StreamNotFound(streamEntryId);
 
         GasDateRange? affected = null;
+        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
@@ -298,12 +304,13 @@ public sealed partial class GasCompositionService(
                 await SoftDeleteAsync(ids.Stream, [streamEntryId], userId, tx).ConfigureAwait(false);
                 await LogAsync(userId, "deleteStream", Label(stream), new() { ["versions"] = versions.Select(Snapshot).ToList() }, tx)
                     .ConfigureAwait(false);
+                hold = affected is null ? null : await HoldAsync(ids, affected, ids.All, tx).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
         var (queued, failed) = affected is null
             ? ([], [])
-            : await EnqueueAsync(ids, affected, ids.All, userId, $"Gas composition: stream {streamEntryId} deleted", ct).ConfigureAwait(false);
+            : await EnqueueAsync(ids, affected, ids.All, userId, $"Gas composition: stream {streamEntryId} deleted", hold, ct).ConfigureAwait(false);
         return new GasChangeResultDto(null, queued, failed);
     }
 
@@ -321,6 +328,7 @@ public sealed partial class GasCompositionService(
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw StreamNotFound(streamEntryId);
 
         GasDateRange? affected = null;
+        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
@@ -360,11 +368,12 @@ public sealed partial class GasCompositionService(
                     ["sum"] = validated.Sum,
                     ["components"] = validated.Components,
                 }, tx).ConfigureAwait(false);
+                hold = await HoldAsync(ids, affected, [ids.Case, ids.Composition], tx).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
         var (queued, failed) = await EnqueueAsync(ids, affected, [ids.Case, ids.Composition], userId,
-            $"Gas composition: new version of {streamEntryId}", ct).ConfigureAwait(false);
+            $"Gas composition: new version of {streamEntryId}", hold, ct).ConfigureAwait(false);
         return new GasChangeResultDto(await DetailAsync(ids, streamEntryId, canEdit: true, ct).ConfigureAwait(false), queued, failed);
     }
 
@@ -380,6 +389,7 @@ public sealed partial class GasCompositionService(
 
         long streamEntryId = 0;
         GasDateRange? affected = null;
+        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
@@ -435,11 +445,12 @@ public sealed partial class GasCompositionService(
                     },
                     ["neighbourNow"] = plan.Adjustments.Select(a => Window(a.Window)).FirstOrDefault(),
                 }, tx).ConfigureAwait(false);
+                hold = await HoldAsync(ids, affected, [ids.Case, ids.Composition], tx).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
         var (queued, failed) = await EnqueueAsync(ids, affected, [ids.Case, ids.Composition], userId,
-            $"Gas composition: version {versionId} changed", ct).ConfigureAwait(false);
+            $"Gas composition: version {versionId} changed", hold, ct).ConfigureAwait(false);
         return new GasChangeResultDto(await DetailAsync(ids, streamEntryId, canEdit: true, ct).ConfigureAwait(false), queued, failed);
     }
 
@@ -453,6 +464,7 @@ public sealed partial class GasCompositionService(
 
         long streamEntryId = 0;
         GasDateRange? affected = null;
+        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
@@ -471,11 +483,12 @@ public sealed partial class GasCompositionService(
                     ["deleted"] = Snapshot(version),
                     ["previousNow"] = plan.Adjustments.Select(a => Window(a.Window)).FirstOrDefault(),
                 }, tx).ConfigureAwait(false);
+                hold = await HoldAsync(ids, affected, [ids.Case, ids.Composition], tx).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
         var (queued, failed) = await EnqueueAsync(ids, affected, [ids.Case, ids.Composition], userId,
-            $"Gas composition: version {versionId} deleted", ct).ConfigureAwait(false);
+            $"Gas composition: version {versionId} deleted", hold, ct).ConfigureAwait(false);
         return new GasChangeResultDto(await DetailAsync(ids, streamEntryId, canEdit: true, ct).ConfigureAwait(false), queued, failed);
     }
 
@@ -491,6 +504,7 @@ public sealed partial class GasCompositionService(
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw StreamNotFound(streamEntryId);
 
         GasDateRange? affected = null;
+        RecalcHold? hold = null;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
@@ -530,11 +544,12 @@ public sealed partial class GasCompositionService(
                 RequireNoErrors(result);
                 await uow.SaveChangesAsync(tx).ConfigureAwait(false);
                 await LogAsync(userId, "renameCase", await LabelAsync(ids, streamEntryId, tx).ConfigureAwait(false), new() { ["from"] = timeline[0].CaseName, ["to"] = to, ["versions"] = timeline.Count }, tx).ConfigureAwait(false);
+                hold = await HoldAsync(ids, affected, [ids.Case], tx).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
         var (queued, failed) = await EnqueueAsync(ids, affected, [ids.Case], userId,
-            $"Gas composition: case renamed in {streamEntryId}", ct).ConfigureAwait(false);
+            $"Gas composition: case renamed in {streamEntryId}", hold, ct).ConfigureAwait(false);
         return new GasChangeResultDto(await DetailAsync(ids, streamEntryId, canEdit: true, ct).ConfigureAwait(false), queued, failed);
     }
 
@@ -986,13 +1001,21 @@ public sealed partial class GasCompositionService(
     /// датами. Збій черги не валить зміну (вона вже закомічена) — рік у <c>failed</c>, запис у журнал.
     /// </summary>
     private async Task<(IReadOnlyList<int> Queued, IReadOnlyList<int> Failed)> EnqueueAsync(
-        GasRegistryIds ids, GasDateRange? affected, IReadOnlyList<int> registryIds, int userId, string reason, CancellationToken ct)
+        GasRegistryIds ids, GasDateRange? affected, IReadOnlyList<int> registryIds, int userId, string reason,
+        RecalcHold? hold, CancellationToken ct)
     {
         var dependents = await store.ListDependentYearsAsync(ids, ct).ConfigureAwait(false);
         var impact = await EnqueueImpactAsync(
                 jobs, dependents, affected, registryIds, [ids.Case, ids.Composition], userId, reason,
                 (ex, registryId, year) => LogEnqueueFailed(_logger, ex, registryId, year), ct)
             .ConfigureAwait(false);
+
+        // A year whose job is not enqueued stays held: submit and approval of its documents wait until the dispatcher has recalculated them.
+        if (hold is not null && outbox is not null)
+        {
+            await outbox.ReleaseAsync(hold with { Parts = [.. hold.Parts.Where(p => impact.Queued.Contains(p.Year))] }, ct)
+                .ConfigureAwait(false);
+        }
 
         // ✎ integ-flert-ui (AC-4): розрахунки-суб'єкти (факели) — не документи, тож перелік залежних вище їх не бачить; прохід
         // штампів складу ставить їхні відкриті застарілі періоди одразу, без очікування розкладу (10 хв). Збій черги — лише журнал:
@@ -1014,6 +1037,38 @@ public sealed partial class GasCompositionService(
 
         return impact;
     }
+
+    /// <summary>
+    /// The last step of the transaction of a change: holds the documents the change makes old, by the rule of the enqueue below
+    /// (<see cref="ImpactYears"/>). One read and one statement, whatever the number of documents.
+    /// </summary>
+    private async Task<RecalcHold?> HoldAsync(
+        GasRegistryIds ids, GasDateRange? affected, IReadOnlyList<int> registryIds, CancellationToken ct)
+    {
+        if (outbox is null)
+        {
+            return null;
+        }
+
+        var rows = await store.ListDependentDocumentsAsync(ids, ct).ConfigureAwait(false);
+        var years = rows
+            .GroupBy(r => r.RegistryDefId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(r => r.PeriodKey / 100).Distinct().Order()]);
+        var wanted = ImpactYears(years, affected, Normalized(registryIds, [ids.Case, ids.Composition]))
+            .SelectMany(y => y.Registries.Select(registry => (registry, y.Year)))
+            .ToHashSet();
+        return await outbox
+            .HoldAsync(
+                [.. rows.Where(r => wanted.Contains((r.RegistryDefId, r.PeriodKey / 100)))
+                    .Select(r => new CalculationTarget(r.DocumentId, new Domain.ValueObjects.PeriodKey(r.PeriodKey)))
+                    .Distinct()],
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>A change of the case or of the composition is a change of the pair.</summary>
+    private static IReadOnlyList<int> Normalized(IReadOnlyList<int> registryIds, IReadOnlyList<int> pair)
+        => registryIds.Intersect(pair).Any() ? [.. registryIds.Union(pair)] : registryIds;
 
     private static int? PeriodKey(DateOnly? date) => date is { } d ? (d.Year * 100) + d.Month : null;
 
@@ -1049,7 +1104,7 @@ public sealed partial class GasCompositionService(
         Action<Exception, int, int> onFailed,
         CancellationToken ct)
     {
-        var normalized = registryIds.Intersect(pair).Any() ? [.. registryIds.Union(pair)] : registryIds;
+        var normalized = Normalized(registryIds, pair);
         var queued = new SortedSet<int>();
         var failed = new SortedSet<int>();
         foreach (var (year, registriesOfYear) in ImpactYears(dependents, affected, normalized))

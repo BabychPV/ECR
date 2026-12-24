@@ -22,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Directive", "B179")]
-public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+public sealed partial class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
 {
     private const int Month = 3;
     private const int ActorId = 42;
@@ -165,7 +165,7 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
 
     /// <summary>Мутація: <c>PrepareDocumentDeletionAsync</c> повертає <c>null</c> завжди — червоний.</summary>
     [Fact]
-    public async Task ApprovedOnly_видалення_документа_ставить_задачу_його_років_а_за_Any_нічого()
+    public async Task Видалення_документа_ставить_задачу_його_років_за_обох_станів()
     {
         var world = await ArrangeAsync(DocumentSourceState.ApprovedOnly);
 
@@ -185,8 +185,10 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
 
         await SetStateAsync(world.BindingId, DocumentSourceState.Any);
         await using var db = Sql.CreateContext();
-        Assert.Null(await new SourceApprovalChangeTrigger(db, Substitute.For<IBackgroundJobScheduler>())
-            .PrepareDocumentDeletionAsync(world.Source.DocumentId, CancellationToken.None));
+        var any = await new SourceApprovalChangeTrigger(db, Substitute.For<IBackgroundJobScheduler>())
+            .PrepareDocumentDeletionAsync(world.Source.DocumentId, CancellationToken.None);
+        Assert.Equal([SourceDependencyWorld.Year], any?.Years);
+        Assert.Equal([world.BindingId], any?.SourceTemplateIds);
     }
 
     /// <summary>
