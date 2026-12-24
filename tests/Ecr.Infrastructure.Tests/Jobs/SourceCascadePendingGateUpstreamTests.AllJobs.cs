@@ -145,6 +145,54 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
     }
 
+    /// <summary>
+    /// The refusal says which job of many documents holds the month and how far it is; once the document has a job of its own, that one is
+    /// shown on its page and not repeated here.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Shared_job_is_named_with_its_place_in_the_queue()
+    {
+        var w = await ArrangeAsync();
+        var lane = $"l{Guid.NewGuid():N}"[..12];
+        var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(RunCalculationHandler.ProjectTargetOf(w.Source.ProjectId, null));
+        await InsertAsync(target, "Queued", documentId: null, "{}");
+        await using var db = Context();
+        var document = w.Source.DocumentId;
+        try
+        {
+            await db.Database.ExecuteSqlAsync($$"""
+                UPDATE itg.JobProgress SET Lane = {{lane}}, AvailableAt = SYSUTCDATETIME(), CreatedAt = DATEADD(second, -190, SYSUTCDATETIME()), [Percent] = 0
+                 WHERE TargetKey = {{target}} AND [State] = 'Queued';
+                INSERT INTO itg.JobProgress
+                    (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, Lane, AvailableAt)
+                SELECT CONCAT({{lane}}, n.N), N'Ecr.Test.Ahead', 'Queued', 0, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), {{lane}},
+                       DATEADD(minute, -5, SYSUTCDATETIME())
+                  FROM (VALUES (1), (2)) AS n(N);
+                """);
+            Assert.Equal(new SharedJobHold(false, 0, 2, 3), await SharedAsync());
+
+            var own = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(CalculationTrigger.AutoTargetOf(document, w.Source.PeriodKey));
+            await InsertAsync(own, "Queued", document, "{}");
+            Assert.Null(await SharedAsync());
+            await SetStateAsync(own, "Succeeded");
+        }
+        finally
+        {
+            await SetStateAsync(target, "Succeeded");
+            await db.JobProgresses.Where(j => j.JobId.StartsWith(lane)).ExecuteDeleteAsync();
+        }
+
+        async Task<SharedJobHold?> SharedAsync()
+        {
+            await using var context = Context();
+            var gate = new SourceCascadePendingGate(context);
+            Assert.Equal(CascadePendingReason.OwnRecalculation, await gate.GetPendingReasonAsync(document, w.Source.PeriodKey.Value, CancellationToken.None));
+            return await gate.GetSharedJobAsync(document, w.Source.PeriodKey.Value, CancellationToken.None);
+        }
+    }
+
     private static (CascadePendingReason, CascadePendingReason, CascadePendingReason) NobodyHeld
         => (CascadePendingReason.None, CascadePendingReason.None, CascadePendingReason.None);
 
@@ -173,7 +221,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
     private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document)
     {
-        await using var db = Context();
+        var counter = new CommandCounter();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
         await db.Database.OpenConnectionAsync();
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new Ecr.Application.DocumentDependencies.DependencyGraphSnapshot(
@@ -191,15 +241,29 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         {
             // The least of three: a compilation that falls into one of them reads pages of its own.
             var before = await SessionAsync();
+            counter.Count = 0;
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None));
+            commands = counter.Count;
             pages = Math.Min(pages, await SessionAsync() - before);
-            commands++;
         }
 
-        return (commands / 3, pages);
+        return (commands, pages);
 
         Task<long> SessionAsync() => db.Database
             .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    private sealed class CommandCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return ValueTask.FromResult(result);
+        }
     }
 
     private EcrDbContext Context() => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);

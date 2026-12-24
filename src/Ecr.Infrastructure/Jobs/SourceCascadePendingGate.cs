@@ -334,6 +334,7 @@ public sealed partial class SourceCascadePendingGate(
         _held = null;
         _queueHold = null;
         _asked = (documentId, periodKey);
+        _sharedJob = null;
 
         // Ребра «джерело → споживач» графа (будь-який стан зв'язки) і зв'язки, чиї документні ланки ведуть до каскаду.
         var upstream = await UpstreamAsync(ct).ConfigureAwait(false);
@@ -520,8 +521,10 @@ public sealed partial class SourceCascadePendingGate(
         var own = rows.Where(r => r.Kind == "M" || (r.Kind == "G" && r.RowDocumentId == documentId) || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
         if (own.Count == 0)
         {
-            if (await RegistryReachesAsync([.. rows.Where(r => r.Kind == "G")], [(documentId, year)], ct).ConfigureAwait(false))
+            List<GateRow> registry = [.. rows.Where(r => r.Kind == "G")];
+            if (await RegistryReachesAsync(registry, [(documentId, year)], ct).ConfigureAwait(false))
             {
+                RememberSharedJob(documentId, periodKey, registry);
                 return CascadePendingReason.OwnRecalculation;
             }
 
@@ -529,6 +532,7 @@ public sealed partial class SourceCascadePendingGate(
         }
 
         RememberQueueHold(documentId, periodKey, own);
+        RememberSharedJob(documentId, periodKey, own);
         return own.Exists(r => IsDependentsCascade(r, documentPrefix))
             ? CascadePendingReason.SourceCascade
             : CascadePendingReason.OwnRecalculation;

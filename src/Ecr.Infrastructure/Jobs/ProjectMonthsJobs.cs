@@ -70,8 +70,8 @@ internal static class ProjectMonthsJobs
     /// year. A payload that cannot be read counts only for <see cref="UnreadableHoldMinutes"/>.
     /// </summary>
     private static string CoversYear(string job, string target, string year) => $"""
-        CASE WHEN ISJSON(ISNULL({job}.Payload, N'{"{}"}')) = 1
-             THEN CASE WHEN ISNULL(COALESCE(TRY_CAST(JSON_VALUE(ISNULL({job}.Payload, N'{"{}"}'), '$.periodKey') AS int),
+        CASE WHEN {job}.Payload IS NULL OR ISJSON({job}.Payload) = 1
+             THEN CASE WHEN ISNULL(COALESCE(TRY_CAST(JSON_VALUE({job}.Payload, '$.periodKey') AS int),
                                             TRY_CAST(CASE WHEN CHARINDEX(N'-p', {target}) > 0 THEN SUBSTRING({target}, CHARINDEX(N'-p', {target}) + 2, 6) END AS int)) / 100,
                                    {year}) = {year} THEN 1 ELSE 0 END
              WHEN COALESCE({job}.CreatedAt, {job}.StartedAt) > DATEADD(minute, -{UnreadableHoldMinutes}, SYSUTCDATETIME()) THEN 1 ELSE 0 END = 1
@@ -164,9 +164,9 @@ internal static class ProjectMonthsJobs
 
     private static string LiveKeysPart(string state, string prefix) => $"""
         SELECT q.JobId, q.TargetKey, q.[State]
-          FROM OPENJSON(@projects) AS p
+          FROM OPENJSON(@projects) WITH (Id int '$') AS p
           JOIN itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
-            ON q.TargetKey LIKE CONCAT(N'{prefix}', p.[value], N'-%')
+            ON q.TargetKey LIKE CONCAT(N'{prefix}', p.Id, N'-%')
          WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL
         """;
 }
