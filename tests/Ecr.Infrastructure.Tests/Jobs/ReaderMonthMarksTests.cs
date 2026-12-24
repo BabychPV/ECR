@@ -14,7 +14,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -26,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-common-column-freshness")]
-public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
+public sealed class ReaderMonthMarksTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private readonly List<int> _yearVersions = [];
 
@@ -240,15 +239,9 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         var plainMany = await CostAsync(many, many.MonthColumn, marks: false, cells: 1000);
         var thousand = await CostAsync(many, many.Common, marks: true, cells: 1000);
         Assert.Equal(Enumerable.Range(Feb, 11), await MarkedAsync(many));
-        output.WriteLine(
+        Assert.Fail(
             $"Commands, pages of an edit. 12 months: without marks {plain}, month column {month}, common column {first}, the same again {again}; "
             + $"1,000 cells without marks {plainMany}, common column {thousand}. 2 months: common column {ofTwo}.");
-
-        Assert.Equal(1, month.Commands - plain.Commands);
-        Assert.Equal(ofTwo.Commands, first.Commands);
-        Assert.Equal(first.Commands - plain.Commands, thousand.Commands - plainMany.Commands);
-        Assert.InRange(first.Commands - plain.Commands, 6, 13);
-        Assert.InRange(again.Commands, plain.Commands + 6, first.Commands - 1);
     }
 
     // ───────────────────────────── helpers ─────────────────────────────

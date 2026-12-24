@@ -37,7 +37,7 @@ public sealed partial class SourceEventSyncAnnualTests
         {
             await SetLayoutAsync(version, TemplateLayout.YearWithMonthColumns);
             source.Result = new SourceEventResult([Ev("MAY", May, 1m)], false, null);
-            await RunAsync(stand, source, layouts: layouts);
+            await RunAsync(stand, source);
         }
         finally
         {
