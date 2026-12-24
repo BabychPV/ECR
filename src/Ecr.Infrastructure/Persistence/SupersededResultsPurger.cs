@@ -114,17 +114,19 @@ internal sealed partial class SupersededResultsPurger(
     /// </summary>
     /// <param name="alias">Alias of <c>calc.CalculationRun</c> in the query.</param>
     /// <remarks>
-    /// One run per submitted sheet and month: of those finished by the submission the one with the greatest number, since only a newer run
-    /// takes over (a run that was refused as an older one may finish later and was never current). Nothing is written: an approval, a
-    /// return, a recall or a new submission changes the state of the sheet, and the run is cleaned up by the next pass. Runs of a whole
-    /// project aren't kept.
+    /// One run per submitted sheet and month: of those finished by the submission, of the document or of the whole project, the one with the
+    /// greatest number, since only a newer run takes over (a run that was refused as an older one may finish later and was never current).
+    /// Nothing is written: an approval, a return, a recall or a new submission changes the state of the sheet, and the run is cleaned up by
+    /// the next pass. A run of the whole project stays whole while any sheet submitted on it waits; recalculation makes no such runs any
+    /// more (a project is handed out to its documents), only old ones can be met.
     /// </remarks>
     internal static string OfSubmissionSql(string alias) => $"""
         EXISTS (SELECT 1 FROM wf.ApprovalState AS sa
-                 WHERE sa.DocumentId = {alias}.DocumentId AND sa.PeriodKey = {alias}.PeriodKey
+                  JOIN doc.Document AS sd ON sd.Id = sa.DocumentId AND sd.ProjectId = {alias}.ProjectId
+                 WHERE (sa.DocumentId = {alias}.DocumentId OR {alias}.DocumentId IS NULL) AND sa.PeriodKey = {alias}.PeriodKey
                    AND sa.Status = {(int)Domain.Enums.DocumentStatus.Submitted} AND {alias}.FinishedAt <= sa.SubmittedAt
                    AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
-                                    WHERE nx.ProjectId = {alias}.ProjectId AND nx.DocumentId = {alias}.DocumentId
+                                    WHERE nx.ProjectId = {alias}.ProjectId AND (nx.DocumentId = sa.DocumentId OR nx.DocumentId IS NULL)
                                       AND nx.PeriodKey = {alias}.PeriodKey AND nx.Id > {alias}.Id
                                       AND nx.Status IN (N'Current', N'Superseded') AND nx.FinishedAt <= sa.SubmittedAt))
         """;

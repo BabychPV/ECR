@@ -65,7 +65,14 @@ public sealed class CellsChangedSinceSubmission(
         var foreign = new HashSet<int>();
         var scope = await changes
             .ScopeAsync(documentId, sheetDefId, PeriodKey.Parse(periodKey), sheetCopyId, ct, foreign).ConfigureAwait(false);
-        var owners = scope.SharedColumns ?? [];
+
+        // A copy keeps every column in the month it was opened in; only the original shares them out among the months.
+        var owners = sheetCopyId is null ? scope.SharedColumns ?? [] : [];
+        if (sheetCopyId is not null)
+        {
+            foreign.Clear();
+        }
+
         foreign.UnionWith(owners.SelectMany(o => o.ColumnDefIds));
         var columns = owners
             .GroupBy(o => o.PeriodKey)
@@ -102,7 +109,8 @@ public sealed class CellsChangedSinceSubmission(
 
     /// <summary>
     /// The number the grid shows for a cell is the one of the newest binding that has a number and whose rule the row meets
-    /// (<see cref="CalculatedCellOverlay"/>); the submitted and the present number are chosen by it alike.
+    /// (<see cref="CalculatedCellOverlay"/>); the submitted and the present number are chosen by it alike. Numbers of that binding that
+    /// disagree show nothing: no older binding steps in.
     /// </summary>
     private static IEnumerable<((int Table, int Row, int Column) Order, ChangedCellDto Cell)> ChangedResults(ChangedCells read)
     {
@@ -115,8 +123,8 @@ public sealed class CellsChangedSinceSubmission(
                                 && Domain.Entities.Calculations.MethodologyRuleMatcher.Matches(r.MatchJson, texts)))
                 .OrderByDescending(r => r.BindingId)
                 .ToList();
-            var submitted = shown.Find(r => r.Submitted is not null)?.Submitted;
-            var present = shown.Find(r => r.Present is not null)?.Present;
+            var submitted = Shown([.. shown.Select(r => (r.BindingId, r.Submitted, r.SubmittedUnclear))]);
+            var present = Shown([.. shown.Select(r => (r.BindingId, r.Present, r.PresentUnclear))]);
             if (submitted != present)
             {
                 yield return (first.Order, new ChangedCellDto(
@@ -124,5 +132,20 @@ public sealed class CellsChangedSinceSubmission(
                     submitted?.ToString(CultureInfo.InvariantCulture), first.ChangedAt, Source: null, IsResult: true));
             }
         }
+    }
+
+    /// <summary>
+    /// The number of the first binding that has one. A month column has no binding of its own (<c>BindingId</c> 0): there the numbers of all
+    /// methodologies of the table must agree (<see cref="MonthRowResultOverlay"/>).
+    /// </summary>
+    private static decimal? Shown((int BindingId, decimal? Value, bool Unclear)[] candidates)
+    {
+        var numbers = candidates.Where(c => c.Unclear || c.Value is not null).ToList();
+        if (numbers.Count == 0 || numbers[0].Unclear)
+        {
+            return null;
+        }
+
+        return numbers[0].BindingId == 0 && numbers.Exists(n => n.Unclear || n.Value != numbers[0].Value) ? null : numbers[0].Value;
     }
 }

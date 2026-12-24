@@ -32,15 +32,18 @@ public sealed record ChangedStoredCell(
 /// <param name="Present">The present number; <c>null</c> — there is none.</param>
 /// <param name="ChangedAt">When the present run took over, UTC.</param>
 /// <param name="Order">Place of the cell on the sheet.</param>
+/// <param name="SubmittedUnclear">The numbers of the submission disagree: the cell showed none, an older binding didn't step in.</param>
+/// <param name="PresentUnclear">The same for the present numbers.</param>
 public sealed record ResultCandidate(
     int PeriodKey, string TableCode, long TableRowId, string RowKey, string ColumnCode, int BindingId, string MatchJson,
-    decimal? Submitted, decimal? Present, DateTime ChangedAt, (int Table, int Row, int Column) Order);
+    decimal? Submitted, decimal? Present, DateTime ChangedAt, (int Table, int Row, int Column) Order,
+    bool SubmittedUnclear = false, bool PresentUnclear = false);
 
 /// <summary>What one read of the marks brings.</summary>
 /// <param name="Stored">Stored cells that differ.</param>
 /// <param name="MoreStored">Only the newest records of the journal have been looked at.</param>
 /// <param name="Results">Candidates of the cells whose result may differ.</param>
-/// <param name="RowTexts">Row → column → text, for the rows whose bindings have a rule.</param>
+/// <param name="RowTexts">Row → column → text, for the rows whose bindings have a rule; the whole row of a year sheet, as the grid has it.</param>
 /// <param name="ResultsNotCompared">Results that were calculated again while the run of the submission isn't kept.</param>
 public sealed record ChangedCells(
     IReadOnlyList<ChangedStoredCell> Stored, bool MoreStored, IReadOnlyList<ResultCandidate> Results,
@@ -49,7 +52,7 @@ public sealed record ChangedCells(
 /// <summary>The cells of a sheet whose value isn't the submitted one any more.</summary>
 /// <remarks>
 /// Two commands, whatever the number of months, cells and results: a cheap one that tells whether anything has come since the last read of
-/// the same columns, by anybody, and only then the read itself.
+/// the same columns, by anybody, and only then the read itself. A binding with a rule adds the read of its rows, per table and month.
 /// </remarks>
 public interface IChangedCellMarkStore
 {

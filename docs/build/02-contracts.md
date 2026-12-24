@@ -2490,7 +2490,7 @@ public interface IAuditWriter
 The cells of a submitted sheet that aren't the submitted ones any more, for the frame in the table (fx-source-changed-cells-in-grid):
 stored cells from the journal, results of methodologies against the run of the submission, which the cleaning of runs keeps until the
 decision. Every submitted month of a year sheet at once, each against its own submission. Two commands: a cheap mark, and the read itself
-only when something has come since anybody asked.
+only when something has come since anybody asked. A binding with a rule adds the read of its rows as the grid sees them, per table and month.
 
 ```csharp
 public interface IChangedCellMarkStore

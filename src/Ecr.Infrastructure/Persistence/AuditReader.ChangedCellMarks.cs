@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -114,8 +115,9 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         """;
 
     /// <summary>
-    /// Results of methodologies. They aren't in the journal: the number of the submission is the one of the run that was current
-    /// then; the purge keeps it until the decision (<c>SupersededResultsPurger.OfSubmissionSql</c>, the same choice).
+    /// Results of methodologies. They aren't in the journal: the number of the submission is the one of the run that was in force
+    /// then, of the document or of the whole project; the purge keeps it until the decision (<c>SupersededResultsPurger.OfSubmissionSql</c>,
+    /// the same choice).
     /// A month whose present run is older than its submission costs one seek. A cell belongs to a column by a binding, or, in a table
     /// with months in columns, by the code of the month column, as in the overlays of the grid.
     /// </summary>
@@ -134,7 +136,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                         FROM calc.CalculationRun AS r
                        WHERE r.ProjectId = d.ProjectId AND r.PeriodKey = m.PeriodKey AND r.FinishedAt <= m.Since
                          AND r.Status IN (N'{CalculationRun.CurrentStatus}', N'{CalculationRun.SupersededStatus}')
-                         AND r.DocumentId = @documentId
+                         AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)
                        ORDER BY r.Id DESC) AS su
          WHERE cu.FinishedAt > m.Since;
 
@@ -146,16 +148,19 @@ public sealed partial class AuditReader : IChangedCellMarkStore
          WHERE ti.SheetCopyId = @copy OR (ti.SheetCopyId IS NULL AND @copy IS NULL)
         OPTION (LOOP JOIN, FORCE ORDER);
 
-        -- Two seeks per month, into a covering index.
+        -- Two seeks per month, into a covering index. Submitted and Present are what a bound column shows, the sum of the substances;
+        -- SubmittedOne and PresentOne what a month column shows, one number. A kind: {KindNone} no number, {KindNumber} a number, {KindUnclear} numbers that disagree.
         DECLARE @number TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(400) NOT NULL,
-                               MethodologyId int NOT NULL, OutputCode nvarchar(400) NOT NULL, Submitted decimal(34,16) NULL, Present decimal(34,16) NULL);
-        INSERT INTO @number (PeriodKey, TableInstanceId, TableDefId, RowKey, MethodologyId, OutputCode, Submitted, Present)
+                               MethodologyId int NOT NULL, OutputCode nvarchar(400) NOT NULL,
+                               Submitted decimal(34,16) NULL, SubmittedKind tinyint NOT NULL, SubmittedOne decimal(34,16) NULL, SubmittedOneKind tinyint NOT NULL,
+                               Present decimal(34,16) NULL, PresentKind tinyint NOT NULL, PresentOne decimal(34,16) NULL, PresentOneKind tinyint NOT NULL);
+        INSERT INTO @number (PeriodKey, TableInstanceId, TableDefId, RowKey, MethodologyId, OutputCode,
+                             Submitted, SubmittedKind, SubmittedOne, SubmittedOneKind, Present, PresentKind, PresentOne, PresentOneKind)
         SELECT n.PeriodKey, i.Id, i.TableDefId, n.SourceRowKey, n.MethodologyId, n.OutputCode,
-               -- Numbers of one substance that disagree aren't shown in the grid either.
-               CASE WHEN MAX(CASE WHEN n.OfSubmission = 1 AND n.Lo <> n.Hi THEN 1 ELSE 0 END) = 0 THEN SUM(CASE WHEN n.OfSubmission = 1 THEN n.Lo END) END,
-               CASE WHEN MAX(CASE WHEN n.OfSubmission = 0 AND n.Lo <> n.Hi THEN 1 ELSE 0 END) = 0 THEN SUM(CASE WHEN n.OfSubmission = 0 THEN n.Lo END) END
+               {NumberOf(1)},
+               {NumberOf(0)}
           FROM (SELECT x.PeriodKey, x.OfSubmission, r.TableInstanceId, r.SourceRowKey, mv.MethodologyId, r.OutputCode, r.SubstanceEntryId,
-                       MIN(r.[Value]) AS Lo, MAX(r.[Value]) AS Hi
+                       MIN(r.[Value]) AS Lo, MAX(r.[Value]) AS Hi, MIN(r.UnitId) AS LoUnit, MAX(r.UnitId) AS HiUnit
                   FROM (SELECT PeriodKey, CurrentId AS RunId, 0 AS OfSubmission FROM @runs
                         UNION ALL
                         SELECT PeriodKey, SubmittedId, 1 FROM @runs WHERE SubmittedId IS NOT NULL) AS x
@@ -177,7 +182,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
           JOIN cfg.CalculationBinding AS b ON b.ColumnDefId = s.ColumnDefId AND b.IsActive = 1
           JOIN cfg.ColumnDef AS cd ON cd.Id = b.ColumnDefId AND cd.DataType = {(int)Domain.Enums.CellDataType.Calculated}
         OPTION (LOOP JOIN, FORCE ORDER);
-        -- Months in columns: the code of the month column is the output. Such rows are for reading only, so no entered value stands there.
+        -- Months in columns: the code of the month column is the output of a methodology of the table. BindingId 0 stands for it.
         DECLARE @monthColumn TABLE (TableDefId int NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(400) NOT NULL);
         INSERT INTO @monthColumn (TableDefId, ColumnDefId, Code)
         SELECT cd.TableDefId, cd.Id, cd.Code
@@ -191,25 +196,41 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         SELECT n.PeriodKey, n.TableDefId, c.ColumnDefId, 0, n.MethodologyId, n.OutputCode, N'{"{}"}'
           FROM (SELECT DISTINCT PeriodKey, TableDefId, MethodologyId, OutputCode FROM @number) AS n
           JOIN @monthColumn AS c ON c.TableDefId = n.TableDefId AND c.Code = n.OutputCode
-          JOIN @scope AS s ON s.PeriodKey = n.PeriodKey AND s.ColumnDefId = c.ColumnDefId;
+          JOIN @scope AS s ON s.PeriodKey = n.PeriodKey AND s.ColumnDefId = c.ColumnDefId
+         WHERE EXISTS (SELECT 1 FROM cfg.CalculationBinding AS b
+                        WHERE b.TableDefId = n.TableDefId AND b.MethodologyId = n.MethodologyId AND b.IsActive = 1);
 
         DECLARE @candidate TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(400) NOT NULL, ColumnDefId int NOT NULL,
-                                  BindingId int NOT NULL, MatchJson nvarchar(max) NOT NULL, Submitted decimal(34,16) NULL, Present decimal(34,16) NULL);
-        INSERT INTO @candidate (PeriodKey, TableInstanceId, RowKey, ColumnDefId, BindingId, MatchJson, Submitted, Present)
-        SELECT n.PeriodKey, n.TableInstanceId, n.RowKey, b.ColumnDefId, b.BindingId, b.MatchJson, n.Submitted, n.Present
+                                  BindingId int NOT NULL, MatchJson nvarchar(max) NOT NULL,
+                                  Submitted decimal(34,16) NULL, SubmittedKind tinyint NOT NULL, Present decimal(34,16) NULL, PresentKind tinyint NOT NULL);
+        INSERT INTO @candidate (PeriodKey, TableInstanceId, RowKey, ColumnDefId, BindingId, MatchJson, Submitted, SubmittedKind, Present, PresentKind)
+        SELECT n.PeriodKey, n.TableInstanceId, n.RowKey, b.ColumnDefId, b.BindingId, b.MatchJson,
+               CASE WHEN b.BindingId = 0 THEN n.SubmittedOne ELSE n.Submitted END, CASE WHEN b.BindingId = 0 THEN n.SubmittedOneKind ELSE n.SubmittedKind END,
+               CASE WHEN b.BindingId = 0 THEN n.PresentOne ELSE n.Present END, CASE WHEN b.BindingId = 0 THEN n.PresentOneKind ELSE n.PresentKind END
           FROM @number AS n
           JOIN @bound AS b ON b.PeriodKey = n.PeriodKey AND b.TableDefId = n.TableDefId AND b.MethodologyId = n.MethodologyId
                           AND b.OutputCode = n.OutputCode
         OPTION (HASH JOIN);
+        -- A month column takes a result in a calculated row of the template only: in an entered row the grid shows the entered value.
+        DELETE c
+          FROM @candidate AS c
+          JOIN @instance AS i ON i.Id = c.TableInstanceId
+         WHERE c.BindingId = 0
+           AND NOT EXISTS (SELECT 1 FROM cfg.RowDef AS rd
+                            WHERE rd.TableDefId = i.TableDefId AND rd.RowKey = c.RowKey AND rd.IsDeleted = 0
+                              AND rd.CalculationRole <> {(int)Domain.Enums.RowCalculationRole.None});
 
         -- Every candidate of a cell that may differ: which of them the grid shows is decided by the same rule as there.
-        DECLARE @differs TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, RowKey nvarchar(400) NOT NULL, RowOrdinal int NOT NULL,
+        DECLARE @differs TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, TableRowId bigint NOT NULL, RowKey nvarchar(400) NOT NULL, RowOrdinal int NOT NULL,
                                 ColumnDefId int NOT NULL, BindingId int NOT NULL, MatchJson nvarchar(max) NOT NULL,
-                                Submitted decimal(34,16) NULL, Present decimal(34,16) NULL, FinishedAt datetime2(3) NOT NULL);
-        INSERT INTO @differs (PeriodKey, TableRowId, RowKey, RowOrdinal, ColumnDefId, BindingId, MatchJson, Submitted, Present, FinishedAt)
-        SELECT c.PeriodKey, tr.Id, tr.RowKey, tr.Ordinal, c.ColumnDefId, c.BindingId, c.MatchJson, c.Submitted, c.Present, c.FinishedAt
+                                Submitted decimal(34,16) NULL, SubmittedKind tinyint NOT NULL, Present decimal(34,16) NULL, PresentKind tinyint NOT NULL,
+                                FinishedAt datetime2(3) NOT NULL);
+        INSERT INTO @differs (PeriodKey, TableInstanceId, TableRowId, RowKey, RowOrdinal, ColumnDefId, BindingId, MatchJson,
+                              Submitted, SubmittedKind, Present, PresentKind, FinishedAt)
+        SELECT c.PeriodKey, c.TableInstanceId, tr.Id, tr.RowKey, tr.Ordinal, c.ColumnDefId, c.BindingId, c.MatchJson,
+               c.Submitted, c.SubmittedKind, c.Present, c.PresentKind, c.FinishedAt
           FROM (SELECT v.*, r.FinishedAt,
-                       MAX(CASE WHEN v.Submitted = v.Present THEN 0 ELSE 1 END) OVER (PARTITION BY v.TableInstanceId, v.RowKey, v.ColumnDefId) AS Differs
+                       MAX(CASE WHEN v.SubmittedKind = v.PresentKind AND (v.SubmittedKind <> {KindNumber} OR v.Submitted = v.Present) THEN 0 ELSE 1 END) OVER (PARTITION BY v.TableInstanceId, v.RowKey, v.ColumnDefId) AS Differs
                   FROM @candidate AS v
                   JOIN @runs AS r ON r.PeriodKey = v.PeriodKey AND r.SubmittedId IS NOT NULL) AS c
          INNER LOOP JOIN doc.TableRow AS tr
@@ -217,14 +238,10 @@ public sealed partial class AuditReader : IChangedCellMarkStore
          WHERE c.Differs = 1;
 
         SELECT c.PeriodKey, td.Code, c.TableRowId, c.RowKey, cd.Code, c.BindingId, c.MatchJson, c.Submitted, c.Present, c.FinishedAt,
-               td.Ordinal, c.RowOrdinal, cd.Ordinal
+               td.Ordinal, c.RowOrdinal, cd.Ordinal, c.SubmittedKind, c.PresentKind, c.TableInstanceId
           FROM @differs AS c
           JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
           JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId;
-
-        SELECT v.TableRowId, v.ColumnDefId, v.ValueString, v.ValueNumeric, CAST(v.ValueRegistryEntryId AS bigint), v.ValueBool
-          FROM (SELECT DISTINCT PeriodKey, TableRowId FROM @differs WHERE REPLACE(MatchJson, N' ', N'') <> N'{"{}"}') AS n
-          JOIN doc.CellValue AS v ON v.PeriodKey = n.PeriodKey AND v.TableRowId = n.TableRowId;
 
         SELECT @full, COUNT(*)
           FROM (SELECT DISTINCT c.TableInstanceId, c.RowKey, c.ColumnDefId
@@ -233,6 +250,30 @@ public sealed partial class AuditReader : IChangedCellMarkStore
                  INNER LOOP JOIN doc.TableRow AS tr
                     ON tr.PeriodKey = c.PeriodKey AND tr.TableInstanceId = c.TableInstanceId AND tr.RowKey = c.RowKey AND tr.IsDeleted = 0) AS x;
         """;
+
+    private const int KindNone = 0;
+    private const int KindNumber = 1;
+    private const int KindUnclear = 2;
+
+    /// <summary>
+    /// What one of the two runs gives a cell, for <c>@number</c>. A bound column: the sum of the substances, each of which has one number
+    /// (<c>CalculatedResultMatching</c>); a month column: one number (<c>MonthRowResultOverlay</c>).
+    /// </summary>
+    private static string NumberOf(int ofSubmission)
+    {
+        string Own(string column) => $"CASE WHEN n.OfSubmission = {ofSubmission} THEN n.{column} END";
+        var none = $"COUNT({Own("Lo")}) = 0";
+        return $"""
+            SUM({Own("Lo")}),
+                           CASE WHEN {none} THEN {KindNone}
+                                WHEN MAX(CASE WHEN n.OfSubmission = {ofSubmission} AND (n.Lo <> n.Hi OR n.LoUnit <> n.HiUnit) THEN 1 ELSE 0 END) = 1 THEN {KindUnclear}
+                                ELSE {KindNumber} END,
+                           MIN({Own("Lo")}),
+                           CASE WHEN {none} THEN {KindNone}
+                                WHEN MIN({Own("Lo")}) <> MAX({Own("Hi")}) OR MIN({Own("LoUnit")}) <> MAX({Own("HiUnit")}) THEN {KindUnclear}
+                                ELSE {KindNumber} END
+            """;
+    }
 
     /// <summary>
     /// Whether anything can have changed: records of the journal and the present run, per month. Both only grow, so the same numbers mean
@@ -282,7 +323,9 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         }
 
         command.CommandText = ChangedStoredSql + ChangedResultsOfSheetSql;
-        var read = await ReadChangedAsync(command, ct).ConfigureAwait(false);
+        var (read, ruled) = await ReadChangedAsync(command, ct).ConfigureAwait(false);
+        await connection.CloseAsync().ConfigureAwait(false);
+        read = read with { RowTexts = await RowTextsAsync(ruled, ct).ConfigureAwait(false) };
         changedCells?.Set(key, read);
         return read;
     }
@@ -301,7 +344,32 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mark.ToString())));
     }
 
-    private static async Task<ChangedCells> ReadChangedAsync(SqlCommand command, CancellationToken ct)
+    /// <summary>
+    /// Texts of the rows whose binding has a rule, as the grid and the calculation see them: <see cref="ICellStore"/> brings a column kept
+    /// in another month of the year together with the row. One read per table and month that has such a row.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>>> RowTextsAsync(
+        IReadOnlyCollection<(int PeriodKey, long TableInstanceId, long TableRowId)> ruled, CancellationToken ct)
+    {
+        var texts = new Dictionary<long, IReadOnlyDictionary<string, string?>>();
+        foreach (var table in ruled.GroupBy(r => (r.PeriodKey, r.TableInstanceId)))
+        {
+            var store = cells ?? throw new InvalidOperationException("A binding with a rule needs the store of the cells.");
+            var slice = await store
+                .ReadSliceOfRowsAsync(table.Key.TableInstanceId, new PeriodKey(table.Key.PeriodKey), table.Select(r => r.TableRowId).ToHashSet(), ct)
+                .ConfigureAwait(false);
+            foreach (var row in slice.GroupBy(c => c.Address.TableRowId))
+            {
+                texts[row.Key] = row.ToDictionary(
+                    c => c.Address.ColumnDefId.ToString(CultureInfo.InvariantCulture), c => MethodologyRuleMatcher.Text(c.Value), StringComparer.Ordinal);
+            }
+        }
+
+        return texts;
+    }
+
+    private static async Task<(ChangedCells Read, IReadOnlyCollection<(int PeriodKey, long TableInstanceId, long TableRowId)> Ruled)> ReadChangedAsync(
+        SqlCommand command, CancellationToken ct)
     {
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var stored = new List<ChangedStoredCell>();
@@ -314,37 +382,26 @@ public sealed partial class AuditReader : IChangedCellMarkStore
 
         await reader.NextResultAsync(ct).ConfigureAwait(false);
         var results = new List<ResultCandidate>();
+        var ruled = new HashSet<(int PeriodKey, long TableInstanceId, long TableRowId)>();
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             results.Add(new ResultCandidate(
                 reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2), reader.GetString(3), reader.GetString(4), reader.GetInt32(5),
                 reader.GetString(6), NumberOrNull(7), NumberOrNull(8), Utc(9),
-                (reader.GetInt32(10), reader.GetInt32(11), reader.GetInt32(12))));
-        }
-
-        await reader.NextResultAsync(ct).ConfigureAwait(false);
-        var texts = new Dictionary<long, IReadOnlyDictionary<string, string?>>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            var row = reader.GetInt64(0);
-            if (!texts.TryGetValue(row, out var cells))
+                (reader.GetInt32(10), reader.GetInt32(11), reader.GetInt32(12)),
+                reader.GetByte(13) == KindUnclear, reader.GetByte(14) == KindUnclear));
+            if (!CalculatedResultMatching.IsCatchAll(reader.GetString(6)))
             {
-                texts[row] = cells = new Dictionary<string, string?>(StringComparer.Ordinal);
+                ruled.Add((reader.GetInt32(0), reader.GetInt64(15), reader.GetInt64(2)));
             }
-
-            ((Dictionary<string, string?>)cells)[reader.GetInt32(1).ToString(CultureInfo.InvariantCulture)] = MethodologyRuleMatcher.Text(
-                new CellValueData
-                {
-                    ValueString = TextOrNull(2),
-                    ValueNumeric = NumberOrNull(3),
-                    ValueRegistryEntryId = reader.IsDBNull(4) ? null : reader.GetInt64(4),
-                    ValueBool = reader.IsDBNull(5) ? null : reader.GetBoolean(5),
-                });
         }
 
         await reader.NextResultAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
-        return new ChangedCells(stored, reader.GetBoolean(0), results, texts, reader.GetInt32(1));
+        return (
+            new ChangedCells(
+                stored, reader.GetBoolean(0), results, new Dictionary<long, IReadOnlyDictionary<string, string?>>(), reader.GetInt32(1)),
+            ruled);
 
         string? TextOrNull(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
         decimal? NumberOrNull(int i) => reader.IsDBNull(i) ? null : reader.GetDecimal(i);
