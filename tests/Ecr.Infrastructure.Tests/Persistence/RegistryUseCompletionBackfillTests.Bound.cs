@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
