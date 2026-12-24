@@ -71786,6 +71786,7 @@
         "description": "`409` — the values that wait are others than those the person has seen.",
         "parameters": [
           {
+            "description": "Document.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -71814,6 +71815,7 @@
               }
             }
           },
+          "description": "Cancellation token.",
           "required": true
         },
         "responses": {

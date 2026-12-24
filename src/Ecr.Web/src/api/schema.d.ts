@@ -13931,10 +13931,12 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description Document. */
                     id: number;
                 };
                 cookie?: never;
             };
+            /** @description Cancellation token. */
             requestBody: {
                 content: {
                     "application/*+json": components["schemas"]["LeaveAsApprovedRequest"];
