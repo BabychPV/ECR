@@ -328,6 +328,82 @@ public sealed partial class IntegrationCellBatchTests
         }
     }
 
+    /// <summary>
+    /// The months of the blockers are stored in the transaction of the value: rolled back with it, waited for by the nightly check, and removed
+    /// by it when no value names them.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Months_of_the_blockers_live_as_long_as_the_values_that_name_them()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            _ = await WriteFromSourceAsync(stand);
+            var line = (await WaitingAsync(stand)).First(w => w.PeriodKey == OwnerPeriod);
+            var month = Assert.Single(await SetAsync(line.BlockersHash));
+            Assert.Equal((stand.Chain.SheetDefId, 0L), (month.SheetDefId, month.CopyKey));
+            Assert.Equal([month.PeriodKey], Assert.Single(WaitingBlockers.Parse(line.BlockersJson)).Periods);
+
+            await ExecuteAsync($"DELETE FROM ext.WaitingCellValue WHERE BlockersHash = {Hex(line.BlockersHash)}");
+            await ForgetAsync();
+            Assert.Empty(await SetAsync(line.BlockersHash));
+
+            await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+            {
+                await using (var undone = await db.Database.BeginTransactionAsync())
+                {
+                    await SaveAsync(db);
+                    await undone.RollbackAsync();
+                }
+
+                Assert.Empty(await SetAsync(line.BlockersHash));
+
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                await SaveAsync(db);
+                var night = ForgetAsync();
+                Assert.NotSame(night, await Task.WhenAny(night, Task.Delay(TimeSpan.FromSeconds(1))));
+                await transaction.CommitAsync();
+                await night;
+            }
+
+            Assert.Single(await SetAsync(line.BlockersHash));
+
+            Task SaveAsync(EcrDbContext db)
+                => new WaitingValueStore(db).SaveAsync(
+                    WaitingValuePlan.Of(
+                        [],
+                        new WaitingValueWrite(
+                            line.DocumentId, line.TableDefId, line.TableInstanceId, line.PeriodKey, WaitingValueOrigin.Collection,
+                            [
+                                new WaitingCellOutcome(
+                                    new WaitingCellAddress(line.RowKey, line.ColumnDefId), WaitingCellResult.Held, line.Reason, line.Value,
+                                    WaitingBlockers.Parse(line.BlockersJson), line.SourceEntityId, line.MapId),
+                            ]),
+                        DateTime.UtcNow),
+                    CancellationToken.None);
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+
+        static string Hex(byte[] hash) => "0x" + Convert.ToHexString(hash);
+
+        async Task ForgetAsync()
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            _ = await db.Database.ExecuteSqlRawAsync(WaitingValueStore.ForgetSetsSql);
+        }
+
+        async Task<List<WaitingBlockerMonth>> SetAsync(byte[] hash)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            return await db.WaitingBlockerMonths.AsNoTracking().Where(k => k.BlockersHash == hash).ToListAsync();
+        }
+    }
+
     /// <summary>What stands in the cell of the waiting value <c>w</c>, a number.</summary>
     private const string InCell = """
         (SELECT CAST(v.ValueNumeric AS nvarchar(60))

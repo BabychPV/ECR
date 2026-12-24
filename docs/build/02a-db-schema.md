@@ -2667,6 +2667,16 @@ CREATE INDEX IX_WaitingCellValue_Document ON ext.WaitingCellValue (DocumentId, T
 CREATE INDEX IX_WaitingCellValue_Source ON ext.WaitingCellValue (SourceEntityId, MapId);
 CREATE INDEX IX_WaitingCellValue_Undecided ON ext.WaitingCellValue (DocumentId, BlockersHash) INCLUDE (TableDefId, LastSeenAt, LeftAt)
     WHERE LeftAt IS NULL;
+-- Місяці, які називає набір блокувань (ключ — SHA-256 його тексту; рядок не змінюється). Пише той самий запис, що й значення;
+-- набори, яких не називає жодне значення, прибирає нічна перевірка. CopyKey 0 — оригінал аркуша.
+CREATE TABLE ext.WaitingBlockerMonth
+(
+    BlockersHash    binary(32)    NOT NULL,
+    SheetDefId      int           NOT NULL,
+    CopyKey         bigint        NOT NULL,
+    PeriodKey       int           NOT NULL,
+    CONSTRAINT PK_WaitingBlockerMonth PRIMARY KEY (BlockersHash, SheetDefId, CopyKey, PeriodKey)
+);
 -- Та сама міграція: стани документа одним діапазоном.
 CREATE INDEX IX_ApprovalState_Document ON wf.ApprovalState (DocumentId, PeriodKey) INCLUDE (SheetDefId, SheetCopyId, Status, ReopenedAt);
 ```

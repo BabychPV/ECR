@@ -35,6 +35,9 @@ INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefI
                                   BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
 VALUES ($(PeriodKey), $(TableInstanceId), N'$(RowKey)', @column, 1, $(DocumentId), @table, N'$(Value)', 1,
         @blockers, CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), NULL, NULL, @now, @now);
+INSERT INTO ext.WaitingBlockerMonth (BlockersHash, SheetDefId, CopyKey, PeriodKey)
+SELECT CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), $(SheetDefId), 0, $(BlockingPeriod)
+ WHERE NOT EXISTS (SELECT 1 FROM ext.WaitingBlockerMonth WHERE BlockersHash = CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)));
 COMMIT;
 
 SELECT CONCAT('waiting document=', DocumentId, ' period=', PeriodKey, ' value=', Value)

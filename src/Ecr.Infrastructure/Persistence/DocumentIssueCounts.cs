@@ -59,22 +59,21 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 internal static class DocumentIssueCounts
 {
     /// <summary>
-    /// Waiting values of the documents <c>x.d</c> nobody has decided about, by document and blockers: <c>total</c> and those not seen for
-    /// long (<c>old</c>). Read from <c>IX_WaitingCellValue_Undecided</c> alone; a value a person has left is not in it.
+    /// Waiting values of the document <c>x.d</c> nobody has decided about, by blockers: <c>total</c> and those not seen for long (<c>old</c>).
+    /// Read from <c>IX_WaitingCellValue_Undecided</c> alone, in the order of the grouping; a value a person has left is not in it.
     /// </summary>
     private const string WaitingGroups = """
-        SELECT w.DocumentId, w.BlockersHash, COUNT(*),
-               SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END)
-        FROM @docs x
-        INNER LOOP JOIN ext.WaitingCellValue w WITH (INDEX(IX_WaitingCellValue_Undecided))
-          ON w.DocumentId = x.d AND w.LeftAt IS NULL AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
-        WHERE CASE WHEN NOT EXISTS (SELECT 1 FROM @excludedTables h WHERE h.d = w.DocumentId AND h.t = w.TableDefId) THEN 1
+        SELECT w.BlockersHash AS h, COUNT(*) AS total,
+               SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END) AS old
+        FROM ext.WaitingCellValue w WITH (FORCESEEK, INDEX(IX_WaitingCellValue_Undecided))
+        WHERE w.DocumentId = x.d AND w.LeftAt IS NULL AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
+          AND CASE WHEN NOT EXISTS (SELECT 1 FROM @excludedTables h WHERE h.d = w.DocumentId AND h.t = w.TableDefId) THEN 1
                    -- Only here is the copy of the instance asked for.
                    WHEN EXISTS (SELECT 1 FROM doc.TableInstance i
                                 JOIN @excludedTables h ON h.d = w.DocumentId AND h.t = w.TableDefId AND h.copy = ISNULL(i.SheetCopyId, 0)
                                 WHERE i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId) THEN 0
                    ELSE 1 END = 1
-        GROUP BY w.DocumentId, w.BlockersHash
+        GROUP BY w.BlockersHash
         """;
 
     private const string Sql = $"""
@@ -284,42 +283,28 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef hs ON hs.Code = h.code
         JOIN cfg.TableDef ht ON ht.SheetDefId = hs.Id
         WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = h.d AND w.TableDefId = ht.Id);
-        -- Months whose version of the template has no approval (WorkflowMode 1): a state left there holds nothing back. The version of a month
-        -- is a function: asked once per document and month, and only where the project has a template with such a version.
         DECLARE @noApproval TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
-        IF EXISTS (SELECT 1 FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
-            INSERT INTO @noApproval (d, p)
-            SELECT m.d, m.PeriodKey
-            FROM (SELECT DISTINCT x.d, x.j, x.t, a.PeriodKey
-                  FROM @docs x
-                  JOIN wf.ApprovalState a ON a.DocumentId = x.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo
-                  WHERE EXISTS (SELECT 1 FROM cfg.TemplateVersion nt
-                                WHERE nt.WorkflowMode = 1
-                                  AND (nt.TemplateId = x.t
-                                       OR (x.t IS NULL AND EXISTS (SELECT 1 FROM doc.ProjectTemplate pt
-                                                                   WHERE pt.ProjectId = x.j AND pt.TemplateId = nt.TemplateId))))
-                    AND EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = x.d)) m
-            JOIN cfg.TemplateVersion nv
-              ON nv.WorkflowMode = 1
-                 AND nv.Id = CASE WHEN m.t IS NULL THEN doc.fn_VersionOf(m.j, m.PeriodKey)
-                                  ELSE doc.fn_TemplateVersionOf(m.j, m.t, m.PeriodKey) END;
-        DECLARE @groups TABLE (d bigint NOT NULL, h binary(32) NOT NULL, total int NOT NULL, old int NOT NULL, PRIMARY KEY (d, h));
-        INSERT INTO @groups (d, h, total, old)
-        {WaitingGroups};
-        DECLARE @waiting TABLE (d bigint NOT NULL PRIMARY KEY, n int NOT NULL);
-        IF EXISTS (SELECT 1 FROM @groups)
+        DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
+        IF EXISTS (SELECT 1 FROM @docs x WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = x.d AND w.LeftAt IS NULL))
         BEGIN
-            -- The months each set of blockers names: many documents and values share a set, its text is parsed once.
-            DECLARE @months TABLE (h binary(32) NOT NULL, s int NOT NULL, copy bigint NOT NULL, p int NOT NULL);
-            INSERT INTO @months (h, s, copy, p)
-            SELECT k.h, b.s, ISNULL(b.c, 0), CAST(q.value AS int)
-            FROM (SELECT g.h, MIN(g.d) AS d FROM @groups g GROUP BY g.h) k
-            CROSS APPLY (SELECT TOP (1) w.BlockersJson
-                         FROM ext.WaitingCellValue w WITH (INDEX(IX_WaitingCellValue_Undecided))
-                         WHERE w.DocumentId = k.d AND w.BlockersHash = k.h AND w.LeftAt IS NULL) t
-            CROSS APPLY OPENJSON(t.BlockersJson) WITH (s int '$.sheetDefId', c bigint '$.copyId', periods nvarchar(max) '$.periods' AS JSON) b
-            CROSS APPLY OPENJSON(b.periods) q
-            OPTION (RECOMPILE);
+            -- Months whose version of the template has no approval (WorkflowMode 1): a state left there holds nothing back. The version of a month
+            -- is a function: asked once per document and month, and only where the project has a template with such a version.
+            IF EXISTS (SELECT 1 FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
+                INSERT INTO @noApproval (d, p)
+                SELECT m.d, m.PeriodKey
+                FROM (SELECT DISTINCT x.d, x.j, x.t, a.PeriodKey
+                      FROM (SELECT z.d, z.j, z.t FROM @docs z
+                            WHERE z.t IN (SELECT nt.TemplateId FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
+                            UNION ALL
+                            SELECT z.d, z.j, z.t FROM @docs z
+                            WHERE z.t IS NULL
+                              AND z.j IN (SELECT pt.ProjectId FROM doc.ProjectTemplate pt
+                                          JOIN cfg.TemplateVersion nt ON nt.TemplateId = pt.TemplateId AND nt.WorkflowMode = 1)) x
+                      JOIN wf.ApprovalState a ON a.DocumentId = x.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo) m
+                JOIN cfg.TemplateVersion nv
+                  ON nv.WorkflowMode = 1
+                     AND nv.Id = CASE WHEN m.t IS NULL THEN doc.fn_VersionOf(m.j, m.PeriodKey)
+                                      ELSE doc.fn_TemplateVersionOf(m.j, m.t, m.PeriodKey) END;
             -- What still holds a group back (2: Approved; a version without approval holds nothing) and in which months.
             INSERT INTO @waiting (d, n)
             SELECT held.d,
@@ -328,22 +313,22 @@ internal static class DocumentIssueCounts
                             WHEN held.reopenedAt IS NULL THEN held.old
                             WHEN held.reopenedAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN held.total
                             ELSE 0 END)
-            FROM (SELECT g.d, g.h, MAX(g.total) AS total, MAX(g.old) AS old,
+            FROM (SELECT x.d, g.h, MAX(g.total) AS total, MAX(g.old) AS old,
                          COUNT(CASE WHEN a.Status = 2 THEN 1 END) AS blocking,
                          COUNT(CASE WHEN a.Status = 2 AND a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here,
-                         COUNT(CASE WHEN m.p >= @issueFrom AND m.p <= @issueTo THEN 1 END) AS named,
+                         COUNT(CASE WHEN m.PeriodKey >= @issueFrom AND m.PeriodKey <= @issueTo THEN 1 END) AS named,
                          MAX(a.ReopenedAt) AS reopenedAt
-                  FROM @groups g
-                  JOIN @months m ON m.h = g.h
+                  FROM @docs x
+                  CROSS APPLY ({WaitingGroups}) g
+                  INNER HASH JOIN ext.WaitingBlockerMonth m ON m.BlockersHash = g.h
                   LEFT HASH JOIN (SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, ISNULL(a.SheetCopyId, 0) AS copy, a.Status, a.ReopenedAt
-                                  FROM (SELECT DISTINCT y.d FROM @groups y) y
-                                  INNER LOOP JOIN wf.ApprovalState a WITH (INDEX(IX_ApprovalState_Document))
+                                  FROM @docs y
+                                  INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
                                     ON a.DocumentId = y.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo
                                   WHERE NOT EXISTS (SELECT 1 FROM @noApproval na WHERE na.d = a.DocumentId AND na.p = a.PeriodKey)) a
-                    ON a.DocumentId = g.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p AND a.copy = m.copy
-                  GROUP BY g.d, g.h) held
-            GROUP BY held.d
-            OPTION (RECOMPILE);
+                    ON a.DocumentId = x.d AND a.SheetDefId = m.SheetDefId AND a.PeriodKey = m.PeriodKey AND a.copy = m.CopyKey
+                  GROUP BY x.d, g.h) held
+            GROUP BY held.d;
         END;
 
         DECLARE @older TABLE (d bigint NOT NULL PRIMARY KEY);

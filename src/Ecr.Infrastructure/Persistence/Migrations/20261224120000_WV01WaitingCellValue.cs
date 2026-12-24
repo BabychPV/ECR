@@ -45,6 +45,21 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     table.CheckConstraint("CK_WCV_Left", "(LeftAt IS NULL AND LeftByUserId IS NULL) OR (LeftAt IS NOT NULL AND LeftByUserId IS NOT NULL)");
                 });
 
+            migrationBuilder.CreateTable(
+                name: "WaitingBlockerMonth",
+                schema: "ext",
+                columns: table => new
+                {
+                    BlockersHash = table.Column<byte[]>(type: "binary(32)", nullable: false),
+                    SheetDefId = table.Column<int>(type: "int", nullable: false),
+                    CopyKey = table.Column<long>(type: "bigint", nullable: false),
+                    PeriodKey = table.Column<int>(type: "int", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_WaitingBlockerMonth", x => new { x.BlockersHash, x.SheetDefId, x.CopyKey, x.PeriodKey });
+                });
+
             migrationBuilder.CreateIndex(
                 name: "IX_WaitingCellValue_Document",
                 schema: "ext",
@@ -80,6 +95,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 name: "IX_ApprovalState_Document",
                 schema: "wf",
                 table: "ApprovalState");
+
+            migrationBuilder.DropTable(
+                name: "WaitingBlockerMonth",
+                schema: "ext");
 
             migrationBuilder.DropTable(
                 name: "WaitingCellValue",

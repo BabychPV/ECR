@@ -241,6 +241,23 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             await ReopenedAsync(months, DateTime.UtcNow.AddDays(-3));
             seen = await ReadAsync();
             Assert.Equal(("Stuck", "1"), (seen.State, seen.InList));
+
+            // Approved once more: the stored months of the set are the same, the state decides.
+            await using (var db = builder.CreateContext())
+            {
+                await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && a.PeriodKey == Later)
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Approved));
+            }
+
+            seen = await ReadAsync();
+            Assert.Equal(("Waiting", "1"), (seen.State, seen.InList));
+            Assert.Equal([Later], seen.Blocking);
+
+            // The next run of the source names other months: they count from then on, and the former ones do not.
+            await ObserveAsync(builder, doc, rowKey, "7.5", new WaitingBlocker(doc.SheetDefId, null, months[..2], true));
+            await ReopenedAsync(months[..2], DateTime.UtcNow);
+            seen = await ReadAsync();
+            Assert.Equal(("BeingWritten", "0"), (seen.State, seen.InList));
         }
         finally
         {

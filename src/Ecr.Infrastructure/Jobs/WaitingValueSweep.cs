@@ -86,6 +86,8 @@ public sealed partial class WaitingValueSweep(
                 ct)
             .ConfigureAwait(false);
 
+        _ = await db.Database.ExecuteSqlRawAsync(WaitingValueStore.ForgetSetsSql, ct).ConfigureAwait(false);
+
         // States that hold a value back by either rule: of the cell's own month, or of a month that reads a shared value.
         List<DocumentStatus> keeping = [.. Enum.GetValues<DocumentStatus>().Where(s => SourceMonthRule.Keeps(s) || DependentMonthsRule.Blocks(s))];
         var now = clock.UtcNow;

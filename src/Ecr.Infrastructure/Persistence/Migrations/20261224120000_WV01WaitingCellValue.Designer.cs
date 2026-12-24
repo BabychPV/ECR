@@ -7001,6 +7001,26 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("SourceEventValueMap", "ext");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.External.WaitingBlockerMonth", b =>
+                {
+                    b.Property<byte[]>("BlockersHash")
+                        .HasColumnType("binary(32)");
+
+                    b.Property<int>("SheetDefId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("CopyKey")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.HasKey("BlockersHash", "SheetDefId", "CopyKey", "PeriodKey")
+                        .HasName("PK_WaitingBlockerMonth");
+
+                    b.ToTable("WaitingBlockerMonth", "ext");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.External.WaitingCellValue", b =>
                 {
                     b.Property<int>("PeriodKey")

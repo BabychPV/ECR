@@ -34,7 +34,7 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.Property(x => x.RowVersion).IsRowVersion();
         // Written with BlockersJson, the check keeps them equal. Not a computed column: SQL Server computes it anew from the text of every line
         // instead of reading it from the index.
-        builder.Property<byte[]>("BlockersHash").HasColumnType("binary(32)").IsRequired();
+        builder.Property(x => x.BlockersHash).HasColumnType("binary(32)").IsRequired();
         builder.ToTable("WaitingCellValue", "ext", t => t.HasCheckConstraint(
             "CK_WCV_Hash", "BlockersHash = CAST(HASHBYTES('SHA2_256', BlockersJson) AS binary(32))"));
 
@@ -44,7 +44,7 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
 
         // The number of waiting values in the list of documents (DocumentIssueCounts): only those nobody has decided about, by blockers.
         // LeftAt is in the index too: without it SQL Server reads every line of the table to see that it is NULL.
-        builder.HasIndex("DocumentId", "BlockersHash")
+        builder.HasIndex(x => new { x.DocumentId, x.BlockersHash })
             .HasDatabaseName("IX_WaitingCellValue_Undecided").HasFilter("[LeftAt] IS NULL")
             .IncludeProperties("TableDefId", "LastSeenAt", "LeftAt");
         builder.HasIndex(x => new { x.SourceEntityId, x.MapId }).HasDatabaseName("IX_WaitingCellValue_Source");
