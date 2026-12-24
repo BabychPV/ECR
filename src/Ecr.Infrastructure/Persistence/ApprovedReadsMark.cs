@@ -58,7 +58,8 @@ internal static class ApprovedReadsMark
     /// server scans it backwards until it meets a record of the month, and for a month without records it reads all of it
     /// (339,713 pages on a copy with 175,938 records of one document, 110 this way).
     /// </remarks>
-    private const string NewestSql = """
+    internal const string NewestSql = """
+        IF EXISTS (SELECT 1 FROM sys.partitions WHERE object_id = OBJECT_ID(N'aud.CellChange') AND index_id = 1)
         SELECT CONCAT(m.v, N'=', CONVERT(nvarchar(33), MAX(n.ChangedAt), 126)) AS [Value]
           FROM (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (v)
          CROSS JOIN (SELECT s.partition_number AS P FROM sys.partitions AS s
@@ -70,6 +71,13 @@ internal static class ApprovedReadsMark
                        ORDER BY c.ChangedAt DESC) AS n
          GROUP BY m.v
          ORDER BY m.v
+        ELSE
+        -- The account can read the journal but not its metadata: no partition list, so the index range of the months is read.
+        SELECT CONCAT(c.PeriodKey % 100, N'=', CONVERT(nvarchar(33), MAX(c.ChangedAt), 126)) AS [Value]
+          FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId)))
+         WHERE c.DocumentId = @document AND c.PeriodKey > @year * 100 AND c.PeriodKey < @year * 100 + @last
+         GROUP BY c.PeriodKey
+         ORDER BY c.PeriodKey
         """;
 
     /// <summary>
