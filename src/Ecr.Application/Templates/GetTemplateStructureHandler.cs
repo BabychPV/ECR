@@ -219,6 +219,7 @@ public sealed class GetTemplateStructureHandler(
             ExportAliases = row.ExportAliases.Count == 0 ? null : row.ExportAliases,
             CalculationRole = row.CalculationRole,
             CalculationTarget = row.CalculationTarget,
+            MonthNumber = row.MonthNumber,
         };
     }
 }

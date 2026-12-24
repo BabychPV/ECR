@@ -3324,6 +3324,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<byte?>("MonthNumber")
+                        .HasColumnType("tinyint");
+
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
@@ -3354,6 +3357,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("RowDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_RowDef_Immutable");
+
+                            t.HasCheckConstraint("CK_RowDef_Month", "MonthNumber BETWEEN 1 AND 12");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
