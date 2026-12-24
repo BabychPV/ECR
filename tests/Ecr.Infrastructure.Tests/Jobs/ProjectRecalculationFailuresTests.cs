@@ -84,6 +84,7 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
     public async Task Failed_jobs_of_others_cost_a_few_pages()
     {
         const int others = 8_000;
+        const int limit = 40; // the same rows as before; the indexes may be a level deeper
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -104,7 +105,7 @@ public sealed class ProjectRecalculationFailuresTests(SqlServerFixture sql)
             var many = await PagesAsync();
 
             Assert.True(
-                many.Project - few.Project <= others / 40 && many.Document - few.Document <= others / 40,
+                many.Project - few.Project <= limit && many.Document - few.Document <= limit,
                 $"Pages with {others} more failed jobs: project {few.Project} -> {many.Project}, document {few.Document} -> {many.Document}.");
         }
         finally

@@ -108,12 +108,12 @@ internal static class ProjectMonthsJobs
             .SingleAsync(ct).ConfigureAwait(false) == 1;
 
     /// <summary>
-    /// The failed jobs of this type, newest first. The index of the state has the key of the row in it, and the key starts with the
-    /// name of the type, so only the failed jobs of this type are read from the table, however many others failed. No index is
-    /// needed for it.
+    /// The failed jobs of this type. The primary key starts with the name of the type, so a range of it reads the jobs of this type and
+    /// nothing else, however many others failed. ⛔ Not the index of the state: it reads every failed job of the queue to compare the key
+    /// (about 250 pages for 8,000). The jobs of this type are few: one per opening or move of a project.
     /// </summary>
     private static readonly string FailedJobs = $"""
-        itg.JobProgress AS q WITH (INDEX(IX_JobProgress_State_UpdatedAt), FORCESEEK)
+        itg.JobProgress AS q WITH (INDEX(PK_JobProgress), FORCESEEK)
              WHERE q.[State] = 'Failed' AND q.JobId LIKE N'{nameof(IProjectMonthsRecalculationJob)}%' AND q.TargetKey IS NOT NULL
         """;
 
