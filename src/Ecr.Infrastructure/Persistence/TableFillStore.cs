@@ -62,7 +62,7 @@ public sealed class TableFillStore(
         // Компіляція — ~20 мс; запит один на відкриття статусу.
         var rowCounts = await db.Database
             .SqlQuery<TableRowCountRow>($"""
-                SELECT t.TableDefId, COUNT(*) AS [RowCount]
+                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
                 FROM [doc].[TableInstance] t
                 JOIN [doc].[TableRow] r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
                 WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
@@ -71,6 +71,15 @@ public sealed class TableFillStore(
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // R4: the counters are those of the page: an approved month counts the rows it was approved with.
+        var late = await LateRowReader
+            .OfInstancesAsync(
+                db, router, [.. rowCounts.Select(r => r.TableInstanceId)], periodKey, Application.Security.LateRowsOf.Page, ct)
+            .ConfigureAwait(false);
+        var lateIds = late.Select(r => r.RowId).ToList();
+        var lateOf = late.GroupBy(r => r.TableInstanceId).ToDictionary(g => g.Key, g => g.Count());
+        var lateJson = System.Text.Json.JsonSerializer.Serialize(lateIds);
 
         // ── 2. Комірки: чисельник ────────────────────────────────────────
         // ⚠ `IsEmpty` НЕ фільтрується: явна порожнеча (`R-B4`) — це
@@ -91,6 +100,7 @@ public sealed class TableFillStore(
                 JOIN [doc].[TableRow] r ON r.PeriodKey = {key} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
                 JOIN [doc].[CellValue] c ON c.PeriodKey = {key} AND c.TableRowId = r.Id AND c.IsCalculated = 0
                 WHERE t.SheetCopyId IS NULL AND t.DocumentId = {documentId} AND t.PeriodKey = {key}
+                  AND ({lateIds.Count} = 0 OR r.Id NOT IN (SELECT CAST(x.[value] AS bigint) FROM OPENJSON({lateJson}) x))
                 GROUP BY t.TableDefId, c.ColumnDefId
                 OPTION (RECOMPILE)
                 """)
@@ -104,7 +114,7 @@ public sealed class TableFillStore(
         // Фізичні (застарілі) копії таких колонок у перегляді НЕ рахуються — замість них рахуються непорожні комірки
         // власників, приєднані до живих рядків перегляду за RowKey, інакше відсоток заповнення падав би.
         var foreignFilled = await ForeignFilledAsync(
-                documentId, periodKey, excluded, [.. rowCounts.Select(r => r.TableDefId)], ct)
+                documentId, periodKey, excluded, [.. rowCounts.Select(r => r.TableDefId)], lateIds, ct)
             .ConfigureAwait(false);
 
         var filledByTable = filledByColumn
@@ -122,7 +132,7 @@ public sealed class TableFillStore(
         [
             .. rowCounts.Select(r => new TableFillCounts(
                 r.TableDefId,
-                r.RowCount,
+                r.RowCount - lateOf.GetValueOrDefault(r.TableInstanceId),
                 filledByTable.GetValueOrDefault(r.TableDefId))),
         ];
     }
@@ -135,6 +145,7 @@ public sealed class TableFillStore(
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період перегляду.</param>
     /// <param name="tableDefIds">Таблиці, у яких є колонки з чужими власниками.</param>
+    /// <param name="lateRowIds">R4: rows of the viewed month that are not counted; <c>null</c> - none.</param>
     /// <remarks>
     /// ⛔ Ключ партиції — у предикаті кожної з шести джерел (<c>WR-05</c>). Лише введені (<c>IsCalculated = 0</c>)
     /// комірки; видалені рядки обох боків відсікаються. Групується на сервері — у пам'ять їде десяток-сотня рядків.
@@ -151,7 +162,8 @@ public sealed class TableFillStore(
         EcrDbContext db,
         long documentId,
         PeriodKey periodKey,
-        IReadOnlyCollection<int> tableDefIds)
+        IReadOnlyCollection<int> tableDefIds,
+        IReadOnlyCollection<long>? lateRowIds = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableDefIds);
@@ -166,11 +178,17 @@ public sealed class TableFillStore(
         // 50–58 с і Execution Timeout). Тут кожен рядок власника читається ОДНИМ діапазоном (PeriodKey, TableRowId)
         // вузького IX_CellValue_Fill, а відбір колонок власника робить виклик у пам'яті по результату
         // «таблиця × колонка × період» (їх сотні, не мільйони).
+        var viewed = db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == key && !r.IsDeleted);
+        if (lateRowIds is { Count: > 0 })
+        {
+            viewed = viewed.Where(r => !lateRowIds.Contains(r.Id));
+        }
+
         return from instance in db.TableInstances.AsNoTracking().OriginalOnly()
                where instance.DocumentId == documentId
                      && instance.PeriodKeyValue == key
                      && tableDefIds.Contains(instance.TableDefId)
-               join row in db.TableRows.AsNoTracking().Where(r => r.PeriodKeyValue == key && !r.IsDeleted)
+               join row in viewed
                    on instance.Id equals row.TableInstanceId
                join owner in db.TableInstances.AsNoTracking().OriginalOnly()
                        .Where(o => o.DocumentId == documentId
@@ -209,6 +227,7 @@ public sealed class TableFillStore(
         PeriodKey periodKey,
         HashSet<int> excluded,
         IReadOnlyCollection<int> liveTableDefIds,
+        IReadOnlyCollection<long> lateRowIds,
         CancellationToken ct)
     {
         if (router is not { Enabled: true } || metadata is null || liveTableDefIds.Count == 0)
@@ -248,7 +267,7 @@ public sealed class TableFillStore(
 
         // ОДИН запит на всі періоди-власники року (діапазон ключа партиції): див. примітку в `ForeignFillQuery`.
         // Відбір пар «таблиця × колонка» з власником саме цього періоду — тут, у пам'яті.
-        var rows = await ForeignFillQuery(db, documentId, periodKey, [.. owners.Keys.Select(o => o.TableDefId).Distinct()])
+        var rows = await ForeignFillQuery(db, documentId, periodKey, [.. owners.Keys.Select(o => o.TableDefId).Distinct()], lateRowIds)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -279,7 +298,8 @@ public sealed class TableFillStore(
 /// <summary>✎ perf-live-doc96: рядок знаменника заповненості (живі рядки таблиці).</summary>
 /// <param name="TableDefId">Таблиця.</param>
 /// <param name="RowCount">Скільки живих рядків.</param>
-public sealed record TableRowCountRow(int TableDefId, int RowCount);
+/// <param name="TableInstanceId">Table instance; an original has one per month.</param>
+public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId);
 
 /// <summary>✎ perf-live-doc96: рядок чисельника заповненості (введені комірки колонки).</summary>
 /// <param name="TableDefId">Таблиця.</param>

@@ -10,7 +10,7 @@ import {
   resetPending,
   sendableEdits,
 } from '../pendingStore';
-import { rejectionMarksOf } from '../saveErrors';
+import { deniedCellReasons, rejectionMarksOf } from '../saveErrors';
 
 /**
  * `V-01` at the module level: which rejections HOLD edits and how the hold
@@ -47,6 +47,22 @@ describe('rejectionMarksOf — які відмови тримають правк
 
     expect(marks.map((mark) => mark.edit)).toEqual([bad]);
     expect(marks[0]?.scope).toBe('cell');
+  });
+
+  it('R4: new rows of an approved month - every typed value stays, with the full text of the server', () => {
+    const refusal = { messageKey: 'err.ECR-ACCS-0403.addRowsMonthApproved', month: '11.2026', count: '1', rowKeys: 'NEW' };
+    const typed = { ...edit('NEW', 'C1', 4), baseVersion: null };
+
+    expect(deniedCellReasons(problem(403, 'ECR-ACCS-0403', refusal), [typed], undefined)).toEqual([]);
+    expect(rejectionMarksOf(problem(403, 'ECR-ACCS-0403', refusal), [typed, good])).toMatchObject([
+      { edit: typed, message: 'причина' },
+      { edit: good, message: 'причина' },
+    ]);
+
+    // With a `reason` the banner would list the cell instead of the text with the month: that is why the server sends none.
+    expect(
+      deniedCellReasons(problem(403, 'ECR-ACCS-0403', { ...refusal, reason: 'DocumentApproved' }), [typed], undefined),
+    ).toHaveLength(1);
   });
 
   it('422 без названої комірки тримає ВЕСЬ пакет — інакше він упав би знову цілим', () => {
