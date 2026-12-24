@@ -268,7 +268,7 @@ public sealed class PatchCellsYearLayoutPreviousTests
         var outcomes = await Handler(router).HandleManyAsync(
             [Request(ViewInstance, ViewPeriod, "0x0A"), Request(secondInstance, secondPeriod, "0x0B")], CancellationToken.None);
 
-        Assert.All(outcomes, o => Assert.Null(o.Failure));
+        Assert.All(outcomes, o => Assert.Null(o.Refusal));
         Assert.Equal([$"rows {ViewRow} {secondRow} {OwnerRow}", "write", "write"], steps);
     }
 }

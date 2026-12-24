@@ -23,12 +23,12 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
     public async Task First_calculation_of_a_large_table_by_order_of_its_writes()
     {
         var report = new System.Text.StringBuilder();
-        for (var round = 0; round < 4; round++)
+        for (var round = 0; round < 5; round++)
         {
             for (var n = 0; n < 4; n++)
             {
                 var mode = (round + n) % 4;
-                var line = await MeasureAsync(hold: (mode & 1) == 1, journalFirst: (mode & 2) == 2, edits: round == 3);
+                var line = await MeasureAsync(hold: (mode & 1) == 1, journalFirst: (mode & 2) == 2, edits: round >= 3);
                 report.AppendLine(CultureInfo.InvariantCulture, $"MEASURE round={round} {line}");
             }
         }
@@ -98,7 +98,7 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
                 }
                 catch (Microsoft.Data.SqlClient.SqlException ex)
                 {
-                    return -ex.Number;
+                    return ex.Number > 0 ? -ex.Number : ex.Number;
                 }
 
                 return clock.ElapsedMilliseconds - start;
@@ -106,13 +106,28 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
             await Task.Delay(150, ct);
         }
 
-        var (cellsFrom, cellsTo, total) = await calculation;
-        var after = await SessionAsync(db);
+        string failure = string.Empty;
+        try
+        {
+            await calculation;
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or Ecr.Application.Errors.ConcurrencyConflictException)
+        {
+            failure = $"FAILED after {clock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)} ms: {ex.Message.Split('\n')[0]}";
+        }
+
+        var after = failure.Length > 0 ? before : await SessionAsync(db);
         var took = await Task.WhenAll(waits);
+        if (failure.Length > 0)
+        {
+            return $"hold={hold} journalFirst={journalFirst}: {failure}";
+        }
+
+        var (cellsFrom, cellsTo, total) = await calculation;
         return string.Create(
             CultureInfo.InvariantCulture,
             $"hold={hold} journalFirst={journalFirst}: cells {cellsTo - cellsFrom} ms, total {total} ms, locks to commit {total - cellsFrom} ms, CPU {after.Cpu - before.Cpu} ms, reads {after.Reads - before.Reads}")
-            + (edits ? string.Create(CultureInfo.InvariantCulture, $", edits {took.Length} max {took.Max()} ms, 1205 x{took.Count(t => t == -1205)}") : string.Empty)
+            + (edits ? string.Create(CultureInfo.InvariantCulture, $", edits {took.Length} max {took.Max()} ms, failed {string.Join("/", took.Where(t => t < 0).GroupBy(t => t).Select(g => $"{-g.Key} x{g.Count()}"))}") : string.Empty)
             + "; waits so far " + after.Waits;
     }
 
