@@ -8887,3 +8887,16 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`ScriptMaterializer`): таблицю названо в `rows from`, колонка обчислювана, її код — код виходу або `<вихід>_M<мм>`.
   Порівнюється скрипт, чинний сьогодні; немає чинного — найновіша чернетка.
 - Кількість команд SQL не залежить від кількості прив'язок. Прив'язки, розрахунок і схема БД не змінилися.
+
+## 2026-12-24 Values of a source that wait for an approved month
+
+An approved month never changes by itself. A value a source has for it is stored in `ext.WaitingCellValue` and written when the month is
+reopened, or a person leaves the approved one.
+
+- `IWaitingValueStore`: the stored values. `ReadAsync` (those of the cells of one write), `SaveAsync`/`TouchAsync`/`ReleaseAsync` (what a run
+  of a source found; `MarkAsync`/`MarkIfWaitingAsync` give the mark by which a run never deletes a value written after it began),
+  `ApprovedAsync` (which months hold back), `LeaveAsync` (the decision of a person, or its withdrawal), `ListAsync` (of a document).
+  `WaitingCellOutcome.Ending` is how a cell of the run ended: `Settled`, `Held` or `NotWritten`.
+- `IWaitingIssueReader`: the waiting values of a document in the given periods with what a person needs to decide (cell, approved value, value
+  of the source, states of the sheets). No rights are applied: `WaitingIssues` does that. An issue in the answer has at most 100 values; `count`
+  is the number of all, the screen names both, and a decision is about all of them.

@@ -206,6 +206,9 @@ public sealed class LayerRulesTests
         // The rows of one page: their ids are the parameter, each a seek.
         ("src/Ecr.Infrastructure/Persistence/CellStyleStore.cs", "FROM OPENJSON({ids})", 1),
 
+        // The cells of one run: their keys are the parameter, each a seek.
+        ("src/Ecr.Infrastructure/Persistence/WaitingValueStore.cs", ".FromSqlRaw(ReadSql", 1),
+
         // Reads no table: one row for each month the caller put into the parameter.
         ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
     ];

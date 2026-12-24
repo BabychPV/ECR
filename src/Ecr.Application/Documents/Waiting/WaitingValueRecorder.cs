@@ -70,7 +70,7 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
             var hold = real[i];
 
             // A cell that nothing blocks any more: the write is planned again.
-            if (hold.Write.Outcomes.Any(o => o is { Result: WaitingCellResult.Held, Blockers: null or { Count: 0 } }))
+            if (hold.Write.Outcomes.Any(o => o is { Ending: WaitingCellResult.Held, Blockers: null or { Count: 0 } }))
             {
                 results[i] = new WaitingHoldResult(StillBlocked: false);
                 continue;
@@ -114,7 +114,7 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
             return;
         }
 
-        var settled = writes.Where(w => w.HasStored && w.Outcomes.Any(o => o.Result == WaitingCellResult.Settled)).ToList();
+        var settled = writes.Where(w => w.HasStored && w.Outcomes.Any(o => o.Ending == WaitingCellResult.Settled)).ToList();
         if (settled.Count > 0)
         {
             await store.ReleaseAsync(settled, since, ct).ConfigureAwait(false);
@@ -195,7 +195,7 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
         {
             Outcomes =
             [
-                .. hold.Write.Outcomes.Select(o => o.Result != WaitingCellResult.Held
+                .. hold.Write.Outcomes.Select(o => o.Ending != WaitingCellResult.Held
                     ? o
                     : o with
                     {

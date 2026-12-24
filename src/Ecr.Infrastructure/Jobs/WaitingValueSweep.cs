@@ -55,23 +55,25 @@ public sealed partial class WaitingValueSweep(
     {
         var deleted = await db.Database.ExecuteSqlRawAsync(DeleteGoneSql, ct).ConfigureAwait(false);
 
-        // One line per sheet, month and set of blockers: ten thousand cells that wait for the same month are one question.
-        var groups = await (
-                from w in db.WaitingCellValues.AsNoTracking()
-                join t in db.TableDefs.AsNoTracking() on w.TableDefId equals t.Id
-                group w by new { w.DocumentId, t.SheetDefId, w.PeriodKey, w.BlockersJson } into g
-                select new { g.Key.DocumentId, g.Key.SheetDefId, g.Key.PeriodKey, g.Key.BlockersJson, LastSeenAt = g.Min(w => w.LastSeenAt) })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
         // States that hold a value back by either rule: of the cell's own month, or of a month that reads a shared value.
         List<DocumentStatus> keeping = [.. Enum.GetValues<DocumentStatus>().Where(s => SourceMonthRule.Keeps(s) || DependentMonthsRule.Blocks(s))];
         var now = clock.UtcNow;
         var queued = 0;
         var noneVersions = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
-        foreach (var documents in groups.GroupBy(g => g.DocumentId).OrderBy(g => g.Key).Chunk(DocumentsPerQuery))
+        var after = 0L;
+        while (await NextDocumentsAsync(after, ct).ConfigureAwait(false) is { Count: > 0 } ids)
         {
-            var ids = documents.Select(d => d.Key).ToList();
+            after = ids[^1];
+
+            // One line per sheet, month and set of blockers: ten thousand cells that wait for the same month are one question.
+            var groups = await (
+                    from w in db.WaitingCellValues.AsNoTracking()
+                    where ids.Contains(w.DocumentId)
+                    join t in db.TableDefs.AsNoTracking() on w.TableDefId equals t.Id
+                    group w by new { w.DocumentId, t.SheetDefId, w.PeriodKey, w.BlockersJson } into g
+                    select new { g.Key.DocumentId, g.Key.SheetDefId, g.Key.PeriodKey, g.Key.BlockersJson, LastSeenAt = g.Min(w => w.LastSeenAt) })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
             var states = (await db.ApprovalStates
                     .AsNoTracking()
                     .ExceptWorkflowNone(db, noneVersions)
@@ -81,8 +83,7 @@ public sealed partial class WaitingValueSweep(
                     .ConfigureAwait(false))
                 .ToDictionary(a => (a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey), a => a.Status);
 
-            foreach (var target in documents
-                         .SelectMany(d => d)
+            foreach (var target in groups
                          .Where(g => WaitingSweep.Of(
                              g.LastSeenAt,
                              exists: true,
@@ -116,6 +117,17 @@ public sealed partial class WaitingValueSweep(
 
         return new WaitingSweepResult(deleted, queued);
     }
+
+    /// <summary>The next documents with waiting values, by number; empty at the end.</summary>
+    private Task<List<long>> NextDocumentsAsync(long after, CancellationToken ct)
+        => db.WaitingCellValues
+            .AsNoTracking()
+            .Where(w => w.DocumentId > after)
+            .Select(w => w.DocumentId)
+            .Distinct()
+            .OrderBy(id => id)
+            .Take(DocumentsPerQuery)
+            .ToListAsync(ct);
 
     [LoggerMessage(
         Level = LogLevel.Information,

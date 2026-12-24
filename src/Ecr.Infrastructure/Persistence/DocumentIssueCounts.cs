@@ -321,7 +321,7 @@ internal static class DocumentIssueCounts
         DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
         -- The states of these documents are read once, not for every text of blockers. Without the months whose version of the template has no
         -- approval (WorkflowMode 1): a state left there holds nothing back. The version of a month is a function: asked once per document and
-        -- month, and only of templates that have such a version.
+        -- month, and only of templates that have such a version (a document without a template of its own is always asked).
         DECLARE @states TABLE (
             d bigint NOT NULL, s int NOT NULL, PeriodKey int NOT NULL, copy bigint NOT NULL, Status tinyint NOT NULL, ReopenedAt datetime2(3) NULL,
             PRIMARY KEY (d, s, PeriodKey, copy));
@@ -338,9 +338,7 @@ internal static class DocumentIssueCounts
               JOIN doc.Document nd ON nd.Id = t.d
               WHERE EXISTS (SELECT 1 FROM cfg.TemplateVersion nt
                             WHERE nt.WorkflowMode = 1
-                              AND nt.TemplateId = ISNULL(nd.TemplateId, (SELECT pv.TemplateId FROM doc.Project np
-                                                                         JOIN cfg.TemplateVersion pv ON pv.Id = np.TemplateVersionId
-                                                                         WHERE np.Id = nd.ProjectId)))) m
+                              AND (nd.TemplateId IS NULL OR nt.TemplateId = nd.TemplateId))) m
         JOIN cfg.TemplateVersion nv
           ON nv.WorkflowMode = 1
              AND nv.Id = CASE WHEN m.TemplateId IS NULL THEN doc.fn_VersionOf(m.ProjectId, m.PeriodKey)

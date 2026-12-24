@@ -154,7 +154,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
             .ExecuteSqlRawAsync(
                 TouchSql,
                 [
-                    Json("@cells", Cells(writes, o => o.Result != WaitingCellResult.Settled)),
+                    Json("@cells", Cells(writes, o => o.Ending != WaitingCellResult.Settled)),
                     new SqlParameter("@now", SqlDbType.DateTime2) { Scale = 3, Value = utcNow },
                 ],
                 ct)
@@ -186,7 +186,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
             .ExecuteSqlRawAsync(
                 ReleaseSql,
                 [
-                    Json("@cells", Cells(writes, o => o.Result == WaitingCellResult.Settled)),
+                    Json("@cells", Cells(writes, o => o.Ending == WaitingCellResult.Settled)),
                     new SqlParameter("@mark", SqlDbType.BigInt) { Value = mark },
                 ],
                 ct)

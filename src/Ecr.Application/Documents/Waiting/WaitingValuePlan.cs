@@ -43,7 +43,7 @@ public sealed record WaitingValuePlan(
             }
 
             var known = byCell.GetValueOrDefault(key);
-            if (outcome.Result == WaitingCellResult.Settled)
+            if (outcome.Ending == WaitingCellResult.Settled)
             {
                 if (known is not null)
                 {
@@ -53,7 +53,7 @@ public sealed record WaitingValuePlan(
                 continue;
             }
 
-            var held = outcome.Result == WaitingCellResult.Held;
+            var held = outcome.Ending == WaitingCellResult.Held;
             if (outcome.Reason is not { } reason
                 || held != (reason == WaitingValueReason.ApprovedMonth)
                 || (held && outcome.Blockers is not { Count: > 0 }))
