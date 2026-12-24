@@ -99,6 +99,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [InlineData("nae.tree", "AfPath", "err.ECR-REG-0422.retireProgramNae")]
     [InlineData("gas.case", "T_C", "err.ECR-REG-0422.retireProgramGas")]
+    [InlineData("flare.location", "AF_NAME", "err.ECR-REG-0422.retireProgramFlaring")]
     public async Task A_field_the_program_fills_by_name_is_not_retired(string role, string fieldCode, string messageKey)
     {
         var registry = await SeedRegistryAsync(entries: 0);

@@ -114,6 +114,16 @@ public sealed class PermitBindingRetiredFieldTests(SqlServerFixture sql)
         Assert.Contains(
             "\"IsRetired\":true", System.Text.Json.JsonSerializer.Serialize(shown.HeaderFields.Single(f => f.Code == "Extra")),
             StringComparison.Ordinal);
+
+        // A table column is told the same way as a header field.
+        await using var retireColumn = await h.NextRequestAsync();
+        var limits = await PermitFixtures.TableDefAsync(retireColumn, TypeCode, "Limits");
+        await Retirement(retireColumn).RetireAsync(
+            limits.Code, "Note", "no longer collected", $"\"{limits.DefinitionVersion}\"", CancellationToken.None);
+
+        await using var again = await h.NextRequestAsync();
+        var table = (await again.Get.HandleAsync(TypeCode, default)).Tables.Single(t => t.Code == "Limits");
+        Assert.True(table.Columns.Single(c => c.Code == "Note").IsRetired);
     }
 
     /// <summary>A published template version whose sheet table takes the field through a binding; returns the column's place.</summary>
