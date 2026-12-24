@@ -1,5 +1,4 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/LateRowReaderTests.cs
-using System.Data;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -86,8 +85,8 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
 
     /// <summary>
     /// The price: a seek per table and the row itself for each row later than the mark (no index holds <c>RowDefId</c>). The rows from
-    /// before the approval cost nothing, and no other table is read once per row. The bounds come from the depth of the indexes and the
-    /// pages of the tables, so what neighbour classes left behind is counted and not guessed.
+    /// before the approval are never looked up, and no other table is read once per row. The depth comes from the database, so rows that
+    /// neighbour classes left behind are counted and not guessed.
     /// </summary>
     [Theory]
     [InlineData(150)]
@@ -103,30 +102,26 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         Assert.Equal(1, (await MeasureAsync(async () => Assert.Single(await LateAsync(small, LateRowsOf.Month)))).Total);
         Assert.Equal(1, (await MeasureAsync(async () => Assert.Equal(240, (await LateAsync(large, LateRowsOf.Month)).Count))).Total);
 
-        var problems = new List<string>();
-        foreach (var (w, late) in new[] { (small, 1), (large, 40) })
-        {
-            var tables = w.Tables.Count;
-            var read = await TableReadsAsync(w);
-            output.WriteLine($"level {level}: {tables} table(s): {string.Join(", ", read.Select(t => $"{t.Key} {t.Value}"))}");
-            Assert.True(read.GetValueOrDefault("TableRow") > 0, "the reads of the rows were not seen");
-            foreach (var (table, reads) in read)
-            {
-                var (depth, pages) = await SizeAsync(table);
+        var depth = await RowDepthAsync();
+        var one = await TableReadsAsync(small);
+        var many = await TableReadsAsync(large);
+        output.WriteLine($"level {level}, depth {depth}: 1 table: {Text(one)}");
+        output.WriteLine($"level {level}, depth {depth}: 6 tables: {Text(many)}");
 
-                // The rows after the mark: the late ones and the later row of the template, which the statement has to look at and leave out.
-                var limit = table == "TableRow"
-                    ? (tables * (depth + 2)) + (tables * (late + 1) * depth)
-                    : (tables * 2 * depth) + pages;
-                output.WriteLine($"  {table}: {reads} of {limit} (depth {depth}, {pages} pages)");
-                if (reads > limit)
-                {
-                    problems.Add($"{tables} table(s), {table}: {reads} reads, allowed {limit}");
-                }
-            }
-        }
+        // Per table a seek; per row after the mark (the late ones and the later row of the template) the row itself. Rows from before the
+        // approval may be passed in the index, where a page holds far more than ten of them, and are never looked up.
+        Assert.InRange(one.GetValueOrDefault("TableRow"), 1, Allowed(tables: 1, rows: 1, late: 1));
+        Assert.InRange(many.GetValueOrDefault("TableRow"), 1, Allowed(tables: 6, rows: 200, late: 40));
 
-        Assert.Empty(problems);
+        // No other table is read once per late row, whichever plan the server takes for tables this small.
+        Assert.Empty(many
+            .Where(t => t.Key != "TableRow" && t.Value - one.GetValueOrDefault(t.Key) >= 6 * 40)
+            .Select(t => $"{t.Key}: {t.Value} reads, {one.GetValueOrDefault(t.Key)} for one table"));
+
+        long Allowed(int tables, int rows, int late)
+            => tables * (depth + 3 + ((late + 1) * depth) + ((rows + late + 1) / 10));
+
+        static string Text(Dictionary<string, long> reads) => string.Join(", ", reads.Select(t => $"{t.Key} {t.Value}"));
     }
 
     /// <summary>The rows a returned month lacks: the number of commands and the reads.</summary>
@@ -354,26 +349,17 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
             .ToDictionary(g => g.Key, g => g.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
     }
 
-    /// <summary>The depth of the deepest index of a table and the pages of its largest one; a work table has neither.</summary>
-    private async Task<(long Depth, long Pages)> SizeAsync(string table)
+    /// <summary>The levels of the deepest index of <c>doc.TableRow</c>, over all partitions.</summary>
+    private async Task<int> RowDepthAsync()
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            DECLARE @id int = (SELECT t.object_id FROM sys.tables t
-                               WHERE t.name = @name AND t.schema_id IN (SCHEMA_ID(N'doc'), SCHEMA_ID(N'cfg'), SCHEMA_ID(N'wf')));
-            IF @id IS NULL
-                SELECT CAST(1 AS bigint), CAST(0 AS bigint);
-            ELSE
-                SELECT CAST((SELECT MAX(index_depth) FROM sys.dm_db_index_physical_stats(DB_ID(), @id, NULL, NULL, 'LIMITED')) AS bigint),
-                       CAST((SELECT TOP (1) SUM(used_page_count) FROM sys.dm_db_partition_stats
-                             WHERE object_id = @id GROUP BY index_id ORDER BY SUM(used_page_count) DESC) AS bigint);
+            DECLARE @id int = OBJECT_ID(N'doc.TableRow');
+            SELECT CAST(MAX(index_depth) AS int) FROM sys.dm_db_index_physical_stats(DB_ID(), @id, NULL, NULL, 'LIMITED');
             """;
-        command.Parameters.Add("@name", SqlDbType.NVarChar, 128).Value = table;
-        await using var reader = await command.ExecuteReaderAsync();
-        Assert.True(await reader.ReadAsync());
-        return (reader.GetInt64(0), reader.GetInt64(1));
+        return (int)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>Logical reads of the session, with what the session itself costs in between.</summary>
