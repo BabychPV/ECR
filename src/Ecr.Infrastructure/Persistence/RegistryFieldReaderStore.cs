@@ -127,6 +127,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 where use.SourceKind == RegistryUse.MethodologyVersionSource && use.FieldPath != null
                       && methodologyVersionIds.Contains(use.SourceId)
                 join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
+                where version.Engine != MethodologyEngine.Script // a script is read from its text
                 join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
                 select new
                 {
