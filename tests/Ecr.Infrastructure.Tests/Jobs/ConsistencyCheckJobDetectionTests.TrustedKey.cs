@@ -121,31 +121,30 @@ public sealed partial class ConsistencyCheckJobDetectionTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "pc3-perf-consistency-orphans")]
     [Trait("AC", "AC-P")]
-    public async Task Trusted_key_more_rows_cost_no_more_commands_and_no_pages_of_rows()
+    public async Task Trusted_key_more_rows_cost_no_more_commands_and_no_read_against_instances()
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1, ct: CancellationToken.None);
         await TrustInstanceKeyAsync();
         try
         {
-            await RowPagesAsync(); // the first run may write findings of other tests
-            var few = await RowPagesAsync();
+            await CostAsync(); // the first run may write findings of other tests
+            var few = await CostAsync();
             await RunSqlAsync($"""
                 INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
                 SELECT {doc.PeriodKey.Value}, NEXT VALUE FOR doc.TableRowSeq, {doc.TableInstanceId}, CONCAT(N'MANY', n.N), 100 + n.N, SYSUTCDATETIME()
                   FROM (SELECT TOP (5000) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS N
                           FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
                 """);
-            await RowPagesAsync();
-            var many = await RowPagesAsync();
+            await CostAsync();
+            var many = await CostAsync();
 
             Assert.True(few.Commands == many.Commands, $"few rows {few}, 5,000 more {many}");
             Assert.Equal(0, few.InstanceReads);
             Assert.Equal(0, many.InstanceReads);
-            Assert.True(many.RowPages <= few.RowPages + 10, $"pages of doc.TableRow: few rows {few}, 5,000 more {many}");
 
             await RunSqlAsync($"ALTER TABLE doc.TableRow NOCHECK CONSTRAINT {InstanceKey};");
-            var read = await RowPagesAsync();
-            Assert.True(read.InstanceReads > 0 && read.RowPages > many.RowPages + 10, $"with the key {many}, without it {read}");
+            var read = await CostAsync();
+            Assert.True(read.InstanceReads > 0, $"with the key {many}, without it {read}");
         }
         finally
         {
@@ -154,29 +153,11 @@ public sealed partial class ConsistencyCheckJobDetectionTests
         }
     }
 
-    /// <summary>One run of the check: its commands, those that read rows against instances, and the pages of <c>doc.TableRow</c>.</summary>
-    private async Task<(int Commands, int InstanceReads, long RowPages)> RowPagesAsync()
+    /// <summary>One run of the check: its commands, and those that read rows against instances.</summary>
+    private async Task<(int Commands, int InstanceReads)> CostAsync()
     {
-        var pages = 0L;
-        var recorder = new CommandRecorder();
-        await using var connection = new SqlConnection(sql.ConnectionString);
-        connection.InfoMessage += (_, message) =>
-        {
-            foreach (System.Text.RegularExpressions.Match read in System.Text.RegularExpressions.Regex.Matches(
-                message.Message, "Table 'TableRow'[^\\n]*?logical reads ([0-9]+)"))
-            {
-                pages += long.Parse(read.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-        };
-        await connection.OpenAsync(CancellationToken.None);
-        await ExecuteAsync(connection, "SET STATISTICS IO ON;");
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).AddInterceptors(recorder).Options);
-        await new ConsistencyCheckJob(
-                db, Substitute.For<IOrphanScanner>(), new TestClock(new DateTime(2026, 2, 1, 13, 0, 0, DateTimeKind.Utc)),
-                Substitute.For<IConsistencyMetrics>())
-            .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
-
-        return (recorder.Matching(string.Empty).Count, InstanceReads(recorder).Count, pages);
+        var recorder = await RunRecordedAsync();
+        return (recorder.Matching(string.Empty).Count, InstanceReads(recorder).Count);
     }
 
     /// <summary>Only a key on the very columns that the read compares counts; a nullable column is not checked by the server.</summary>

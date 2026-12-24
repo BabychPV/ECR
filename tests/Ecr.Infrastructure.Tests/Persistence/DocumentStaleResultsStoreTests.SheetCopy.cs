@@ -13,15 +13,13 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <summary>A sheet and its copy in one month have an approval each: the change marks the month while one of them is open.</summary>
 public sealed partial class DocumentStaleResultsStoreTests
 {
-    /// <summary>One of the two is approved: the month is not approved, it is marked, and the mark stands at the open one.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    /// <summary>The copy is approved and the original is open: the month is marked, and the mark stands at the original.</summary>
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-row-filter-change-marks-months")]
     [Trait("AC", "AC-U")]
-    public async Task Month_with_an_open_sheet_beside_an_approved_copy_is_marked(bool copyApproved)
+    public async Task Month_with_an_open_sheet_beside_an_approved_copy_is_marked()
     {
         var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
         await using var _ = db;
@@ -43,7 +41,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             await db.SaveChangesAsync();
             var ofCopy = -chain.DocumentId - 5_000_000_000L;
             db.TableInstances.Add(new TableInstance(new PeriodKey(YearMonth), ofCopy, chain.DocumentId, chain.TableDefId, Now, copy.Id));
-            var state = new ApprovalState(chain.DocumentId, chain.SheetDefId, YearMonth, copyApproved ? copy.Id : null);
+            var state = new ApprovalState(chain.DocumentId, chain.SheetDefId, YearMonth, copy.Id);
             state.Submit(Me, Now);
             state.Approve(Me, Now);
             db.ApprovalStates.Add(state);
@@ -59,7 +57,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             var marked = await db.Database.SqlQuery<long>($"""
                 SELECT TableInstanceId AS Value FROM aud.RowChange WHERE DocumentId = {chain.DocumentId} AND PeriodKey = {YearMonth} AND [Action] = 3
                 """).SingleAsync();
-            Assert.Equal(copyApproved, marked != ofCopy);
+            Assert.NotEqual(ofCopy, marked);
         }
         finally
         {

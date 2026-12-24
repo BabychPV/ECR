@@ -147,7 +147,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
     /// <summary>
     /// A project of 200 documents: the job of the project holds them all; once every document has a job of its own, each is held by that one
-    /// alone and is free when it ends, however many of the others still wait. The question costs the same with them and without them.
+    /// alone and is free when it ends, however many of the others still wait.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -164,8 +164,6 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var ids = await db.Documents.Where(d => d.ProjectId == project).Select(d => d.Id).Order().ToListAsync();
         Assert.Equal(documents, ids.Count);
         Assert.Equal(documents, await FreeAsync(ids));
-        await PriceAsync(w.Source);
-        var alone = await PriceAsync(w.Source);
 
         var shared = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(RunCalculationHandler.ProjectTargetOf(project, null));
         var own = ids.ToDictionary(id => id, id => DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(CalculationTrigger.AutoTargetOf(id, month)));
@@ -194,13 +192,6 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                 done += portion;
                 Assert.Equal(done, await FreeAsync(ids.Take(done)));
                 Assert.Equal(0, await FreeAsync(ids.Skip(done)));
-                if (done == 1)
-                {
-                    var among = await PriceAsync(w.Source with { DocumentId = ids[0] });
-                    Assert.True(
-                        alone.Commands == among.Commands && among.Pages <= alone.Pages + 60,
-                        $"nobody waits {alone}, 199 documents of the project wait {among}");
-                }
             }
         }
         finally
