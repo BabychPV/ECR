@@ -133,6 +133,18 @@ public interface ICellStore
     /// nothing.
     /// </remarks>
     public Task LimitLockWaitAsync(CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// Names the rows of ALL cell writes of the open transaction, before the first of them; that one then holds them all in front of
+    /// its first cell. Needed only when a transaction writes more than once: the rows of the second write would otherwise come
+    /// after the cells of the first, against the order "rows, then cells" that keeps edits and calculations from a deadlock.
+    /// </summary>
+    /// <param name="rows">Period and <c>TableRow.Id</c>.</param>
+    /// <param name="forEdit">The rows are updated (an edit); <c>false</c> - only cells are inserted into them (a calculation).</param>
+    /// <remarks>No command. A repeated call replaces the list; outside a transaction and in stores without SQL - nothing.</remarks>
+    public void PlanRows(IEnumerable<(int Period, long RowId)> rows, bool forEdit)
+    {
+    }
 }
 
 /// <summary>Cell with an address and a value.</summary>
@@ -200,6 +212,32 @@ public sealed record CellChangeSet(
     /// that documents reading this one can tell that a number changed.
     /// </summary>
     public bool TouchesInstance { get; init; }
+
+    /// <summary>
+    /// For a set that does not touch its rows (<see cref="TouchesInstance"/>): the rows of the upserts that have no stored cell yet.
+    /// An insert needs its row, so the store holds these rows before the first cell. <c>null</c> - not known: the
+    /// rows of all upserts are held.
+    /// </summary>
+    public IReadOnlyCollection<long>? RowsOfNewCells { get; init; }
+
+    /// <summary>Rows whose version is checked and raised: period and id.</summary>
+    public IEnumerable<(int Period, long RowId)> ClaimedRows()
+        => RowPeriod is { } period && ExpectedRowVersions is { } versions ? versions.Keys.Select(id => (period, id)) : [];
+
+    /// <summary>Rows that are touched without a declared version: period and id.</summary>
+    public IEnumerable<(int Period, long RowId)> TouchedRows()
+        => RowPeriod is { } period
+            ? TouchedRowIds.Distinct().Where(id => ExpectedRowVersions?.ContainsKey(id) != true).Select(id => (period, id))
+            : [];
+
+    /// <summary>Rows that an insert of a calculated cell will ask for: period and id.</summary>
+    public IEnumerable<(int Period, long RowId)> RowsOfInsertedCells()
+        => TouchesInstance && RowPeriod is { } period
+            ? (RowsOfNewCells ?? Upserts.Select(u => u.Address.TableRowId)).Distinct().Select(id => (period, id))
+            : [];
+
+    private int? RowPeriod
+        => Upserts.Count > 0 ? Upserts[0].Address.PeriodKey.Value : Deletes.Count > 0 ? Deletes[0].PeriodKey.Value : PeriodKey?.Value;
 
     /// <summary>
     /// Key in the conflict's <c>Details</c>: the cells that no longer hold the expected value, with the value they hold

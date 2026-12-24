@@ -614,7 +614,14 @@ public sealed class RecalculationService(
         ArgumentNullException.ThrowIfNull(outputs);
 
         var written = 0;
-        foreach (var pending in deferral.Pending(periodKey))
+        var passes = deferral.Pending(periodKey);
+        if (passes.Count > 1)
+        {
+            // One transaction (the switch), several writes: the rows of every pass before the first cell of the first one.
+            cellStore.PlanRows(passes.SelectMany(RowsOfNewCells), forEdit: false);
+        }
+
+        foreach (var pending in passes)
         {
             written += await ApplyAsync(
                     pending with
@@ -633,6 +640,14 @@ public sealed class RecalculationService(
 
         return written;
     }
+
+    /// <summary>Rows of the computed cells that had no stored cell when the pass was computed.</summary>
+    private static IEnumerable<(int Period, long RowId)> RowsOfNewCells(PendingFormulaWrite pending)
+        => pending.ByInstance.SelectMany(item => item.Value.Values
+            .Where(cell => !pending.RowKeyByRowIdByInstance.TryGetValue(item.Key, out var keys)
+                || !keys.TryGetValue(cell.Address.TableRowId, out var rowKey)
+                || !pending.Stored.ContainsKey(new CellKey(0, cell.TableDefId, rowKey, cell.Address.ColumnDefId)))
+            .Select(cell => (cell.Address.PeriodKey.Value, cell.Address.TableRowId)));
 
     /// <summary>
     /// integ-recalc-atomic-visibility: computes the formulas of the pass without writing anything. Parameters as in
@@ -1854,6 +1869,12 @@ public sealed class RecalculationService(
                         // The rows keep their versions (above), so the documents that read this one learn about the new numbers
                         // from the version of the instance. Only changed numbers get here.
                         TouchesInstance = true,
+
+                        // The insert of a new cell needs its row; known from the old values, no read of its own.
+                        RowsOfNewCells =
+                        [
+                            .. item.Records.Where(r => !previous.ContainsKey(r.Address)).Select(r => r.Address.TableRowId).Distinct(),
+                        ],
                     })],
             ct).ConfigureAwait(false);
 
