@@ -129,7 +129,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // A calculation of the other sheet alone is newer than the mark, but it carries the old number of this sheet over.
         broken.IsOn = false;
-        var runs = await RunsAsync(s, s.PeriodKey).ConfigureAwait(true);
+        var last = await LastRunAsync(s).ConfigureAwait(true);
         if (wholeYear)
         {
             // What the button of a sheet queues for a year template (RecalculateDocumentHandler).
@@ -156,7 +156,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
         Assert.True(result.Value == 15m || result.Stale, $"after the other sheet: {result}");
-        Assert.True(await RunsAsync(s, s.PeriodKey).ConfigureAwait(true) > runs, "the other sheet was not calculated");
+        Assert.True(await LastRunAsync(s).ConfigureAwait(true) > last, "the other sheet was not calculated");
     }
 
     /// <summary>
@@ -236,6 +236,14 @@ public sealed partial class MethodologyScriptEndToEndTests
             Interlocked.Increment(ref _runs);
             throw new InsufficientExecutionStackException("injected: the calculation fails for good");
         }
+    }
+
+    /// <summary>The newest run of the month; their number says nothing, replaced runs are removed.</summary>
+    private static async Task<long> LastRunAsync(Stand s)
+    {
+        await using var db = s.Builder.CreateContext();
+        return await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.ProjectId == s.Document.ProjectId && r.PeriodKey == s.PeriodKey).MaxAsync(r => (long)r.Id).ConfigureAwait(false);
     }
 
     private static async Task ApproveSecondSheetAsync(Stand s, Stand b)
