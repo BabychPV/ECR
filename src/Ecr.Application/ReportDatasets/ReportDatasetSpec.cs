@@ -236,6 +236,14 @@ public sealed record DatasetSourceSchema(
     [System.Text.Json.Serialization.JsonIgnore]
     public bool MonthRowsSplit { get; init; }
 
+    /// <summary>Month columns for which no name was found: "Rows by month" gives them as they are, in the rows without a month.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? MonthColumnsLeft { get; init; }
+
+    /// <summary>Second names of month columns linked by several: "taken = other".</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? MonthNamesOther { get; init; }
+
     /// <summary>Whether the bounds cut a year in two: a row of a whole year would be on one side of them with all its months.</summary>
     /// <param name="from">First month, <c>yyyymm</c>; <c>null</c> - no bound.</param>
     /// <param name="to">Last month; <c>null</c> - no bound.</param>

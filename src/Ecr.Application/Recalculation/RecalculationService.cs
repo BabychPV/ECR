@@ -797,7 +797,11 @@ public sealed class RecalculationService(
         // ✎ LAND-YEAR B60: прогін ВІДКРИТОГО якоря річної розкладки — не-місячні цілі пишуться під АГРЕГАТНИМ станом
         // аркуша за місяцями року (як PATCH не-місячної колонки), а місячні C_M01 — під станом аркуша самого січня.
         // Роутер і календар уже в кеші scope (ForeignColumnsByTableAsync вище) — нових запитів тут немає.
-        var openAnchorYear = copyScope is null && ownedElsewhere is not null
+        // ⛔ Also when no column has another owner: a table with its months in rows is kept in the first month just the same, and without
+        // the year neither its rows nor their states would be known.
+        var openAnchorYear = copyScope is null
+                             && (ownedElsewhere is not null
+                                 || instances.Any(i => tables.TryGetValue(i.TableDefId, out var held) && HoldsMonthsInRows(held)))
             ? await OpenAnchorYearAsync(instance, periodKey, ct).ConfigureAwait(false)
             : null;
 

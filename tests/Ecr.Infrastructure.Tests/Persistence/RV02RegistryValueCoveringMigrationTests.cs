@@ -216,7 +216,7 @@ public sealed class RV02RegistryValueCoveringMigrationTests(SqlServerFixture sql
     }
 
     /// <summary>
-    /// Довідник на 1000 записів × 20 полів: опис і записи — сутностями (штатна модель), значення — одним INSERT, як
+    /// Довідник на 1000 записів × 20 полів: опис і записи — сутностями (штатна модель), поля й значення — SQL, як
     /// <c>RegistryValueRefIndexTests</c>. База своя, тож прибирання не потрібне.
     /// </summary>
     private static async Task<(int DefId, List<long> EntryIds)> SeedAsync(string cs)
@@ -232,11 +232,16 @@ public sealed class RV02RegistryValueCoveringMigrationTests(SqlServerFixture sql
             .Select(i => new RegistryEntry(def.Id, EcrCode.Create($"E{tag}{i:D4}"), Name($"E{i}")))
             .ToList();
         db.RegistryEntries.AddRange(entries);
-        db.RegistryFieldDefs.AddRange(Enumerable.Range(0, 20)
-            .Select(i => new RegistryFieldDef(def.Id, EcrCode.Create($"F{tag}{i:D2}"), Name($"F{i}"), CellDataType.Decimal, i)));
         await db.SaveChangesAsync();
 
+        const string fieldName = """{"en":"F"}""";
+        // ⚠ The fields by SQL of the older scheme: the model of today would insert SystemRole, a column of a later migration (FR01).
         await ExecuteAsync(cs, $"""
+            INSERT cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal)
+            SELECT {def.Id}, CONCAT(N'F{tag}', FORMAT(n.[value], '00')), N'{fieldName}', {(byte)CellDataType.Decimal}, n.[value]
+              FROM STRING_SPLIT(N'{string.Join(',', Enumerable.Range(0, 20))}', N',') AS s
+             CROSS APPLY (SELECT CAST(s.[value] AS int) AS [value]) AS n;
+
             INSERT dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueNumeric)
             SELECT e.Id, f.Id, e.Id + f.Id
               FROM dic.RegistryEntry AS e CROSS JOIN cfg.RegistryFieldDef AS f

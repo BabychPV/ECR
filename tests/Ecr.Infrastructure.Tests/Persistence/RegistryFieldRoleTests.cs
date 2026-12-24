@@ -2,6 +2,7 @@
 using Ecr.Application.Errors;
 using Ecr.Application.Registries;
 using Ecr.Application.Registries.Dto;
+using Ecr.Application.Registries.Hierarchy;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -101,6 +102,55 @@ public sealed class RegistryFieldRoleTests(SqlServerFixture sql)
         }
 
         Assert.Equal(["NaeCode=nae.code", "RegionCode=", "AreaCode=", "Other="], Roles(await ReadAsync()));
+    }
+
+    /// <summary>
+    /// A tree made by hand without a role: the number gets it with the save that makes the registry a tree, and with any later save of
+    /// the fields (a tree from before). Mutation: drop <c>GiveNumberItsRole</c> in either handler - its half goes red.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task Number_of_a_tree_made_by_hand_gets_its_role(bool byLevels)
+    {
+        string[] codes = ["NaeCode", "RegionCode", "AreaCode"];
+        await using (var db = sql.CreateContext())
+        {
+            var definition = new RegistryDef(EcrCode.Create(_code), PermitHarness.Text(_code), isTemporal: false);
+            definition.UseHierarchy(!byLevels);
+            db.RegistryDefs.Add(definition);
+            await db.SaveChangesAsync();
+            for (var i = 0; i < codes.Length; i++)
+            {
+                var field = new RegistryFieldDef(definition.Id, EcrCode.Create(codes[i]), PermitHarness.Text(codes[i]), CellDataType.String, i + 1);
+                field.MarkKey(i == 0);
+                db.RegistryFieldDefs.Add(field);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var before = await ReadAsync();
+        if (byLevels)
+        {
+            // Fields alone are no tree yet: nothing is given.
+            await SaveAsync([.. codes.Select(c => (c, (string?)null))]);
+            Assert.Equal(["NaeCode=", "RegionCode=", "AreaCode="], Roles(await ReadAsync()));
+
+            await using var h = await PermitHarness.CreateAsync(sql, [SaveRegistryHierarchyHandler.Permission]);
+            await new SaveRegistryHierarchyHandler(h.Registries, new RegistryHierarchyStore(h.Db), h.Uow, h.Audit, h.Access, h.User, h.Clock)
+                .HandleAsync(_code, new SaveRegistryHierarchyRequest(true, [new RegistryLevelInput("SRC", PermitHarness.Text("Source"), false)]), default);
+        }
+        else
+        {
+            await SaveAsync([.. codes.Select(c => (c, (string?)null))]);
+        }
+
+        var tree = await ReadAsync();
+        Assert.Equal(["NaeCode=nae.code", "RegionCode=", "AreaCode="], Roles(tree));
+        Assert.True(tree.DataRevision > before.DataRevision);
     }
 
     private static string[] Roles(RegistryDef definition)

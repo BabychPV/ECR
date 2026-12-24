@@ -48,7 +48,10 @@ public sealed class DocumentSourceRefreshController(RefreshFromSourceHandler ref
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Post(long id, [FromBody] SourceRefreshCommand request, CancellationToken ct)
-        => Accepted(await refresh.HandleAsync(id, request.SheetDefId, request.PeriodKey, request.SheetCopyId, ct).ConfigureAwait(false));
+    {
+        var (jobId, joined) = await refresh.HandleAsync(id, request.SheetDefId, request.PeriodKey, request.SheetCopyId, ct).ConfigureAwait(false);
+        return Accepted(new SourceRefreshStartedDto(jobId, joined));
+    }
 }
 
 /// <summary>What the person has on the screen.</summary>

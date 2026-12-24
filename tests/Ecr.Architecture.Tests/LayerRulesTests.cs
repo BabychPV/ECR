@@ -171,6 +171,9 @@ public sealed class LayerRulesTests
     /// </summary>
     private static readonly (string Path, string Read, int Count)[] ReadWhole =
     [
+        // Names of the month columns that were read by key just above: twelve a table and version. A name left out would be offered to a second value.
+        ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
@@ -181,9 +184,6 @@ public sealed class LayerRulesTests
         // Settings of the site and the journal of deleted connections: tens.
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),
         ("src/Ecr.Infrastructure/Persistence/Deletion/SourceDeletionStore.cs", "db.SourceDeletions", 1),
-
-        // The month keys of all projects, each once: twelve a year. A month left out could hold a typed value nobody would see any more.
-        ("src/Ecr.Infrastructure/Persistence/RowMonthFill.cs", "db.Periods", 1),
 
         // Permit groups and types: tens. A missing one takes its rows off the permit sheets.
         ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups", 4),
