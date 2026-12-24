@@ -188,16 +188,21 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
         return formula.Id;
     }
 
+    /// <summary>Temporary: 20 runs in a row.</summary>
+    public static IEnumerable<object[]> Repeats() => Enumerable.Range(1, 20).Select(i => new object[] { i });
+
     /// <summary>
     /// Two formula passes written in one transaction (the switch of a period), and a manual value set in a table of the SECOND pass while
     /// the first is already written. Nobody loses a deadlock: the marks of every pass come before the rows and the cells of the first.
     /// </summary>
-    [Fact]
+    [Theory]
+    [MemberData(nameof(Repeats))]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-461")]
-    public async Task A_manual_value_in_the_second_pass_of_a_switch_does_not_deadlock_with_it()
+    public async Task A_manual_value_in_the_second_pass_of_a_switch_does_not_deadlock_with_it(int repeat)
     {
+        Assert.InRange(repeat, 1, 20);
         var first = await ArrangeAsync();
 
         // A manual value that stands between the two in the key of the marks: the range lock of the first pass ends at it. Without it the

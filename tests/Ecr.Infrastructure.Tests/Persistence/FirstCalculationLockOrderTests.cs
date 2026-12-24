@@ -228,15 +228,20 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
         return await command.ExecuteScalarAsync() as string ?? "none in the cache";
     }
 
+    /// <summary>Temporary: 20 runs in a row.</summary>
+    public static IEnumerable<object[]> Repeats() => Enumerable.Range(1, 20).Select(i => new object[] { i });
+
     /// <summary>
     /// A person's edit, a formula write and a cascade meet on rows whose cells do not exist yet, 20 times. No command loses a deadlock,
     /// each address has one cell, and the last number of every writer is there.
     /// </summary>
-    [Fact]
+    [Theory]
+    [MemberData(nameof(Repeats))]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task An_edit_and_two_first_calculations_of_the_same_rows_do_not_deadlock()
+    public async Task An_edit_and_two_first_calculations_of_the_same_rows_do_not_deadlock(int repeat)
     {
+        Assert.InRange(repeat, 1, 20);
         const int rounds = 20;
         const int batches = 3;
         var fx = await BuildAsync();
