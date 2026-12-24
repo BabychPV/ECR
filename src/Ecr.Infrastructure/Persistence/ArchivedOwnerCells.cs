@@ -13,9 +13,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// one: the rows of the opened month and the cells of the months that own its columns.
 /// </summary>
 /// <remarks>
-/// Raw SQL, because <c>arc.*</c> is not in the EF model (see <see cref="ArchiveAwareCellReader"/>). The tables are columnstores, so the
-/// statements name no index and no join order: a seek per row, as in the live reads, would be the slow way here. The range of
-/// periods stands in the text for the elimination of the other years.
+/// Raw SQL, because <c>arc.*</c> is not in the EF model (see <see cref="ArchiveAwareCellReader"/>). The tables are columnstores, so a whole
+/// table is read without naming an index or an order: a seek per row costs five times as much there. A page is the opposite: its few rows
+/// are sought one by one, and the size of the archive does not matter. The range of periods stands in the text for the elimination of
+/// the other years.
 /// </remarks>
 internal static class ArchivedOwnerCells
 {
@@ -26,10 +27,14 @@ internal static class ArchivedOwnerCells
            AND r.TableInstanceId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@instances) AS j)
         """;
 
-    // The order of the joins is free: the wanted columns belong to one version, so few cells of the year remain after them.
-    private const string CellsSql = """
+    private const string Columns = """
         SELECT c.PeriodKey AS [OwnerPeriodKey], r.Id AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
                c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty, c.IsCalculated
+
+        """;
+
+    // The order of the joins is free: the wanted columns belong to one version, so few cells of the year remain after them.
+    private const string CellsSql = Columns + """
           FROM OPENJSON(@columns) WITH (p int '$.p', c int '$.c') AS k
           JOIN arc.CellValue AS c ON c.PeriodKey = k.p AND c.ColumnDefId = k.c
           JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
@@ -38,9 +43,16 @@ internal static class ArchivedOwnerCells
            AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
         """;
 
-    private const string OfRowsSql = """
-
+    // The hints of the joins hold the order: the rows of the page in every owner month first, then a seek per row and column.
+    private const string CellsOfRowsSql = Columns + """
+          FROM arc.TableInstance AS i
+         INNER HASH JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
            AND r.RowKey IN (SELECT CAST(j.[value] AS nvarchar(100)) COLLATE DATABASE_DEFAULT FROM OPENJSON(@rowKeys) AS j)
+         INNER HASH JOIN (SELECT p, c FROM OPENJSON(@columns) WITH (p int '$.p', c int '$.c')) AS k ON k.p = r.PeriodKey
+         INNER LOOP JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+            ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ColumnDefId = k.c
+         WHERE i.PeriodKey BETWEEN @from AND @to AND r.PeriodKey BETWEEN @from AND @to
+           AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
         """;
 
     /// <summary>Live rows (not deleted) of archived instances.</summary>
@@ -65,7 +77,7 @@ internal static class ArchivedOwnerCells
         EcrDbContext db, long documentId, IReadOnlyCollection<ForeignColumn> columns, IReadOnlyCollection<string>? rowKeys, CancellationToken ct)
         => db.Database
             .SqlQueryRaw<MonthOwnerCellRow>(
-                rowKeys is null ? CellsSql : CellsSql + OfRowsSql,
+                rowKeys is null ? CellsSql : CellsOfRowsSql,
                 [
                     .. Range(columns.Select(f => f.OwnerPeriod)),
                     new SqlParameter("@documentId", documentId),
