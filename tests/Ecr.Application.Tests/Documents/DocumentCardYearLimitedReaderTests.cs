@@ -69,4 +69,40 @@ public sealed class DocumentCardYearLimitedReaderTests
         Assert.Equal(
             undetermined, !methodologies.ReceivedCalls().Any(c => c.GetMethodInfo().Name.StartsWith("GetCalculationFreshness", StringComparison.Ordinal)));
     }
+
+    /// <summary>The months opened for the document and the states of its months: only of the months the role covers, whatever kind of role.</summary>
+    [Theory]
+    [InlineData(202609, 202610, true, new[] { 202609 })]
+    [InlineData(202609, 202610, false, new[] { 202609 })]
+    [InlineData(202601, 202612, true, new[] { 202603, 202609 })]
+    public async Task The_card_and_the_list_name_only_the_months_of_the_reader(int from, int to, bool yearLayout, int[] expected)
+    {
+        var template = new TemplateBuilder();
+        var table = template.Table(template.Sheet("S"), "T");
+        template.Column(table, "C");
+        var profile = NarrowedReader.Of(from, to);
+        var limits = DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build());
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(profile);
+        access.ReadScopeAsync(profile, DocumentId, Arg.Any<CancellationToken>()).Returns(limits);
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(UserId);
+        var until = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+        var document = new DocumentSummary(
+            DocumentId, AccessBuilder.ProjectId, "DOC-YEAR", DateTime.UnixEpoch, 1, new Dictionary<string, string>(),
+            IncludedSheetCodes: ["S"], PeriodKind: nameof(PeriodKind.Monthly),
+            TemplateLayout: yearLayout ? nameof(TemplateLayout.YearWithMonthColumns) : nameof(TemplateLayout.PerMonthCopies),
+            PeriodStates: [new DocumentPeriodState(202603, "Draft"), new DocumentPeriodState(202609, "Approved")],
+            ReopenedPeriods: [new DocumentReopenedPeriod(202603, until), new DocumentReopenedPeriod(202609, until)]);
+        var documents = Substitute.For<IDocumentStore>();
+        documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>()).Returns(document);
+
+        var card = await new GetDocumentHandler(documents, access, user).HandleAsync(DocumentId, Period, CancellationToken.None);
+        var row = Assert.Single(await DocumentSheetVisibility.ApplyAsync(
+            access, profile, [document], periodKey: null, known: null, CancellationToken.None, year: 2026));
+
+        Assert.Equal(expected, card!.ReopenedPeriods!.Select(r => r.PeriodKey));
+        Assert.Equal(expected, row.ReopenedPeriods!.Select(r => r.PeriodKey));
+        Assert.Equal(expected, row.PeriodStates!.Select(r => r.PeriodKey));
+    }
 }
