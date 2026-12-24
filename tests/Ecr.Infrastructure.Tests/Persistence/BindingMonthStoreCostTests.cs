@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -50,6 +51,46 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         {
             await RemoveOthersAsync(other);
             await SupersedeAsync(chain);
+        }
+    }
+
+    /// <summary>
+    /// Few documents are looked up, many are read with the whole index: the answer is the same. A later month of a year whose table stands in
+    /// the first month only, two templates at once, and a document that names no template yet.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Both_ways_give_the_same_months(bool byDocument)
+    {
+        const int later = 202603;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var named = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
+        await NameTemplatesAsync();
+        var unnamed = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
+        foreach (var chain in new[] { named, unnamed })
+        {
+            await builder.AddPeriodAsync(chain, new PeriodKey(later));
+            await CurrentRunAsync(builder, chain, later);
+        }
+
+        try
+        {
+            await using var db = builder.CreateContext();
+            Assert.Null(await db.Documents.Where(d => d.Id == unnamed.DocumentId).Select(d => d.TemplateId).SingleAsync());
+            await db.TableInstances.Where(i => i.PeriodKeyValue == later && (i.DocumentId == named.DocumentId || i.DocumentId == unnamed.DocumentId))
+                .ExecuteDeleteAsync();
+
+            var months = await new BindingMonthStore(db)
+                .ListCalculatedAsync([named.TableDefId, unnamed.TableDefId], byDocument, CancellationToken.None);
+
+            Assert.Equal(
+                new[] { (named.DocumentId, later), (unnamed.DocumentId, later) }.Order(), months.Select(m => (m.DocumentId, m.PeriodKey)));
+        }
+        finally
+        {
+            await SupersedeAsync(named);
+            await SupersedeAsync(unnamed);
         }
     }
 
