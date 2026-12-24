@@ -125,6 +125,31 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
         Assert.Equal(shown.Sum, filtered.Totals.GetValueOrDefault(s.Codes["CM"])?.Sum ?? 0);
     }
 
+    /// <summary>D-491: a cell left empty on purpose has no default, also in a month column owned by another period (the projected read).</summary>
+    [Fact]
+    public async Task Cells_left_empty_on_purpose_have_no_default_in_the_totals()
+    {
+        var s = await ArrangeAsync(sql).ConfigureAwait(true);
+        int blank;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            blank = await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.CellValue SET ValueNumeric = NULL, IsEmpty = 1 WHERE PeriodKey = {Nov} AND ColumnDefId = {s.Doc.MonthColumnDefIds[10]}").ConfigureAwait(true);
+        }
+
+        Assert.InRange(blank, 2, Rows);
+        var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, s.Doc, denyColumn: false).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
+        var table = $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}";
+        using var slice = await TableRowsPagingApiTests.GetAsync(client, $"{table}/compact").ConfigureAwait(true);
+        using var totals = await TableRowsPagingApiTests.GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+        var actual = TableRowsPagingApiTests.TotalsOf(totals.RootElement).GetValueOrDefault(s.Codes["M11"]);
+
+        Assert.Equal(TableRowsPagingApiTests.ExpectedTotals(slice.RootElement).GetValueOrDefault(s.Codes["M11"]), actual);
+        Assert.InRange(actual.Count, 1, Rows - blank + 1); // the number of the calculation row replaces its cell
+    }
+
     /// <summary>Overlay columns cost a constant number of commands too: the same at 12 and at 1 200 rows, and no slice read.</summary>
     [Fact]
     public async Task Commands_of_overlay_columns_do_not_grow_with_the_table()
