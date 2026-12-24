@@ -17,22 +17,28 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
     private const int Rows = 6500;
     private const int Calculated = 12;
 
-    [Theory]
-    [InlineData(true, false, 1)]
-    [InlineData(true, true, 1)]
-    [InlineData(true, false, 2)]
-    [InlineData(true, true, 2)]
-    [InlineData(true, false, 3)]
-    [InlineData(true, true, 3)]
-    [InlineData(false, false, 1)]
-    [InlineData(false, true, 1)]
-    [InlineData(false, false, 2)]
-    [InlineData(false, true, 2)]
-    [InlineData(false, false, 3)]
-    [InlineData(false, true, 3)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Edits_during_the_first_calculation_of_a_large_table(bool inputsExist, bool repaired, int run)
+    public async Task First_calculation_of_a_large_table_by_order_of_its_writes()
+    {
+        var report = new System.Text.StringBuilder();
+        for (var round = 0; round < 4; round++)
+        {
+            for (var n = 0; n < 4; n++)
+            {
+                var mode = (round + n) % 4;
+                var line = await MeasureAsync(hold: (mode & 1) == 1, journalFirst: (mode & 2) == 2, edits: round == 3);
+                report.AppendLine(CultureInfo.InvariantCulture, $"MEASURE round={round} {line}");
+            }
+        }
+
+        // Temporary: the short CI prints the output of failed tests only. Round 0 warms up.
+        output.WriteLine(report.ToString());
+        Assert.Fail(report.ToString());
+    }
+
+    private async Task<string> MeasureAsync(bool hold, bool journalFirst, bool edits)
     {
         var ct = CancellationToken.None;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -40,82 +46,88 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
         CellRecord Cell(long row, int column, decimal value) => new(
             new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
             new CellValueData { ValueNumeric = value, IsCalculated = column > 0 });
-        if (inputsExist)
+        await using (var seed = builder.CreateContext())
         {
-            await using var seed = builder.CreateContext();
             await new NormalizedCellStore(seed).ApplyAsync(
                 new CellChangeSet(doc.TableInstanceId, [.. doc.RowIds.Select(r => Cell(r, 0, 1m))], [], [], 1, false), ct);
+            await seed.Database.ExecuteSqlRawAsync("CHECKPOINT", ct);
         }
 
         var cells = doc.RowIds.SelectMany(r => Enumerable.Range(1, Calculated).Select(c => Cell(r, c, r + c))).ToList();
         var now = DateTime.UtcNow;
+        var journal = cells.Select(c => new CellChangeRecord(
+            now, c.Address, doc.DocumentId, c.Address.TableRowId.ToString(CultureInfo.InvariantCulture), null, "1", 1, "Recalculation",
+            false, null)).ToList();
+
+        await using var db = builder.CreateContext();
+        await db.Database.OpenConnectionAsync(ct);
+        var before = await SessionAsync(db);
         var clock = Stopwatch.StartNew();
-        Task JournalAsync(EcrDbContext db) => new AuditWriter(db).WriteCellChangesAsync(
-            [.. cells.Select(c => new CellChangeRecord(
-                now, c.Address, doc.DocumentId, c.Address.TableRowId.ToString(CultureInfo.InvariantCulture), null, "1", 1, "Recalculation",
-                false, null))], ct);
         var calculation = Task.Run(async () =>
         {
-            await using var db = builder.CreateContext();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            if (repaired)
+            if (journalFirst)
             {
-                await JournalAsync(db);
+                await new AuditWriter(db).WriteCellChangesAsync(journal, ct);
             }
 
-            var started = clock.ElapsedMilliseconds;
+            var from = clock.ElapsedMilliseconds;
             await new NormalizedCellStore(db).ApplyBatchAsync(
-                [new CellChangeSet(doc.TableInstanceId, cells, [], [], 1, false)
-                {
-                    TouchesInstance = true,
-                    RowsOfNewCells = repaired ? null : [], // empty: as before the repair, no row is held in advance
-                }], ct);
-            var written = clock.ElapsedMilliseconds;
-            if (!repaired)
+                [new CellChangeSet(doc.TableInstanceId, cells, [], [], 1, false) { TouchesInstance = true, RowsOfNewCells = hold ? null : [] }], ct);
+            var to = clock.ElapsedMilliseconds;
+            if (!journalFirst)
             {
-                await JournalAsync(db);
+                await new AuditWriter(db).WriteCellChangesAsync(journal, ct);
             }
 
             await tx.CommitAsync(ct);
-            return (started, written, total: clock.ElapsedMilliseconds);
+            return (from, to, total: clock.ElapsedMilliseconds);
         }, ct);
 
-        await Task.Delay(300, ct);
-        var edits = new List<Task<(long Start, long Took, string Result)>>();
-        for (var i = 0; !calculation.IsCompleted && i < 60; i++)
+        var waits = new List<Task<long>>();
+        for (var i = 0; edits && !calculation.IsCompleted; i++)
         {
             var row = doc.RowIds[i * 997 % Rows];
-            edits.Add(Task.Run(async () =>
+            waits.Add(Task.Run(async () =>
             {
                 var start = clock.ElapsedMilliseconds;
-                var result = "ok";
+                await using var other = builder.CreateContext();
                 try
                 {
-                    await using var db = builder.CreateContext();
-                    await using var tx = await db.Database.BeginTransactionAsync(ct);
-                    await new NormalizedCellStore(db).ApplyAsync(new CellChangeSet(doc.TableInstanceId, [Cell(row, 0, 2m)], [], [row], 1, false), ct);
-                    await tx.CommitAsync(ct);
+                    await new NormalizedCellStore(other).ApplyAsync(new CellChangeSet(doc.TableInstanceId, [Cell(row, 0, 2m)], [], [row], 1, false), ct);
                 }
-                catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or Ecr.Application.Errors.ConcurrencyConflictException)
+                catch (Microsoft.Data.SqlClient.SqlException ex)
                 {
-                    result = ex is Microsoft.Data.SqlClient.SqlException s ? $"SQL {s.Number.ToString(CultureInfo.InvariantCulture)}" : "409";
+                    return -ex.Number;
                 }
 
-                return (start, clock.ElapsedMilliseconds - start, result);
+                return clock.ElapsedMilliseconds - start;
             }, ct));
             await Task.Delay(150, ct);
         }
 
-        var done = await calculation;
-        var seen = await Task.WhenAll(edits);
-        var took = seen.Select(e => e.Took).Order().ToArray();
-        var report =
-            $"MEASURE inputsExist={inputsExist} repaired={repaired} run={run} cells={cells.Count} from {done.started} ms, cells written at {done.written} ms, commit at {done.total} ms; "
-            + $"edits {took.Length}: median {took[took.Length / 2]} ms, max {took[^1]} ms; "
-            + string.Join(", ", seen.GroupBy(e => e.Result).Select(g => $"{g.Key} x{g.Count()}"));
-        output.WriteLine(report);
+        var (cellsFrom, cellsTo, total) = await calculation;
+        var after = await SessionAsync(db);
+        var took = await Task.WhenAll(waits);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"hold={hold} journalFirst={journalFirst}: cells {cellsTo - cellsFrom} ms, total {total} ms, locks to commit {total - cellsFrom} ms, CPU {after.Cpu - before.Cpu} ms, reads {after.Reads - before.Reads}")
+            + (edits ? string.Create(CultureInfo.InvariantCulture, $", edits {took.Length} max {took.Max()} ms, 1205 x{took.Count(t => t == -1205)}") : string.Empty)
+            + "; waits so far " + after.Waits;
+    }
 
-        // Temporary: the short CI prints the output of failed tests only.
-        Assert.Fail(report);
+    private static async Task<(long Cpu, long Reads, string Waits)> SessionAsync(EcrDbContext db)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = """
+            SELECT CAST(s.cpu_time AS bigint), s.logical_reads,
+                   ISNULL((SELECT STRING_AGG(CONCAT(w.wait_type, ' ', w.wait_time_ms), ', ')
+                             FROM (SELECT TOP (4) wait_type, wait_time_ms FROM sys.dm_exec_session_wait_stats
+                                    WHERE session_id = @@SPID ORDER BY wait_time_ms DESC) AS w), '')
+              FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID;
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        return (reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2));
     }
 }
