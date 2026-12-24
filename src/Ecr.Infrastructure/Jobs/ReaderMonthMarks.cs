@@ -5,8 +5,10 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -31,9 +33,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// </remarks>
 public sealed class ReaderMonthMarks(
-    EcrDbContext db, IClock clock, ITemplateLayoutRegistry? layouts = null, IScriptRuntimeStore? scripts = null)
+    EcrDbContext db, IClock clock, ITemplateLayoutRegistry? layouts = null, IScriptRuntimeStore? scripts = null,
+    // Remembers the columns that no other month reads: an edit of a month then asks nothing. Without it every edit asks.
+    IMemoryCache? memory = null, CacheLifetimes? lifetimes = null)
 {
-    private sealed record CommonColumn(string Code, string TableCode);
+    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool Frozen);
 
     private sealed record CurrentMonth(int ProjectId, int PeriodKey, DateTime StartedAt);
 
@@ -53,20 +57,7 @@ public sealed class ReaderMonthMarks(
 
         foreach (var page in edited.Distinct().ToLookup(e => (e.DocumentId, e.PeriodKey), e => e.ColumnDefId))
         {
-            var columns = JsonSerializer.Serialize(page);
-            var common = await db.Database
-                .SqlQuery<CommonColumn>(
-                    $"""
-                    SELECT DISTINCT c.Code AS Code, t.Code AS TableCode
-                      FROM OPENJSON({columns}) AS j
-                      JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int) AND c.IsMonthColumn = 0
-                      JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
-                      JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
-                      JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
-                                                   AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}
-                    """)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
+            var common = await CommonColumnsAsync(page, ct).ConfigureAwait(false);
             if (common.Count == 0)
             {
                 continue;
@@ -80,6 +71,48 @@ public sealed class ReaderMonthMarks(
             await MarkYearAsync(page.Key.DocumentId, year, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>The common columns of year versions among the written ones; the others are remembered and not asked for again.</summary>
+    /// <remarks>
+    /// The structure of a published version doesn't change. A draft is remembered no longer than its snapshot
+    /// (<see cref="MetadataCache"/>).
+    /// </remarks>
+    private async Task<List<WrittenColumn>> CommonColumnsAsync(IEnumerable<int> columnIds, CancellationToken ct)
+    {
+        var ask = columnIds.Where(id => memory?.TryGetValue(NotCommonKey(id), out _) != true).ToList();
+        if (ask.Count == 0)
+        {
+            return [];
+        }
+
+        var written = await db.Database
+            .SqlQuery<WrittenColumn>(
+                $"""
+                SELECT c.Id AS Id, c.Code AS Code, t.Code AS TableCode,
+                       CAST(IIF(c.IsMonthColumn = 0 AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS IsCommon,
+                       CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen
+                  FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
+                  JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
+                  JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var kept = lifetimes ?? CacheLifetimes.Default;
+        foreach (var column in written.Where(c => !c.IsCommon))
+        {
+            var lifetime = column.Frozen ? kept.Metadata : kept.Revision;
+            if (lifetime > TimeSpan.Zero)
+            {
+                memory?.Set(NotCommonKey(column.Id), true, lifetime);
+            }
+        }
+
+        return written.FindAll(c => c.IsCommon);
+    }
+
+    private static string NotCommonKey(int columnId) => $"reader-months:not-common:{columnId}";
 
     /// <summary>Marks the calculated months of the year, except <paramref name="except"/>, on the sheets whose methodologies read the change.</summary>
     /// <param name="documentId">Document.</param>

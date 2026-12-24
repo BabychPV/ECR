@@ -12,6 +12,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
 using Xunit.Abstractions;
@@ -222,7 +223,7 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
 
     /// <summary>
     /// AC-P: the commands of an edit do not depend on the number of calculated months or of cells, and each month is written once. One more
-    /// for a month column (it asks whether a common column is there).
+    /// for a month column that is not known yet (it asks whether a common column is there).
     /// </summary>
     [Fact]
     public async Task The_price_of_an_edit_does_not_grow_with_the_months_or_the_cells()
@@ -249,6 +250,25 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         Assert.Equal(first.Commands - plain.Commands, thousand.Commands - plainMany.Commands);
         Assert.InRange(first.Commands - plain.Commands, 6, 13);
         Assert.InRange(again.Commands, plain.Commands + 6, first.Commands - 1);
+    }
+
+    /// <summary>A person types into a month again and again: only the first edit asks what kind of column it is.</summary>
+    [Fact]
+    public async Task A_month_column_costs_an_edit_nothing_once_it_is_known()
+    {
+        var s = await ArrangeAsync();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var plain = await CostAsync(s, s.MonthColumn, marks: false);
+        var first = await CostAsync(s, s.MonthColumn, marks: true, memory: memory);
+        var next = await CostAsync(s, s.MonthColumn, marks: true, memory: memory);
+
+        Assert.Equal(plain.Commands + 1, first.Commands);
+        Assert.Equal(plain.Commands, next.Commands);
+
+        // A common column is not remembered as one that nobody else reads.
+        Assert.Empty(await MarkedAsync(s));
+        await CostAsync(s, s.Common, marks: true, memory: memory);
+        Assert.Equal([Feb, Mar], await MarkedAsync(s));
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -340,8 +360,8 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         return layouts;
     }
 
-    private static ReaderMonthMarks Marks(EcrDbContext db, Scenario s, DateTime? at = null)
-        => new(db, new TestClock(at ?? EditAt), Layouts(s), new ScriptRuntimeStore(db));
+    private static ReaderMonthMarks Marks(EcrDbContext db, Scenario s, DateTime? at = null, IMemoryCache? memory = null)
+        => new(db, new TestClock(at ?? EditAt), Layouts(s), new ScriptRuntimeStore(db), memory);
 
     private static async Task<IMetadataCache> MetadataAsync(Scenario s)
     {
@@ -353,8 +373,9 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         return metadata;
     }
 
-    private static async Task WriteAsync(EcrDbContext db, Scenario s, int columnId, string origin, DateTime at, bool marks, int cells = 1)
-        => await new AuditWriter(db, readerMonths: marks ? Marks(db, s, at) : null).WriteCellChangesAsync(
+    private static async Task WriteAsync(
+        EcrDbContext db, Scenario s, int columnId, string origin, DateTime at, bool marks, int cells = 1, IMemoryCache? memory = null)
+        => await new AuditWriter(db, readerMonths: marks ? Marks(db, s, at, memory) : null).WriteCellChangesAsync(
             [.. Enumerable.Range(0, cells).Select(i => new CellChangeRecord(
                 at, new CellAddress(new PeriodKey(Jan), s.Doc.RowIds[0] + i, columnId), s.Doc.DocumentId, "row", "1", "2", 1, origin, false, null))],
             CancellationToken.None);
@@ -371,7 +392,8 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         }
     }
 
-    private async Task<(int Commands, long Pages)> CostAsync(Scenario s, int columnId, bool marks, int cells = 1)
+    private async Task<(int Commands, long Pages)> CostAsync(
+        Scenario s, int columnId, bool marks, int cells = 1, IMemoryCache? memory = null)
     {
         var counter = new Counter();
         await using var db = new EcrDbContext(
@@ -379,7 +401,7 @@ public sealed class ReaderMonthMarksTests(SqlServerFixture sql, ITestOutputHelpe
         await using var transaction = await db.Database.BeginTransactionAsync();
         var pages = await PagesAsync(db);
         counter.Count = 0;
-        await WriteAsync(db, s, columnId, CellChangeOrigins.UserEdit, EditAt, marks, cells);
+        await WriteAsync(db, s, columnId, CellChangeOrigins.UserEdit, EditAt, marks, cells, memory);
         var commands = counter.Count;
         pages = await PagesAsync(db) - pages;
         await transaction.CommitAsync();
