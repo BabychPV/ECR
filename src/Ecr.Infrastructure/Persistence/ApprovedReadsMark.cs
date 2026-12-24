@@ -19,7 +19,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// A comparison of two states, not a list of events: the old value of the first journal record after the approval against the new value of the last
-/// one. Nothing is written, so nothing is lost by a failed run, and a value that was changed back leaves no mark. The reference moves to the last
+/// one, among the newest <see cref="WindowRows"/> records of each earlier month. Nothing is written, so nothing is lost by a failed run,
+/// and a value that was changed back leaves no mark. The reference moves to the last
 /// recalculation of the approved sheet by an administrator. Numbers of methodologies are not in the journal and are not compared.
 /// </remarks>
 internal static class ApprovedReadsMark
@@ -27,7 +28,7 @@ internal static class ApprovedReadsMark
     /// <summary>An answer is computed again when the journal or an approval of the document changes; other changes wait this long.</summary>
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
-    /// <summary>A marked month with the earliest of the changes that still stand.</summary>
+    /// <summary>A marked month with the moment of a change that still stands.</summary>
     internal sealed record Live(int PeriodKey, DateTime Since);
 
     /// <summary>An approved sheet of a month that has a methodology.</summary>
@@ -35,7 +36,7 @@ internal static class ApprovedReadsMark
 
     internal sealed record Recalculated(string CorrelationId, DateTime At);
 
-    internal sealed record Differs(int N, int ColumnDefId, DateTime Since);
+    internal sealed record Differs(int N, DateTime Since);
 
     internal sealed record CacheKey(long DocumentId);
 
@@ -57,51 +58,96 @@ internal static class ApprovedReadsMark
         """;
 
     /// <summary>
-    /// Linear in the journal: the records of a cell are reduced to the first one between two neighbouring reference moments, with the newest value
-    /// of the cell beside it; that record is the first one after every reference in between.
+    /// How many of the newest journal records of one earlier month are looked at. A month with more records after the approval and no
+    /// difference among these counts as changed: the price of a reading does not grow with the journal, at worst a mark is one too many.
     /// </summary>
-    private const string DiffersSql =
+    internal const int WindowRows = 2000;
+
+    private const string CalcOrigins = "(N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "')";
+
+    /// <summary>
+    /// The newest records of every month before an approved one. Only their keys are chosen from the index of the month; the records are
+    /// looked up after the cut, so a long journal costs index entries and not rows.
+    /// </summary>
+    private const string WindowSql =
         """
         DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL);
         INSERT INTO @t (N, PeriodKey, Since)
         SELECT N, PeriodKey, Since FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7));
 
-        DECLARE @s TABLE (Since datetime2(7) NOT NULL PRIMARY KEY, I int NOT NULL);
-        INSERT INTO @s (Since, I) SELECT Since, ROW_NUMBER() OVER (ORDER BY Since) FROM (SELECT DISTINCT Since FROM @t) AS d;
+        DECLARE @w TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
+                          Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, IsNow nvarchar(1000) NULL,
+                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, IsNow)
+        SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.NewValue
+          FROM (SELECT y.Y * 100 + v.V AS PeriodKey
+                  FROM (SELECT PeriodKey / 100 AS Y, MAX(PeriodKey % 100) AS Last FROM @t GROUP BY PeriodKey / 100) AS y
+                  JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V < y.Last) AS m
+         CROSS APPLY (SELECT TOP (@rows + 1) k.ChangedAt, k.Id
+                        FROM aud.CellChange AS k
+                       WHERE k.DocumentId = @document AND k.PeriodKey = m.PeriodKey AND k.ChangedAt > @since
+                       ORDER BY k.ChangedAt DESC, k.Id DESC) AS c
+          JOIN aud.CellChange AS x ON x.ChangedAt = c.ChangedAt AND x.Id = c.Id
+        OPTION (RECOMPILE, LOOP JOIN);
 
-        DECLARE @r TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, B int NOT NULL,
-                          ChangedAt datetime2(3) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
-                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, B));
-        INSERT INTO @r (PeriodKey, TableRowId, ColumnDefId, B, ChangedAt, Was, IsNow)
-        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.B, x.ChangedAt, x.OldValue, x.IsNow
-          FROM (SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, b.I AS B, c.ChangedAt, c.OldValue,
-                       ROW_NUMBER() OVER (PARTITION BY c.PeriodKey, c.TableRowId, c.ColumnDefId, b.I ORDER BY c.ChangedAt, c.Id) AS F,
-                       FIRST_VALUE(c.NewValue) OVER (PARTITION BY c.PeriodKey, c.TableRowId, c.ColumnDefId
-                                                     ORDER BY c.ChangedAt DESC, c.Id DESC ROWS UNBOUNDED PRECEDING) AS IsNow
-                  FROM aud.CellChange AS c
-                 CROSS APPLY (SELECT TOP (1) s.I FROM @s AS s WHERE s.Since < c.ChangedAt ORDER BY s.Since DESC) AS b
-                 WHERE c.DocumentId = @document AND c.PeriodKey >= @from AND c.PeriodKey < @to AND c.ChangedAt > @since
+        """;
 
-        """
-        + "           AND c.Origin NOT IN (N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "')) AS x\n"
+    private const string ColumnsSql = WindowSql + "SELECT DISTINCT ColumnDefId AS [Value] FROM @w WHERE Origin NOT IN " + CalcOrigins + ";";
+
+    /// <summary>
+    /// For every approved sheet the first cell of an earlier month, among the newest records, whose value is not the one of the first record
+    /// after the approval: one seek per cell, the reading stops at the first hit. Then the sheets whose window was too small to say.
+    /// </summary>
+    private const string DiffersSql =
+        WindowSql
         + """
-         WHERE x.F = 1
-        OPTION (RECOMPILE);
+        DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (N, ColumnDefId));
+        INSERT INTO @c (N, ColumnDefId) SELECT N, C FROM OPENJSON(@columns) WITH (N int, C int);
 
-        SELECT t.N AS N, v.ColumnDefId AS ColumnDefId, MIN(v.ChangedAt) AS Since
-          FROM (SELECT r.PeriodKey, r.ColumnDefId, r.ChangedAt, r.B, r.Was, r.IsNow,
-                       LAG(r.B, 1, 0) OVER (PARTITION BY r.PeriodKey, r.TableRowId, r.ColumnDefId ORDER BY r.B) AS Previous
-                  FROM @r AS r) AS v
-          JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
-          JOIN (SELECT t.N, t.PeriodKey, s.I FROM @t AS t JOIN @s AS s ON s.Since = t.Since) AS t
-            ON t.I > v.Previous AND t.I <= v.B AND v.PeriodKey < t.PeriodKey AND v.PeriodKey / 100 = t.PeriodKey / 100
-         WHERE ISNULL(v.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
+        DECLARE @n TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
+                          IsNow nvarchar(1000) NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
+        INSERT INTO @n (PeriodKey, TableRowId, ColumnDefId, ChangedAt, IsNow)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.IsNow
+          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.IsNow,
+                       ROW_NUMBER() OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC) AS R
+                  FROM @w AS w
+                 WHERE w.Origin NOT IN
         """
-        + "\n   AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), v.Was) IS NOT NULL"
-        + " AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL AND TRY_CONVERT(decimal(38,12), v.Was) = TRY_CONVERT(decimal(38,12), v.IsNow))\n"
+        + " " + CalcOrigins + ") AS x\n"
         + """
-         GROUP BY t.N, v.ColumnDefId
-        OPTION (RECOMPILE);
+         WHERE x.R = 1;
+
+        SELECT t.N AS N, h.Since AS Since
+          FROM @t AS t
+         CROSS APPLY (
+               SELECT TOP (1) f.ChangedAt AS Since
+                 FROM @n AS v
+                 JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
+                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+                CROSS APPLY (SELECT TOP (1) c.OldValue, c.ChangedAt
+                               FROM aud.CellChange AS c
+                              WHERE c.DocumentId = @document AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
+                                AND c.PeriodKey = v.PeriodKey AND c.ChangedAt > t.Since AND c.Origin NOT IN
+        """
+        + " " + CalcOrigins + "\n"
+        + """
+                              ORDER BY c.ChangedAt, c.Id) AS f
+                WHERE v.PeriodKey < t.PeriodKey AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
+                  AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
+        """
+        + "\n           AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), f.OldValue) IS NOT NULL"
+        + " AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL AND TRY_CONVERT(decimal(38,12), f.OldValue) = TRY_CONVERT(decimal(38,12), v.IsNow))\n"
+        + """
+               ) AS h
+        UNION ALL
+        SELECT t.N, t.Since
+          FROM @t AS t
+         WHERE EXISTS (SELECT 1 FROM @c AS k WHERE k.N = t.N AND k.ColumnDefId = 0)
+           AND EXISTS (SELECT 1 FROM @w AS w
+                        WHERE w.PeriodKey < t.PeriodKey AND w.PeriodKey / 100 = t.PeriodKey / 100
+                        GROUP BY w.PeriodKey
+                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.Since)
+        OPTION (RECOMPILE, LOOP JOIN);
         """;
 
     /// <summary>
@@ -215,44 +261,72 @@ internal static class ApprovedReadsMark
     private static async Task<IReadOnlyList<Live>> CompareAsync(
         EcrDbContext db, long documentId, List<Target> targets, MonthColumnCodes monthCodes, CancellationToken ct)
     {
-        var rows = await db.Database
-            .SqlQueryRaw<Differs>(
-                DiffersSql,
-                new SqlParameter("@document", documentId),
-                new SqlParameter("@targets", JsonSerializer.Serialize(targets.Select((t, n) => new { N = n, t.PeriodKey, t.Since }))),
-                new SqlParameter("@from", targets.Min(t => t.PeriodKey) / 100 * 100),
-                new SqlParameter("@to", targets.Max(t => t.PeriodKey)),
-                new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) })
+        object[] Window() =>
+        [
+            new SqlParameter("@document", documentId),
+            new SqlParameter("@targets", JsonSerializer.Serialize(targets.Select((t, n) => new { N = n, t.PeriodKey, t.Since }))),
+            new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) },
+            new SqlParameter("@rows", WindowRows),
+        ];
+
+        var written = (await db.Database.SqlQueryRaw<int>(ColumnsSql, Window()).ToListAsync(ct).ConfigureAwait(false)).Order().ToList();
+        if (written.Count == 0)
+        {
+            return [];
+        }
+
+        // Which of the written columns each approved sheet may read; column 0: the sheet reads an earlier month at all.
+        var runtime = new ScriptRuntimeStore(db);
+        var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
+        var versions = new Dictionary<int, VersionReads>();
+        var sheets = new Dictionary<(int, int), List<int>>();
+        var pairs = new List<object>();
+        for (var n = 0; n < targets.Count; n++)
+        {
+            var target = targets[n];
+            if (!sheets.TryGetValue((target.TemplateVersionId, target.SheetDefId), out var read))
+            {
+                if (!versions.TryGetValue(target.TemplateVersionId, out var version))
+                {
+                    versions[target.TemplateVersionId] = version = await VersionAsync(db, target.TemplateVersionId, monthCodes, ct)
+                        .ConfigureAwait(false);
+                }
+
+                sheets[(target.TemplateVersionId, target.SheetDefId)] = read = [];
+                if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [.. version.Columns.Select(c => c.Id)], ct)
+                        .ConfigureAwait(false))
+                {
+                    read.Add(0);
+                    foreach (var column in written)
+                    {
+                        if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [column], ct).ConfigureAwait(false))
+                        {
+                            read.Add(column);
+                        }
+                    }
+                }
+            }
+
+            pairs.AddRange(read.Select(c => (object)new { N = n, C = c }));
+        }
+
+        if (pairs.Count == 0)
+        {
+            return [];
+        }
+
+        var hits = await db.Database
+            .SqlQueryRaw<Differs>(DiffersSql, [.. Window(), new SqlParameter("@columns", JsonSerializer.Serialize(pairs))])
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var marked = new List<Live>();
-        var runtime = new ScriptRuntimeStore(db);
-        IReadOnlyList<MethodologyEdge>? edges = null;
-        var versions = new Dictionary<int, VersionReads>();
-        foreach (var ofTarget in rows.GroupBy(r => r.N))
-        {
-            var target = targets[ofTarget.Key];
-            if (marked.Exists(m => m.PeriodKey == target.PeriodKey))
-            {
-                continue;
-            }
-
-            edges ??= await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
-            if (!versions.TryGetValue(target.TemplateVersionId, out var version))
-            {
-                versions[target.TemplateVersionId] = version = await VersionAsync(db, target.TemplateVersionId, monthCodes, ct)
-                    .ConfigureAwait(false);
-            }
-
-            var ids = ofTarget.Select(r => r.ColumnDefId).ToHashSet();
-            if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, ids, ct).ConfigureAwait(false))
-            {
-                marked.Add(new Live(target.PeriodKey, ofTarget.Min(r => r.Since)));
-            }
-        }
-
-        return marked;
+        return
+        [
+            .. hits
+                .GroupBy(h => targets[h.N].PeriodKey)
+                .Select(g => new Live(g.Key, g.Min(h => h.Since)))
+                .OrderBy(m => m.PeriodKey),
+        ];
     }
 
     /// <summary>What a template version and the methodologies bound to it read; loaded once for all its sheets.</summary>

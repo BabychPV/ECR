@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.Application;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
@@ -19,6 +20,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -335,19 +337,85 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>No run is needed, so a failed or cancelled one loses nothing; a month before the change is not named.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns)]
+    [InlineData(TemplateLayout.PerMonthCopies)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task A_changed_value_marks_the_later_approved_month_without_any_run()
+    public async Task A_changed_value_marks_the_later_approved_month_without_any_run(TemplateLayout layout)
     {
-        var world = await ArrangeAsync();
+        var world = await ArrangeAsync(layout: layout);
         await ApproveAsync(world, 1);
         await ApproveAsync(world, 3);
 
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
 
         Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task An_approved_copy_of_a_sheet_is_marked()
+    {
+        var world = await ArrangeAsync();
+        await using (var db = world.Builder.CreateContext())
+        {
+            (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
+            if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == world.Doc.DocumentId && s.SheetDefId == world.Doc.SheetDefId))
+            {
+                db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
+            }
+
+            await db.SaveChangesAsync();
+            var copy = (await new DocumentSheetCopyStore(db)
+                .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
+            var instance = world.Instances[3];
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.TableInstance SET SheetCopyId = {copy} WHERE PeriodKey = {Period(3)} AND Id = {instance}");
+            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3), copy);
+            state.Submit(userId: 5, Now);
+            state.Approve(userId: 6, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await MarkedAsync(world));
+        await JournalAsync(world, month: 2, "10", "11", minutes: 1);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// The mark is read when a document is opened, so its price has a ceiling: only the newest records of a month are looked at, and a month
+    /// with more of them and no difference there is named.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Reading_the_mark_does_not_grow_with_the_journal()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+
+        await UnchangedRecordsAsync(world, from: 0, count: 500, world.Doc.DocumentId);
+        var (marked, few) = await CountReadsAsync(world);
+        Assert.Empty(marked);
+
+        await UnchangedRecordsAsync(world, from: 500, count: 4_500, world.Doc.DocumentId);
+        (marked, var full) = await CountReadsAsync(world);
+        Assert.Equal([Period(3)], marked);
+
+        await UnchangedRecordsAsync(world, from: 5_000, count: 15_000, world.Doc.DocumentId);
+        await UnchangedRecordsAsync(world, from: 0, count: 10_000, world.Doc.DocumentId + 1_000_000);
+        (marked, var many) = await CountReadsAsync(world);
+        Assert.Equal([Period(3)], marked);
+
+        Assert.True(few > 0 && many <= full + (full / 5) + 200, $"reads of the journal: 500 records {few}, 5,000 {full}, 20,000 {many}");
     }
 
     /// <summary>A value changed before the approval is part of what was approved.</summary>
@@ -456,6 +524,37 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
              """);
     }
 
+    /// <summary>Records of February that leave their cells as they were, on 300 rows of the column the methodologies read.</summary>
+    private static async Task UnchangedRecordsAsync(World world, int from, int count, long documentId)
+    {
+        await using var db = world.Builder.CreateContext();
+        db.Database.SetCommandTimeout(120);
+        var (period, column, start) = (Period(2), world.InputColumns[2], Now.AddMinutes(1));
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+             SELECT TOP ({count}) DATEADD(millisecond, n.N, CONVERT(datetime2(3), {start})), {period}, {documentId}, 900000000 + n.N % 300, N'r',
+                    {column}, N'7', N'7', 7, N'Import'
+               FROM (SELECT {from} - 1 + ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
+                       FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+              ORDER BY n.N
+             """);
+    }
+
+    /// <summary>The marked months and the pages of the journal read for them.</summary>
+    private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var reads = 0L;
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => reads += Regex
+            .Matches(e.Message, @"'CellChange'\. Scan count \d+, logical reads (\d+)")
+            .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
+        var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        return ([.. marked.Select(m => m.PeriodKey).Order()], reads);
+    }
+
     private static async Task<int[]> MarkedAsync(World world, IMemoryCache? cache = null)
     {
         await using var db = world.Builder.CreateContext();
@@ -539,7 +638,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
     // ── стенд ────────────────────────────────────────────────────────────
 
-    private async Task<World> ArrangeAsync(int olderBindings = 0)
+    private async Task<World> ArrangeAsync(int olderBindings = 0, TemplateLayout layout = TemplateLayout.YearWithMonthColumns)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -601,7 +700,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
             await db.SaveChangesAsync();
             await db.Database.ExecuteSqlAsync(
-                $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}");
+                $"UPDATE cfg.TemplateVersion SET Layout = {(int)layout} WHERE Id = {doc.TemplateVersionId}");
         }
 
         var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
