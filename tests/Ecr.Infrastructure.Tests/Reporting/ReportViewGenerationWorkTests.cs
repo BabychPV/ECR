@@ -325,7 +325,16 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
         // The next run finishes the work: the same views as a build that nobody asked to skip anything.
         var again = await RunAllAsync();
-        Assert.NotEqual(["Skipped"], again.Template);
+        if (stable)
+        {
+            // The views of the versions were finished before the cut: only the stable ones are left to do.
+            Assert.Equal(["Skipped"], again.Template);
+        }
+        else
+        {
+            Assert.NotEqual(["Skipped"], again.Template);
+        }
+
         Assert.Contains(again.Stable, x => x.View == $"{prefix}SH_YT" && x.Action == "Altered");
         var finished = await SnapshotAsync([prefix]);
         Assert.NotEqual(before.Views[last], finished.Views[last]);
