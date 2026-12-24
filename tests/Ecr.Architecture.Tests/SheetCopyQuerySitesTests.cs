@@ -160,6 +160,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N2a / B179 L2: роки документа-джерела перед видаленням — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
         ["src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs"] =
             "B105: «чи є документ HSE400 року» для попередження про прапор — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
+        ["src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs"] =
+            "The archived twin of PermitHistoryUsage: a part and the history of a row meet the instance of the same copy; a cell of any copy is a use",
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] =
             "B56: живий рядок історії дозволів — екземпляр тієї ж копії (SheetCopyId сегмента/частини, null = оригінал)",
 

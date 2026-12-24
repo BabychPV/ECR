@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedEntryUsageTests.cs
+using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
@@ -22,7 +23,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
 {
     private const int Period = 202706;
-    private static readonly string[] Codes = ["A", "B", "C"];
+    private static readonly string[] Codes = ["A", "B", "C", "D"];
 
     private static readonly string[] Questions =
     [
@@ -40,6 +41,7 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
         var used = await ArrangeAsync();
         var expected = Questions.Select(q => $"{q}: 1").ToList();
         Assert.Equal(expected, await AnswersAsync(used));
+        var pages = await PagesAsync(used);
 
         var project = used.Document.ProjectId;
         await using var db = sql.CreateContext();
@@ -53,6 +55,7 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == used.Document.DocumentId), "the month is still live");
             var answers = await AnswersAsync(used);
             Assert.True(expected.SequenceEqual(answers), string.Join("; ", answers));
+            Assert.Equal(pages, await PagesAsync(used));
         }
         finally
         {
@@ -70,6 +73,28 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
         }
 
         return answers;
+    }
+
+    /// <summary>The whole page "where used" of every permit: all months, the month, another month, and for somebody who sees another project.</summary>
+    private async Task<List<string>> PagesAsync(Used used)
+    {
+        var pages = new List<string>();
+        await using var db = sql.CreateContext();
+        var permits = new PermitStore(db);
+        foreach (var (name, permit) in new[] { ("cell", used.InCell), ("history", used.InHistory), ("part", used.InPart), ("header", used.InHeader) })
+        {
+            foreach (var month in new int?[] { null, Period, Period + 1 })
+            {
+                var page = await permits.FindUsagesAsync(permit, [used.Document.ProjectId], month, 10, CancellationToken.None);
+                Assert.True(page.Usage.DocumentCount == (month == Period + 1 ? 0 : 1), $"{name} {month}: {page.Usage.DocumentCount} documents");
+                pages.Add($"{name} {month}: {JsonSerializer.Serialize(page)}");
+            }
+
+            var foreign = await permits.FindUsagesAsync(permit, [-1], null, 10, CancellationToken.None);
+            Assert.True(foreign.Usage.DocumentCount == 0 && foreign.Usage.Items.Count == 0, $"{name}: shown to somebody who does not see the project");
+        }
+
+        return pages;
     }
 
     private async Task<int> AskAsync(Used used, string question)
@@ -95,7 +120,7 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
         };
     }
 
-    /// <summary>One permit in a cell, one only in the history of the row, one only in a part of the month.</summary>
+    /// <summary>One permit in a cell, one only in the history of the row, one only in a part of the month, one in the header and its history.</summary>
     private async Task<Used> ArrangeAsync()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -119,15 +144,22 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
         db.CellPermitParts.Add(new CellPermitPart(
             Period, document.DocumentId, document.TableDefId, null, rowKey, document.ColumnDefIds[0], 1, entries[2].Id,
             new DateOnly(2027, 6, 1), new DateOnly(2027, 6, 14), 5m));
+        var field = new HeaderFieldDef(document.TemplateVersionId, EcrCode.Create("PermitRef"), Text("Permit"), 1, CellDataType.Lookup);
+        db.HeaderFieldDefs.Add(field);
+        await db.SaveChangesAsync();
+        db.DocumentHeaderValues.Add(new DocumentHeaderValue(
+            document.DocumentId, field.Id, new DocumentHeaderValueData { ValueRegistryEntryId = entries[3].Id }));
+        db.PermitSegments.Add(PermitSegment.ForHeader(
+            document.DocumentId, field.Id, new DateOnly(2027, 6, 20), entries[3].Id, user.Id, new DateTime(2027, 6, 15, 9, 0, 0, DateTimeKind.Utc)));
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsCalculated, IsEmpty)
             VALUES ({Period}, {document.RowIds[0]}, {document.ColumnDefIds[1]}, {document.TableDefId}, {entries[0].Id}, 0, 0)
             """);
-        return new Used(document, registry.Id, entries[0].Id, entries[1].Id, entries[2].Id);
+        return new Used(document, registry.Id, entries[0].Id, entries[1].Id, entries[2].Id, entries[3].Id);
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    private sealed record Used(TestDocument Document, int RegistryId, long InCell, long InHistory, long InPart);
+    private sealed record Used(TestDocument Document, int RegistryId, long InCell, long InHistory, long InPart, long InHeader);
 }
