@@ -92,6 +92,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "P-1123-18: лише факт ЗАТВЕРДЖЕНОГО стану в періоді — оригінал чи будь-яка копія однаково знімає період із прибирання",
         ["src/Ecr.Infrastructure/Jobs/OpenedPeriodRecalculation.cs"] =
             "D-575: лише DISTINCT DocumentId екземплярів відкритого періоду — перерахунок документа сам рахує оригінал і кожну копію",
+        ["src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs"] =
+            "the first table of the sheet: an original or a copy, each instance is journalled under its own id; the job calculates all of them",
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =
             "whole document month: every instance counts, original and copies; a table and a row are journalled under their own instance, the job calculates all of them",
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] =
@@ -185,6 +187,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+        ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =
+            "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =

@@ -1851,7 +1851,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .AsNoTracking()
             .Where(t => t.MethodologyVersionId == methodologyVersionId)
             .OrderBy(t => t.Code)
-            .Take(MaxTestCases)
             .Select(t => new { t.Code, t.InputJson, t.ExpectedJson, t.Tolerance })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1875,9 +1874,6 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         return result;
     }
-
-    /// <summary>Стеля вибірки тестів; сотня на версію — уже нетипово.</summary>
-    private const int MaxTestCases = 1_000;
 
     /// <summary>Налаштування розбору тестів; спільні на всі виклики.</summary>
     private static readonly System.Text.Json.JsonSerializerOptions TestCaseOptions =

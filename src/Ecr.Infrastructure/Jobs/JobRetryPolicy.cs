@@ -103,6 +103,7 @@ public static class JobRetryPolicy
         SourceResponseTooLargeException => false,
         SourceReadTimeoutException => false, // ✎ integ-pi-sync-own-query-months: шматок уже мав повтор; AF не звільняє скасоване
         InsufficientExecutionStackException => false,
+        DocumentsNotWrittenException documents => documents.Causes.Any(IsWorthRetrying),
         BusinessRuleException rule => TransientRuleCodes.Contains(rule.ErrorCode),
         ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) => false,
         DomainException

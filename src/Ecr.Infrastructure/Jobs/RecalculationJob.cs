@@ -474,6 +474,9 @@ public sealed partial class RecalculationJob(
             { Year: { } year } => ((year * 100) + 1, (year * 100) + 12),
             _ => (0, int.MaxValue),
         };
+        // One list with the writer (OutOfDateMarks): an origin that is written is read here.
+        var origins = string.Join(", ", OutOfDateMarks.Origins.Select((_, i) => "{" + (5 + i).ToString(CultureInfo.InvariantCulture) + "}"));
+        object[] arguments = [request.DocumentId, first, last, sheetDefId, projectId, .. OutOfDateMarks.Origins];
         return await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT COUNT(*) AS Value
@@ -481,15 +484,14 @@ public sealed partial class RecalculationJob(
                           FROM aud.RowChange AS rc
                           JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
                          WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
-                           AND rc.Origin IN ({3}, {4}, {5}) AND t.SheetDefId <> {6}
+                           AND rc.Origin IN ({{origins}}) AND t.SheetDefId <> {3}
                          GROUP BY rc.PeriodKey) AS m
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {7} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
+                                    WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
                                       AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL)
                 """,
-                request.DocumentId, first, last, CellChangeOrigins.SheetReturned, CellChangeOrigins.MethodologyPublished,
-                CellChangeOrigins.VersionMigration, sheetDefId, projectId))
+                arguments))
             .SingleAsync(ct)
             .ConfigureAwait(false) > 0;
     }

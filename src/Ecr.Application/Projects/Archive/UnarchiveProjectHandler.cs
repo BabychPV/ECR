@@ -172,14 +172,15 @@ public sealed class ProjectUnarchiving(
     /// <summary>In the transaction of the return: marks the months with a version migration since their last run.</summary>
     /// <param name="projectId">Project returned from the archive.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<CalculationTarget>> MarkUnlockedAsync(int projectId, CancellationToken ct)
-        => unlocked?.MarkAsync(new UnlockedMonths(projectId), ct) ?? Task.FromResult<IReadOnlyList<CalculationTarget>>([]);
+    /// <returns>The stored intent for <see cref="EnqueueUnlockedAsync"/>; <c>null</c> - nothing to queue after the commit.</returns>
+    public Task<RecalcIntentRef?> MarkUnlockedAsync(int projectId, CancellationToken ct)
+        => unlocked?.MarkAsync(new UnlockedMonths(projectId), ct) ?? Task.FromResult<RecalcIntentRef?>(null);
 
     /// <summary>After the commit: queues the months of <see cref="MarkUnlockedAsync"/>.</summary>
-    /// <param name="targets">Marked months.</param>
+    /// <param name="stored">Result of <see cref="MarkUnlockedAsync"/>.</param>
     /// <param name="ct">Cancellation token; the callers pass none, because the return is committed by then.</param>
-    public Task EnqueueUnlockedAsync(IReadOnlyList<CalculationTarget> targets, CancellationToken ct)
-        => unlocked?.EnqueueAsync(targets, ct) ?? Task.CompletedTask;
+    public Task EnqueueUnlockedAsync(RecalcIntentRef? stored, CancellationToken ct)
+        => unlocked?.EnqueueAsync(stored, ct) ?? Task.CompletedTask;
 
     /// <summary>
     /// ✎ restore-tails: суфікс причини в журналі структурних змін, коли нічна перевірка П9 продовжила вікно (мова журналу —
@@ -201,7 +202,7 @@ public sealed class ProjectUnarchiving(
     {
         ArgumentNullException.ThrowIfNull(request);
         var unarchived = false;
-        IReadOnlyList<CalculationTarget> migrated = [];
+        RecalcIntentRef? migrated = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             unarchived = false;
@@ -223,7 +224,7 @@ public sealed class ProjectUnarchiving(
 
             _ = await queue.CompleteAsync(request.Id, ArchiveRestoreStatus.Done, now, null, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
-            migrated = unarchived ? await MarkUnlockedAsync(request.ProjectId, innerCt).ConfigureAwait(false) : [];
+            migrated = unarchived ? await MarkUnlockedAsync(request.ProjectId, innerCt).ConfigureAwait(false) : null;
         }, ct).ConfigureAwait(false);
         await EnqueueUnlockedAsync(migrated, CancellationToken.None).ConfigureAwait(false);
         return unarchived;
@@ -429,7 +430,7 @@ public sealed class UnarchiveProjectHandler(
         }
 
         UnarchiveProjectResult? result = null;
-        IReadOnlyList<CalculationTarget> migrated = [];
+        RecalcIntentRef? migrated = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             if (transferred.Count == 0)

@@ -12,9 +12,10 @@ namespace Ecr.Architecture.Tests;
 /// <remarks>
 /// Found: <c>Take</c> and <c>TOP</c> with a constant or a number above two (also a constant of the method), a row number
 /// <c>Rn</c> compared with a constant, a loop that stops at a constant although there is more to read (depth, hops, scanned
-/// rows), and an <c>if</c> that breaks out of a loop at a constant named as a limit. Accepted without a row in the list:
+/// rows), an <c>if</c> that breaks out of a loop at a constant named as a limit, and such a constant given to an
+/// <c>…Async</c> call as the whole argument: there the <c>Take</c> has a parameter and shows nothing. Accepted without a row in the list:
 /// <c>limit + 1</c>, when the same file compares something with that limit or gives it to <c>ReadLimit</c>.
-/// Not found: a limit passed as a parameter or computed, a row number of another name, <c>return</c> instead of <c>break</c>,
+/// Not found: a limit given to a call that is not <c>…Async</c>, one computed or taken from a request, a row number of another name, <c>return</c> instead of <c>break</c>,
 /// and whether the comparison after <c>limit + 1</c> really tells the reader.
 /// The list and the code go together: a new limit is red, and so is a row whose limit is gone, or it could come back unseen.
 /// </remarks>
@@ -91,6 +92,9 @@ public sealed partial class SilentReadLimitTests
     [InlineData("rows.Take(MaxRows + 1).ToListAsync(ct);", "Take(MaxRows + 1)")]
     [InlineData("if (rows.Count >= MaxRows)\n{\n    break;\n}", "break at MaxRows")]
     [InlineData("if (++scanned > Store.MaxRows)\n{\n    cut = true;\n    break;\n}", "break at Store.MaxRows")]
+    [InlineData("await store.ListAsync(id, MaxRows, ct);", "ListAsync(MaxRows)")]
+    [InlineData("await store.ListAsync(Key(id, 1), limit: Store.PageSize, ct);", "ListAsync(Store.PageSize)")]
+    [InlineData("await store.ReadAsync<Row>(\n    id, Limit, ct);", "ReadAsync(Limit)")]
     [InlineData("WHERE Rn <= {MaxCells}", "Rn<=MaxCells")]
     [InlineData("for (var hop = 0; hop < MaxHops && next.Count > 0; hop++)\n{", "loop<MaxHops")]
     [InlineData("while (rows.Count < MaxRows && await reader.ReadAsync(ct).ConfigureAwait(false))\n{", "loop<MaxRows")]
@@ -105,6 +109,11 @@ public sealed partial class SilentReadLimitTests
     [InlineData("rows.Take(max).ToListAsync(ct);")]
     [InlineData("if (kind == Kind.Any)\n{\n    break;\n}")]
     [InlineData("SELECT TOP ({MaxRows + 1}) Id FROM t")]
+    [InlineData("await store.ListAsync(id, MaxRows + 1, ct);")]
+    [InlineData("await store.ListAsync(id, int.MaxValue, ct);")]
+    [InlineData("await store.ListAsync(id, limit ?? MaxRows, ct);")]
+    [InlineData("await store.FindAsync(Permission, LimitReached, ct);")]
+    [InlineData("await store.ListAsync(id, hotLimit, ct);")]
     [InlineData("rows.Take(1).ToListAsync(ct);")]
     [InlineData("rows.Take(2).ToListAsync(ct);")]
     [InlineData("rows.Take(page.Limit).ToList();")]
@@ -183,6 +192,14 @@ public sealed partial class SilentReadLimitTests
 
         found.AddRange(BreakAtLimit().Matches(text).Select(m => ($"break at {m.Groups[1].Value}", LineOf(text, m.Index))));
 
+        foreach (Match call in AsyncCall().Matches(text))
+        {
+            found.AddRange(Arguments(text, call.Index + call.Length - 1)
+                .Select(a => LimitArgument().Match(a))
+                .Where(a => a.Success && a.Groups[1].Value != "int.MaxValue")
+                .Select(a => ($"{call.Groups[1].Value}({a.Groups[1].Value})", LineOf(text, call.Index))));
+        }
+
         foreach (Match loop in Loop().Matches(text))
         {
             var condition = loop.Groups[1].Value;
@@ -235,6 +252,30 @@ public sealed partial class SilentReadLimitTests
         return string.Empty;
     }
 
+    /// <summary>The arguments of the call whose bracket is at <paramref name="open"/>.</summary>
+    private static List<string> Arguments(string text, int open)
+    {
+        var arguments = new List<string>();
+        var depth = 0;
+        var start = open + 1;
+        for (var i = open; i < text.Length; i++)
+        {
+            depth += text[i] switch { '(' or '[' or '{' => 1, ')' or ']' or '}' => -1, _ => 0 };
+            if (depth == 0 || (depth == 1 && text[i] == ','))
+            {
+                arguments.Add(Whitespace().Replace(text[start..i].Trim(), " "));
+                start = i + 1;
+            }
+
+            if (depth == 0)
+            {
+                break;
+            }
+        }
+
+        return arguments;
+    }
+
     /// <summary>A constant by its name (every part starts with a capital, no call) or a number above two.</summary>
     private static bool IsConstant(string expression)
         => ConstantName().IsMatch(expression)
@@ -256,6 +297,13 @@ public sealed partial class SilentReadLimitTests
 
     [GeneratedRegex(@"\.Take\(")]
     private static partial Regex TakeCall();
+
+    [GeneratedRegex(@"\b(\w+Async)(?:<[\w., ?]+>)?\(")]
+    private static partial Regex AsyncCall();
+
+    /// <summary>A constant named as a limit and nothing else, with or without the name of the parameter.</summary>
+    [GeneratedRegex(@"^(?:\w+: )?((?:[A-Z]\w*\.)*(?:Max[A-Z]\w*|(?:[A-Z]\w*)?(?:Limit|Cap|PageSize)))$")]
+    private static partial Regex LimitArgument();
 
     [GeneratedRegex(@"\bTOP\s*\(?\s*(\d+)\b")]
     private static partial Regex SqlTop();

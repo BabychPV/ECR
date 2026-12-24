@@ -331,7 +331,12 @@ public sealed class CalcSubjectStore(
             if (attempt?.OutdatedReason is { } outdated)
             {
                 await tx.CommitAsync(ct).ConfigureAwait(false);
-                return outdated == CalcSubjectOutdated.OutsideProjects ? CalcSubjectApproveOutcome.OutsideProjects : CalcSubjectApproveOutcome.LastRunFailed;
+                return outdated switch
+                {
+                    CalcSubjectOutdated.OutsideProjects => CalcSubjectApproveOutcome.OutsideProjects,
+                    CalcSubjectOutdated.ChangeNotCalculated => CalcSubjectApproveOutcome.ChangeNotCalculated,
+                    _ => CalcSubjectApproveOutcome.LastRunFailed,
+                };
             }
 
             // The same verdict as in the service and the sweep (CalcSubjectInputStamp.Compare): NULL or an old format is not "changed".

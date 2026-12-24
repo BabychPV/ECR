@@ -901,6 +901,8 @@ public sealed class UnitOfWork(
         {
             await bypass.WriteAsync(ct).ConfigureAwait(false);
         }
+
+        await RecalcIntentsAtCommit.BeforeCommitAsync(db, ct).ConfigureAwait(false);
     }
 
     /// <summary>

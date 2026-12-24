@@ -3720,7 +3720,9 @@ GO
 --   recognised by the approval time: a run cannot start in an approved period.
 --   IsOutside - a stream month in none of the LINKED projects (a stream without links has no "outside"); C# - StreamOwner.OutsideProjects.
 --   OutdatedReason - OutsideProjects (IsOutside and the source rows changed, i.e. the month is dirty, or the last run failed; such a
---   month is not recalculated), LastRunFailed, or NULL. C# names - CalcSubjectOutdated.
+--   month is not recalculated), LastRunFailed, ChangeNotCalculated (integ-recalc-self-heal: the month is dirty and belongs to a linked
+--   project - its window is closed or it is archived; the sync calculates the month when the window is open again), or NULL.
+--   C# names - CalcSubjectOutdated. A stream without links is not marked: the next sync queues all its dirty months.
 -- ⛔ Set-based on purpose: join it on CurrentRunId AND PeriodKey with a LEFT JOIN. A CROSS APPLY per result row, or a join on the month
 -- alone, reads a spool for every result row (50 000 rows: +100 000 reads); the guard - CalcSubjectMonthStateCostTests.
 -- No GRANT of its own: rpt_reader has SELECT on the schema, the service - db_datareader.
@@ -3731,7 +3733,9 @@ RETURN
 SELECT a.CalcSubjectId, a.PeriodKey, a.CurrentRunId, a.FailedRunId,
        CAST(CASE WHEN a.CurrentRunId IS NULL THEN NULL
                  WHEN o.IsOutside = 1 AND (a.FailedRunId > a.CurrentRunId OR o.IsDirty = 1) THEN N'OutsideProjects'
-                 WHEN a.FailedRunId > a.CurrentRunId THEN N'LastRunFailed' END AS nvarchar(32)) AS OutdatedReason,
+                 WHEN a.FailedRunId > a.CurrentRunId THEN N'LastRunFailed'
+                 WHEN o.IsDirty = 1 AND EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS l WHERE l.CalcSubjectId = a.CalcSubjectId)
+                      THEN N'ChangeNotCalculated' END AS nvarchar(32)) AS OutdatedReason,
        CAST(o.IsOutside AS bit) AS IsOutside
   FROM (SELECT r.CalcSubjectId, r.PeriodKey,
                MAX(CASE WHEN r.Status = N'Current' THEN r.Id END) AS CurrentRunId,

@@ -2494,7 +2494,7 @@ What changed in a submitted sheet since its submission (fx-submitted-sheet-sourc
 before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
 and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
 A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
-the records fit, otherwise the screen says «at least». A call from a cursor counts only the cells it returns: the total is of the first page.
+the records fit, otherwise the screen says «at least».
 
 ```csharp
 public interface ISubmittedSheetChangeStore
@@ -2641,16 +2641,16 @@ public static class PeriodOpenedRecalculationTrigger
 
 #### `IUnlockedMonthRecalculation`
 
-fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it queues after the commit (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it marks every migrated sheet of a month that has a result, whatever the migration changed, and every table that got rows since (one `aud.RowChange` entry without a row per document, table and month: `TableRowId = 0`, empty `RowKey`); the added rows get entries of their own only where the rules of an approved year ask for them by id (a month of the year is approved; the first month of the year, for a sheet copy its own month), one per row and with the time of the row (`ModifiedAt`), so that an approval made after the row was added still protects it, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. For another queue it stores the months as an intent (`IRecalcOutbox`, `DocumentPeriods`) in the same transaction; `EnqueueAsync` dispatches it first after the commit, and a failure is retried by the outbox. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it is about to queue (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
 
 ```csharp
 public interface IUnlockedMonthRecalculation
 {
-    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+    public Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 
     public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
 
-    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+    public Task EnqueueAsync(RecalcIntentRef? stored, CancellationToken ct);
 }
 
 public sealed record UnlockedMonths(
@@ -2673,11 +2673,12 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 #### `IRecalcOutbox`
 
-integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months); it queues nothing for these documents after the commit. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months) and of the deletion of a source document of state `Any`; these queue nothing for the documents after the commit. A write by the integration (`ICellPatcher`) and the rows and limits of a permit (`IPermitBindingService.MaterializeAsync`) still queue their recalculation right after the commit, as fast as ever; their intent (`AddForCallerAsync`) only holds submit and approval until then and is closed by `DoneByCallerAsync`. The dispatcher takes it after one minute, when the enqueue failed or the process ended. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
 public readonly record struct RecalcIntentRef(long Id);
+public sealed record RecalcIntentTicket(long Id, string PayloadJson);
 public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null);
 
 public interface IRecalcIntentHandler
@@ -2689,8 +2690,24 @@ public interface IRecalcIntentHandler
 public interface IRecalcOutbox
 {
     public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
+    public Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
+        string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct);
+    public Task DoneByCallerAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct);
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
 }
+```
+
+#### `IProjectRecalculationFailures`
+
+integ-recalc-self-heal-2: documents of a project that a job of the project could not queue for a recalculation. One statement over the queue, asked only by `GET /projects/{id}/periods?withRecalculationFailure=true`. `null` - no failure, or every document it names has been queued since. The number is counted when it is read; the text of the error comes from the catalog by its code.
+
+```csharp
+public interface IProjectRecalculationFailures
+{
+    public Task<ProjectRecalculationFailure?> LastAsync(int projectId, CancellationToken ct);
+}
+
+public sealed record ProjectRecalculationFailure(DateTime FailedAt, int Documents, string? ErrorCode);
 ```
 
 #### `ICollectionScheduleStore`
@@ -7617,7 +7634,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`DeleteDocumentHandler`; роки читаються до видалення) ПІСЛЯ коміту ставлять ту саму злиту задачу
   `IRegistryImpactRecalculationJob` на рік — лише коли зв'язка на `approvedOnly` і біт `recalculateDependents` (або ключ)
   увімкнено; лише оригінал аркуша; збій постановки — лише в журнал. Хук завершення перерахунку HSE400 за `approvedOnly`
-  мовчить, за `any` — як доти.
+  мовчить, за `any` — як доти. A deletion under `any` asks for the recalculation of the documents that read the deleted one
+  (`ListReadersInAnyStateAsync`) in its own transaction (`IRecalcOutbox`); submit and approval of them wait for it.
 - ✎ B80 N2b — порт `ISourceMonthApprovalGate` (без нових ендпоінтів, полів і кодів): `POST /documents/{id}/submit` і
   `POST /documents/{id}/approve` (`approved: true`, будь-який крок маршруту, і оригінал, і копія аркуша) відмовляють
   422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceMonthNotApproved`** (деталі `sourceDocumentId`,
@@ -7643,7 +7661,14 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
   кожен перерахунок усього проєкту (`project{id}-…`: кнопка, перенос версії), доки не поставить завдань документів, і задача після
   зміни довідника - ті документи, які вона назвала або знайде за довідником і роком. Доки документ не має власної задачі, ключі -
-  **`….projectRecalculationPending`** і **`….registryRecalculationPending`** з `percent`, `ahead` (задач попереду), `minutes`. Каскад залежних
+  **`….projectRecalculationPending`** і **`….registryRecalculationPending`** з `percent`, `ahead` (задач попереду), `minutes`.
+  integ-recalc-self-heal: a stored recalculation of changed rows (`itg.RecalcOutbox`, `DocumentPeriods`) that cannot be read holds every document of its
+  project for `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) from the moment it was stored, `messageKey` **`err.ECR-SUB-4221.recalculationNotQueued`**
+  (`minutes`: at most so long, `intentId`). After that it holds nothing; `POST /documents/{id}/validate` returns the warning
+  **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how long it waits, `intentId`), unless the refusal `staleMethodologyResults` is already there. The
+  nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
+  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). A part of a publish (`MethodologyDocument`) that
+  cannot be read holds its own document the same way. Stored recalculations that can be read have no limit (see below). Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів

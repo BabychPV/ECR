@@ -267,6 +267,32 @@ public sealed class JobProgressStoreTests(SqlServerFixture sql)
         Assert.Equal("req-be08", listed.CorrelationId);
     }
 
+    /// <summary>
+    /// "Is one of these running" is asked of the queue. It was looked for among the 50 newest jobs of every kind, and behind a
+    /// long queue a second check or transfer of the same kind was allowed.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-silent-read-limits")]
+    public async Task An_unfinished_job_of_a_kind_is_found_behind_a_long_queue()
+    {
+        await using var db = sql.CreateContext();
+        var store = new JobProgressStore(db);
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var wanted = $"wanted-{tag}";
+        await store.QueueAsync(wanted, $"Some.Namespace.I{tag}Job", Now, CancellationToken.None);
+        for (var i = 0; i < 6; i++)
+        {
+            await store.QueueAsync($"other-{tag}-{i}", $"other-{tag}", Now.AddMinutes(1 + i), CancellationToken.None);
+        }
+
+        var found = Assert.Single(await store.ListRecentAsync(
+            new Ecr.Application.Ports.JobListFilter(State: "Queued", JobCodeSuffix: $"{tag}Job"), 5, CancellationToken.None));
+
+        Assert.Equal(wanted, found.JobId);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
