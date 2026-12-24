@@ -720,8 +720,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
             SELECT r.RowKey, m.Mo, o.V
               FROM doc.TableRow AS r
               CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m(Mo)
-              OUTER APPLY (SELECT MAX(CASE WHEN x.PeriodKey % 100 = m.Mo THEN x.ValueNumeric END) AS V
-                             FROM doc.TableInstance AS oi
+              OUTER APPLY (SELECT MAX(CASE WHEN x.PeriodKey % 100 = q.Mo THEN x.ValueNumeric END) AS V
+                             FROM (SELECT m.Mo AS Mo) AS q
+                             CROSS JOIN doc.TableInstance AS oi
                              JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey
                              JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey AND x.TableRowId = ow.Id
                             WHERE oi.DocumentId = {f.Doc.DocumentId} AND oi.TableDefId = {f.Doc.TableDefId}) AS o
