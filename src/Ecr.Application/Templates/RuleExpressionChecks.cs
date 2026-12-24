@@ -85,7 +85,7 @@ public static class RuleExpressionChecks
             throw ExpressionRejection.Build(
                 diagnostics,
                 "err.ECR-TMPL-0422.expressionInvalid",
-                $"Вираз «{expression}» відхилено: {diagnostics[0].Message}",
+                $"Expression \"{expression}\" is rejected: {diagnostics[0].Message}",
                 extra: new Dictionary<string, object?> { ["expression"] = expression });
         }
     }
@@ -114,8 +114,8 @@ public static class RuleExpressionChecks
                     var reference = Describe(cell);
                     diagnostics.Add(new ExpressionDiagnostic(
                         ExpressionErrors.Unresolved,
-                        $"Правило валідації бачить лише свою таблицю за поточний період: посилання {reference} "
-                        + "на іншу таблицю, аркуш чи період не підтримується.",
+                        $"A validation rule sees only its own table in the current period: the reference {reference} "
+                        + "to another table, sheet or period is not supported.",
                         cell.Position,
                         1,
                         UnsupportedReferenceKey,
@@ -155,8 +155,8 @@ public static class RuleExpressionChecks
             case PeriodPropertyNode { PeriodOffset: not 0 } period:
                 diagnostics.Add(new ExpressionDiagnostic(
                     ExpressionErrors.Unresolved,
-                    "Правило валідації бачить лише поточний період: календарний контекст іншого періоду "
-                    + "не підтримується.",
+                    "A validation rule sees only the current period: the calendar context of another period "
+                    + "is not supported.",
                     period.Position,
                     1,
                     UnsupportedReferenceKey,

@@ -548,9 +548,12 @@ public static class PublishChecks
             [
                 new ExpressionDiagnostic(
                     "ECR-TMPL-0422",
-                    $"Версію {version.Version} неможливо опублікувати: у ній немає жодного аркуша. " +
-                    "Публікація без структури не має сенсу — рахувати нічим.",
-                    0, 1),
+                    $"Version {version.Version} cannot be published: it has no sheets. " +
+                    "Add a sheet with a table: without structure there is nothing to calculate.",
+                    0,
+                    1,
+                    "err.ECR-TMPL-0422.versionWithoutSheets",
+                    new Dictionary<string, string> { ["version"] = version.Version }),
             ];
         }
 
@@ -587,8 +590,8 @@ public static class PublishChecks
 
                 diagnostics.Add(new ExpressionDiagnostic(
                     ErrorCodes.TemplateInvalid,
-                    $"Дефолт рядка «{row.RowKeyValue}» таблиці {table.Code} посилається на колонку «{columnCode}», якої "
-                    + "вже немає (або вона не приймає дефолт). Виправте дефолти рядка перед публікацією.",
+                    $"Row default \"{row.RowKeyValue}\" of table {table.Code} points to column \"{columnCode}\", which "
+                    + "no longer exists (or does not accept a default). Fix the row defaults before publishing.",
                     0,
                     1,
                     "err.ECR-TMPL-0422.rowDefaultColumnMissing",
@@ -772,7 +775,7 @@ public static class PublishChecks
             {
                 diagnostics.Add(new ExpressionDiagnostic(
                     "ECR-TMPL-0422",
-                    $"Колонка {table.Code}.{column.Code} типу Lookup не має довідника.",
+                    $"Column {table.Code}.{column.Code} of type Lookup has no registry.",
                     0,
                     1,
                     "err.ECR-TMPL-0422.lookupRegistryRequired",
@@ -785,7 +788,7 @@ public static class PublishChecks
         {
             diagnostics.Add(new ExpressionDiagnostic(
                 "ECR-TMPL-0422",
-                $"Поле шапки {field.Code} типу Lookup не має довідника.",
+                $"Header field {field.Code} of type Lookup has no registry.",
                 0,
                 1,
                 "err.ECR-TMPL-0422.headerFieldLookupRegistryRequired",
@@ -807,7 +810,7 @@ public static class PublishChecks
 
                 diagnostics.Add(new ExpressionDiagnostic(
                     "ECR-TMPL-0422",
-                    $"Колонка {table.Code}.{column.Code}: довідника {registryId} немає або він неактивний.",
+                    $"Column {table.Code}.{column.Code}: registry {registryId} does not exist or is not active.",
                     0,
                     1,
                     "err.ECR-TMPL-0422.lookupRegistryUnknown",
@@ -827,7 +830,7 @@ public static class PublishChecks
 
             diagnostics.Add(new ExpressionDiagnostic(
                 "ECR-TMPL-0422",
-                $"Поле шапки {field.Code}: довідника {registryId} немає або він неактивний.",
+                $"Header field {field.Code}: registry {registryId} does not exist or is not active.",
                 0,
                 1,
                 "err.ECR-TMPL-0422.headerFieldLookupRegistryUnknown",
@@ -905,8 +908,8 @@ public static class PublishChecks
                         .Select(g => $"{g.Key} ({string.Join(", ", g.Select(p => p.Version).Distinct(StringComparer.Ordinal).Take(3))})"));
                     diagnostics.Add(new ExpressionDiagnostic(
                         "ECR-TMPL-0422",
-                        $"Колонка {path}: в опублікованих версіях шаблону — {was}, тут — {column.DataType}. Інша родина типу "
-                        + "зламала б стабільну вʼюху SSRS; залиште тип або додайте колонку з новим кодом.",
+                        $"Column {path}: in published versions of the template it is {was}, here it is {column.DataType}. Another type family "
+                        + "would break the stable SSRS view; keep the type or add a column with a new code.",
                         0,
                         1,
                         "err.ECR-TMPL-0422.columnTypeFamilyChanged",
@@ -1057,18 +1060,18 @@ public static class PublishChecks
             foreach (var column in hits)
             {
                 var (tableCode, code) = columnNames[column];
-                var where = rule is null ? string.Empty : $" у правилі {rule.Code}";
+                var where = rule is null ? string.Empty : $" in rule {rule.Code}";
                 if (groupColumns.Contains(column))
                 {
                     diagnostics.Add(GroupLookupDiagnostic(
-                        $"Колонка {tableCode}.{code} має ціллю групу дозволів: форми REG*{where} над нею не підтримуються.",
+                        $"Column {tableCode}.{code} targets a permit group: REG* forms{where} over it are not supported.",
                         $"{tableCode}.{code}"));
                 }
                 else if (reportedDerived.Add(column))
                 {
                     var (sourceTable, sourceCode) = columnNames[flagged[column]];
                     diagnostics.Add(GroupLookupDiagnostic(
-                        $"Колонка {tableCode}.{code} походить від колонки-групи дозволів {sourceTable}.{sourceCode} (її формула посилається на неї): форми REG*{where} над нею не підтримуються.",
+                        $"Column {tableCode}.{code} derives from the permit group column {sourceTable}.{sourceCode} (its formula refers to it): REG* forms{where} over it are not supported.",
                         $"{tableCode}.{code}"));
                 }
             }
@@ -1215,9 +1218,9 @@ public static class PublishChecks
 
                 return new ExpressionDiagnostic(
                     "ECR-CALC-0422",
-                    $"Методологія {code} не має жодної опублікованої версії, але активно прив'язана "
-                    + $"до колонок цієї версії шаблону ({count}): {sample}. Перерахунок документа "
-                    + "відхилятиметься цілком. Опублікуйте методологію або вимкніть прив'язки.",
+                    $"Methodology {code} has no published version but is actively bound "
+                    + $"to columns of this template version ({count}): {sample}. The recalculation of a document "
+                    + "would be rejected as a whole. Publish the methodology or switch the bindings off.",
                     0,
                     1,
                     "err.ECR-CALC-0422.bindingMethodologyNotPublished",
@@ -1263,8 +1266,8 @@ public static class PublishChecks
 
             result.Add(new ExpressionDiagnostic(
                 "ECR-TMPL-0422",
-                $"Колонка {dup.TableCode}.{dup.ColumnCode} має кілька активних прив'язок з однаковим предикатом: "
-                + $"{sample}. Звузьте предикат або вимкніть зайві.",
+                $"Column {dup.TableCode}.{dup.ColumnCode} has several active bindings with the same predicate: "
+                + $"{sample}. Narrow the predicate or switch the extra ones off.",
                 0,
                 1,
                 "err.ECR-TMPL-0422.bindingColumnConflict",
@@ -1329,7 +1332,7 @@ public static class PublishChecks
             }
 
             result.Add(
-                $"{table.Code}: {bare.Count} із {month.Count} місячних колонок без групи заголовків "
+                $"{table.Code}: {bare.Count} of {month.Count} month columns have no header group "
                 + $"({string.Join(", ", bare.Take(3).Select(c => c.Code))}{(bare.Count > 3 ? ", …" : string.Empty)})");
         }
 
@@ -1452,9 +1455,9 @@ public static class PublishChecks
                 var sample = Sample(formulaColumns);
                 result.Add(new ExpressionDiagnostic(
                     "ECR-TMPL-0422",
-                    $"Розкладка «рік, місяці колонками»: у таблиці {table.Code} {formulaCount} формул немісячних колонок "
-                    + $"залежать від місяця ([Period]): {sample}. Залиште розкладку «копія на місяць» або перенесіть "
-                    + "розрахунок у місячні колонки.",
+                    $"Layout \"year, months in columns\": in table {table.Code} {formulaCount} formulas of non-month columns "
+                    + $"depend on the month ([Period]): {sample}. Keep the layout \"copy per month\" or move "
+                    + "the calculation into month columns.",
                     0,
                     1,
                     "err.ECR-TMPL-0422.yearLayoutPeriodFormula",
@@ -1476,9 +1479,9 @@ public static class PublishChecks
                 var sample = Sample(bound);
                 result.Add(new ExpressionDiagnostic(
                     "ECR-TMPL-0422",
-                    $"Розкладка «рік, місяці колонками»: у таблиці {table.Code} {bound.Count} немісячних колонок "
-                    + $"прив'язано до методологій: {sample}. Результат методології — місячний; залиште розкладку "
-                    + "«копія на місяць» або прив'яжіть методологію до місячних колонок.",
+                    $"Layout \"year, months in columns\": in table {table.Code} {bound.Count} non-month columns "
+                    + $"are bound to methodologies: {sample}. A methodology result is monthly; keep the layout "
+                    + "\"copy per month\" or bind the methodology to month columns.",
                     0,
                     1,
                     "err.ECR-TMPL-0422.yearLayoutNonMonthBinding",
@@ -1561,9 +1564,9 @@ public static class PublishChecks
             var sample = string.Join(", ", bad.Take(3)) + (bad.Count > 3 ? ", …" : string.Empty);
             result.Add(new ExpressionDiagnostic(
                 "ECR-TMPL-0422",
-                $"Псевдоніми місячних входів методологій у таблиці {tableCode} некоректні — {bad.Count}: {sample}. "
-                + "Ціль псевдоніма — місячна колонка тієї самої таблиці з тим самим місяцем, ім'я не збігається з кодом "
-                + "колонки, версія — «рік, місяці колонками», таблиця — «місяці в колонках».",
+                $"Month input aliases of methodologies in table {tableCode} are invalid - {bad.Count}: {sample}. "
+                + "An alias targets a month column of the same table with the same month, its name differs from column "
+                + "codes, the version layout is \"year, months in columns\", the table layout is \"months in columns\".",
                 0,
                 1,
                 "err.ECR-TMPL-0422.monthInputAliasInvalid",
@@ -1740,10 +1743,10 @@ public static class PublishChecks
             // шукати винуватця серед сотень колонок руками.
             diagnostics.Add(new ExpressionDiagnostic(
                 ExpressionErrors.CalculatedWithoutSource,
-                $"Колонка {table.Code}.{column.Code} має тип {column.DataType}, тобто мусить "
-                + "рахуватися формулою шаблону — а формули в цій версії немає. В опублікованій "
-                + "формі це порожня клітинка, яку оператор не має права заповнити, і яку ніщо "
-                + "не заповнить за нього.",
+                $"Column {table.Code}.{column.Code} has type {column.DataType}, so it must be "
+                + "calculated by a template formula, and this version has none. In the published "
+                + "form it is an empty cell the operator may not fill, and nothing "
+                + "fills it for them.",
                 0,
                 1,
                 "err.ECR-TMPL-4226.calculatedWithoutSource",
@@ -1817,9 +1820,9 @@ public static class PublishChecks
 
         diagnostics.Add(new ExpressionDiagnostic(
             ErrorCodes.FixedTableWithoutRows,
-            $"Таблиця {table.Code} фіксована (рядки визначені в шаблоні), але жодного рядка в "
-            + "ній немає. В опублікованій формі це порожня таблиця, у яку оператор не зможе "
-            + "ввести жодного значення.",
+            $"Table {table.Code} is fixed (its rows are defined in the template) but has no rows. "
+            + "The published form would be an empty table into which the operator cannot "
+            + "enter a single value.",
             0,
             1,
             "err.ECR-TMPL-4228.fixedTableWithoutRows",
@@ -1865,8 +1868,8 @@ public static class PublishChecks
 
                     diagnostics.Add(new ExpressionDiagnostic(
                         ExpressionErrors.RuleConflict,
-                        $"Правила {rule.Code} ({rule.Severity}) і {other.Code} ({other.Severity}) "
-                        + $"діють на ту саму область таблиці {table.Code} з різними рівнями.",
+                        $"Rules {rule.Code} ({rule.Severity}) and {other.Code} ({other.Severity}) "
+                        + $"cover the same area of table {table.Code} with different severities.",
                         0,
                         1,
                         "err.ECR-TMPL-4224.severityConflict",
@@ -1928,8 +1931,8 @@ public static class PublishChecks
 
             diagnostics.Add(new ExpressionDiagnostic(
                 ExpressionErrors.RequiredNotCovered,
-                $"Колонка {table.Code}.{column.Code} обов'язкова, але її не перевіряє жодне "
-                + "правило і не заповнює жодна формула: незаповнене значення не буде помічене.",
+                $"Column {table.Code}.{column.Code} is required but no rule checks it "
+                + "and no formula fills it: an empty value would go unnoticed.",
                 0,
                 1,
                 "err.ECR-TMPL-4225.requiredNotCovered",

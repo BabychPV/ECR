@@ -34,7 +34,7 @@ public static class PermitTypeDefinitionValidator
     {
         if (name is null || !name.Values.Any(v => !string.IsNullOrWhiteSpace(v)))
         {
-            throw Invalid("Назва типу дозволу обов'язкова.", "err.ECR-PRM-0422.nameRequired", ("item", "type"));
+            throw Invalid("A permit type needs a name.", "err.ECR-PRM-0422.nameRequired", ("item", "type"));
         }
 
         RequireNameLength(name, "type");
@@ -42,7 +42,7 @@ public static class PermitTypeDefinitionValidator
         if (!PermitTypeCodec.TryCategory(category, out var parsed))
         {
             throw Invalid(
-                $"Категорії «{category}» не існує.", "err.ECR-PRM-0422.categoryUnknown", ("category", category ?? string.Empty));
+                $"Category \"{category}\" does not exist.", "err.ECR-PRM-0422.categoryUnknown", ("category", category ?? string.Empty));
         }
 
         return parsed;
@@ -57,7 +57,7 @@ public static class PermitTypeDefinitionValidator
         if (!EcrCode.TryCreate(registryCode, out _))
         {
             throw Invalid(
-                $"Код реєстру шапки «{registryCode}» задовгий.", "err.ECR-PRM-0422.registryCodeInvalid",
+                $"The header registry code \"{registryCode}\" is too long.", "err.ECR-PRM-0422.registryCodeInvalid",
                 ("registryCode", registryCode));
         }
     }
@@ -82,26 +82,26 @@ public static class PermitTypeDefinitionValidator
         {
             if (!EcrCode.TryCreate(table.Code, out _))
             {
-                throw Invalid($"Код таблиці «{table.Code}» недопустимий.", "err.ECR-PRM-0422.tableCodeInvalid", ("tableCode", table.Code ?? string.Empty));
+                throw Invalid($"The table code \"{table.Code}\" is not allowed.", "err.ECR-PRM-0422.tableCodeInvalid", ("tableCode", table.Code ?? string.Empty));
             }
 
             if (!tableCodes.Add(table.Code))
             {
-                throw Invalid($"Таблиця «{table.Code}» повторюється.", "err.ECR-PRM-0422.tableDuplicate", ("tableCode", table.Code));
+                throw Invalid($"Table \"{table.Code}\" is repeated.", "err.ECR-PRM-0422.tableDuplicate", ("tableCode", table.Code));
             }
 
             var registryCode = PermitHeaderFields.TableRegistryCode(typeCode, table.Code);
             if (!EcrCode.TryCreate(registryCode, out _))
             {
                 throw Invalid(
-                    $"Код реєстру таблиці «{registryCode}» задовгий або недопустимий.",
+                    $"The table registry code \"{registryCode}\" is too long or not allowed.",
                     "err.ECR-PRM-0422.registryCodeInvalid",
                     ("registryCode", registryCode));
             }
 
             if (!HasText(table.NameL10n))
             {
-                throw Invalid("Назва таблиці обов'язкова.", "err.ECR-PRM-0422.nameRequired", ("item", table.Code));
+                throw Invalid("A table needs a name.", "err.ECR-PRM-0422.nameRequired", ("item", table.Code));
             }
 
             RequireNameLength(table.NameL10n, table.Code);
@@ -131,7 +131,7 @@ public static class PermitTypeDefinitionValidator
 
         if (content.Tables.Count == 0)
         {
-            throw Invalid("Тип без жодної таблиці не публікується.", "err.ECR-PRM-0422.noTables");
+            throw Invalid("A type without any table cannot be published.", "err.ECR-PRM-0422.noTables");
         }
     }
 
@@ -144,27 +144,27 @@ public static class PermitTypeDefinitionValidator
             if (!EcrCode.TryCreate(column.Code, out _))
             {
                 throw Invalid(
-                    $"Код стовпця «{column.Code}» недопустимий.", "err.ECR-PRM-0422.columnCodeInvalid",
+                    $"The column code \"{column.Code}\" is not allowed.", "err.ECR-PRM-0422.columnCodeInvalid",
                     ("tableCode", table.Code), ("columnCode", column.Code ?? string.Empty));
             }
 
             if (string.Equals(column.Code, PermitHeaderFields.PermitFieldCode, StringComparison.OrdinalIgnoreCase))
             {
                 throw Invalid(
-                    $"Код «{column.Code}» зарезервовано за посиланням на дозвіл.", "err.ECR-PRM-0422.columnCodeReserved",
+                    $"The code \"{column.Code}\" is reserved for the permit reference.", "err.ECR-PRM-0422.columnCodeReserved",
                     ("tableCode", table.Code), ("columnCode", column.Code));
             }
 
             if (!codes.Add(column.Code))
             {
                 throw Invalid(
-                    $"Стовпець «{column.Code}» повторюється.", "err.ECR-PRM-0422.columnDuplicate",
+                    $"Column \"{column.Code}\" is repeated.", "err.ECR-PRM-0422.columnDuplicate",
                     ("tableCode", table.Code), ("columnCode", column.Code));
             }
 
             if (!HasText(column.NameL10n))
             {
-                throw Invalid("Підпис стовпця обов'язковий.", "err.ECR-PRM-0422.nameRequired", ("item", column.Code));
+                throw Invalid("A column needs a caption.", "err.ECR-PRM-0422.nameRequired", ("item", column.Code));
             }
 
             RequireNameLength(column.NameL10n, column.Code);
@@ -172,14 +172,14 @@ public static class PermitTypeDefinitionValidator
             if (!DataTypes.Contains(column.DataType, StringComparer.Ordinal))
             {
                 throw Invalid(
-                    $"Тип стовпця «{column.DataType}» не підтримується.", "err.ECR-PRM-0422.columnTypeUnknown",
+                    $"Column type \"{column.DataType}\" is not supported.", "err.ECR-PRM-0422.columnTypeUnknown",
                     ("columnCode", column.Code), ("dataType", column.DataType ?? string.Empty));
             }
 
             if (column.Group is not null && !EcrCode.TryCreate(column.Group, out _))
             {
                 throw Invalid(
-                    $"Код групи «{column.Group}» стовпця «{column.Code}» недопустимий.", "err.ECR-PRM-0422.groupCodeInvalid",
+                    $"The group code \"{column.Group}\" of column \"{column.Code}\" is not allowed.", "err.ECR-PRM-0422.groupCodeInvalid",
                     ("columnCode", column.Code), ("group", column.Group));
             }
 
@@ -190,7 +190,7 @@ public static class PermitTypeDefinitionValidator
         if (!table.Columns.Any(c => c.Key))
         {
             throw Invalid(
-                $"У таблиці «{table.Code}» немає ключового стовпця: рядок не мав би адреси.",
+                $"Table \"{table.Code}\" has no key column: a row would have no address.",
                 "err.ECR-PRM-0422.tableWithoutKey",
                 ("tableCode", table.Code));
         }
@@ -210,7 +210,7 @@ public static class PermitTypeDefinitionValidator
             || (column.Scale is { } scale && scale > column.Precision))
         {
             throw Invalid(
-                $"Точність і масштаб стовпця «{column.Code}» некоректні: лише Decimal, точність 1..38, масштаб не більший за точність.",
+                $"Precision and scale of column \"{column.Code}\" are invalid: Decimal only, precision 1..38, scale not above precision.",
                 "err.ECR-PRM-0422.numericFormat",
                 ("columnCode", column.Code));
         }
@@ -230,7 +230,7 @@ public static class PermitTypeDefinitionValidator
             if (hasListData)
             {
                 throw Invalid(
-                    $"Стовпець «{column.Code}» не посилання, але має налаштування списку.",
+                    $"Column \"{column.Code}\" is not a reference but has list settings.",
                     "err.ECR-PRM-0422.listForNonLookup",
                     ("columnCode", column.Code));
             }
@@ -243,7 +243,7 @@ public static class PermitTypeDefinitionValidator
             || !Enum.IsDefined(scope))
         {
             throw Invalid(
-                $"Стовпець «{column.Code}» (Lookup) не має відомої області списку.",
+                $"Column \"{column.Code}\" (Lookup) has no known list scope.",
                 "err.ECR-PRM-0422.listInconsistent",
                 ("columnCode", column.Code));
         }
@@ -254,7 +254,7 @@ public static class PermitTypeDefinitionValidator
                 if (string.IsNullOrWhiteSpace(column.ListRegistryCode) || column.SiblingTableCode is not null || column.Choices is not null)
                 {
                     throw Invalid(
-                        $"Спільний список стовпця «{column.Code}» потребує лише код довідника.",
+                        $"The shared list of column \"{column.Code}\" needs only the registry code.",
                         "err.ECR-PRM-0422.listInconsistent",
                         ("columnCode", column.Code));
                 }
@@ -265,7 +265,7 @@ public static class PermitTypeDefinitionValidator
                 if (column.SiblingTableCode is not null)
                 {
                     throw Invalid(
-                        $"Список «лише для типу» стовпця «{column.Code}» не має сестринської таблиці.",
+                        $"The \"for this type only\" list of column \"{column.Code}\" has no sibling table.",
                         "err.ECR-PRM-0422.listInconsistent",
                         ("columnCode", column.Code));
                 }
@@ -273,7 +273,7 @@ public static class PermitTypeDefinitionValidator
                 if (column.Choices is null || column.Choices.Count == 0)
                 {
                     throw Invalid(
-                        $"Список «лише для типу» стовпця «{column.Code}» не має значень.",
+                        $"The \"for this type only\" list of column \"{column.Code}\" has no values.",
                         "err.ECR-PRM-0422.typeOnlyNoChoices",
                         ("columnCode", column.Code));
                 }
@@ -282,7 +282,7 @@ public static class PermitTypeDefinitionValidator
                     || column.Choices.Distinct(StringComparer.OrdinalIgnoreCase).Count() != column.Choices.Count)
                 {
                     throw Invalid(
-                        $"Значення списку стовпця «{column.Code}» порожні або повторюються.",
+                        $"The list values of column \"{column.Code}\" are empty or repeated.",
                         "err.ECR-PRM-0422.choicesInvalid",
                         ("columnCode", column.Code));
                 }
@@ -291,7 +291,7 @@ public static class PermitTypeDefinitionValidator
                 if (!EcrCode.TryCreate(listCode, out _))
                 {
                     throw Invalid(
-                        $"Код реєстру списку «{listCode}» задовгий.", "err.ECR-PRM-0422.registryCodeInvalid",
+                        $"The list registry code \"{listCode}\" is too long.", "err.ECR-PRM-0422.registryCodeInvalid",
                         ("registryCode", listCode));
                 }
 
@@ -301,7 +301,7 @@ public static class PermitTypeDefinitionValidator
                 if (string.IsNullOrWhiteSpace(column.SiblingTableCode) || column.ListRegistryCode is not null || column.Choices is not null)
                 {
                     throw Invalid(
-                        $"Список «таблиця того самого дозволу» стовпця «{column.Code}» потребує лише код таблиці.",
+                        $"The \"table of the same permit\" list of column \"{column.Code}\" needs only the table code.",
                         "err.ECR-PRM-0422.listInconsistent",
                         ("columnCode", column.Code));
                 }
@@ -310,7 +310,7 @@ public static class PermitTypeDefinitionValidator
                     || !tableCodes.Contains(column.SiblingTableCode))
                 {
                     throw Invalid(
-                        $"Сестринської таблиці «{column.SiblingTableCode}» для стовпця «{column.Code}» немає.",
+                        $"There is no sibling table \"{column.SiblingTableCode}\" for column \"{column.Code}\".",
                         "err.ECR-PRM-0422.siblingUnknown",
                         ("columnCode", column.Code), ("siblingTableCode", column.SiblingTableCode));
                 }
@@ -345,7 +345,7 @@ public static class PermitTypeDefinitionValidator
                 if (s == 1)
                 {
                     var chain = string.Join(" → ", path.SkipWhile(p => !string.Equals(p, code, StringComparison.OrdinalIgnoreCase)).Append(code));
-                    throw Invalid($"Посилання між таблицями замикаються в коло: {chain}.", "err.ECR-PRM-0422.siblingCycle", ("chain", chain));
+                    throw Invalid($"References between tables form a cycle: {chain}.", "err.ECR-PRM-0422.siblingCycle", ("chain", chain));
                 }
 
                 return;
@@ -371,29 +371,29 @@ public static class PermitTypeDefinitionValidator
         {
             if (!EcrCode.TryCreate(rule.Code, out _))
             {
-                throw Invalid($"Код перевірки «{rule.Code}» недопустимий.", "err.ECR-PRM-0422.ruleCodeInvalid", ("ruleCode", rule.Code ?? string.Empty));
+                throw Invalid($"The check code \"{rule.Code}\" is not allowed.", "err.ECR-PRM-0422.ruleCodeInvalid", ("ruleCode", rule.Code ?? string.Empty));
             }
 
             if (!codes.Add(rule.Code))
             {
-                throw Invalid($"Перевірка «{rule.Code}» повторюється.", "err.ECR-PRM-0422.ruleDuplicate", ("ruleCode", rule.Code));
+                throw Invalid($"Check \"{rule.Code}\" is repeated.", "err.ECR-PRM-0422.ruleDuplicate", ("ruleCode", rule.Code));
             }
 
             if (string.IsNullOrWhiteSpace(rule.Expression))
             {
-                throw Invalid($"Вираз перевірки «{rule.Code}» порожній.", "err.ECR-PRM-0422.ruleExpressionRequired", ("ruleCode", rule.Code));
+                throw Invalid($"The expression of check \"{rule.Code}\" is empty.", "err.ECR-PRM-0422.ruleExpressionRequired", ("ruleCode", rule.Code));
             }
 
             if (rule.Severity is not ("Warn" or "Block"))
             {
                 throw Invalid(
-                    $"Рівень «{rule.Severity}» перевірки «{rule.Code}» не існує.", "err.ECR-PRM-0422.ruleSeverityUnknown",
+                    $"Severity \"{rule.Severity}\" of check \"{rule.Code}\" does not exist.", "err.ECR-PRM-0422.ruleSeverityUnknown",
                     ("ruleCode", rule.Code), ("severity", rule.Severity ?? string.Empty));
             }
 
             if (!HasText(rule.NameL10n))
             {
-                throw Invalid("Назва перевірки обов'язкова.", "err.ECR-PRM-0422.nameRequired", ("item", rule.Code));
+                throw Invalid("A check needs a name.", "err.ECR-PRM-0422.nameRequired", ("item", rule.Code));
             }
 
             RequireNameLength(rule.NameL10n, rule.Code);
@@ -406,7 +406,7 @@ public static class PermitTypeDefinitionValidator
         if (content.Tables.Count > PermitTypeLimits.MaxTables)
         {
             throw Invalid(
-                $"У типі не може бути більше {PermitTypeLimits.MaxTables} таблиць.",
+                $"A type cannot have more than {PermitTypeLimits.MaxTables} tables.",
                 "err.ECR-PRM-0422.tooManyTables",
                 ("max", PermitTypeLimits.MaxTables.ToString(CultureInfo.InvariantCulture)));
         }
@@ -417,7 +417,7 @@ public static class PermitTypeDefinitionValidator
             if (table.Columns.Count > PermitTypeLimits.MaxColumnsPerTable)
             {
                 throw Invalid(
-                    $"У таблиці «{table.Code}» не може бути більше {PermitTypeLimits.MaxColumnsPerTable} стовпців.",
+                    $"Table \"{table.Code}\" cannot have more than {PermitTypeLimits.MaxColumnsPerTable} columns.",
                     "err.ECR-PRM-0422.tooManyColumns",
                     ("tableCode", table.Code ?? string.Empty),
                     ("max", PermitTypeLimits.MaxColumnsPerTable.ToString(CultureInfo.InvariantCulture)));
@@ -429,7 +429,7 @@ public static class PermitTypeDefinitionValidator
         if (total > PermitTypeLimits.MaxColumnsTotal)
         {
             throw Invalid(
-                $"У типі не може бути більше {PermitTypeLimits.MaxColumnsTotal} стовпців разом.",
+                $"A type cannot have more than {PermitTypeLimits.MaxColumnsTotal} columns in total.",
                 "err.ECR-PRM-0422.tooManyColumnsTotal",
                 ("max", PermitTypeLimits.MaxColumnsTotal.ToString(CultureInfo.InvariantCulture)));
         }
@@ -443,7 +443,7 @@ public static class PermitTypeDefinitionValidator
         if (text is not null && text.Values.Any(v => v is not null && v.Length > PermitTypeLimits.MaxNameLength))
         {
             throw Invalid(
-                $"Назва «{item}» довша за {PermitTypeLimits.MaxNameLength} символів.",
+                $"The name \"{item}\" is longer than {PermitTypeLimits.MaxNameLength} characters.",
                 "err.ECR-PRM-0422.textTooLong",
                 ("item", item ?? string.Empty),
                 ("max", PermitTypeLimits.MaxNameLength.ToString(CultureInfo.InvariantCulture)));
@@ -459,7 +459,7 @@ public static class PermitTypeDefinitionValidator
             if (after is null)
             {
                 throw Invalid(
-                    $"Таблиця «{before.Code}» опублікована й не видаляється.", "err.ECR-PRM-0422.tableRemoved",
+                    $"Table \"{before.Code}\" is published and cannot be removed.", "err.ECR-PRM-0422.tableRemoved",
                     ("tableCode", before.Code));
             }
 
@@ -469,7 +469,7 @@ public static class PermitTypeDefinitionValidator
                 if (next is null)
                 {
                     throw Invalid(
-                        $"Стовпець «{column.Code}» опублікований і не видаляється: на його значення посилаються рядки.",
+                        $"Column \"{column.Code}\" is published and cannot be removed: rows refer to its values.",
                         "err.ECR-PRM-0422.columnRemoved",
                         ("tableCode", before.Code), ("columnCode", column.Code));
                 }
@@ -477,7 +477,7 @@ public static class PermitTypeDefinitionValidator
                 if (!string.Equals(next.DataType, column.DataType, StringComparison.Ordinal))
                 {
                     throw Invalid(
-                        $"Тип стовпця «{column.Code}» опублікований і не змінюється.", "err.ECR-PRM-0422.columnRetyped",
+                        $"The type of column \"{column.Code}\" is published and cannot change.", "err.ECR-PRM-0422.columnRetyped",
                         ("tableCode", before.Code), ("columnCode", column.Code));
                 }
             }
@@ -488,7 +488,7 @@ public static class PermitTypeDefinitionValidator
             if (!keysBefore.SequenceEqual(keysAfter, StringComparer.OrdinalIgnoreCase))
             {
                 throw Invalid(
-                    $"Ключ таблиці «{before.Code}» опублікований і не змінюється.", "err.ECR-PRM-0422.keyChanged",
+                    $"The key of table \"{before.Code}\" is published and cannot change.", "err.ECR-PRM-0422.keyChanged",
                     ("tableCode", before.Code));
             }
         }
@@ -516,7 +516,7 @@ public static class PermitTypeDefinitionValidator
     /// <param name="registryCode">Код довідника.</param>
     public static BusinessRuleException SharedRegistryUnknown(string columnCode, string registryCode)
         => Invalid(
-            $"Спільного довідника «{registryCode}» для стовпця «{columnCode}» не існує.",
+            $"The shared registry \"{registryCode}\" of column \"{columnCode}\" does not exist.",
             "err.ECR-PRM-0422.sharedRegistryUnknown",
             ("columnCode", columnCode), ("registryCode", registryCode));
 
@@ -531,7 +531,7 @@ public static class PermitTypeDefinitionValidator
         if ((reason?.Trim().Length ?? 0) < MinReasonLength)
         {
             throw Invalid(
-                $"Причина публікації має містити щонайменше {MinReasonLength} символів.",
+                $"The publication reason must have at least {MinReasonLength} characters.",
                 "err.ECR-PRM-0422.reasonTooShort",
                 ("min", MinReasonLength.ToString(CultureInfo.InvariantCulture)));
         }

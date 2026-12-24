@@ -181,8 +181,8 @@ public sealed class MonthInputAliasesHandler(
             var sample = string.Join(", ", unresolved.Take(3)) + (unresolved.Count > 3 ? ", …" : string.Empty);
             diagnostics.Add(new ExpressionDiagnostic(
                 "ECR-TMPL-0422",
-                $"Псевдоніми місячних входів некоректні — {unresolved.Count}: {sample}. Невідомий аркуш чи таблиця, "
-                + $"дублікат, порожнє ім'я, ім'я довше за {MaxAliasLength} або місяць поза 1..12.",
+                $"Month input aliases are invalid - {unresolved.Count}: {sample}. Unknown sheet or table, "
+                + $"a duplicate, an empty name, a name longer than {MaxAliasLength} or a month outside 1..12.",
                 0,
                 1,
                 "err.ECR-TMPL-0422.monthInputAliasInvalid",
@@ -200,7 +200,7 @@ public sealed class MonthInputAliasesHandler(
             throw ExpressionRejection.Build(
                 diagnostics,
                 "err.ECR-TMPL-0422.monthInputAliasInvalid",
-                $"Псевдоніми місячних входів відхилено: знайдено проблем — {diagnostics.Count}.");
+                $"Month input aliases are rejected: problems found - {diagnostics.Count}.");
         }
 
         return aliases;

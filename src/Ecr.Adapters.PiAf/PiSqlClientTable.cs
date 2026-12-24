@@ -112,8 +112,14 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
                 SourceUnavailable,
                 string.Create(
                     System.Globalization.CultureInfo.InvariantCulture,
-                    $"Запит {queryKey} джерела {source.Code} не вклався в тайм-аут команди {eventQueryTimeoutSeconds} с."),
-                new Dictionary<string, object?> { ["dataSource"] = source.Code });
+                    $"Query {queryKey} of source {source.Code} did not finish within the command timeout of {eventQueryTimeoutSeconds} s."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0503.queryTimedOut",
+                    ["dataSource"] = source.Code,
+                    ["query"] = queryKey,
+                    ["seconds"] = eventQueryTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
         }
     }
 

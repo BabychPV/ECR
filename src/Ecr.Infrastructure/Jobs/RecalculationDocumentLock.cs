@@ -195,7 +195,7 @@ public static class RecalculationDocumentLock
                 DeferDelay,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Документ {documentId} перераховує інша задача; задача чекає звільнення лока."),
+                    $"Document {documentId} is being recalculated by another job; this job waits for the lock."),
                 Resource(documentId))
             {
                 DocumentId = documentId,

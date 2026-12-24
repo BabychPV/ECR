@@ -30,6 +30,50 @@ public sealed partial class UserFacingMessageLanguageTests
     [GeneratedRegex(@"new\s+(?:Validation\.)?ValidationMessage(?:Dto)?\s*\(")]
     private static partial Regex ValidationMessageCtor();
 
+    [GeneratedRegex(@"new\s+ExpressionDiagnostic\s*\(")]
+    private static partial Regex DiagnosticCtor();
+
+    /// <summary>Number of arguments in a text that starts with the opening bracket of a call.</summary>
+    private static int TopLevelArguments(string call)
+    {
+        var depth = 0;
+        var count = 1;
+        var inString = false;
+        for (var i = 0; i < call.Length; i++)
+        {
+            var c = call[i];
+            if (inString)
+            {
+                if (c == '\\')
+                {
+                    i++;
+                }
+                else if (c == '"')
+                {
+                    inString = false;
+                }
+            }
+            else if (c == '"')
+            {
+                inString = true;
+            }
+            else if (c is '(' or '[' or '{')
+            {
+                depth++;
+            }
+            else if (c is ')' or ']' or '}')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 1)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     [GeneratedRegex(@"new\s+PeriodRuleOutcome\s*\(|AllowWithConfirmation\s*\(")]
     private static partial Regex AccessHintSite();
 
@@ -73,6 +117,24 @@ public sealed partial class UserFacingMessageLanguageTests
                 }
             }
         }
+
+        // A diagnostic of template publication and of rule expressions reaches the template author: it needs a catalogue key.
+        var diagnosticSites = 0;
+        foreach (var file in files.Where(f => f.Path.Contains("Ecr.Application", StringComparison.Ordinal)))
+        {
+            var text = StripLineComments(file.Text);
+            foreach (Match site in DiagnosticCtor().Matches(text))
+            {
+                diagnosticSites++;
+                var args = Arguments(text, site.Index + site.Length - 1);
+                if (CyrillicLiteral().IsMatch(args) || TopLevelArguments(args) < 5)
+                {
+                    offenders.Add($"{file.Path}:{LineOf(text, site.Index)}");
+                }
+            }
+        }
+
+        Assert.True(diagnosticSites > 0, "No ExpressionDiagnostic constructor was found: the guard is broken.");
 
         // ⛔ Регулярка, що перестала збігатися, теж дала б зелене.
         Assert.True(sites > 0, "Не знайдено жодного конструктора ValidationMessage — сторож зламався.");
