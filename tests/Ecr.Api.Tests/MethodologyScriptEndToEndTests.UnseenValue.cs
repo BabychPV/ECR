@@ -273,6 +273,25 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
     }
 
+    /// <summary>The source was calculated longer ago, but nothing it reads has changed since: it stops nobody.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_result_read_from_a_sheet_calculated_before_an_edit_it_does_not_read_stops_nobody()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await ChainStandAsync(app, sourceReadsReader: false).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 5m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
+
+        Assert.Contains(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r is { Output: "OUT_A", Value: 45m });
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+    }
+
     /// <summary>
     /// The same source is approved: its numbers stay what they were, no calculation will ever change them, so they stop nobody, and "Check"
     /// does not ask for it either.
