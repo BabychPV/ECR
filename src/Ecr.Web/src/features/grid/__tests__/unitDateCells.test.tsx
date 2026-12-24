@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -9,8 +9,9 @@ import { NoLocalFlags } from '../cellState';
 import { captureEdit, coerce } from '../edits';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid, gridColumns } from '../DocumentGrid';
-import { lookupIdOfText } from '../LookupCellEditor';
-import { unitCellDisplay, unitIdOfCode } from '../UnitCellEditor';
+import { listEditorPiece } from '../gridPieces';
+import { lookupIdOfText, unitIdOfCode } from '../pastedIdentifier';
+import { unitCellDisplay } from '../UnitCellEditor';
 import { PickerChangeWindowMs } from '../DateCellEditor';
 
 /**
@@ -22,6 +23,9 @@ import { PickerChangeWindowMs } from '../DateCellEditor';
  * the person does not know the unit number. A date was edited as text in the
  * storage format.
  */
+
+// The grid asks for the list as soon as it is on the screen.
+beforeAll(async () => void (await listEditorPiece.get()));
 
 const Units: UnitRef[] = [
   { id: 21, code: 'kg', dimensionCode: 'Mass', dimensionId: 1, factorToBase: '1', offsetToBase: '0', isBase: true },

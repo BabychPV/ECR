@@ -5,7 +5,7 @@ import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
 import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
-import { TableChatBadge } from '@/features/tableChat/TableChatBadge';
+import { TableChatBadge } from '@/features/tableChat/TableChatBadgeSlot';
 import { t } from '@/shared/i18n';
 import { DocumentGrid } from './DocumentGrid';
 import { tableNumber } from './tableTreeModel';

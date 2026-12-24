@@ -51,15 +51,15 @@ import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
-import { createLookupCellEditor, lookupCellDisplay, lookupIdOfText, NameOnItsWay } from './LookupCellEditor';
+import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { entriesOfLevel, sharedLookupLevel } from './lookupLevel';
 import { unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupDetails } from './unlistedLookupEntries';
 import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
-import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
+import { createUnitCellEditor, unitCellDisplay } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
 import { attachLater } from './attachLater';
-import { copyPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
+import { copyPiece, listEditorPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
@@ -275,7 +275,7 @@ import {
   type CellNavigationRequest,
   type CellNavigationTarget,
 } from './cellNavigation';
-import { GridFormulaBar } from './GridFormulaBar';
+import { GridFormulaBar } from './GridFormulaBarSlot';
 import { useLoadingRowGuard, type LoadingPlace } from './loadingRowGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
@@ -618,6 +618,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     void loadTableQueryBar();
     void loadNeedsInputCounter();
     pastePiece.preload();
+    listEditorPiece.preload();
     revealPiece.preload();
     preloadRefreshIssues();
     void loadStickyGroupLabels().catch(() => undefined);
@@ -2180,37 +2181,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, totals, totalsStatus, totalsCaption],
   );
 
-  /**
-   * Unit or registry entry code from the buffer → identifier (`R-01`).
-   *
-   * ⛔ In an Excel sheet the unit column holds `kg`, and the registry column holds
-   * `KZ` or "Kazakhstan", not the internal numbers the person does not know. Without this
-   * every such paste would get `422` "expects the identifier". The match is
-   * EXACT only; otherwise the text goes as is and is rejected with an explanation.
-   */
-  const pastedIdentifierOf = useCallback(
-    (text: string, column: ColumnDto | undefined): string => {
-      if (column === undefined || text.trim().length === 0 || Number.isFinite(Number(text.trim()))) {
-        return text;
-      }
-
-      if (column.dataType === 'Unit') {
-        const id = unitIdOfCode(text, units.data ?? []);
-
-        return id === null ? text : String(id);
-      }
-
-      if (column.dataType === 'Lookup' && column.lookupRegistryDefId !== null) {
-        const id = lookupIdOfText(text, lookupEntriesByRegistryId.get(column.lookupRegistryDefId) ?? []);
-
-        return id === null ? text : String(id);
-      }
-
-      return text;
-    },
-    [units.data, lookupEntriesByRegistryId],
-  );
-
   /** Lays the buffer out over the rows of `data` from `anchor` and rejects the whole batch if any are forbidden. */
   const pasteInto = useCallback(
     (data: TableSliceDto, text: string, anchor: { readonly rowIndex: number; readonly columnIndex: number }) => {
@@ -2229,7 +2199,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       };
 
       const apply = (piece: PastePiece): void => {
-        const planned = piece.planPastedCells(data, text, dataAnchor, pastedIdentifierOf);
+        const planned = piece.planPastedCells(data, text, dataAnchor, (cell, column) => piece.pastedIdentifier(cell, column, units.data ?? [], lookupEntriesByRegistryId));
         if (planned.rejected.length > 0) {
           setRejected(planned.rejected);
           return;
@@ -2324,7 +2294,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         });
       }
     },
-    [readOnly, saveThroughStore, touchHistory, pastedIdentifierOf, tableInstanceId, periodKey],
+    [readOnly, saveThroughStore, touchHistory, units.data, lookupEntriesByRegistryId, tableInstanceId, periodKey],
   );
   const pasteIntoRef = useRef(pasteInto);
   pasteIntoRef.current = pasteInto;

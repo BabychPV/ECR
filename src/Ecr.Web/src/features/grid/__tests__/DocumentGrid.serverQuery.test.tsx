@@ -176,7 +176,7 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     expect(byKeys.flat()).not.toContain('R2');
     // The totals are of the filtered rows, and the row above the numbers says so.
     await waitFor(() => expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '62750', S: expect.stringContaining('shown=250') as string })]));
-    expect(screen.getByTestId('grid-status-shown-sum').textContent).toContain('62');
+    expect((await screen.findByTestId('grid-status-shown-sum')).textContent).toContain('62');
 
     fireEvent.click(document.querySelector('[data-tq-clear]') as HTMLElement);
     await waitFor(() => expect(shownKeys()).toEqual(['R1', 'R2', 'R3']));

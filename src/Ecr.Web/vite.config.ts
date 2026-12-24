@@ -13,6 +13,7 @@ import {
   pruneScaleVars,
 } from './src/app/mantineCssPrune';
 import { requireInstalledPackages } from './scripts/check-installed-packages.mjs';
+import { dropUnusedGridPlugins, RevoGridPluginsModule } from './scripts/drop-unused-grid-plugins.mjs';
 import { MantineUseTransitionModule, patchMantineUseTransition } from './scripts/patch-mantine-transition.mjs';
 
 /**
@@ -106,6 +107,24 @@ function patchMantineTransition(): Plugin {
   };
 }
 
+/** RevoGrid without the plugins no grid here turns on (`scripts/drop-unused-grid-plugins.mjs` says which and why). */
+function dropRevoGridPlugins(): Plugin {
+  let applied = false;
+  return {
+    name: 'ecr:drop-unused-grid-plugins',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!RevoGridPluginsModule.test(id.split('?')[0] ?? id)) return null;
+      applied = true;
+      return { code: dropUnusedGridPlugins(code), map: null };
+    },
+    generateBundle() {
+      if (!applied) this.error('The RevoGrid plugin module was not met in the build: check the path in scripts/drop-unused-grid-plugins.mjs.');
+    },
+  };
+}
+
 /**
  * Preload lists without what the host chunk has already loaded.
  *
@@ -182,7 +201,7 @@ export default defineConfig({
    * «Invalid hook call» у чужому dev-сервері).
    */
   cacheDir: '.vite-cache',
-  plugins: [react(), pruneUnusedMantineCss(), patchMantineTransition(), preloadLists.plugin],
+  plugins: [react(), pruneUnusedMantineCss(), patchMantineTransition(), dropRevoGridPlugins(), preloadLists.plugin],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
