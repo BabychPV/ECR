@@ -136,7 +136,7 @@ public sealed partial class PatchCellsHandler
 
             try
             {
-                plan.Reasons[cell] = ValidReason(reasons.GetValueOrDefault(cell), cell.RowKey, column.Code);
+                plan.Reasons[cell] = ValidReason(reasons.GetValueOrDefault(cell), cell.RowKey, column.Code, column.HeaderL10n);
             }
             catch (BusinessRuleException refusal)
             {
@@ -388,7 +388,7 @@ public sealed partial class PatchCellsHandler
     /// керівних символів, крім переносу рядка (<c>\r\n</c> зводиться до <c>\n</c>).
     /// </summary>
     /// <exception cref="BusinessRuleException"><c>422 ECR-CELL-0422</c> (<c>overrideReasonRequired</c>).</exception>
-    internal static string ValidReason(string? raw, string rowKey, string columnCode)
+    internal static string ValidReason(string? raw, string rowKey, string columnCode, LocalizedText? columnName = null)
     {
         var reason = raw?.Replace("\r\n", "\n", StringComparison.Ordinal).Trim() ?? string.Empty;
 
@@ -405,6 +405,7 @@ public sealed partial class PatchCellsHandler
                     ["messageKey"] = "err.ECR-CELL-0422.overrideReasonRequired",
                     ["max"] = CellFormulaOverride.MaxReasonLength.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["columnCode"] = columnCode,
+                    ["columnName"] = columnName,
                     ["rowKey"] = rowKey,
                 });
         }

@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * Числа в таблиці дозволу видно цілими (людина 25.11, LIVE: «числа в пермітах не вистачає місця»): на 1440 px
  * таблиця лімітів у формі «Emission limits» — код, чотири довгі текстові стовпці (назви майданчика ~140 знаків, як у
- * KZ06VCZ14825472) і три десяткові. Кожна числова комірка тіла має бути (1) не обрізана всередині
+ * KZ01TST00000001) і три десяткові. Кожна числова комірка тіла має бути (1) не обрізана всередині
  * (`scrollWidth ≤ clientWidth`) і (2) цілком у видимій частині прокручуваної області — текстові стовпці вужчі, а хвіст
  * числових закріплено справа.
  *
@@ -45,9 +45,9 @@ function column(code: string, name: string, order: number, over: Record<string, 
 const Decimal = { dataType: 'Decimal', precision: 28, scale: 16 };
 
 const SiteEn =
-  'Environmental Protection Chapter to the "Development of the Kashagan Field. Capacity Expansion to 450 Thousand Barrels per Day at the Offshore Complex"';
+  'Environmental Protection Chapter to the "Development of the Nordfield Field. Capacity Expansion to 999 Thousand Barrels per Day at the Offshore Complex"';
 const SiteRu =
-  'Раздел «Охрана окружающей среды» к Рабочему Проекту «Разработка месторождения Кашаган. Наращивание производительности до 450 тыс. баррелей/сутки на Морском комплексе»';
+  'Раздел «Охрана окружающей среды» к Рабочему Проекту «Разработка месторождения Нордфилд. Наращивание производительности до 999 тыс. баррелей/сутки на Морском комплексе»';
 
 /** Тип з таблицею «Emission limits» (як на LIVE) і дозвіл-чернетка цього типу. */
 async function seedPermit(page: Page, stamp: string): Promise<number> {
@@ -121,9 +121,9 @@ test.describe('Permit numbers fit', () => {
     await page.getByRole('button', { name: 'Paste from Excel…' }).click();
     const paste = page.getByRole('dialog', { name: 'Paste rows into Emission limits' });
     const rows = [
-      ['827', SiteEn, 'Vinyl chloride, chloroethene, chloroethylene, ethylene monochloride', 'Винилхлорид, хлорэтилен', SiteRu, '0.0000176', '9363.267', '0.0002'],
-      ['301', SiteEn, 'Nitrogen dioxide', 'Азота диоксид', SiteRu, '0.6669955', '75435.9612345', '0.4566289'],
-      ['2735', SiteEn, 'Mineral petroleum oil', 'Масло минеральное нефтяное', SiteRu, '0.00000087', '162121.138', '0.00021'],
+      ['827', SiteEn, 'Vinyl chloride, chloroethene, chloroethylene, ethylene monochloride', 'Винилхлорид, хлорэтилен', SiteRu, '0.0000125', '9123.456', '0.0002'],
+      ['301', SiteEn, 'Nitrogen dioxide', 'Азота диоксид', SiteRu, '0.7123455', '75123.4612345', '0.4123289'],
+      ['2735', SiteEn, 'Mineral petroleum oil', 'Масло минеральное нефтяное', SiteRu, '0.00000092', '161234.138', '0.00021'],
     ];
     await paste.getByRole('textbox', { name: 'Rows' }).fill(rows.map((row) => row.join('\t')).join('\n'));
     await paste.getByRole('button', { name: 'Check rows' }).click();
@@ -146,13 +146,13 @@ test.describe('Permit numbers fit', () => {
     expect(report.length, 'числових комірок: 3 рядки × 3 стовпці').toBe(9);
     expect(report.filter((cell) => cell.clipped || cell.outside), JSON.stringify(report)).toEqual([]);
 
-    // Картка number-format-consistent (live b13: «75,435.96» поруч із «9363.267», «8.7E-7»): без експоненти; у стовпці
+    // Картка number-format-consistent (live b13: «75,123.46» поруч із «9123.456», «9.2E-7»): без експоненти; у стовпці
     // mg/nm3 є значення ≥ 10 000 — розділювач тисяч у ВСІХ його значеннях, скорочених і ні; повне — у підказці.
     expect(report.filter((cell) => /e/i.test(cell.text)), JSON.stringify(report)).toEqual([]);
     const texts = report.map((cell) => cell.text);
-    expect(texts).toEqual(expect.arrayContaining(['0.00000087', '0.0000176', '9,363.267', '75,435.96', '162,121.1']));
-    expect(report.find((cell) => cell.text === '75,435.96')?.title).toBe('75,435.9612345');
-    expect(report.find((cell) => cell.text === '162,121.1')?.title).toBe('162,121.138');
+    expect(texts).toEqual(expect.arrayContaining(['0.00000092', '0.0000125', '9,123.456', '75,123.46', '161,234.1']));
+    expect(report.find((cell) => cell.text === '75,123.46')?.title).toBe('75,123.4612345');
+    expect(report.find((cell) => cell.text === '161,234.1')?.title).toBe('161,234.138');
     await page.screenshot({ path: test.info().outputPath('permit-number-fit-1440.png') });
   });
 });

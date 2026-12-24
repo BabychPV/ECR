@@ -202,6 +202,9 @@ public sealed class LayerRulesTests
 
         // Not a whole table: the document and the month are in the query this one is built on.
         ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
+
+        // Reads no table: one row for each month the caller put into the parameter.
+        ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
     ];
 
     /// <summary>

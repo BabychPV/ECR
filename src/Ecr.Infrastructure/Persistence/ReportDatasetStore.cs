@@ -408,9 +408,9 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             portion => db.ColumnDefs.AsNoTracking()
                 .Where(c => portion.Contains(c.TableDefId) && !c.IsDeleted)
                 .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
-                .Select(c => new { c.TableDefId, c.Code, c.DataType }),
+                .Select(c => new { c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null }),
             ct).ConfigureAwait(false);
-        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType));
+        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType, c.Month));
 
         var result = new List<TemplateTableHistory>(tables.Count);
         foreach (var key in tables)

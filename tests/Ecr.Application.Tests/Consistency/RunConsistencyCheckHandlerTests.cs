@@ -66,8 +66,21 @@ public sealed class RunConsistencyCheckHandlerTests
             });
     }
 
-    private RunConsistencyCheckHandler Handler() => new(
-        _jobs, _access, _user, _audit, new TestClock(new DateTime(2026, 9, 21, 9, 30, 0, DateTimeKind.Utc)));
+    private RunConsistencyCheckHandler Handler(int hour = 9) => new(
+        _jobs, _access, _user, _audit, new TestClock(new DateTime(2026, 9, 21, hour, 30, 0, DateTimeKind.Utc)));
+
+    /// <summary>The night window holds back only the check that starts by itself; a person starts it at any hour.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(9)]
+    [InlineData(15)]
+    [InlineData(21)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Run_by_hand_is_queued_at_any_hour(int hour)
+    {
+        Assert.Equal("IConsistencyCheckJob-new", await Handler(hour).HandleAsync(Reason, CancellationToken.None));
+        await _jobs.Received(1).EnqueueAsync<IConsistencyCheckJob>(Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
+    }
 
     private void Grant(params string[] permissions)
     {

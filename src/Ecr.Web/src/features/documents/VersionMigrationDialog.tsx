@@ -37,6 +37,9 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalGuarded');
     case 'sheetsLocked':
       return t('documents.migrateRefusalSheetsLocked');
+    // A shared value of a year template: the month would show another value without anything written into it.
+    case 'lockedMonthsChange':
+      return t('documents.migrateRefusalLockedMonths');
     // The header belongs to every month: an approved one keeps its registry entry.
     case 'headerEntryApproved':
       return t('documents.migrateRefusalHeaderApproved');
@@ -60,6 +63,9 @@ export function refusalText(reason: string): string {
     // ✎ LAND-YEAR L3 (B-static): the year anchor is empty, the year months disagree in a non-monthly cell.
     case 'nonMonthConflict':
       return t('documents.migrateRefusalNonMonthConflict');
+    // months-by-data: both columns are named by an item of the report.
+    case 'monthLinkConflict':
+      return t('documents.migrateRefusalMonthLinkConflict');
     default:
       return reason;
   }
@@ -81,6 +87,24 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // An empty cell shows the default value of its column or row, in an approved month too.
+    case 'DefaultValue':
+      return t('documents.migrateKindDefaultValue');
+    // The number of values of such an item is the number of submitted or approved months that would show another value.
+    case 'LockedMonthValue':
+      return t('documents.migrateKindLockedMonthValue');
+    // Reported only: empty rows (the number of values is the number of rows) and totals of the year; the new value names the months.
+    case 'LockedMonthRowsAppear':
+      return t('documents.migrateKindLockedMonthRowsAppear');
+    case 'LockedMonthRowsDisappear':
+      return t('documents.migrateKindLockedMonthRowsDisappear');
+    case 'YearTotalFormula':
+      return t('documents.migrateKindYearTotalFormula');
+    // months-by-data: a note, it stops nobody.
+    case 'TakenByCode':
+      return t('documents.migrateKindTakenByCode');
+    case 'MonthLinkConflict':
+      return t('documents.migrateKindMonthLinkConflict');
     default:
       return kind;
   }
@@ -626,6 +650,11 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                   {item.field !== null && item.field !== undefined && (
                     <Text span size="xs" c="dimmed">
                       {` ${item.field}: ${item.oldValue ?? '—'} → ${item.newValue ?? '—'}`}
+                    </Text>
+                  )}
+                  {(item.field === null || item.field === undefined) && item.newValue !== null && item.newValue !== undefined && (
+                    <Text span size="xs" c="dimmed">
+                      {` ${item.newValue}`}
                     </Text>
                   )}
                 </Table.Td>

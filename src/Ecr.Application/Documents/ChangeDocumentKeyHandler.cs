@@ -28,7 +28,8 @@ public sealed class ChangeDocumentKeyHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IDocumentStore? documents = null)
 {
     /// <summary>Право на зміну ключа.</summary>
     public const string Permission = "Document.ChangeKey";
@@ -119,7 +120,11 @@ public sealed class ChangeDocumentKeyHandler(
             // sheetDefId/reason); видимий заблокований аркуш відмовляє як і досі.
             var hidden = await DocumentSheetVisibility
                 .HiddenStatesAsync(access, profile, documentId, facts.SheetStates, innerCt).ConfigureAwait(false);
-            DocumentKeyChange.EnsureChangeable([.. facts.SheetStates.Except(hidden)]);
+            var visible = facts.SheetStates.Except(hidden).ToList();
+            var name = documents is not null && DocumentKeyChange.Blocking(visible) is { } locked
+                ? await RefusedSheet.OfAsync(documents, documentId, locked.SheetDefId, locked.SheetCopyId, innerCt).ConfigureAwait(false)
+                : null;
+            DocumentKeyChange.EnsureChangeable(visible, name);
             if (hidden.Any(s => s.Status is DocumentStatus.Submitted or DocumentStatus.Approved))
             {
                 throw new DomainException(

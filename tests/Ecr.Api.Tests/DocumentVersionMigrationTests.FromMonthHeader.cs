@@ -136,7 +136,9 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var messages = await L2ValidateAsync(w, period).ConfigureAwait(true);
             var finding = Assert.Single(messages, m => m.GetProperty("ruleCode").GetString() == "ECR-HDR-0422");
-            Assert.Contains(L2HeaderCode(w), finding.GetProperty("message").GetString(), StringComparison.Ordinal);
+            // The sentence names the field by its label; the code stays in the data of the refusal below.
+            Assert.Contains("Header", finding.GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(L2HeaderCode(w), finding.GetProperty("message").GetString(), StringComparison.Ordinal);
 
             using var submit = await L2SubmitAsync(w, period).ConfigureAwait(true);
             var body = await submit.Content.ReadAsStringAsync().ConfigureAwait(true);

@@ -157,10 +157,41 @@ public sealed class VersionMigrationFormulaChangesTests
         Assert.Null(jobId);
     }
 
+    /// <summary>
+    /// In a year template every month shows a non-month column, so a new or changed formula of one counts; the column of a month
+    /// doesn't.
+    /// </summary>
+    [Theory]
+    [InlineData("[A] + 1", "[A] + 2", false, true)]
+    [InlineData(null, "[A] + 1", false, true)]
+    [InlineData("[A] + 1", " [A] + 1 ", false, false)]
+    [InlineData("[A] + 1", "[A] + 2", true, false)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public void A_changed_formula_of_a_shared_column_names_the_column(string? before, string after, bool month, bool counts)
+    {
+        var from = Version(1, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, before, Month: month)]);
+        var to = Version(2, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, after, Month: month)]);
+
+        var changed = to.Sheets[0].Tables.Single().Columns.Single(c => c.Code == "F").Id;
+        Assert.Equal(counts ? new[] { changed } : Array.Empty<int>(), Plan(from, to).SharedFormulaColumnIds.ToArray());
+    }
+
+    [Fact]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public void A_formula_of_a_column_the_target_adds_is_named()
+    {
+        var plan = Plan(
+            Version(1, [new Col("A", CellDataType.Decimal, null)]),
+            Version(2, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, "[A] + 1")]));
+
+        Assert.Single(plan.SharedFormulaColumnIds);
+        Assert.NotEmpty(plan.FormulaChanges);
+    }
+
     private static VersionMigrationPlan Plan(TemplateVersionSnapshot from, TemplateVersionSnapshot to)
         => VersionMigrationPlanner.Plan(from, to, [], new Dictionary<int, long>());
 
-    private sealed record Col(string Code, CellDataType Type, string? Expression, ExpressionDialect Dialect = ExpressionDialect.Template);
+    private sealed record Col(string Code, CellDataType Type, string? Expression, ExpressionDialect Dialect = ExpressionDialect.Template, bool Month = false);
 
     private static TemplateVersionSnapshot Version(int versionId, IReadOnlyList<Col> columns)
     {
@@ -177,6 +208,11 @@ public sealed class VersionMigrationFormulaChangesTests
         {
             var column = new ColumnDef(tableId, EcrCode.Create(spec.Code), Name(spec.Code), 1, spec.Type);
             SetId(column, ++next);
+            if (spec.Month)
+            {
+                column.SetMonth(true, 1);
+            }
+
             table.AddColumn(column);
 
             if (spec.Expression is not null)

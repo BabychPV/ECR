@@ -21,28 +21,37 @@ public static class ValidationColumnHeaders
         IEnumerable<ValidationMessage> messages, TemplateVersionSnapshot snapshot, string? language)
     {
         ArgumentNullException.ThrowIfNull(messages);
+        var headers = Reader(snapshot, language);
+
+        return [.. messages.Select(m => headers(m) is { } header ? m with { ColumnHeader = header } : m)];
+    }
+
+    /// <summary>The header of the column a message stands at, in the language of the reader; <c>null</c> - no such column or header.</summary>
+    /// <param name="snapshot">Template version of the document in the period.</param>
+    /// <param name="language">Language of the reader.</param>
+    public static Func<ValidationMessage, string?> Reader(TemplateVersionSnapshot snapshot, string? language)
+    {
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        var tables = snapshot.Sheets
-            .SelectMany(s => s.Tables)
-            .GroupBy(t => t.Id)
-            .ToDictionary(g => g.Key, g => g.First());
         var lang = string.IsNullOrEmpty(language) ? "en" : language;
+        var tables = snapshot.Sheets.SelectMany(s => s.Tables).DistinctBy(t => t.Id).ToDictionary(t => t.Id);
+        var known = new Dictionary<(int Table, string Column), string?>();
 
-        return
-        [
-            .. messages.Select(m =>
+        return message =>
+        {
+            if (message.ColumnCode is not { } code || !tables.TryGetValue(message.TableDefId, out var table))
             {
-                if (m.ColumnCode is null || !tables.TryGetValue(m.TableDefId, out var table))
-                {
-                    return m;
-                }
+                return null;
+            }
 
-                var column = table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, m.ColumnCode, StringComparison.Ordinal));
-                var header = column?.HeaderL10n?.Get(lang);
+            if (!known.TryGetValue((table.Id, code), out var header))
+            {
+                var column = table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, code, StringComparison.Ordinal));
+                header = column?.HeaderL10n?.Get(lang) is { } text && !string.IsNullOrWhiteSpace(text) ? text : null;
+                known[(table.Id, code)] = header;
+            }
 
-                return string.IsNullOrWhiteSpace(header) ? m : m with { ColumnHeader = header };
-            }),
-        ];
+            return header;
+        };
     }
 }

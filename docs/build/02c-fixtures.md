@@ -295,9 +295,9 @@
 
 | UserName | Provider | Роль | Гранти |
 |---|---|---|---|
-| `AGS\ivanov` | `Windows` | `DataEntry` | `Project:1 = Write` |
+| `CORP\ivanov` | `Windows` | `DataEntry` | `Project:1 = Write` |
 | `petrenko` | `Local` | `DataEntry` | `Project:1 = Write`, **`Column:Total = None` (IsDeny)** |
-| `AGS\shevchuk` | `Windows` | `Approver` | `Project:1 = Approve` |
+| `CORP\shevchuk` | `Windows` | `Approver` | `Project:1 = Approve` |
 | `viewer1` | `Local` | `Viewer` | `Project:1 = Read` |
 
 Правило періодів шаблону: аркуш `Waste_08` доступний **лише в періодах 1–3**

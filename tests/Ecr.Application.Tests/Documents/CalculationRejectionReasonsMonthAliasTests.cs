@@ -62,6 +62,38 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Equal("Running hours per month (h) · Oct", column.NameL10n.Get("en"));
     }
 
+    /// <summary>
+    /// months-by-data: the same header stands over the twelve month columns, so the message names the month. The month is the
+    /// binding of the column: a code that is the name of a month (here of another one) neither gives nor replaces it.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "months-by-data")]
+    [InlineData("Volume_M10")]
+    [InlineData("OctVolume")]
+    [InlineData("Oct")]
+    [InlineData("March")]
+    public async Task The_message_names_the_month_of_the_column_whatever_its_code(string code)
+    {
+        var result = await new World { Arguments = ["Land_Volume"], VolumeCode = code }.Handler()
+            .HandleAsync(Document, Period, null, CancellationToken.None);
+
+        var column = Assert.Single(Assert.Single(result.Items).Columns!);
+        Assert.Equal((code, "Volume (m3) · Oct"), (column.Code, column.NameL10n.Get("en")));
+    }
+
+    /// <summary>A header that already is the month does not get the month a second time (as before: no "October · Oct").</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "months-by-data")]
+    public async Task A_header_that_is_the_month_is_not_followed_by_the_month()
+    {
+        var result = await new World { Arguments = ["Land_Volume"], VolumeCode = "October", VolumeHeader = "October" }.Handler()
+            .HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal("October", Assert.Single(Assert.Single(result.Items).Columns!).NameL10n.Get("en"));
+    }
+
     /// <summary>Doc 96 рядок 3: обидва входи — колонки жовтня, а вхід, якого в таблиці справді немає, — входом.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -107,6 +139,18 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Empty(column.NameL10n.Values);
     }
 
+    /// <summary>A linked result is calculated, not entered: a person is not asked to fill it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    public async Task A_linked_result_is_not_named_as_a_column_to_fill()
+    {
+        var result = await new World { Arguments = ["Land_Result", "Land_RunningHoursMonthly"] }.Handler()
+            .HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal(["Land_RunningHoursMonthly_M10"], Assert.Single(result.Items).Columns!.Select(c => c.Code));
+    }
+
     private sealed class World
     {
         public required IReadOnlyList<string> Arguments { get; init; }
@@ -114,6 +158,11 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         public bool WithRunningHoursAlias { get; init; } = true;
 
         public bool FillOctoberFuel { get; init; }
+
+        /// <summary>Code of an October column linked to <c>Land_Volume</c>; <c>null</c> — no such column.</summary>
+        public string? VolumeCode { get; init; }
+
+        public string VolumeHeader { get; init; } = "Volume (m3)";
 
         public GetCalculationIssuesHandler Handler()
         {
@@ -135,9 +184,16 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                 fuel.Add(f);
             }
 
+            var volume = VolumeCode is null ? null : template.Column(table, VolumeCode);
+            volume?.SetMonth(true, 10);
+            volume?.Rename(new LocalizedText(new Dictionary<string, string> { ["en"] = VolumeHeader }));
+
             // Пастка: код «<X>_M10», але прив'язка — травень; жовтнева колонка для `Land_Odd` її не підміняє.
             var odd = template.Column(table, "Land_Odd_M10");
             odd.SetMonth(true, 5);
+
+            var calculated = template.Column(table, "OCT_RESULT", CellDataType.Calculated);
+            calculated.SetMonth(true, 10);
 
             var aliases = new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>();
             for (var m = 1; m <= 12; m++)
@@ -146,9 +202,19 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                 {
                     new(table.Id, "Land_Measure_FuelSubstanceConsumptionOrPumpedVolume", (byte)m, fuel[m - 1].Id),
                 };
+                if (volume is not null && m == 10)
+                {
+                    list.Add(new MonthInputAlias(table.Id, "Land_Volume", 10, volume.Id));
+                }
+
                 if (WithRunningHoursAlias)
                 {
                     list.Add(new MonthInputAlias(table.Id, "Land_RunningHoursMonthly", (byte)m, hours[m - 1].Id));
+                }
+
+                if (m == 10)
+                {
+                    list.Add(new MonthInputAlias(table.Id, "Land_Result", 10, calculated.Id));
                 }
 
                 aliases[(table.Id, m)] = list;
@@ -242,7 +308,8 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
 
             return new GetCalculationIssuesHandler(
                 issues, access, user, rowStore, cells, metadata, periods, methodologies,
-                columnMapper: null, formulaEngine: new RealFormulaEngine(), results: results);
+                columnMapper: null, formulaEngine: new RealFormulaEngine(), results: results,
+                texts: new FakeUiStringCatalog().Add("en", "periods.month.10", "October"));
         }
     }
 }

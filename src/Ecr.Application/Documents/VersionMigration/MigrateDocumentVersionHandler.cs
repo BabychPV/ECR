@@ -242,7 +242,7 @@ public sealed record GuardedOverwriteItem(
 
 /// <summary>Подана або затверджена пара «аркуш × період» у звіті переносу (LP-32).</summary>
 /// <param name="DocumentId">Документ проєкту.</param>
-/// <param name="SheetCode">Код аркуша вихідної версії.</param>
+/// <param name="SheetCode">Sheet code of the source version; a copy of the sheet has its number: <c>GAS (2)</c>.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 /// <param name="Affected"><c>true</c> — перенос зачепив би цей аркуш (відмова); <c>false</c> — переноситься без змін.</param>
@@ -324,9 +324,20 @@ public sealed class MigrateDocumentVersionHandler(
     // тестах) - заява відхиляється (migrateRenameMapInvalid), без неї нічого не змінюється.
     IUnitCatalog? units = null,
 
+    // fx-migration-rowchange-audit: the recalculation of documents whose rows the migration removed, added or restored.
+    // `null` (direct constructor in tests) - nothing is queued for rows.
+    ICalculationTrigger? calculation = null,
+
+    // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
+    // nothing is marked beyond the row journal.
+    IUnlockedMonthRecalculation? unlocked = null,
+
     // integ-recalc-self-heal (A1): the post-migration recalculation as an intent in T2 (both or neither); `null` (direct
     // constructor in tests) — the old after-commit enqueue.
-    IRecalcOutbox? recalcOutbox = null)
+    IRecalcOutbox? recalcOutbox = null,
+
+    // Which methodologies read which tables, for the shared columns a move would change. `null` (direct constructor in tests) - none.
+    IScriptRuntimeStore? scripts = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1006,6 +1017,7 @@ public sealed class MigrateDocumentVersionHandler(
         DocumentVersionMigrationDto? result = null;
         var grantedUsers = new GrantedUsers([], Overflow: false);
         var formulaTables = 0;
+        IReadOnlyList<CalculationTarget> rowChanges = [];
         RecalcIntentRef? migrationIntent = null;
 
         // ⛔ Б1 (P1-1/P1-2): ДВІ транзакції з зафіксованим маркером «міграція в процесі» між ними.
@@ -1019,6 +1031,11 @@ public sealed class MigrateDocumentVersionHandler(
         var current = 0;
         var sameVersion = false;
         VersionMigrationStepReporter? onStep = null;
+
+        // The long reading of the first month, before anybody has to wait for the move.
+        var prepared = await PrepareAnchorFillAsync(
+            documentId, projectId, request.SourceVersionId, target, mode, archived, renames, acceptGuardedOverwrite, lookupRemaps,
+            allowLockedDocuments, ct).ConfigureAwait(false);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⛔ План перераховується ПІД блоком рядка проєкту: між сухим
@@ -1067,17 +1084,20 @@ public sealed class MigrateDocumentVersionHandler(
 
             planned = await PlanAsync(
                 documentId, projectId, current, target, mode, archived, dryRun: false, renames,
-                acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt).ConfigureAwait(false);
+                acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt, prepared).ConfigureAwait(false);
             var (dto, plan, foreignKeys) = (planned.Dto, planned.Plan, planned.ForeignKeys);
             // The one refusal of every way that writes the header. An archived project says more about itself.
             if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
             {
-                throw HeaderApprovalRule.Refusal(headerMonths.Select(m => (m.SheetCode, m.PeriodKey)));
+                var sheets = (await metadata.GetAsync(current, innerCt).ConfigureAwait(false)).Sheets;
+                throw HeaderApprovalRule.Refusal(
+                    [.. headerMonths.Select(m => (m.SheetCode, m.PeriodKey))],
+                    sheets.DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal));
             }
 
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
-                planned.AssignmentConflicts);
+                planned.AssignmentConflicts, plan.MonthLinkConflicts);
 
             // ⛔ Без підтвердженого бекапу великий перенос не стартує: частина комірок фіксується діапазонами, відкат -
             // лише відновленням з копії. Перевіряється ДО маркера - відмова нічого не залишає.
@@ -1286,14 +1306,39 @@ public sealed class MigrateDocumentVersionHandler(
                     innerCt).ConfigureAwait(false);
             }
 
+            // Read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
+            var migrationStart = await store.ReadMigrationStartAsync(projectId, innerCt).ConfigureAwait(false);
+            if (plan.NewRows.Count > 0 && calculation is not null)
+            {
+                plan = plan with { AddedRowMonths = await AddedRowMonthsAsync(projectId, plan, calculation, innerCt).ConfigureAwait(false) };
+            }
+
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
 
+            // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
+            rowChanges = migrationStart is { } start
+                ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
+                : [];
+
+            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
+            // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
+            if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
+            {
+                await unlocked.MarkMigratedAsync(projectId, formulaTables > 0 ? null : rowChanges, innerCt).ConfigureAwait(false);
+            }
+
             // integ-recalc-self-heal (A1): the recalculation intent commits with the migration; a lost after-commit enqueue is
-            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate».
-            migrationIntent = recalcOutbox is not null && result is not null && formulaTables > 0
-                ? await recalcOutbox.AddAsync(Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow), innerCt)
-                    .ConfigureAwait(false)
-                : null;
+            // retried by the outbox dispatcher instead of waiting for a manual «Recalculate». The same for the months with changed rows:
+            // the submit gate holds their documents by the intent until the jobs exist.
+            migrationIntent = result is null
+                ? null
+                : await Calculations.RecalcOutboxSteps
+                    .TryAddAsync(
+                        recalcOutbox,
+                        formulaTables > 0 ? Calculations.RecalcIntents.ForMigration(projectId, formulaTables, clock.UtcNow)
+                            : calculation is not null ? Calculations.RecalcIntents.ForDocumentPeriods(projectId, rowChanges) : null,
+                        innerCt)
+                    .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1322,6 +1367,14 @@ public sealed class MigrateDocumentVersionHandler(
                 .EnqueueAsync(jobs, log, clock.UtcNow, projectId, formulaTables, CancellationToken.None)
                 .ConfigureAwait(false);
         }
+        else if (result is not null && rowChanges.Count > 0 && calculation is not null)
+        {
+            // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
+            // so they are queued. The project job above covers the rows too: never both.
+            await MigrationRecalculation
+                .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
 
         // ⛔ V-5: нові аліаси колонок (cfg.ColumnRename) діють у стабільних вʼюхах лише після генерації; без неї
         // звіти SSRS на старому коді колонки для перенесеного проєкту порожні до перезапуску чи наступної публікації.
@@ -1336,6 +1389,20 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         return result!;
+    }
+
+    /// <summary>
+    /// The document months a recalculation may write now. An empty row the template adds changes no approved or closed number: it
+    /// was right for the version it was approved in, so there the row is not an input change (coordinator decision, #1449).
+    /// </summary>
+    private async Task<IReadOnlyList<CalculationTarget>> AddedRowMonthsAsync(
+        int projectId, VersionMigrationPlan plan, ICalculationTrigger trigger, CancellationToken ct)
+    {
+        var documents = await store.ListDocumentIdsAsync(projectId, ct).ConfigureAwait(false);
+        var months = await store.ListPeriodKeysAsync(projectId, ct).ConfigureAwait(false);
+        return await trigger.FilterRecalculableAsync(
+            [.. from d in documents from m in months where m >= plan.FromPeriodKey select new CalculationTarget(d, new Domain.ValueObjects.PeriodKey(m))],
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1473,7 +1540,8 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>Розв'язаний обсяг переносу: межа для сховища (0 — увесь проєкт), ефективний початок, попередження.</summary>
-    private sealed record RangeInfo(int FromPeriodKey, int? Effective, IReadOnlyList<VersionMigrationWarning>? Warnings);
+    private sealed record RangeInfo(
+        int FromPeriodKey, int? Effective, IReadOnlyList<VersionMigrationWarning>? Warnings, IReadOnlyList<int> PeriodKeys);
 
     private static BusinessRuleException RangeError(string key, string message, params (string Name, int Value)[] details)
     {
@@ -1517,7 +1585,7 @@ public sealed class MigrateDocumentVersionHandler(
                     $"Проєкт {projectId} має кілька версій шаблону за періодами: перенос усього проєкту недоступний.");
             }
 
-            return new RangeInfo(0, first, null);
+            return new RangeInfo(0, first, null, periodKeys);
         }
 
         if (FromPeriodKey is not { } requested)
@@ -1570,7 +1638,7 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         // Початок = перший період проєкту дорівнює «увесь проєкт» для сховища (нема періодів до X).
-        return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings);
+        return new RangeInfo(effective <= periodKeys[0] ? 0 : effective, effective, warnings, periodKeys);
     }
 
     /// <summary>Чи є поле шапки (за кодом), яке є у версії-джерелі й відсутнє (або видалене) у цільовій.</summary>
@@ -1671,7 +1739,53 @@ public sealed class MigrateDocumentVersionHandler(
         IReadOnlyList<HeaderLookupValueRow> LookupRows,
         int AssignmentConflicts = 0,
         bool YearTransition = false,
+        VersionMigrationAnchorFill? AnchorFill = null,
         IReadOnlyList<ApprovedSheetMonth>? HeaderMonths = null);
+
+    /// <summary>What the first month of a year needs, read before the documents are locked.</summary>
+    /// <param name="State">The mark of the content before the reading (<see cref="IDocumentVersionMigrationStore.ReadContentStateAsync"/>).</param>
+    /// <param name="SourceVersionId">The version the documents were on.</param>
+    /// <param name="FromPeriodKey">The first month of the move.</param>
+    /// <param name="Fill">The answer.</param>
+    private sealed record PreparedAnchorFill(string State, int SourceVersionId, int FromPeriodKey, VersionMigrationAnchorFill Fill);
+
+    /// <summary>
+    /// Only for a move from "a copy per month" to "a year": its comparison of the months reads every cell of the documents, and under the
+    /// lock nobody could save meanwhile. The rest of the plan is made again under the lock as before.
+    /// </summary>
+    private async Task<PreparedAnchorFill?> PrepareAnchorFillAsync(
+        long documentId, int projectId, int sourceVersionId, TemplateVersion target, VersionMigrationMode mode, bool archived,
+        IReadOnlyList<VersionMigrationTableRename>? renames, bool acceptGuardedOverwrite, IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps,
+        bool allowLockedDocuments, CancellationToken ct)
+    {
+        if (sourceVersionId == target.Id || target.Layout != TemplateLayout.YearWithMonthColumns
+            || (await versions.GetAsync(sourceVersionId, ct).ConfigureAwait(false)).Layout != TemplateLayout.PerMonthCopies
+            || await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false) is not { } state)
+        {
+            return null;
+        }
+
+        for (var last = false; ; last = true)
+        {
+            var planned = await PlanAsync(
+                documentId, projectId, sourceVersionId, target, mode, archived, dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps,
+                allowLockedDocuments, ct).ConfigureAwait(false);
+            if (planned.AnchorFill is not { } fill)
+            {
+                return null;
+            }
+
+            // Somebody saved meanwhile: read once more here, where nobody waits. After that only the reading under the lock is left.
+            var prepared = new PreparedAnchorFill(state, sourceVersionId, planned.Plan.FromPeriodKey, fill);
+            if (last || await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false) is not { } after
+                || string.Equals(after, state, StringComparison.Ordinal))
+            {
+                return prepared;
+            }
+
+            state = after;
+        }
+    }
 
     /// <summary>Підготовлені мапи Lookup: вхід планувальника, прочитані значення, цілі поза парою версій.</summary>
     private sealed record LookupPrepared(
@@ -1683,7 +1797,8 @@ public sealed class MigrateDocumentVersionHandler(
         long documentId, int projectId, int sourceVersionId, TemplateVersion target,
         VersionMigrationMode mode, bool archived, bool dryRun,
         IReadOnlyList<VersionMigrationTableRename>? renames, bool acceptGuardedOverwrite,
-        IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps, bool allowLockedDocuments, CancellationToken ct)
+        IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps, bool allowLockedDocuments, CancellationToken ct,
+        PreparedAnchorFill? prepared = null)
     {
         var source = await versions.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
@@ -1718,6 +1833,10 @@ public sealed class MigrateDocumentVersionHandler(
                     .Where(c => !c.IsDeleted && !c.IsMonthColumn && !c.IsComputed)
                     .Select(c => c.Id)
                     .Order()],
+                SharedColumns = [.. to.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted)
+                    .SelectMany(t => t.Columns)
+                    .Where(c => !c.IsDeleted && !c.IsMonthColumn)
+                    .OrderBy(c => c.Id)],
             };
         }
 
@@ -1749,9 +1868,20 @@ public sealed class MigrateDocumentVersionHandler(
         // якорі — вони створюються); місяці не згодні — відмова з переліком, система мовчки не вибирає; значення якоря не
         // чіпається ніколи. Рахується ДО LP-32: запис у поданий/затверджений аркуш якоря — це зачеплений аркуш.
         var anchorFill = VersionMigrationAnchorFill.None;
-        if (yearTransition && plan.AnchorColumns.Count > 0)
+        VersionMigrationAnchorFill? readFill = null;
+        if (yearTransition && (plan.SharedColumns.Count > 0 || scope.LockedSheets > 0))
         {
-            anchorFill = await store.ReadAnchorFillAsync(projectId, plan, MaxItems, ct).ConfigureAwait(false);
+            anchorFill = prepared is not null && prepared.SourceVersionId == sourceVersionId && prepared.FromPeriodKey == plan.FromPeriodKey
+                         && string.Equals(prepared.State, await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false), StringComparison.Ordinal)
+                ? prepared.Fill
+                : await store.ReadAnchorFillAsync(projectId, plan, MaxItems, ct).ConfigureAwait(false);
+            readFill = anchorFill;
+            if (plan.AnchorColumns.Count == 0)
+            {
+                // Only calculated shared columns: the step that fills the first month does not run, the comparison still counts.
+                anchorFill = VersionMigrationAnchorFill.None with { LockedChanges = anchorFill.LockedChanges };
+            }
+
             plan = plan with
             {
                 NonMonthCopiedToAnchor = anchorFill.Copies,
@@ -1764,10 +1894,19 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var locked = ClassifyLocked(scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to));
-        if (locked.Affected > 0)
+        var changes = await FindLockedMonthChangesAsync(scope, plan, anchorFill, source, target, to, range.PeriodKeys, ct).ConfigureAwait(false);
+        var locked = ClassifyLocked(
+            scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to),
+            changes?.Months ?? new HashSet<LockedMonth>());
+        if (locked.Touched > 0)
         {
             refusals.Add("sheetsLocked");
+        }
+
+        // fx-migration-changes-approved-month: the version touches nothing on the sheet, but the month would show another value.
+        if (locked.MonthsChanged > 0)
+        {
+            refusals.Add(LockedMonthsChangeRefusal);
         }
 
         // ✎ V-7 (рішення PO 11.11, варіант А): ручне значення (D-461), яке перенос зняв би (`lostOverrides`), на
@@ -1950,6 +2089,10 @@ public sealed class MigrateDocumentVersionHandler(
             .ThenBy(i => i.Path, StringComparer.Ordinal)
             .ToList();
 
+        // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
+        ordered.InsertRange(0, (changes?.Columns ?? []).Select(c => new VersionMigrationItem(
+            c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months)).Concat(changes?.Notices ?? []));
+
         var dto = new DocumentVersionMigrationDto(
             documentId, projectId, scope.DocumentIds.Count,
             source.Id, source.Version, target.Id, target.Version,
@@ -1999,7 +2142,7 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            assignmentConflicts, yearTransition, headerMonths);
+            assignmentConflicts, yearTransition, readFill, headerMonths);
     }
 
     /// <summary>Refusal: the move would replace an entry in the header of a document with approved months.</summary>
@@ -2137,8 +2280,84 @@ public sealed class MigrateDocumentVersionHandler(
             : null;
 
     /// <summary>Розподіл поданих/затверджених пар «аркуш × період» на перенесені без змін і зачеплені планом.</summary>
+    /// <param name="Carried">Carried over without a change.</param>
+    /// <param name="Affected">Refused, for either reason below; a month with both is counted once.</param>
+    /// <param name="Items">The list for the person, the affected ones first.</param>
+    /// <param name="Truncated">The list was cut.</param>
+    /// <param name="Touched">The version changes the sheet, or the move writes into this month.</param>
+    /// <param name="MonthsChanged">The month would show another value (<see cref="LockedMonthsChangeRefusal"/>).</param>
     private sealed record LockedClassification(
-        int Carried, int Affected, IReadOnlyList<LockedSheetItem> Items, bool Truncated);
+        int Carried, int Affected, IReadOnlyList<LockedSheetItem> Items, bool Truncated, int Touched, int MonthsChanged);
+
+    /// <summary>
+    /// Refusal: the move would change a value a submitted or approved month shows. In a year template a non-month value is shared by
+    /// all months, so nothing has to be written into the month itself (owner, 22.12: an approved month never changes by itself).
+    /// </summary>
+    internal const string LockedMonthsChangeRefusal = "lockedMonthsChange";
+
+    /// <summary>Kind of a report item: a column a submitted or approved month would show with another value; the number is the months.</summary>
+    internal const string LockedMonthValueKind = "LockedMonthValue";
+
+    /// <summary>How many columns the refusal names; the preview lists them all.</summary>
+    private const int NamedColumns = 3;
+
+    /// <summary>
+    /// The months of <see cref="LockedMonthsChangeRefusal"/>. Without a submitted or approved sheet nothing is read.
+    /// </summary>
+    private async Task<LockedMonthChanges?> FindLockedMonthChangesAsync(
+        VersionMigrationScope scope, VersionMigrationPlan plan, VersionMigrationAnchorFill fill, TemplateVersion source, TemplateVersion target,
+        TemplateVersionSnapshot to, IReadOnlyList<int> periodKeys, CancellationToken ct)
+    {
+        // A version without submission and approval has only old states: they hold nothing, and nobody could return such a month to work.
+        if (scope.LockedSheetRefs is not { Count: > 0 } states || source.WorkflowMode == WorkflowMode.None)
+        {
+            return null;
+        }
+
+        var bindings = await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false);
+        var otherBindings = VersionMigrationBindings.ChangedColumns(bindings, plan.Columns);
+
+        // The next calculation of the first month writes the result of another binding, and every formula that reads the column: the same
+        // as a changed formula. Only the shared columns, a column of a month keeps its month.
+        var shared = to.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => !c.IsMonthColumn).Select(c => c.Id).ToHashSet();
+        plan = plan with
+        {
+            SharedFormulaColumnIds = plan.SharedFormulaColumnIds
+                .Concat(VersionMigrationBindings.AddedColumns(bindings, plan.Columns, to, [.. plan.Tables.Values]))
+                .Concat(otherBindings.Where(shared.Contains)).ToHashSet(),
+        };
+
+        // The graph is needed only where the recalculation or the first month can change a shared value.
+        var yearTarget = target.Layout == TemplateLayout.YearWithMonthColumns;
+        var needsGraph = yearTarget && (plan.SharedFormulaColumnIds.Count > 0 || fill.LockedChanges.Count > 0);
+        IReadOnlyList<FormulaDependency> dependencies = [];
+        SharedColumnMethodologies? methodologies = null;
+        if (needsGraph)
+        {
+            dependencies = await templates.ListFormulaDependenciesAsync(target.Id, ct).ConfigureAwait(false);
+            var tables = to.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToList();
+            var outputs = tables.SelectMany(t => t.Columns)
+                .Where(c => !c.IsDeleted && !c.IsMonthColumn && c.DataType == CellDataType.Calculated).Select(c => c.Id).ToHashSet();
+            if (outputs.Count > 0 && scripts is not null)
+            {
+                methodologies = new SharedColumnMethodologies(
+                    await scripts.GetReadersOfTablesAsync([.. tables.Select(t => t.Code).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
+                        .ConfigureAwait(false),
+                    await scripts.GetDependencyEdgesAsync(ct).ConfigureAwait(false),
+                    [.. bindings.Where(b => outputs.Contains(b.ColumnDefId)).Select(b => (b.ColumnDefId, b.MethodologyId))]);
+            }
+        }
+
+        var hidden = plan.HiddenColumns.Count == 0 && plan.AddedColumns.Count == 0
+            ? []
+            : await store.ListHiddenValuesAsync(
+                [.. states.Where(s => string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)).Select(s => s.DocumentId).Distinct()],
+                plan.HiddenColumns, plan.AddedColumns, plan.FromPeriodKey, ct).ConfigureAwait(false);
+
+        return LockedMonthChanges.Find(
+            states, plan, new SharedColumnGraph(to, dependencies, methodologies), fill.LockedChanges, yearTarget, otherBindings, hidden,
+            yearSource: source.Layout == TemplateLayout.YearWithMonthColumns, periodKeys);
+    }
 
     /// <summary>
     /// ✎ LAND-YEAR L3 (B-static): пари «документ × аркуш ВИХІДНОЇ версії × період якоря», куди пише крок якоря (таблиця
@@ -2147,56 +2366,60 @@ public sealed class MigrateDocumentVersionHandler(
     private static HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> AnchorWrittenSheets(
         VersionMigrationAnchorFill fill, VersionMigrationPlan plan, TemplateVersionSnapshot to)
     {
-        var result = new HashSet<(long, int, int)>();
         if (fill.Targets is not { Count: > 0 } targets)
         {
-            return result;
+            return [];
         }
 
         var targetSheetOfTable = to.Sheets.SelectMany(s => s.Tables.Select(t => (t.Id, SheetId: s.Id)))
             .ToDictionary(x => x.Id, x => x.SheetId);
-        var sourceSheetsOf = plan.Sheets.GroupBy(p => p.Value).ToDictionary(g => g.Key, g => g.Select(p => p.Key).ToList());
-        foreach (var target in targets)
-        {
-            if (targetSheetOfTable.TryGetValue(target.TableDefId, out var sheet)
-                && sourceSheetsOf.TryGetValue(sheet, out var sources))
-            {
-                foreach (var source in sources)
-                {
-                    result.Add((target.DocumentId, source, target.PeriodKey));
-                }
-            }
-        }
+        return SourceSheetsOf(
+            targets.Where(t => targetSheetOfTable.ContainsKey(t.TableDefId))
+                .Select(t => (t.DocumentId, targetSheetOfTable[t.TableDefId], t.PeriodKey)),
+            plan);
+    }
 
-        return result;
+    /// <summary>The same months with the sheet of the SOURCE version, as the states of the sheets are kept until the move ends.</summary>
+    private static HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> SourceSheetsOf(
+        IEnumerable<(long DocumentId, int TargetSheetDefId, int PeriodKey)> months, VersionMigrationPlan plan)
+    {
+        var sources = plan.Sheets.ToLookup(p => p.Value, p => p.Key);
+        return [.. months.SelectMany(m => sources[m.TargetSheetDefId].Select(source => (m.DocumentId, source, m.PeriodKey)))];
     }
 
     private static LockedClassification ClassifyLocked(
         VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from,
-        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)>? anchorWritten = null)
+        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> anchorWritten,
+        IReadOnlySet<LockedMonth> changedMonths)
     {
         if (scope.LockedSheets == 0)
         {
-            return new LockedClassification(0, 0, [], Truncated: false);
+            return new LockedClassification(0, 0, [], Truncated: false, Touched: 0, MonthsChanged: 0);
         }
 
         // Сховище без переліку (обгортка в тесті): кількість відома, а що саме — ні, тож усе вважається зачепленим
         // і перенос відмовляє, як до LP-32.
         if (scope.LockedSheetRefs is null)
         {
-            return new LockedClassification(0, scope.LockedSheets, [], Truncated: false);
+            return new LockedClassification(0, scope.LockedSheets, [], Truncated: false, Touched: scope.LockedSheets, MonthsChanged: 0);
         }
 
         var codes = from.Sheets.ToDictionary(s => s.Id, s => s.Code.ToString());
         var touched = plan.TouchedSheets;
+        bool Touched(VersionMigrationLockedSheet l)
+            => !plan.Sheets.ContainsKey(l.SheetDefId) || touched.Contains(l.SheetDefId)
+               || anchorWritten.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey));
+
+        bool Changed(VersionMigrationLockedSheet l) => changedMonths.Contains(new LockedMonth(l.DocumentId, l.SheetDefId, l.SheetCopyId, l.PeriodKey));
+
         var items = scope.LockedSheetRefs
             .Select(l => new LockedSheetItem(
                 l.DocumentId,
-                codes.GetValueOrDefault(l.SheetDefId) ?? string.Create(CultureInfo.InvariantCulture, $"#{l.SheetDefId}"),
+                (codes.GetValueOrDefault(l.SheetDefId) ?? string.Create(CultureInfo.InvariantCulture, $"#{l.SheetDefId}"))
+                    + (l.CopyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $" ({copy})") : string.Empty),
                 l.PeriodKey,
                 l.Status,
-                Affected: !plan.Sheets.ContainsKey(l.SheetDefId) || touched.Contains(l.SheetDefId)
-                          || anchorWritten?.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey)) == true))
+                Affected: Touched(l) || Changed(l)))
             .ToList();
 
         var affected = items.Count(i => i.Affected);
@@ -2210,7 +2433,9 @@ public sealed class MigrateDocumentVersionHandler(
             .Take(MaxLockedItems)
             .ToList();
 
-        return new LockedClassification(items.Count - affected, affected, listed, items.Count > MaxLockedItems);
+        return new LockedClassification(
+            items.Count - affected, affected, listed, items.Count > MaxLockedItems,
+            scope.LockedSheetRefs.Count(Touched), scope.LockedSheetRefs.Count(Changed));
     }
 
     /// <summary>✎ V-7: ручні значення (D-461), що зникли б, на поданих/затверджених парах «документ × аркуш × період».</summary>
@@ -2334,9 +2559,20 @@ public sealed class MigrateDocumentVersionHandler(
                 ["versionId"] = versionId.ToString(CultureInfo.InvariantCulture),
             });
 
+    /// <summary>The first columns of <see cref="LockedMonthValueKind"/> as text: <c>GAS.T1.C2, GAS.T1.C5 (+3)</c>.</summary>
+    private static string? DescribeColumns(IReadOnlyList<VersionMigrationItem> items)
+    {
+        var columns = items.Where(i => string.Equals(i.Kind, LockedMonthValueKind, StringComparison.Ordinal)).Select(i => i.Path).ToList();
+        return columns.Count == 0
+            ? null
+            : string.Join(", ", columns.Take(NamedColumns))
+              + (columns.Count > NamedColumns ? string.Create(CultureInfo.InvariantCulture, $" (+{columns.Count - NamedColumns})") : string.Empty);
+    }
+
     private static void ThrowIfRefused(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
-        bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0)
+        bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
+        IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null)
     {
         // ACC-OW: значення під новою формулою за згодою не «змінюють тлумачення» — у відмові лишається решта.
         var guardedValues = acceptGuardedOverwrite ? dto.GuardedValues - (dto.GuardedOverwritable ?? 0L) : dto.GuardedValues;
@@ -2345,7 +2581,7 @@ public sealed class MigrateDocumentVersionHandler(
         var otherGuardedValues = guardedValues - lookupGuardedValues;
 
         if (dto.Refusals.Contains("projectArchived") || dto.Refusals.Contains("sheetsLocked")
-            || dto.Refusals.Contains("lockedOverridesLost"))
+            || dto.Refusals.Contains(LockedMonthsChangeRefusal) || dto.Refusals.Contains("lockedOverridesLost"))
         {
             // Подане чи затверджене стосувалося СТАРОЇ структури, і зачепити його
             // переносом означало б видати чуже затвердження за нове. Спершу
@@ -2356,7 +2592,9 @@ public sealed class MigrateDocumentVersionHandler(
                 ? "err.ECR-DOC-0409.migrateProjectArchived"
                 : dto.Refusals.Contains("sheetsLocked")
                     ? "err.ECR-DOC-0409.migrateSheetsLocked"
-                    : "err.ECR-DOC-0409.migrateLockedOverrides";
+                    : dto.Refusals.Contains(LockedMonthsChangeRefusal)
+                        ? "err.ECR-DOC-0409.migrateLockedMonths"
+                        : "err.ECR-DOC-0409.migrateLockedOverrides";
             throw new ConcurrencyConflictException(
                 ErrorCodes.DocumentSubmitted,
                 messageKey switch
@@ -2364,6 +2602,8 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateProjectArchived" => "Проєкт архівовано: документи архівного проєкту не переносяться.",
                     "err.ECR-DOC-0409.migrateSheetsLocked" =>
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
+                    "err.ECR-DOC-0409.migrateLockedMonths" =>
+                        $"The move would change values that submitted or approved months show: {DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)))}. Return them to work first.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
                          + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideItems?.Count ?? 0}. Спершу поверніть їх у роботу.",
                 },
@@ -2384,6 +2624,14 @@ public sealed class MigrateDocumentVersionHandler(
                             .Select(i => string.Create(CultureInfo.InvariantCulture, $"{i.SheetCode}|{i.PeriodKey}|{i.Status}"))
                             .ToList()
                         : null,
+
+                    // The same sheets and months for the text: GAS: 01.2026, 03.2026; GAS (2): 03.2026.
+                    ["months"] = dto.LockedSheetItems is null
+                        ? null
+                        : DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))),
+
+                    // Codes of the first columns, for the text; no values.
+                    ["columns"] = DescribeColumns(dto.Items),
 
                     // ✎ V-7: лише кількість і коди аркушів / періоди / статуси, без значень.
                     ["lockedOverrides"] = dto.LockedOverridesLost?.ToString(CultureInfo.InvariantCulture),
@@ -2415,6 +2663,8 @@ public sealed class MigrateDocumentVersionHandler(
                     ? "err.ECR-SCHM-0422.migrateStructural"
                     : dto.Refusals.Contains("renameConflict")
                     ? "err.ECR-SCHM-0422.migrateRenameConflict"
+                    : monthLinkConflicts is { Count: > 0 }
+                    ? "err.ECR-SCHM-0422.migrateMonthLinkConflict"
                     : dto.Refusals.Contains("lookupValuesNotMapped") && dto.LostValues == 0 && otherGuardedValues == 0
                         ? "err.ECR-SCHM-0422.migrateLookupNotMapped"
                     : dto.Refusals.Contains("lookupLockedDocuments") && dto.LostValues == 0 && otherGuardedValues == 0
@@ -2449,6 +2699,20 @@ public sealed class MigrateDocumentVersionHandler(
                 ["mappingColumns"] = dto.MappingsUnmappedKeys is { Count: > 0 } ? dto.MappingsUnmappedKeys : null,
                 // ⚠ Лише коди шаблону (шлях → цільовий код); значень і документів тут немає.
                 ["renameConflicts"] = renameConflicts is { Count: > 0 } ? renameConflicts : null,
+
+                // months-by-data: the first pair of columns by name in the message, all pairs as data (template codes only).
+                ["first"] = monthLinkConflicts?.Select(c => c.First).FirstOrDefault(),
+                ["second"] = monthLinkConflicts?.Select(c => c.Second).FirstOrDefault(),
+                ["name"] = monthLinkConflicts?.Select(c => c.Name).FirstOrDefault(),
+                ["month"] = monthLinkConflicts is { Count: > 0 } ? monthLinkConflicts[0].Month.ToString(CultureInfo.InvariantCulture) : null,
+                ["conflictCount"] = monthLinkConflicts is { Count: > 0 }
+                    ? monthLinkConflicts.Count.ToString(CultureInfo.InvariantCulture)
+                    : null,
+                ["monthLinkConflicts"] = monthLinkConflicts is { Count: > 0 }
+                    ? monthLinkConflicts.Select(c => string.Create(
+                            CultureInfo.InvariantCulture, $"{c.First}|{c.Second}|{c.Name}|{c.Month}"))
+                        .ToList()
+                    : null,
                 // ✎ LAND-YEAR L3: немісячні колонки зі значеннями без місячних цілей у річній версії (лише шляхи шаблону).
                 ["monthColumnsUnmapped"] = dto.MonthColumnsUnmapped is { Count: > 0 } ? dto.MonthColumnsUnmapped : null,
                 // ✎ LAND-YEAR L3 (B-static): адреси немісячних комірок, де місяці не згодні (лише коди шаблону й ключ рядка;

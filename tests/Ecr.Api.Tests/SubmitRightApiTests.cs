@@ -95,6 +95,14 @@ public sealed class SubmitRightApiTests(SqlServerFixture sql)
 
         Assert.Equal("InsufficientGrantLevel", ReasonOf(body));
         Assert.Null(await StatusAsync(b).ConfigureAwait(true));
+
+        // fx-names-in-refusals: "Sheet Pumps cannot be submitted", not "Sheet 1234"; the number stays among the parameters.
+        using var json = JsonDocument.Parse(body);
+        var name = json.RootElement.GetProperty("sheetName").GetString()!;
+        var detail = json.RootElement.GetProperty("detail").GetString();
+        Assert.StartsWith("Sheet ", name, StringComparison.Ordinal);
+        Assert.Contains(name, detail, StringComparison.Ordinal);
+        Assert.Equal(b.SheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture), json.RootElement.GetProperty("sheetDefId").GetString());
     }
 
     [Fact]

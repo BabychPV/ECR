@@ -78,7 +78,7 @@ describe('filterPermits', () => {
   });
 
   it('пошук: номер, розташування, назва типу будь-якою мовою, регістр не важить', () => {
-    expect(matchesNeedle(FixturePermits[0]!, 'kz06')).toBe(true);
+    expect(matchesNeedle(FixturePermits[0]!, 'kz01')).toBe(true);
     expect(matchesNeedle(FixturePermits[1]!, 'OFFSHORE')).toBe(true);
     expect(matchesNeedle(FixturePermits[0]!, 'разрешение')).toBe(true);
     expect(matchesNeedle(FixturePermits[0]!, 'zzz')).toBe(false);

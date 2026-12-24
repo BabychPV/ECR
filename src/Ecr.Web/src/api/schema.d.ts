@@ -42074,6 +42074,8 @@ export interface components {
         BindingIssueDto: {
             /** @description Full counts. */
             counts: components["schemas"]["BindingCountsDto"];
+            /** @description Months (1 to 12) without a link; empty for the other kinds. */
+            months: number[];
             /** @description The first outputs. */
             outputCodes: string[];
             /** @description Kind. */
@@ -42098,7 +42100,7 @@ export interface components {
          * @description How a binding, or a result without one, compares with what the program connects by itself.
          * @enum {unknown}
          */
-        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
         /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
         BindingSummaryDto: {
             /** @description Script version the bindings are compared with; null when the methodology has none. */
@@ -49379,6 +49381,7 @@ export interface components {
         ImportChange: {
             /** @description Колонка. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Значення з файлу; `null` — порожньо. */
             newValue: unknown;
             /** @description Поточне значення; `null` — порожньо. */
@@ -49698,6 +49701,7 @@ export interface components {
         ImportRejection: {
             /** @description Колонка; для відмови цілої таблиці — її код. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /**
              * @description Адреса комірки книги (`B3`), у якій стоїть відхилене значення (P3);
              *     для значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.
@@ -49766,6 +49770,7 @@ export interface components {
             canReplace: boolean;
             /** @description Column. */
             columnCode: string;
+            columnNameL10n?: null | components["schemas"]["LocalizedText"];
             /** @description Address of the cell in the workbook: rows that people added have no name of their own. */
             excelCell?: null | string;
             /** @description The value from the workbook; `null` — the cell is empty there. */
@@ -50458,7 +50463,7 @@ export interface components {
              * @description Період.
              */
             periodKey: number;
-            /** @description Код аркуша вихідної версії. */
+            /** @description Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`. */
             sheetCode: string;
             /** @description `Submitted` або `Approved`. */
             status: string;

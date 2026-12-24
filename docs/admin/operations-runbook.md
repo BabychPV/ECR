@@ -451,6 +451,7 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
+| `Jobs:ConsistencyCheck:OverdueAfterHours` | ні | — | Ціле число, не менше 1. |
 | `Jobs:DeploymentWindows` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Jobs:Excel:MaxConcurrency` | ні | `2` | Ціле число, не менше 1. |
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
@@ -548,6 +549,7 @@ IF @@ROWCOUNT = 0
 | `Sources:DeleteRetentionDays` | ні | `30` | Ціле число, не менше 0. ✎ integ-source-delete-cascade: 0 — стерти при найближчому проході. |
 | `Sources:PurgeBatchSize` | ні | `5000` | Ціле число, не менше 100. |
 | `Sources:TestTimeoutSeconds` | ні | `90` | Ціле число, не менше 1. Не більше 90: дедлайн перевірки з'єднання з джерелом, с (source-test-hang). |
+| `Startup:SeedOnly` | ні | — | `true` або `false`. Seed and exit: no background jobs, no requests (setup-dev-db.ps1 -Upgrade). |
 | `Startup:WarmDocumentOpen` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPathMaxVersions` | ні | `20` | Ціле число, не менше 1. |
@@ -568,6 +570,7 @@ IF @@ROWCOUNT = 0
 | `Telemetry:OtlpEndpoint` | так, якщо `Telemetry:Enabled` = true | *порожньо* | Формат перевіряється на старті (див. текст відмови служби). |
 | `Telemetry:OtlpProtocol` | ні | `Grpc` | Одне з: значення переліку OtlpExportProtocol (зовнішня бібліотека). |
 | `Telemetry:ServiceName` | ні | `ecr-api` | Значення на старті не перевіряється. |
+| `Templates:MonthColumnCode` | ні | `{code}_M{month:00}` | Формат перевіряється на старті (див. текст відмови служби). |
 | `Transport:Https:CertificateThumbprint` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Transport:Https:Port` | ні | `0` | Ціле число, не менше 0. |
 <!-- /generated:config -->
@@ -585,6 +588,10 @@ IF @@ROWCOUNT = 0
 | `/health/live` | анонімно | нічого: процес відповідає |
 | `/health/ready` | анонімно | `db`, `jobs`, `sources`, `worker` (п. 10), `reportviews` (п. 12), `tzdata` (п. 13), `transport` (п. 11) — ✎ 2026-09-30, порядок як у `Program.cs`. Подробиці `db` приховано. ✎ 2026-12-02 (D-585): опис і `data` решти перевірок видно лише після входу або запитом **із самого сервера** (`localhost` чи власне ім'я сервера, без проксі); анонімний запит з мережі отримує назви перевірок, стани й загальну фразу |
 | `/health/db` | будь-який користувач після входу (право `System.ViewHealth` **не** потрібне) | редакція, RCSI, файлові групи, запас партицій `pf_ByPeriodKey`, обмеження режиму, кільце ключів Data Protection |
+
+`consistency` (`Degraded`): перевірка узгодженості даних не завершувалась довше за
+`Jobs:ConsistencyCheck:OverdueAfterHours` (типово 48 год, від 1 до 720) — найчастіше служба не працює вночі. Змінити вікно чи час
+(«Фонові задачі», вкладка «Розклад») або запустити перевірку вручну.
 
 `recalcoutbox` (`Degraded`): перерахунки, які збережено разом зі зміною, але хоч раз не вдалося поставити в чергу, або 15 хвилин ніхто не
 бере жодного (служба, що ставить їх, не працює: перезапустити). Числа таких документів старі, а після публікації методології їхні
@@ -936,7 +943,9 @@ Server Agent немає — завдання обслуговування НЕ �
   (прогрес — самі дані, повтор безпечний).
 - **Наздоганяння на старті служби** (`NightlyCatchUp`: минуло понад 24 год від останнього проходу) і будь-який запуск
   поза вікном — лише ЛІЧИТЬ (`mode=dryRun`, `deleteDeferred=outsideWindow`); другий прохід у тому самому вікні — так
-  само (`deleteDeferred=nightBudgetSpent`). У робочий час накопичене не видаляється ніколи.
+  само (`deleteDeferred=nightBudgetSpent`). У робочий час накопичене не видаляється ніколи. Перевірку узгодженості
+  (`consistency-check`) старт служби наздоганяє лише всередині цього ж нічного вікна, і лише якщо її власний розклад не
+  спрацює пізніше тієї самої ночі; вдень вона чекає розкладу. Вручну — будь-коли.
 - Журнал транзакцій: за будь-якої моделі відновлення, крім SIMPLE (FULL, BULK_LOGGED, невідома), заповненість журналу
   читається з `sys.database_files` (`FILEPROPERTY`; право VIEW SERVER STATE не потрібне) ПЕРЕД першим пакетом і після
   кожного. Не вдалося прочитати — прохід зупиняється (`stopReason=logUnknown`), а не видаляє наосліп; понад

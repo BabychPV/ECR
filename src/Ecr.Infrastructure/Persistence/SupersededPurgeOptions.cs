@@ -71,7 +71,7 @@ public sealed record SupersededPurgeOptions(
     /// Дефолт <see cref="NotDeletingAfterHoursKey"/>: 48 год. ✎ Огляд L #1295: 24 год збігаються з нічною каденцією —
     /// картка жовтіла б під час звичайного проходу і на 25-годинну ніч переходу часу.
     /// </summary>
-    public const int DefaultNotDeletingAfterHours = 48;
+    public const int DefaultNotDeletingAfterHours = Jobs.NightlyOverdueLimit.DefaultHours;
 
     /// <summary>Поріг «кандидати є, а видалення немає» для картки <c>calcpurge</c> (ключ, мінімум 1 год).</summary>
     public TimeSpan NotDeletingAfter { get; init; } = TimeSpan.FromHours(DefaultNotDeletingAfterHours);
@@ -192,6 +192,31 @@ public sealed record SupersededPurgeOptions(
             return string.Create(
                 CultureInfo.InvariantCulture, $"0 {NightWindowStart.Minutes} {string.Join(',', hours)} * * ?");
         }
+    }
+
+    /// <summary>
+    /// The same options with the night window set on the "Background jobs" screen, if one is set there; the configuration key is only
+    /// the initial value. One place for the cleanup job and for the catch-up at start.
+    /// </summary>
+    /// <param name="windows">Live job times; <c>null</c> - the configured window stays.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<SupersededPurgeOptions> WithLiveWindowAsync(
+        Application.Ports.IJobWindowSettings? windows, CancellationToken ct)
+    {
+        if (windows is null
+            || Application.Health.JobWindows.JobWindowCatalog.Find(Application.Health.JobWindows.JobWindowCatalog.SupersededSweepCode)
+                is not { } definition)
+        {
+            return this;
+        }
+
+        var effective = await windows.GetAsync(definition, ct).ConfigureAwait(false);
+        if (effective.Source != Application.Health.JobWindows.JobWindowSource.System || effective.Window.End is not { } end)
+        {
+            return this;
+        }
+
+        return this with { NightWindowStart = effective.Window.Start, NightWindowEnd = end, NightWindowInvalid = false };
     }
 
     /// <summary>Чи момент <paramref name="utcNow"/> у поясі <paramref name="zone"/> — усередині нічного вікна.</summary>
@@ -334,8 +359,7 @@ public sealed record SupersededPurgeOptions(
             NightWindowEnd = ParseNightWindow(configuration[NightWindowKey])?.End ?? DefaultNightWindowEnd,
             NightWindowInvalid = !string.IsNullOrWhiteSpace(configuration[NightWindowKey])
                                  && ParseNightWindow(configuration[NightWindowKey]) is null,
-            NotDeletingAfter = TimeSpan.FromHours(
-                Math.Max(1, Number(configuration, NotDeletingAfterHoursKey, DefaultNotDeletingAfterHours))),
+            NotDeletingAfter = Jobs.NightlyOverdueLimit.Read(configuration, NotDeletingAfterHoursKey),
         };
     }
 

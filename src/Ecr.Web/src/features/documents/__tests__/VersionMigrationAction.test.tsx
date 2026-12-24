@@ -399,6 +399,29 @@ describe('useVersionMigrationAction', () => {
     expect((screen.getByTestId('migrate-apply') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('says why the values of an approved month would change, which month and what to do', async () => {
+    show(
+      ['Template.Edit'],
+      report({
+        canApply: false,
+        refusals: ['lockedMonthsChange'],
+        lockedSheets: 1,
+        lockedSheetsAffected: 1,
+        lockedSheetItems: [{ documentId: 1, sheetCode: 'GEN', periodKey: 202611, status: 'Approved', affected: true }],
+      }),
+    );
+    await openAndPickTarget();
+
+    fireEvent.click(screen.getByTestId('migrate-dry-run'));
+
+    await screen.findByText('⟦documents.migrateRefusalLockedMonths⟧');
+    expect(screen.queryByText('lockedMonthsChange')).toBeNull();
+    expect(
+      screen.getByText('⟦documents.migrateLockedItem (sheet=GEN, period=202611, status=Approved)⟧'),
+    ).toBeDefined();
+    expect((screen.getByTestId('migrate-apply') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('причина grantsNotMapped показується підписом каталогу, а не сирим кодом (ent7 P3-4)', async () => {
     show(['Template.Edit'], report({ canApply: false, refusals: ['grantsNotMapped'] }));
     await openAndPickTarget();

@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests.Security;
 [Collection("SqlServer")]
 public sealed class UserAdministrationApiTests(SqlServerFixture sql)
 {
-    private const string Password = "Kashagan-2026-Winter!";
+    private const string Password = "Nordfield-2026-Winter!";
     private const string Temporary = "Tengiz-Temporary-7731";
 
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8];

@@ -278,7 +278,7 @@ public sealed class DocumentCompareTests(SqlServerFixture sql)
             areaFieldId = area.Id;
         }
 
-        var v1 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Kashagan"))).ConfigureAwait(true);
+        var v1 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Nordfield"))).ConfigureAwait(true);
 
         // Живе значення шапки — інше за те, що збережено в зрізі v1.
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
@@ -295,7 +295,7 @@ public sealed class DocumentCompareTests(SqlServerFixture sql)
 
         var change = Assert.Single(diff.GetProperty("headerChanges").EnumerateArray());
         Assert.Equal("AREA", change.GetProperty("code").GetString());
-        Assert.Equal("Kashagan", change.GetProperty("oldValue").GetString());
+        Assert.Equal("Nordfield", change.GetProperty("oldValue").GetString());
         Assert.Equal("Tengiz", change.GetProperty("newValue").GetString());
         Assert.Equal(JsonValueKind.Null, change.GetProperty("oldType").ValueKind);
         Assert.Equal(JsonValueKind.Null, change.GetProperty("newType").ValueKind);
@@ -313,7 +313,7 @@ public sealed class DocumentCompareTests(SqlServerFixture sql)
         var d = s.Document;
 
         // AREA — присутнє лише в v1 (стерто до порожнього в v2); COUNT — з'явилося лише в v2.
-        var v1 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Kashagan"))).ConfigureAwait(true);
+        var v1 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Nordfield"))).ConfigureAwait(true);
         var v2 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("COUNT", "5"))).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
@@ -328,7 +328,7 @@ public sealed class DocumentCompareTests(SqlServerFixture sql)
         Assert.Equal(2, changes.Count);
 
         Assert.Equal("AREA", changes[0].GetProperty("code").GetString());
-        Assert.Equal("Kashagan", changes[0].GetProperty("oldValue").GetString());
+        Assert.Equal("Nordfield", changes[0].GetProperty("oldValue").GetString());
         Assert.Equal(JsonValueKind.Null, changes[0].GetProperty("newValue").ValueKind);
 
         Assert.Equal("COUNT", changes[1].GetProperty("code").GetString());
@@ -344,8 +344,8 @@ public sealed class DocumentCompareTests(SqlServerFixture sql)
         var s = await ArrangeAsync(GrantLevel.Read).ConfigureAwait(true);
         var d = s.Document;
 
-        var v1 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Kashagan"))).ConfigureAwait(true);
-        var v2 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Kashagan"))).ConfigureAwait(true);
+        var v1 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Nordfield"))).ConfigureAwait(true);
+        var v2 = await SnapshotAsync(s, PayloadWithHeader(d.RowIds[0], ("AREA", "Nordfield"))).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
