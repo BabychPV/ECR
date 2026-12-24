@@ -150,7 +150,7 @@ public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
             }
 
             var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 9, Now, MethodologyEngine.Script);
-            version.SetScript(text.ToString(), ScriptAnalyzer.Hash(text.ToString()));
+            version.SetScript(text.ToString(), ScriptCompiler.Hash(text.ToString()));
             methodology.AddVersion(version);
             await db.SaveChangesAsync();
             methodology.PublishVersion(version, 1, "test", new DateOnly(2026, 1, 1), testsPassed: true, Now);
