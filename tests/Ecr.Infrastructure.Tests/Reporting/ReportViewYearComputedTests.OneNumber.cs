@@ -2,10 +2,12 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -84,6 +86,80 @@ public sealed partial class ReportViewYearComputedTests
             }
 
             Assert.True(shown.Count == 0, string.Join("\n", shown));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>A copy of the sheet keeps its own numbers, and the original does not take them over; the table has entered columns only.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task A_copy_of_the_sheet_does_not_change_the_numbers_of_the_original()
+    {
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddMixedVersionAsync(templateId);
+            await SetLayoutAsync(v.VersionId, 1);
+            var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            await SeedMixedAsync(doc, v);
+
+            long copyId;
+            await using (var db = _sql.CreateContext())
+            {
+                var original = new DocumentSheet(doc, await db.TableDefs.Where(t => t.Id == v.TableId).Select(t => t.SheetDefId).FirstAsync());
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                var copy = original.CreateCopy(2);
+                db.DocumentSheets.Add(copy);
+                await db.SaveChangesAsync();
+                copyId = copy.Id;
+            }
+
+            // Larger than every number of the original: a mixed read would show them.
+            var march = await InstanceAsync(doc, 209903, v.TableId, copyId);
+            var september = await InstanceAsync(doc, 209909, v.TableId, copyId);
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                VALUES (209909, {september.R1}, {v.Cols["N_M09"]}, {v.TableId}, 99, 1),
+                       (209909, {september.R2}, {v.Cols["PLAIN_M09"]}, {v.TableId}, 98, 0),
+                       (209903, {march.R1}, {v.Cols["N_M09"]}, {v.TableId}, 55, 1)
+                """);
+            await GenerateAsync(v.VersionId, routing: false);
+
+            var wrong = new List<string>();
+            foreach (var view in new[] { Sanitize($"v_{tpl}_S_T_v1"), Sanitize($"v_{tpl}_S_T") })
+            {
+                foreach (var row in await QueryAsync(
+                             $"SELECT _PeriodKey, _RowKey, {string.Join(", ", MixedColumns.Select(c => $"CAST([{c}] AS decimal(34, 16))"))} "
+                             + $"FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _SheetCopyOrdinal = 1 ORDER BY _PeriodKey, _RowKey"))
+                {
+                    for (var i = 0; i < MixedColumns.Length; i++)
+                    {
+                        Compare(wrong, view, (int)row[0]!, (string)row[1]!, MixedColumns[i], (decimal?)row[i + 2]);
+                    }
+                }
+
+                var copies = (await QueryAsync(
+                        $"SELECT _PeriodKey, _RowKey, [N_M09], [PLAIN_M09] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _SheetCopyOrdinal = 2"))
+                    .ToDictionary(r => ((int)r[0]!, (string)r[1]!), r => ((decimal?)r[2], (decimal?)r[3]));
+                Assert.Equal((55m, null), copies[(209903, "R1")]);
+                Assert.Equal((99m, null), copies[(209909, "R1")]);
+                Assert.Equal((null, 98m), copies[(209909, "R2")]);
+            }
+
+            Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+
+            // The long view: the copy keeps its numbers; a typed value of the owner is not called calculated.
+            var cells = (await QueryAsync(
+                    "SELECT SheetCopyOrdinal, PeriodKey, RowKey, ValueNumeric, IsCalculated FROM rpt.v_DocumentCells "
+                    + $"WHERE DocumentId = {doc} AND ColumnCode = N'N_M09'"))
+                .ToDictionary(r => ((short)r[0]!, (int)r[1]!, (string)r[2]!), r => ((decimal?)r[3], (bool)r[4]!));
+            Assert.Equal((55m, true), cells[(2, 209903, "R1")]);
+            Assert.Equal((5m, true), cells[(1, 209903, "R1")]);
+            Assert.Equal((6m, false), cells[(1, 209903, "R2")]);
         }
         finally
         {

@@ -41,6 +41,64 @@ public sealed partial class DependentMonthsApiTests
         Assert.True(NumberIn(row, s, "M11") == 5m, $"approved November is 5 in its own month, October shows: {row}");
     }
 
+    /// <summary>
+    /// The first screen (<c>rows</c>) and the next page (<c>cursor</c>) of the table opened in October hold the November values of November:
+    /// the computed one of the first row and the typed one of the second.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task A_page_of_the_table_holds_the_values_of_the_month_that_owns_the_column()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        await PutAsync(s, November, s.RowKeys[0], 5m, calculated: true).ConfigureAwait(true);
+        await PutAsync(s, November, s.RowKeys[1], 6m, calculated: false).ConfigureAwait(true);
+        await PutAsync(s, View, s.RowKeys[0], 7m, calculated: true).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+
+        var (screen, _) = await PageAsync(client, s, "rows=100").ConfigureAwait(true);
+        var (_, next) = await PageAsync(client, s, "rows=1").ConfigureAwait(true);
+        var (page, _) = await PageAsync(client, s, $"limit=100&cursor={Uri.EscapeDataString(next!)}").ConfigureAwait(true);
+
+        Assert.Equal((5m, 6m), (screen.GetValueOrDefault(s.RowKeys[0]), screen.GetValueOrDefault(s.RowKeys[1])));
+        Assert.Equal(6m, Assert.Single(page).Value);
+    }
+
+    /// <summary>The November values of one page, by row key, and the cursor of the next page.</summary>
+    private static async Task<(Dictionary<string, decimal?> November, string? Next)> PageAsync(HttpClient client, Scenario s, string query)
+    {
+        var body = await client.GetFromJsonAsync<JsonElement>(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/tables/"
+            + $"{s.Doc.TableInstanceId.ToString(CultureInfo.InvariantCulture)}/compact?{query}", UriKind.Relative)).ConfigureAwait(false);
+        var column = body.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()).ToList().IndexOf(s.ColumnCodes["M11"]);
+        var values = new Dictionary<string, decimal?>(StringComparer.Ordinal);
+        foreach (var row in body.GetProperty("rows").EnumerateArray())
+        {
+            var pairs = row.TryGetProperty("c", out var cells) ? cells.EnumerateArray().ToList() : [];
+            var at = Enumerable.Range(0, pairs.Count / 2).Where(i => pairs[i * 2].GetInt32() == column).Select(i => (int?)i).SingleOrDefault();
+            values[row.GetProperty("k").GetString()!] = at is { } i && pairs[(i * 2) + 1].ValueKind != JsonValueKind.Null
+                ? decimal.Parse(pairs[(i * 2) + 1].ToString(), CultureInfo.InvariantCulture)
+                : null;
+        }
+
+        return (values, body.TryGetProperty("nextCursor", out var next) ? next.GetString() : null);
+    }
+
+    /// <summary>A stored November value in the instance of a month.</summary>
+    private static async Task PutAsync(Scenario s, int period, string rowKey, decimal value, bool calculated)
+    {
+        await using var db = s.Builder.CreateContext();
+        var written = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+            SELECT r.PeriodKey, r.Id, {s.ColumnIds["M11"]}, i.TableDefId, {value}, {calculated}
+              FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+             WHERE i.DocumentId = {s.Doc.DocumentId} AND i.TableDefId = {s.Doc.TableDefId} AND i.PeriodKey = {period} AND r.RowKey = {rowKey}
+            """).ConfigureAwait(false);
+        Assert.Equal(1, written);
+    }
+
     /// <summary>The answer of the edit itself holds no new number for approved November.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
