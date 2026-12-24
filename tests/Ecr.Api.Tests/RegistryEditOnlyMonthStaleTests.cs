@@ -1,0 +1,278 @@
+// tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// Card fx-registry-change-month-without-run: a template formula reads a registry; the person types a value, the edit calculates the
+/// formula cell, and nobody ever recalculates the month, so it has no row in <c>calc.CalculationRun</c>. The registry changes: the
+/// calculated number is old, and the month must be marked out of date.
+/// </summary>
+/// <remarks>
+/// RED test of the card (no repair in this lane). The registry read of the formula is the edge <c>cfg.RegistryUse</c> of the template
+/// formula (<see cref="RegistryUse.ForTemplateFormula"/>), written here directly, as the structure; the value is typed through the real
+/// <c>PATCH …/cells</c>, and the mark is read through the real <c>GET …/calc-status</c> and the single freshness source.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
+{
+    private const string Password = "Registry-Edit-Only-1!";
+
+    private static readonly TimeZoneInfo SiteZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
+
+    private static readonly TimeSpan RecalcDeadline = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task Registry_entry_change_marks_a_month_calculated_only_by_edits()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+
+        // The person types C2 = 21; the edit calculates FX = [C2] * 2.
+        await PatchAsync(app, client, s, 21m).ConfigureAwait(true);
+        await ExpectFormulaAsync(app, client, s, 42m).ConfigureAwait(true);
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            var runs = await db.CalculationRuns.AsNoTracking()
+                .CountAsync(r => r.ProjectId == s.Document.ProjectId && r.PeriodKey == s.PeriodKey).ConfigureAwait(true);
+            Assert.True(runs == 0, $"precondition: the month {s.PeriodKey} has no calculation run, found {runs}");
+        }
+
+        var before = await StatusAsync(app, client, s).ConfigureAwait(true);
+        Assert.False(Stale(before, s.PeriodKey), $"precondition: nothing changed yet, the month is not out of date.\n{before}");
+
+        // A registry entry changes (the revision rises; the unit of work stamps DataChangedAt).
+        await using (var db = s.Builder.CreateContext())
+        {
+            (await db.RegistryDefs.SingleAsync(r => r.Id == s.RegistryId).ConfigureAwait(true)).BumpDataRevision();
+            _ = await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+
+        await Task.Delay(GetCacheDelay()).ConfigureAwait(true);
+
+        CalculationFreshnessText freshness;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var f = await new MethodologyStore(db).GetCalculationFreshnessAsync(
+                s.Document.DocumentId, s.PeriodKey, null, CancellationToken.None).ConfigureAwait(true);
+            freshness = new CalculationFreshnessText(f.IsStale, f.CalculatedAt, f.InputsChangedAt, string.Join(",", f.ChangedRegistryCodes));
+        }
+
+        var after = await StatusAsync(app, client, s).ConfigureAwait(true);
+        Assert.True(
+            Stale(after, s.PeriodKey) && freshness.Stale && freshness.Registries.Contains(s.RegistryCode, StringComparison.Ordinal),
+            $"expected: month {s.PeriodKey} out of date after the change of registry {s.RegistryCode} (FX = 42 was calculated from it); "
+            + $"shown: calc-status resultsStale={Show(after, "resultsStale")}, staleMonths={Show(after, "staleMonths")}; "
+            + $"freshness stale={freshness.Stale}, calculatedAt={freshness.CalculatedAt?.ToString("O", CultureInfo.InvariantCulture) ?? "null"}, "
+            + $"inputsChangedAt={freshness.InputsChangedAt?.ToString("O", CultureInfo.InvariantCulture) ?? "null"}, "
+            + $"registries=[{freshness.Registries}]");
+    }
+
+    private sealed record CalculationFreshnessText(bool Stale, DateTime? CalculatedAt, DateTime? InputsChangedAt, string Registries);
+
+    private sealed record Scenario(
+        TestDocumentBuilder Builder, TestDocument Document, int PeriodKey, string InputCode, string FormulaCode, int RegistryId,
+        string RegistryCode, string UserName);
+
+    /// <summary>The short cache of the calc status (four seconds) is outlived, so that the second answer is not the first one.</summary>
+    private static TimeSpan GetCacheDelay()
+        => Ecr.Application.Documents.CalcStatus.GetDocumentCalcStatusHandler.CacheLifetime + TimeSpan.FromSeconds(1);
+
+    private static bool Stale(JsonElement status, int periodKey)
+        => status.GetProperty("resultsStale").ValueKind == JsonValueKind.True
+           && status.GetProperty("staleMonths").EnumerateArray().Any(m => m.GetProperty("periodKey").GetInt32() == periodKey);
+
+    private static string Show(JsonElement status, string name)
+        => status.TryGetProperty(name, out var value) ? value.GetRawText() : "absent";
+
+    private static async Task<JsonElement> StatusAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        var body = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.GetAsync(new Uri(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}"),
+                    UriKind.Relative)))
+            .ConfigureAwait(false);
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    private static async Task PatchAsync(EcrApiFactory app, HttpClient client, Scenario s, decimal value)
+    {
+        var rows = (await SliceAsync(app, client, s).ConfigureAwait(false)).GetProperty("rows").EnumerateArray()
+            .Select(r => (Key: r.GetProperty("rowKey").GetString()!, Version: r.GetProperty("rowVersion").GetString()!))
+            .OrderBy(r => r.Key, StringComparer.Ordinal)
+            .ToList();
+        var first = rows[0];
+
+        _ = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.PatchAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.Document.DocumentId}/cells", UriKind.Relative),
+                    new
+                    {
+                        tableInstanceId = s.Document.TableInstanceId,
+                        periodKey = s.PeriodKey,
+                        origin = "UserEdit",
+                        rows = new object[]
+                        {
+                            new
+                            {
+                                rowKey = first.Key,
+                                baseVersion = first.Version,
+                                cells = new object[] { new { columnCode = s.InputCode, value = value.ToString(CultureInfo.InvariantCulture) } },
+                            },
+                        },
+                    }))
+            .ConfigureAwait(false);
+    }
+
+    private static async Task ExpectFormulaAsync(EcrApiFactory app, HttpClient client, Scenario s, decimal expected)
+    {
+        var deadline = DateTime.UtcNow + RecalcDeadline;
+        decimal? seen = null;
+        var last = string.Empty;
+        while (true)
+        {
+            var slice = await SliceAsync(app, client, s).ConfigureAwait(false);
+            last = slice.GetRawText();
+            var row = slice.GetProperty("rows").EnumerateArray()
+                .OrderBy(r => r.GetProperty("rowKey").GetString(), StringComparer.Ordinal)
+                .First();
+            seen = Number(row.GetProperty("cells"), s.FormulaCode);
+            if (seen == expected)
+            {
+                return;
+            }
+
+            if (DateTime.UtcNow > deadline)
+            {
+                break;
+            }
+
+            await Task.Delay(200).ConfigureAwait(false);
+        }
+
+        Assert.Fail(
+            $"precondition: the edit calculates {s.FormulaCode} = {expected.ToString(CultureInfo.InvariantCulture)}; "
+            + $"shown {seen?.ToString(CultureInfo.InvariantCulture) ?? "null"}.\n{last}\n{app.ErrorsText}");
+    }
+
+    private static decimal? Number(JsonElement cells, string code)
+    {
+        if (!cells.TryGetProperty(code, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => value.GetDecimal(),
+            JsonValueKind.String => decimal.TryParse(value.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : null,
+            _ => null,
+        };
+    }
+
+    private static async Task<JsonElement> SliceAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        var body = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.GetAsync(new Uri(
+                    $"/api/v1/documents/{s.Document.DocumentId}/tables/{s.Document.TableInstanceId}", UriKind.Relative)))
+            .ConfigureAwait(false);
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    private static async Task<string> ExpectAsync(EcrApiFactory app, HttpStatusCode expected, Task<HttpResponseMessage> call)
+    {
+        using var response = await call.ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(
+            response.StatusCode == expected,
+            $"{(int)response.StatusCode} instead of {(int)expected}\n{body}\n{app.ErrorsText}");
+        return body;
+    }
+
+    private static async Task<HttpClient> SignInAsync(EcrApiFactory app, string userName)
+    {
+        var client = app.CreateClient();
+        using var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(false);
+        Assert.True(login.IsSuccessStatusCode, $"Sign-in {userName}: {login.StatusCode}: {app.ErrorsText}");
+        return client;
+    }
+
+    /// <summary>
+    /// A table of 2 rows: C1, C2 input, FX - the column formula <c>[C2] * 2</c> that reads a registry (its edge in
+    /// <c>cfg.RegistryUse</c>); the month is open, the project active; the user may view and write.
+    /// </summary>
+    private async Task<Scenario> ArrangeAsync()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var siteToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, SiteZone));
+        var periodKey = (siteToday.Year * 100) + siteToday.Month;
+        var document = await builder.BuildAsync(periodKey, columnCount: 2, rowCount: 2, rowMode: TableRowMode.Fixed)
+            .ConfigureAwait(false);
+        var now = DateTime.UtcNow;
+        var tag = Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
+
+        await using var db = builder.CreateContext();
+        var input = await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == document.ColumnDefIds[1]).ConfigureAwait(false);
+        var fx = new ColumnDef(document.TableDefId, EcrCode.Create("FX"), Name("FX"), 3, CellDataType.Formula);
+        db.ColumnDefs.Add(fx);
+        var registry = new RegistryDef(EcrCode.Create($"RE{tag}"), Name("Registry"), isTemporal: false);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, $"[{input.Code}] * 2", ExpressionDialect.Template);
+        formula.AssignColumn(fx.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, null));
+
+        var name = $"rgeo_{Guid.NewGuid():N}"[..20];
+        var user = new User(name, name, AuthProvider.Local);
+        user.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(user);
+        var role = new Role(
+            EcrCode.Create($"R{Guid.NewGuid():N}"[..12].ToUpperInvariant()),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Registry edit only" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Write));
+
+        var project = await db.Projects.FirstAsync(p => p.Id == document.ProjectId).ConfigureAwait(false);
+        project.Activate(now);
+        var policy = await db.PeriodPolicies.FirstAsync(p => p.Id == project.PeriodPolicyId).ConfigureAwait(false);
+        var period = await db.Periods.FirstAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == periodKey)
+            .ConfigureAwait(false);
+        period.RecomputeBoundaries(policy, SiteZone);
+        period.AdvanceTo(PeriodState.Open, now);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        return new Scenario(builder, document, periodKey, input.Code, fx.Code, registry.Id, registry.Code, name);
+    }
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+}
