@@ -16,7 +16,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/jobs")]
 [Authorize]
-public sealed class JobsSummaryController(GetJobsSummaryHandler summary) : ControllerBase
+public sealed class JobsSummaryController(GetJobsSummaryHandler summary, CountJobsHandler count) : ControllerBase
 {
     /// <summary>
     /// Лічильники черги для смуги показників: виконуються, у черзі, провали й
@@ -35,4 +35,36 @@ public sealed class JobsSummaryController(GetJobsSummaryHandler summary) : Contr
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<JobsSummary>> Summary([FromQuery] bool mine, CancellationToken ct)
         => Ok(await summary.HandleAsync(mine, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// How many jobs <c>GET /jobs</c> has under the same filters, all pages together. Right
+    /// <c>System.ViewHealth</c>, or <c>mine=true</c> for one's own jobs.
+    /// </summary>
+    /// <param name="state">Job state, as in the list. Unknown: <c>422</c>.</param>
+    /// <param name="code">Job code (type), as in <c>JobSummary.jobCode</c>.</param>
+    /// <param name="mine">Only one's own jobs; does not need <c>System.ViewHealth</c>.</param>
+    /// <param name="hideRoutine">Without successful formula recalculations.</param>
+    /// <param name="projectId">Only the jobs of this project.</param>
+    /// <param name="parentJobId">Only the child jobs of this one.</param>
+    /// <param name="hideChildren">Without child jobs.</param>
+    /// <param name="kind">Job kind, as in the list. Unknown: <c>422</c>.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>The access rule of the list: without <c>mine</c> and without the right it is <c>403</c>, not a zero.</remarks>
+    [HttpGet("count")]
+    [ProducesResponseType<JobListCount>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<JobListCount>> Count(
+        [FromQuery] string? state,
+        [FromQuery] string? code,
+        [FromQuery] bool mine,
+        [FromQuery] bool hideRoutine,
+        [FromQuery] int? projectId,
+        [FromQuery] string? parentJobId,
+        [FromQuery] bool hideChildren,
+        [FromQuery] string? kind,
+        CancellationToken ct)
+        => Ok(await count
+            .HandleAsync(state, code, mine, hideRoutine, new JobListScope(projectId, parentJobId, hideChildren, kind), ct)
+            .ConfigureAwait(false));
 }

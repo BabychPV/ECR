@@ -14711,6 +14711,8 @@ export interface paths {
                     mine?: boolean;
                     /** @description Скільки повернути, 1…50. */
                     limit?: number;
+                    /** @description How many of the newest matching jobs to skip: the next page. The total is `GET /jobs/count`. */
+                    offset?: number;
                     /** @description Без успішних перерахунків формул — для шухляди «Мої задачі». */
                     hideRoutine?: boolean;
                     /** @description Лише задачі проєкту: документні — його документів, а також перерахунки всього проєкту. */
@@ -14737,6 +14739,87 @@ export interface paths {
                         "application/json": components["schemas"]["JobSummary"][];
                         "text/json": components["schemas"]["JobSummary"][];
                         "text/plain": components["schemas"]["JobSummary"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many jobs `GET /jobs` has under the same filters, all pages together. Right
+         *     `System.ViewHealth`, or `mine=true` for one's own jobs.
+         * @description The access rule of the list: without `mine` and without the right it is `403`, not a zero.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Job state, as in the list. Unknown: `422`. */
+                    state?: string;
+                    /** @description Job code (type), as in `JobSummary.jobCode`. */
+                    code?: string;
+                    /** @description Only one's own jobs; does not need `System.ViewHealth`. */
+                    mine?: boolean;
+                    /** @description Without successful formula recalculations. */
+                    hideRoutine?: boolean;
+                    /** @description Only the jobs of this project. */
+                    projectId?: number;
+                    /** @description Only the child jobs of this one. */
+                    parentJobId?: string;
+                    /** @description Without child jobs. */
+                    hideChildren?: boolean;
+                    /** @description Job kind, as in the list. Unknown: `422`. */
+                    kind?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobListCount"];
+                        "text/json": components["schemas"]["JobListCount"];
+                        "text/plain": components["schemas"]["JobListCount"];
                     };
                 };
                 /** @description Forbidden */
@@ -49867,6 +49950,14 @@ export interface components {
         JobAcceptedResponse: {
             /** @description Ідентифікатор фонової задачі для опитування стану. */
             jobId: string;
+        };
+        /** @description How many jobs the list has under its filters, all pages together. */
+        JobListCount: {
+            /**
+             * Format: int32
+             * @description Number of matching jobs.
+             */
+            total: number;
         };
         /** @description Кінець перерахунку правки (`GET …/jobs/{jobId}/settle`). */
         JobSettleResponse: {

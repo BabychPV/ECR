@@ -408,6 +408,7 @@ public interface IBackgroundJobScheduler
 /// Only jobs whose code ends with this text: a job has two codes, the marker interface and the class of the schedule. A
 /// question "is one running" must ask the queue, not look for it among the newest jobs of every kind.
 /// </param>
+/// <param name="Offset">How many of the newest matching jobs to skip: the next page of the list. Counting ignores it.</param>
 public sealed record JobListFilter(
     string? State = null,
     string? JobCode = null,
@@ -417,7 +418,8 @@ public sealed record JobListFilter(
     string? ParentJobId = null,
     bool HideChildren = false,
     string? Kind = null,
-    string? JobCodeSuffix = null)
+    string? JobCodeSuffix = null,
+    int Offset = 0)
 {
     /// <summary>Empty narrowing: all jobs of all authors.</summary>
     public static readonly JobListFilter None = new();
@@ -428,8 +430,9 @@ public sealed record JobListFilter(
 /// <param name="ParentJobId">Батько розкладу; <c>null</c> — будь-який.</param>
 /// <param name="HideChildren">Без дочірніх задач розкладу.</param>
 /// <param name="Kind">Вид із <see cref="JobListKinds.All"/>; <c>null</c> — будь-який.</param>
+/// <param name="Offset">How many of the newest matching jobs to skip (the next page).</param>
 public sealed record JobListScope(
-    int? ProjectId = null, string? ParentJobId = null, bool HideChildren = false, string? Kind = null)
+    int? ProjectId = null, string? ParentJobId = null, bool HideChildren = false, string? Kind = null, int Offset = 0)
 {
     /// <summary>No narrowing.</summary>
     public static readonly JobListScope None = new();
@@ -581,6 +584,11 @@ public sealed record JobSummary(
 /// </param>
 public sealed record JobsSummary(
     int Running, int Queued, int Failed24h, int Succeeded24h, long? AvgStartLatencyMs);
+
+/// <summary>How many jobs the list has under its filters, all pages together.</summary>
+/// <param name="Total">Number of matching jobs.</param>
+public sealed record JobListCount(int Total);
+
 /// <summary>Фонова задача.</summary>
 public interface IBackgroundJob
 {

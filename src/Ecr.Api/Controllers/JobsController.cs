@@ -27,6 +27,7 @@ public sealed class JobsController(
     /// <param name="code">Код (тип) задачі, як у <c>JobSummary.jobCode</c>.</param>
     /// <param name="mine">Лише власні задачі; не вимагає <c>System.ViewHealth</c>.</param>
     /// <param name="limit">Скільки повернути, 1…50.</param>
+    /// <param name="offset">How many of the newest matching jobs to skip: the next page. The total is <c>GET /jobs/count</c>.</param>
     /// <param name="hideRoutine">Без успішних перерахунків формул — для шухляди «Мої задачі».</param>
     /// <param name="projectId">
     /// Лише задачі проєкту: документні — його документів, а також перерахунки всього проєкту.
@@ -63,6 +64,7 @@ public sealed class JobsController(
         [FromQuery] string? code,
         [FromQuery] bool mine,
         [FromQuery] int? limit,
+        [FromQuery] int? offset,
         [FromQuery] bool hideRoutine,
         [FromQuery] int? projectId,
         [FromQuery] string? parentJobId,
@@ -72,7 +74,7 @@ public sealed class JobsController(
         => Ok(await list
             .HandleAsync(
                 state, code, mine, limit, hideRoutine,
-                new JobListScope(projectId, parentJobId, hideChildren, kind), ct)
+                new JobListScope(projectId, parentJobId, hideChildren, kind, offset ?? 0), ct)
             .ConfigureAwait(false));
 
     /// <summary>

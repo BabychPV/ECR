@@ -431,11 +431,16 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     private const string SucceededState = "Succeeded";
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<JobSummary>> ListRecentAsync(
-        JobListFilter filter, int limit, CancellationToken ct)
+    public Task<int> CountAsync(JobListFilter filter, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(filter);
 
+        return Matching(filter).CountAsync(ct);
+    }
+
+    /// <summary>Jobs that match the filter: one predicate for the list and for its total.</summary>
+    private IQueryable<JobProgress> Matching(JobListFilter filter)
+    {
         var query = db.JobProgresses.AsNoTracking();
 
         // ⛔ Три предикати, і кожен — КОН'ЮНКЦІЯ з рештою. «Мої провалені»
@@ -509,10 +514,33 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             query = query.Where(p => p.JobCode == recalcCode && p.DocumentId != null);
         }
 
+        return query;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<JobSummary>> ListRecentAsync(
+        JobListFilter filter, int limit, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+
+        var recalcCode = JobListKinds.RecalculationJobCode;
+
+        // Jobs of one moment need a fixed order, or a page could repeat one and miss another. The direction of JobId
+        // follows the index that serves the filter (JobId is its last, hidden column), so the order costs no sort:
+        // CreatedBy + UpdatedAt DESC is read forward, State + UpdatedAt is read backward.
+        var newest = Matching(filter).OrderByDescending(p => p.UpdatedAt);
+        IQueryable<JobProgress> page = filter.CreatedByUserId is null
+            ? newest.ThenByDescending(p => p.JobId)
+            : newest.ThenBy(p => p.JobId);
+
+        if (filter.Offset > 0)
+        {
+            page = page.Skip(filter.Offset);
+        }
+
         // ⚠ Лівий join: системна задача (автор null) чи видалений автор
         // лишаються в переліку з CreatedByDisplayName = null.
-        var rows = await query
-            .OrderByDescending(p => p.UpdatedAt)
+        var rows = await page
             .Take(limit)
             .Select(p => new
             {

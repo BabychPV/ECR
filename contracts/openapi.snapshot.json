@@ -18778,6 +18778,20 @@
         ],
         "type": "object"
       },
+      "JobListCount": {
+        "description": "How many jobs the list has under its filters, all pages together.",
+        "properties": {
+          "total": {
+            "description": "Number of matching jobs.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "type": "object"
+      },
       "JobSettleResponse": {
         "description": "Кінець перерахунку правки (`GET …/jobs/{jobId}/settle`).",
         "properties": {
@@ -71153,6 +71167,15 @@
             }
           },
           {
+            "description": "How many of the newest matching jobs to skip: the next page. The total is `GET /jobs/count`.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Без успішних перерахунків формул — для шухляди «Мої задачі».",
             "in": "query",
             "name": "hideRoutine",
@@ -71268,6 +71291,144 @@
         "summary": "Останні фонові задачі. Право `System.ViewHealth` — або\n`mine=true` для ВЛАСНИХ задач (BE-08).",
         "tags": [
           "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/count": {
+      "get": {
+        "description": "The access rule of the list: without `mine` and without the right it is `403`, not a zero.",
+        "parameters": [
+          {
+            "description": "Job state, as in the list. Unknown: `422`.",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Job code (type), as in `JobSummary.jobCode`.",
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only one's own jobs; does not need `System.ViewHealth`.",
+            "in": "query",
+            "name": "mine",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Without successful formula recalculations.",
+            "in": "query",
+            "name": "hideRoutine",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only the jobs of this project.",
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only the child jobs of this one.",
+            "in": "query",
+            "name": "parentJobId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Without child jobs.",
+            "in": "query",
+            "name": "hideChildren",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Job kind, as in the list. Unknown: `422`.",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListCount"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListCount"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListCount"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "How many jobs `GET /jobs` has under the same filters, all pages together. Right\n`System.ViewHealth`, or `mine=true` for one's own jobs.",
+        "tags": [
+          "JobsSummary"
         ]
       }
     },

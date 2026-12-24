@@ -344,11 +344,7 @@ public sealed class ListJobsHandler(
     /// <summary>✎ PERF-10: стеля задач переліку, яким рахується місце в черзі (по запиту на задачу).</summary>
     public const int MaxPositioned = 10;
 
-    /// <summary>Стеля переліку: більше — сторінка, якої тут немає навмисно.</summary>
-    /// <remarks>
-    /// ⚠ Це журнал того, що ЩОЙНО сталося, не архів: адміністратор дивиться
-    /// на нього одразу після дії, а не гортає місяцями назад.
-    /// </remarks>
+    /// <summary>The most jobs in one answer; older ones are read page by page (<see cref="JobListScope.Offset"/>).</summary>
     public const int MaxLimit = 50;
 
     /// <summary>
@@ -370,6 +366,69 @@ public sealed class ListJobsHandler(
     /// </remarks>
     public static readonly string[] KnownStates =
         ["Queued", "Running", "Succeeded", "Failed", "Cancelled"];
+
+    /// <summary>
+    /// The access rule and the filter of the job list, one place for the list and for its total
+    /// (<see cref="CountJobsHandler"/>): a total under a weaker rule would tell how busy other people are.
+    /// </summary>
+    internal static async Task<(int UserId, JobListFilter Filter)> AuthorizedFilterAsync(
+        IAccessDecisionService access, ICurrentUser currentUser,
+        string? state, string? code, bool mine, bool hideRoutine, JobListScope scope, CancellationToken ct)
+    {
+        // ⚠ Анонім не має «своїх» задач за визначенням: `mine` для нього не
+        // послаблення права, а порожнє поняття. Тому 401 стоїть ПЕРЕД
+        // розгалуженням — інакше `?mine=true` без сеансу давав би 200 і
+        // порожній перелік, тобто відповідь замість запиту на вхід.
+        var userId = currentUser.UserId
+                     ?? throw new AccessDeniedException(
+                         "ECR-AUTH-0401", "Authentication required.",
+                         new Dictionary<string, object?>
+                         {
+                             ["messageKey"] = "err.ECR-AUTH-0401.anonymous",
+                         });
+
+        // ⛔ Право вимагається рівно тоді, коли запит виходить за межі власних
+        // задач. Перевірити його ДО розгалуження означало б скасувати весь
+        // сенс `mine`; не перевіряти взагалі — віддати чергу системи будь-кому.
+        if (!mine)
+        {
+            await ListTemplatesHandler
+                .RequireAsync(access, currentUser, GetJobStatusHandler.Permission, ct)
+                .ConfigureAwait(false);
+        }
+
+        if (state is { Length: > 0 } && !KnownStates.Contains(state, StringComparer.Ordinal))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Стан «{state}» не існує; відомі: {string.Join(", ", KnownStates)}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.jobState",
+                    ["state"] = state,
+                });
+        }
+
+        if (scope.Kind is { Length: > 0 } kind && !JobListKinds.All.Contains(kind, StringComparer.Ordinal))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Вид задачі «{kind}» не існує; відомі: {string.Join(", ", JobListKinds.All)}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.jobKind",
+                    ["kind"] = kind,
+                });
+        }
+
+        // ⛔ `userId` — з `ICurrentUser`, і це єдине джерело автора в усьому
+        // ланцюгу. Мутація «підставити сюди число з запиту» неможлива: такого
+        // числа в сигнатурі немає.
+        return (userId, new JobListFilter(
+            state, code, mine ? userId : null, hideRoutine,
+            scope.ProjectId, scope.ParentJobId is { Length: > 0 } p ? p : null, scope.HideChildren,
+            scope.Kind is { Length: > 0 } k ? k : null));
+    }
 
     /// <summary>
     /// Останні задачі, найновіші перші.
@@ -429,39 +488,8 @@ public sealed class ListJobsHandler(
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        // ⚠ Анонім не має «своїх» задач за визначенням: `mine` для нього не
-        // послаблення права, а порожнє поняття. Тому 401 стоїть ПЕРЕД
-        // розгалуженням — інакше `?mine=true` без сеансу давав би 200 і
-        // порожній перелік, тобто відповідь замість запиту на вхід.
-        var userId = currentUser.UserId
-                     ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Authentication required.",
-                         new Dictionary<string, object?>
-                         {
-                             ["messageKey"] = "err.ECR-AUTH-0401.anonymous",
-                         });
-
-        // ⛔ Право вимагається рівно тоді, коли запит виходить за межі власних
-        // задач. Перевірити його ДО розгалуження означало б скасувати весь
-        // сенс `mine`; не перевіряти взагалі — віддати чергу системи будь-кому.
-        if (!mine)
-        {
-            await ListTemplatesHandler
-                .RequireAsync(access, currentUser, GetJobStatusHandler.Permission, ct)
-                .ConfigureAwait(false);
-        }
-
-        if (state is { Length: > 0 } && !KnownStates.Contains(state, StringComparer.Ordinal))
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid,
-                $"Стан «{state}» не існує; відомі: {string.Join(", ", KnownStates)}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-REQ-0422.jobState",
-                    ["state"] = state,
-                });
-        }
+        var (userId, filter) = await AuthorizedFilterAsync(access, currentUser, state, code, mine, hideRoutine, scope, ct)
+            .ConfigureAwait(false);
 
         if (limit is < 1 or > MaxLimit)
         {
@@ -475,27 +503,19 @@ public sealed class ListJobsHandler(
                 });
         }
 
-        if (scope.Kind is { Length: > 0 } kind && !JobListKinds.All.Contains(kind, StringComparer.Ordinal))
+        if (scope.Offset < 0)
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Вид задачі «{kind}» не існує; відомі: {string.Join(", ", JobListKinds.All)}.",
+                "The offset of the job list is negative.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-REQ-0422.jobKind",
-                    ["kind"] = kind,
+                    ["messageKey"] = "err.ECR-REQ-0422.jobOffset",
+                    ["offset"] = scope.Offset,
                 });
         }
 
-        // ⛔ `userId` — з `ICurrentUser`, і це єдине джерело автора в усьому
-        // ланцюгу. Мутація «підставити сюди число з запиту» неможлива: такого
-        // числа в сигнатурі немає.
-        var filter = new JobListFilter(
-            state, code, mine ? userId : null, hideRoutine,
-            scope.ProjectId, scope.ParentJobId is { Length: > 0 } p ? p : null, scope.HideChildren,
-            scope.Kind is { Length: > 0 } k ? k : null);
-
-        var items = await jobs.ListRecentAsync(filter, limit ?? MaxLimit, ct).ConfigureAwait(false);
+        var items = await jobs.ListRecentAsync(filter with { Offset = scope.Offset }, limit ?? MaxLimit, ct).ConfigureAwait(false);
 
         var messages = await JobProgressMessageResolver
             .ResolveManyAsync(catalog, currentUser.Language, [.. items.Select(i => i.Message)], ct)
