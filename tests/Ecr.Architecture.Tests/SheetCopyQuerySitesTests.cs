@@ -206,6 +206,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
             + "marks kept in another month (ReadRoutedInstanceAsync) - originals only (SheetCopyId IS NULL), a copy is never read this way",
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
+        ["src/Ecr.Infrastructure/Persistence/ArchivedOwnerCells.cs"] = "originals only (SheetCopyId IS NULL): a sheet copy has no months of its owner",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
         ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = "originals only: a sheet copy has its own rows and no first month of the year",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",

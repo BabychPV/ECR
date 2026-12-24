@@ -64,7 +64,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 6, "Which sources the results of a document use: present bindings, and those of the approvals that are not present any more."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Result, 6, "Compares the bindings of two versions; the check whether an approved month shows a result in a column (ListHiddenValuesAsync) asks what the approval holds, then the present ones."),
-        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Approval, 2, "The row mark of the approval, found first and then compared; it reads no bindings."),
+        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Approval, 3, "The row mark of the approval, found first (live or archived year) and then compared; it reads no bindings."),
         ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
         ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
         ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
