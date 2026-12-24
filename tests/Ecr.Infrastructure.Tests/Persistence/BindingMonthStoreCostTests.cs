@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -77,10 +76,8 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         {
             await OtherYearsAsync(other, 500);
             var few = await ListAsync(chain);
-            await WriteNeighboursAsync(chain, 500);
             await OtherYearsAsync(other, 1_500);
             var many = await ListAsync(chain);
-            await WriteNeighboursAsync(chain, 2_000);
 
             output.WriteLine($"500 other documents: {few.Commands} commands, {few.Pages} pages ({few.Detail})");
             output.WriteLine($"2,000 other documents: {many.Commands} commands, {many.Pages} pages ({many.Detail})");
@@ -226,34 +223,15 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         return state;
     }
 
-    /// <summary>The two other questions of the same save, only written down: this test does not judge them.</summary>
-    private async Task WriteNeighboursAsync(TestDocument chain, int others)
-    {
-        var overlaps = await MeasureAsync(s => s.RunOverlapsAsync([chain.TableDefId], DateTime.UtcNow, alsoRunning: true, CancellationToken.None));
-        var approved = await MeasureAsync(s => s.ListApprovedWithNumbersAsync(
-            new BindingNumbersQuestion(chain.TableDefId, 0, 0, "X", SwitchesOn: true), CancellationToken.None));
-        output.WriteLine($"{others} other documents: overlapping runs {overlaps.Pages} pages ({overlaps.Detail})");
-        output.WriteLine($"{others} other documents: approved numbers {approved.Pages} pages ({approved.Detail})");
-    }
-
     /// <summary>Asks for the months, checks the answer and sends the recorded commands again to see their pages.</summary>
     private async Task<(int Commands, long Pages, string Detail)> ListAsync(TestDocument chain)
-    {
-        return await MeasureAsync(async store =>
-        {
-            var month = Assert.Single(await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
-            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
-        });
-    }
-
-    /// <summary>What the store sent, the pages of it and the indexes that were used.</summary>
-    private async Task<(int Commands, long Pages, string Detail)> MeasureAsync(Func<BindingMonthStore, Task> ask)
     {
         var recorder = new Recorder();
         await using (var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
         {
-            await ask(new BindingMonthStore(db));
+            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
+            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
         }
 
         await using var connection = new SqlConnection(sql.ConnectionString);

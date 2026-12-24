@@ -111,17 +111,16 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     /// its template stands in the project itself.
     /// </summary>
     private const string AskedProjects = $"""
-        (SELECT p.Id AS ProjectId, v.TemplateId AS TemplateId
-           FROM {AskedVersions} AS v JOIN doc.Project AS p ON p.TemplateVersionId = v.Id
-          UNION
-         SELECT pt.ProjectId, v.TemplateId
-           FROM {AskedVersions} AS v JOIN doc.ProjectTemplate AS pt ON pt.CurrentTemplateVersionId = v.Id AND pt.TemplateId = v.TemplateId
-          UNION
-         SELECT line.ProjectId, v.TemplateId
-           FROM {AskedVersions} AS v JOIN doc.ProjectTemplateVersion AS line ON line.TemplateVersionId = v.Id AND line.TemplateId = v.TemplateId)
+        (SELECT DISTINCT has.ProjectId AS ProjectId, v.TemplateId AS TemplateId
+           FROM (SELECT DISTINCT tv.Id AS Id, tv.TemplateId AS TemplateId FROM {AskedTables}) AS v
+          CROSS APPLY (SELECT p.Id AS ProjectId FROM doc.Project AS p WHERE p.TemplateVersionId = v.Id
+                        UNION ALL
+                       SELECT pt.ProjectId FROM doc.ProjectTemplate AS pt
+                        WHERE pt.CurrentTemplateVersionId = v.Id AND pt.TemplateId = v.TemplateId
+                        UNION ALL
+                       SELECT line.ProjectId FROM doc.ProjectTemplateVersion AS line
+                        WHERE line.TemplateVersionId = v.Id AND line.TemplateId = v.TemplateId) AS has)
         """;
-
-    private const string AskedVersions = $"(SELECT DISTINCT tv.Id AS Id, tv.TemplateId AS TemplateId FROM {AskedTables})";
 
     /// <summary>
     /// Documents of the asked templates in these projects. A document that names no template is of the main template of its project (the start of
