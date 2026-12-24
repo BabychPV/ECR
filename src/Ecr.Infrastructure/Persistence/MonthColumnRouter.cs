@@ -263,6 +263,13 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
                         : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, instance.PeriodKeyValue),
                     TableDefId = instance.TableDefId,
                     PeriodKeyValue = instance.PeriodKeyValue,
+                    // archived-year-owner-month: the source of ArchiveAwareCellReader.ArchivedOfHotInstancesAsync, in the same command.
+                    LastArchiveDirection = _db.ArchiveRuns
+                        .Where(r => r.ProjectId == document.ProjectId && r.Status == "Completed"
+                                    && r.FromPeriodKey <= instance.PeriodKeyValue && r.ToPeriodKey >= instance.PeriodKeyValue)
+                        .OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id)
+                        .Select(r => r.Direction)
+                        .FirstOrDefault(),
                 };
 
             // ⚠ Той самий вибір запиту, що й у NormalizedCellStore: період відомий — один seek у партиції;
@@ -295,6 +302,12 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
                 _periodDocuments.TryAdd((row.DocumentId, row.PeriodKeyValue), document);
                 _instances[row.Id] = new MonthRoutingInstance(row.Id, document, row.TableDefId, new PeriodKey(row.PeriodKeyValue));
             }
+
+            // Not among the live tables, or only a part a stopped return left there: the archive has them. A live year asks nothing here.
+            var toArchive = Domain.Entities.Integration.ArchiveRun.ToArchive;
+            await ResolveArchivedAsync(
+                    [.. missing.Except(rows.Where(r => r.LastArchiveDirection != toArchive).Select(r => r.Id))], ct)
+                .ConfigureAwait(false);
         }
 
         foreach (var id in tableInstanceIds)
@@ -306,6 +319,24 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
         }
 
         return result;
+    }
+
+    /// <summary>archived-year-owner-month: the same answer for instances whose year has gone to the archive.</summary>
+    private async Task ResolveArchivedAsync(List<long> tableInstanceIds, CancellationToken ct)
+    {
+        var archived = await new ArchiveAwareCellReader(_db).ReadArchivedTableInstancesByIdAsync(tableInstanceIds, ct).ConfigureAwait(false);
+        foreach (var row in archived.Where(r => r.SheetCopyId is null && RoutesVersion(r.TemplateVersionId)))
+        {
+            var period = new PeriodKey(row.PeriodKey);
+            var calendar = await CalendarAsync(row.ProjectId, period.Year, ct).ConfigureAwait(false);
+            if (calendar.Monthly)
+            {
+                var document = new MonthRoutingDocument(row.DocumentId, row.ProjectId, row.TemplateVersionId);
+                _periodDocuments.TryAdd((row.DocumentId, row.PeriodKey), document);
+                _instances[row.TableInstanceId] = new MonthRoutingInstance(
+                    row.TableInstanceId, document, row.TableDefId, period, Archived: true);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -476,5 +507,6 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
         public int TemplateVersionId { get; init; }
         public int TableDefId { get; init; }
         public int PeriodKeyValue { get; init; }
+        public string? LastArchiveDirection { get; init; }
     }
 }
