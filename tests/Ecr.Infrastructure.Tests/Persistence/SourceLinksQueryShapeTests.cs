@@ -98,12 +98,20 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
         var deletedTable = await builder.BuildAsync(monthColumns: 1, ct: ct);
         var deletedColumn = await builder.BuildAsync(monthColumns: 1, ct: ct);
         var many = await builder.BuildAsync(monthColumns: 1, ct: ct);
+        var monthsInRows = await builder.BuildAsync(layoutKind: TableLayoutKind.PerPeriodInstance, ct: ct);
+        var both = await builder.BuildAsync(layoutKind: TableLayoutKind.PerPeriodInstance, monthColumns: 1, ct: ct);
         await using var db = sql.CreateContext();
-        int[] ones = [single.TemplateId, withoutMonths.TemplateId, deletedSheet.TemplateId, deletedTable.TemplateId, deletedColumn.TemplateId];
+        int[] ones = [single.TemplateId, withoutMonths.TemplateId, deletedSheet.TemplateId, deletedTable.TemplateId, deletedColumn.TemplateId,
+            monthsInRows.TemplateId, both.TemplateId];
         await db.Templates.Where(t => ones.Contains(t.Id)).ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true), ct);
         await db.SheetDefs.Where(s => s.Id == deletedSheet.SheetDefId).ExecuteUpdateAsync(x => x.SetProperty(s => s.IsDeleted, true), ct);
         await db.TableDefs.Where(d => d.Id == deletedTable.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(d => d.IsDeleted, true), ct);
         await db.ColumnDefs.Where(c => c.TableDefId == deletedColumn.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(c => c.IsDeleted, true), ct);
+
+        // A table that holds its months in rows: the shared rule decides whether it is a source, and the list has to follow it.
+        var marked = await db.RowDefs.Where(r => r.TableDefId == monthsInRows.TableDefId || r.TableDefId == both.TableDefId)
+            .ExecuteUpdateAsync(x => x.SetProperty(r => r.MonthNumber, (byte?)1), ct);
+        Assert.True(marked >= 2, "both tables have a row with a month");
 
         var readable = SourceLinks.ReadableTableIds(db);
         var expected = await db.Templates
@@ -123,7 +131,7 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
         var found = (await SourceLinks.LoadAsync(db, ct)).ConvertAll(l => l.SourceTemplateId);
 
         Assert.Equal(expected, found);
-        Assert.Equal([single.TemplateId], found.Intersect([.. ones, many.TemplateId]));
+        Assert.Equal([single.TemplateId, both.TemplateId], found.Intersect([.. ones, many.TemplateId]));
         Assert.Contains(many.TemplateId, (await SourceLinks.LoadAsync(db, ct, [many.TemplateId])).ConvertAll(l => l.SourceTemplateId));
     }
 
