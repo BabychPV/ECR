@@ -32,6 +32,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <list type="bullet">
 /// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
 /// another cell are not counted while the cell with the error is there, else once per source cell;</item>
+/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>) is a warning, one for each cell;</item>
 /// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
 /// <item>rows skipped by the activity filter are not issues;</item>
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
@@ -237,11 +238,12 @@ internal static class DocumentIssueCounts
 
         DECLARE @errors TABLE (
             d bigint NOT NULL, p int NOT NULL, copy bigint NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
-            c int NOT NULL, isRoot bit NOT NULL,
+            c int NOT NULL, isRoot bit NOT NULL, isMark bit NOT NULL,
             sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t));
-        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, sp, st, sr, sc)
+        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
         SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
                CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
+               CASE WHEN e.ErrorCode = N'{FormulaError.ApprovedCode}' THEN 1 ELSE 0 END,
                ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
         FROM @docs x
         JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo
@@ -288,8 +290,10 @@ internal static class DocumentIssueCounts
             UNION ALL
             SELECT e.d, 1, 0 FROM @errors e WHERE e.isRoot = 1
             UNION ALL
+            SELECT e.d, 0, 1 FROM @errors e WHERE e.isMark = 1
+            UNION ALL
             SELECT w.d, 1, 0
-            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0) w
+            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0 AND e.isMark = 0) w
             WHERE NOT EXISTS (SELECT 1 FROM @errors root
                               WHERE root.isRoot = 1 AND root.d = w.d AND root.p = w.p AND root.copy = w.copy
                                 AND root.p = w.sp AND root.t = w.st AND root.r = w.sr AND root.c = w.sc)

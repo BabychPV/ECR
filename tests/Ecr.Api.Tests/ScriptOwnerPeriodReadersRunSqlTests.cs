@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.Application;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.CalcStatus;
+using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Calculations;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -16,7 +20,9 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -252,6 +258,466 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
     }
 
+    /// <summary>
+    /// fx-approved-month-mark MED1 (owner, 24.12): the number of a methodology in an approved month stays when an earlier month it reads
+    /// changes, and the document says so. The open month gets no mark; the mark goes when the month is returned and calculated.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task An_approved_month_whose_methodology_reads_a_changed_month_is_marked()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3));
+            state.Submit(userId: 5, Now);
+            state.Approve(userId: 6, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await harness.OutOfDateAsync(world, 3));
+
+        // The month read is changed twice.
+        foreach (var (before, value, minutes) in new[] { (10m, 30m, 1), (30m, 40m, 2) })
+        {
+            await SetInputAsync(world, month: 2, value);
+            await JournalAsync(
+                world, month: 2, before.ToString(CultureInfo.InvariantCulture), value.ToString(CultureInfo.InvariantCulture), minutes);
+            await harness.RunAsync(world, periodKey: Period(2));
+            await harness.RunPassesAsync(world);
+        }
+
+        Assert.Equal(("Z|20", "Z|80"), (await ReaderValueAsync(world, 3), await ReaderValueAsync(world, 1)));
+        Assert.Equal((Period(3), false, "approved"), Assert.Single(await harness.OutOfDateAsync(world, 3)));
+        Assert.DoesNotContain(await harness.OutOfDateAsync(world, 1), m => m.Reason == "approved");
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = await db.ApprovalStates.SingleAsync(s => s.DocumentId == world.Doc.DocumentId && s.PeriodKey == Period(3));
+            state.Reopen(userId: 6, "correction", Now);
+            await db.SaveChangesAsync();
+        }
+
+        await harness.RunAsync(world, periodKey: Period(3));
+        Assert.Equal("Z|80", await ReaderValueAsync(world, 3));
+        Assert.DoesNotContain(await harness.OutOfDateAsync(world, 3), m => m.Reason == "approved");
+    }
+
+    // ── fx-approved-month-mark: two states are compared, nothing is written ──────────
+    // The mark of March: a value of an earlier month that its methodology may read is not the one it was at the approval.
+
+    /// <summary>A run that only changes methodology numbers (here: an input changed past the journal) marks nothing.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_recalculation_marks_no_approved_month_by_its_own_numbers()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        await ApproveAsync(world, 1);
+        await ApproveAsync(world, 3);
+
+        await harness.RunAsync(world, periodKey: Period(2));
+        await SetInputAsync(world, month: 2, 20m);
+        await harness.RunAsync(world, periodKey: Period(2));
+
+        Assert.Empty(await MarkedAsync(world));
+    }
+
+    /// <summary>No run is needed, so a failed or cancelled one loses nothing; a month before the change is not named.</summary>
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns)]
+    [InlineData(TemplateLayout.PerMonthCopies)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_changed_value_marks_the_later_approved_month_without_any_run(TemplateLayout layout)
+    {
+        var world = await ArrangeAsync(layout: layout);
+        await ApproveAsync(world, 1);
+        await ApproveAsync(world, 3);
+
+        await JournalAsync(world, month: 2, "10", "11", minutes: 1);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task An_approved_copy_of_a_sheet_is_marked()
+    {
+        var world = await ArrangeAsync();
+        await using (var db = world.Builder.CreateContext())
+        {
+            (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
+            if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == world.Doc.DocumentId && s.SheetDefId == world.Doc.SheetDefId))
+            {
+                db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
+            }
+
+            await db.SaveChangesAsync();
+            var copy = (await new DocumentSheetCopyStore(db)
+                .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
+            var instance = world.Instances[3];
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.TableInstance SET SheetCopyId = {copy} WHERE PeriodKey = {Period(3)} AND Id = {instance}");
+            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3), copy);
+            state.Submit(userId: 5, Now);
+            state.Approve(userId: 6, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await MarkedAsync(world));
+        await JournalAsync(world, month: 2, "10", "11", minutes: 1);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// The mark is read when a document is opened, so its price has a ceiling: only the newest records of a month are looked at, and a month
+    /// with more of them and no difference there is named.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Reading_the_mark_does_not_grow_with_the_journal()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+        // Records of another document first: the trees of the journal have their depth before the first reading.
+        await UnchangedRecordsAsync(world, from: 0, count: 20_000, world.Doc.DocumentId + 1_000_000);
+
+        await UnchangedRecordsAsync(world, from: 0, count: 500, world.Doc.DocumentId);
+        var (marked, few) = await CountReadsAsync(world);
+        Assert.Empty(marked);
+
+        await UnchangedRecordsAsync(world, from: 500, count: 4_500, world.Doc.DocumentId);
+        (marked, var full) = await CountReadsAsync(world);
+        Assert.Equal([Period(3)], marked);
+
+        await UnchangedRecordsAsync(world, from: 5_000, count: 15_000, world.Doc.DocumentId);
+        (marked, var many) = await CountReadsAsync(world);
+        Assert.Equal([Period(3)], marked);
+
+        // Four times the records: reading them all would cost four times the pages.
+        Assert.True(few > 0 && many <= full * 2, $"reads of the journal: 500 records {few}, 5,000 {full}, 20,000 {many}");
+    }
+
+    /// <summary>The rule "a month with too many records to look at is named" holds also when they are all calculation errors.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_month_with_too_many_error_records_to_look_at_is_named()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+        await UnchangedRecordsAsync(world, from: 0, count: 2_100, world.Doc.DocumentId, CellChangeOrigins.CalcError);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>A kept answer costs a look at the newest record of each earlier month, also of a month that has none.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Reading_a_kept_mark_does_not_read_the_journal_of_others()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+        await UnchangedRecordsAsync(world, from: 0, count: 10_000, world.Doc.DocumentId + 2_000_000);
+        await UnchangedRecordsAsync(world, from: 0, count: 50, world.Doc.DocumentId);
+        using var cache = new CountingCache();
+        await MarkedAsync(world, cache);
+        var small = await SessionReadsAsync(world, cache);
+
+        await UnchangedRecordsAsync(world, from: 10_000, count: 50_000, world.Doc.DocumentId + 2_000_000);
+        var large = await SessionReadsAsync(world, cache);
+
+        Assert.Equal(1, cache.Kept);
+        // The same ceiling at six times the journal of others: it does not grow with them.
+        Assert.True(
+            small is > 0 and <= 300 && large <= 300,
+            $"reads of the journal for a kept answer: {small} next to 10,000 records of another document, {large} next to 60,000");
+    }
+
+    /// <summary>
+    /// Ten people have the document open while the open month is edited: one comparison for all of them. A change of an earlier
+    /// month costs one more, however many wait for it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Ten_readers_and_ten_edits_of_the_open_month_cost_one_comparison()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 2);
+        using var cache = new CountingCache();
+        Task<int[][]> TenAsync() => Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() => MarkedAsync(world, cache))));
+
+        await TenAsync();
+        for (var edit = 1; edit <= 10; edit++)
+        {
+            await JournalAsync(world, month: 3, "10", "11", minutes: edit);
+            Assert.All(await TenAsync(), Assert.Empty);
+        }
+
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 1, "10", "11", minutes: 11);
+        Assert.All(await TenAsync(), marked => Assert.Equal([Period(2)], marked));
+        Assert.Equal(2, cache.Kept);
+    }
+
+    /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_record_after_the_last_approved_month_does_not_throw_the_kept_answer_away()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 2);
+        using var cache = new CountingCache();
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 3, "10", "11", minutes: 1);
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 1, "10", "11", minutes: 2);
+        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
+    }
+
+    /// <summary>A value changed before the approval is part of what was approved.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_value_changed_just_before_the_approval_marks_nothing()
+    {
+        var world = await ArrangeAsync();
+        await JournalAsync(world, month: 2, "10", "11", minutes: -1);
+        await ApproveAsync(world, 3);
+
+        Assert.Empty(await MarkedAsync(world));
+    }
+
+    /// <summary>Changed and changed back, or written again unchanged: the states are equal. The kept answer follows the journal.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_value_changed_back_marks_nothing()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+
+        await JournalAsync(world, month: 2, "7", "7", minutes: 1);
+        Assert.Empty(await MarkedAsync(world, cache));
+        await JournalAsync(world, month: 2, "10", "11", minutes: 2);
+        // The first record after the approval holds 7, so 11 differs.
+        Assert.Equal([Period(3)], await MarkedAsync(world, cache));
+        await JournalAsync(world, month: 2, "11", "7", minutes: 3);
+        Assert.Empty(await MarkedAsync(world, cache));
+        // The same number written otherwise is no change.
+        await JournalAsync(world, month: 2, "7", "7.00", minutes: 4);
+        Assert.Empty(await MarkedAsync(world, cache));
+    }
+
+    /// <summary>After an administrator calculated the approved month again, only later changes count, also after a plain run.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_recalculation_of_the_approved_month_is_the_new_reference()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await ApproveAsync(world, 3);
+        await JournalAsync(world, month: 2, "10", "11", minutes: 1);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            var correlation = RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3));
+            var entityType = RecalculationSkips.AuditEntityType;
+            var operation = RecalculationSkips.AuditRecalculatedApproved;
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 INSERT INTO aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, ChangedByUserId, CorrelationId)
+                 VALUES ({Now.AddMinutes(2)}, 0, {entityType}, {world.Doc.SheetDefId}, 0, {operation}, 7, {correlation})
+                 """);
+        }
+
+        Assert.Empty(await MarkedAsync(world));
+        await harness.RunAsync(world, periodKey: Period(2));
+        Assert.Empty(await MarkedAsync(world));
+
+        await JournalAsync(world, month: 2, "11", "12", minutes: 3);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>Only a column that the approved month may read counts.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_changed_input_marks_only_a_month_that_reads_it()
+    {
+        var world = await ArrangeAsync();
+        // The recorded reads: the source takes nothing of the table, the reader the X of other months.
+        await ReadsAsync(world, "M02", MethodologyReadField.RecordedMarker, otherMonths: false);
+        await ReadsAsync(world, "Z", MethodologyReadField.RecordedMarker, otherMonths: false);
+        await ReadsAsync(world, "Z", "X", otherMonths: true);
+        await ApproveAsync(world, 3);
+        await JournalAsync(world, month: 2, "10", "11", minutes: 1);
+
+        Assert.Empty(await MarkedAsync(world));
+
+        // The source now takes the IN of its own month: its number of February may differ, and March reads it.
+        await ReadsAsync(world, "M02", "IN", otherMonths: false);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    private static async Task JournalAsync(World world, int month, string before, string after, int minutes)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+             VALUES ({Now.AddMinutes(minutes)}, {Period(month)}, {world.Doc.DocumentId}, {world.Rows[month]}, N'r', {world.InputColumns[month]},
+                     {before}, {after}, 7, N'Import')
+             """);
+    }
+
+    /// <summary>Records of February that leave their cells as they were, on 300 rows of the column the methodologies read.</summary>
+    private static async Task UnchangedRecordsAsync(World world, int from, int count, long documentId, string origin = "Import")
+    {
+        await using var db = world.Builder.CreateContext();
+        db.Database.SetCommandTimeout(120);
+        var (period, column, start) = (Period(2), world.InputColumns[2], Now.AddMinutes(1));
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+             SELECT TOP ({count}) DATEADD(millisecond, n.N, CONVERT(datetime2(3), {start})), {period}, {documentId}, 900000000 + n.N % 300, N'r',
+                    {column}, N'7', N'7', 7, {origin}
+               FROM (SELECT {from} - 1 + ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
+                       FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+              ORDER BY n.N
+             """);
+    }
+
+    /// <summary>The marked months and the pages of the journal read for them.</summary>
+    /// <summary>
+    /// All logical reads of one reading of the mark, from the counter of the session: the messages of STATISTICS IO of a single
+    /// query are lost when its reader is closed.
+    /// </summary>
+    private static async Task<long> SessionReadsAsync(World world, IMemoryCache cache)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.OpenConnectionAsync();
+
+        async Task<long> SoFarAsync()
+            => (await db.Database
+                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
+                .ToListAsync()).Single();
+
+        var before = await SoFarAsync();
+        await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        return await SoFarAsync() - before;
+    }
+
+    private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var reads = 0L;
+        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) => reads += Regex
+            .Matches(e.Message, @"'CellChange'\. Scan count \d+, logical reads (\d+)")
+            .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
+        var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        return ([.. marked.Select(m => m.PeriodKey).Order()], reads);
+    }
+
+    /// <summary>Counts the answers put into the cache: one per comparison.</summary>
+    private sealed class CountingCache : IMemoryCache
+    {
+        private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+
+        private int _kept;
+
+        public int Kept => Volatile.Read(ref _kept);
+
+        public ICacheEntry CreateEntry(object key)
+        {
+            Interlocked.Increment(ref _kept);
+            return _inner.CreateEntry(key);
+        }
+
+        public bool TryGetValue(object key, out object? value) => _inner.TryGetValue(key, out value);
+
+        public void Remove(object key) => _inner.Remove(key);
+
+        public void Dispose() => _inner.Dispose();
+    }
+
+    private static async Task<int[]> MarkedAsync(World world, IMemoryCache? cache = null)
+    {
+        await using var db = world.Builder.CreateContext();
+        var marked = await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        return [.. marked.Select(m => m.PeriodKey).Order()];
+    }
+
+    /// <summary>Records a field read of the methodology bound with <paramref name="output"/>, as publication does.</summary>
+    private static async Task ReadsAsync(World world, string output, string field, bool otherMonths)
+    {
+        await using var db = world.Builder.CreateContext();
+        var reader = await db.CalculationBindings
+            .Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == output)
+            .Select(b => b.MethodologyId)
+            .SingleAsync();
+        var version = await db.MethodologyVersions.Where(v => v.MethodologyId == reader).Select(v => v.Id).SingleAsync();
+        db.MethodologyReadFields.Add(new MethodologyReadField(version, field, otherMonths));
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task ApproveAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month));
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
     // ── читання ──────────────────────────────────────────────────────────
 
     /// <summary>Результат читача (вихід Z) у періоді: <c>Z|число</c>.</summary>
@@ -305,7 +771,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
     // ── стенд ────────────────────────────────────────────────────────────
 
-    private async Task<World> ArrangeAsync(int olderBindings = 0)
+    private async Task<World> ArrangeAsync(int olderBindings = 0, TemplateLayout layout = TemplateLayout.YearWithMonthColumns)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -367,7 +833,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
             await db.SaveChangesAsync();
             await db.Database.ExecuteSqlAsync(
-                $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}");
+                $"UPDATE cfg.TemplateVersion SET Layout = {(int)layout} WHERE Id = {doc.TemplateVersionId}");
         }
 
         var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
@@ -510,6 +976,27 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                     TriggeredByUserId: 7),
                 new NoOpProgress(),
                 CancellationToken.None);
+        }
+
+        /// <summary>What the calculation status of the document says about a month: (month, can be recalculated, why not).</summary>
+        public async Task<List<(int Period, bool Recalculable, string? Reason)>> OutOfDateAsync(World world, int month)
+        {
+            var access = Substitute.For<IAccessDecisionService>();
+            access.BuildProfileAsync(7, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 7 }
+                .Permission(GetDocumentCalcStatusHandler.Permission)
+                .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+                .Build());
+            access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), world.Doc.DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+            access.DocumentProjectIdAsync(world.Doc.DocumentId, Arg.Any<CancellationToken>()).Returns(world.Doc.ProjectId);
+            var user = Substitute.For<ICurrentUser>();
+            user.UserId.Returns(7);
+
+            await using var scope = _provider.CreateAsyncScope();
+            var status = await new GetDocumentCalcStatusHandler(
+                    access, user, scope.ServiceProvider.GetRequiredService<IDocumentCalcStatusStore>(),
+                    scope.ServiceProvider.GetRequiredService<SheetMonthState>(), new TestClock(Now))
+                .HandleAsync(world.Doc.DocumentId, Period(month), CancellationToken.None);
+            return [.. status.StaleMonths.Where(m => m.PeriodKey == Period(month)).Select(m => (m.PeriodKey, m.Recalculable, m.LockedReason))];
         }
 
         /// <summary>Виконує поставлені проходи справжнім завданням (кожен — у своєму scope), поки черга не спорожніє.</summary>

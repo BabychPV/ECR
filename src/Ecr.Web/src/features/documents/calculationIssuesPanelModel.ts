@@ -1,6 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { SourceIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
+import { isApprovedNumber } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { localized } from '@/shared/i18n/localized';
 import type { UnmatchedRows } from './useUnmatchedRows';
@@ -43,6 +44,8 @@ export type IssueCauseKind =
   | 'sourceDocument'
   | 'formula'
   | 'blocked'
+  /** A number of an approved month that would be another one today: a warning, the number stays. */
+  | 'approvedNumber'
   | 'unmatched'
   | 'rejected'
   | 'missingInputs'
@@ -251,7 +254,10 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
   for (const error of rows.formulaErrors) {
     const table = index.get(tableKey(error.tableCode, error.sheetCopyId ?? null));
     let cause: Building;
-    if (error.kind !== 'Error') {
+    if (isApprovedNumber(error)) {
+      cause = causeOf('approvedNumber', 'approvedNumber', 'cells', null);
+      cause.count += 1;
+    } else if (error.kind !== 'Error') {
       cause = causeOf('blocked', 'blocked', 'cells', null);
       cause.count += Math.max(1, error.dependentCount);
       cause.dependent += Math.max(1, error.dependentCount) - 1;
@@ -339,7 +345,8 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     missingInputs: 9,
     rejected: 10,
     unmatched: 11,
-    inactive: 12,
+    approvedNumber: 12,
+    inactive: 13,
   };
 
   return [...sourceCauses(rows.sourceIssues ?? [], index), ...[...causes.values()].map(freeze)].sort(

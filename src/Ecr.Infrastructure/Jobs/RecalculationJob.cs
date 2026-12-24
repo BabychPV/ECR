@@ -197,9 +197,12 @@ public sealed partial class RecalculationJob(
     /// <remarks>⚠ <c>init</c> — лише заради тестів: секунди очікування там не потрібні.</remarks>
     internal TimeSpan CompletionBusyDelay { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <see cref="ScriptFieldReadsAsync"/>.</summary>
+    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <c>ScriptFieldReadsAsync</c>.</summary>
     /// <remarks>⚠ <c>init</c> — лише заради тестів (стеля 5 000 у тесті недосяжна).</remarks>
-    internal int ReadFieldsCap { get; init; } = MaxBindings;
+    internal int ReadFieldsCap { get; init; } = DefaultReadFieldsCap;
+
+    /// <summary>Ceiling of versions or imports read for the fields of scripts.</summary>
+    internal const int DefaultReadFieldsCap = MaxBindings;
 
     /// <summary>Налаштування розбору завдання; спільні на всі виклики.</summary>
     /// <remarks>
@@ -2555,8 +2558,13 @@ public sealed partial class RecalculationJob(
     /// ✎ D-568: поля власної таблиці, які читають методології-скрипти <paramref name="methodologyIds"/>; методології без
     /// опублікованої версії-скрипта (формульні) — не в словнику.
     /// </summary>
-    internal async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+    internal Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => ScriptFieldReadsAsync(db, ReadFieldsCap, methodologyIds, ct);
+
+    /// <summary>The same for a reader outside the job (the mark of an approved month).</summary>
+    internal static async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+        Persistence.EcrDbContext db, int cap, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
         var result = new Dictionary<int, ScriptFieldReads>();
         var versionsOf = new Dictionary<int, List<int>>();
@@ -2565,7 +2573,6 @@ public sealed partial class RecalculationJob(
 
         // ✎ Огляд b9, п. 3: стеля версій чи імпортів обрізала б перелік ДОВІЛЬНО — методологія без зібраних версій виглядала б
         // формульною (не читачем). Стеля досягнута — кожна методологія «читає будь-що» (зайвий прохід, не пропущений).
-        var cap = ReadFieldsCap;
         var capped = false;
         for (var depth = 0; pending.Count > 0; depth++)
         {
@@ -2874,7 +2881,7 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
-    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+    internal sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра

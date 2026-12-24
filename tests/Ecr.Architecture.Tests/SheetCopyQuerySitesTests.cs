@@ -234,6 +234,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── контракт (RS8): відповідь API знає копію ──
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] =
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
+            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =

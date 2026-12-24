@@ -1057,6 +1057,8 @@ function calcText(
         problem: t('inspector.issues.calc.formula.problem', { cause: params.cause }),
         why: params.indicators.length > 0 ? t('inspector.issues.calc.formula.whyIndicators', { indicators: params.indicators }) : t('inspector.issues.calc.formula.why'),
       };
+    case 'approvedNumber':
+      return { problem: t('inspector.issues.calc.approvedNumber.problem'), why: t('inspector.issues.calc.approvedNumber.why') };
     case 'blocked':
       return { problem: t('inspector.issues.calc.blocked.problem'), why: t('inspector.issues.calc.blocked.why') };
     case 'missingInputs':
