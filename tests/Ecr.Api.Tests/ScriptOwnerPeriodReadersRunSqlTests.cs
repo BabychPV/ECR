@@ -382,6 +382,9 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal([Period(3)], await MarkedAsync(world, cache));
         await JournalAsync(world, month: 2, "11", "7", minutes: 3);
         Assert.Empty(await MarkedAsync(world, cache));
+        // The same number written otherwise is no change.
+        await JournalAsync(world, month: 2, "7", "7.00", minutes: 4);
+        Assert.Empty(await MarkedAsync(world, cache));
     }
 
     /// <summary>After an administrator calculated the approved month again, only later changes count, also after a plain run.</summary>

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
@@ -36,7 +37,12 @@ internal static class ApprovedReadsMark
 
     internal sealed record Differs(int N, int ColumnDefId, DateTime Since);
 
-    internal sealed record CacheKey(long DocumentId, string Stamp);
+    internal sealed record CacheKey(long DocumentId);
+
+    internal sealed record Kept(string Stamp, IReadOnlyList<Live> Months);
+
+    /// <summary>One comparison at a time per document (striped, so bounded): those who wait take the answer of the first.</summary>
+    private static readonly SemaphoreSlim[] Gates = [.. Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1))];
 
     private const string RecalculatedSql =
         "SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At FROM aud.StructureChange AS c "
@@ -50,36 +56,58 @@ internal static class ApprovedReadsMark
                        WHERE c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v ORDER BY c.ChangedAt DESC) AS n
         """;
 
+    /// <summary>
+    /// Linear in the journal: the records of a cell are reduced to the first one between two neighbouring reference moments, with the newest value
+    /// of the cell beside it; that record is the first one after every reference in between.
+    /// </summary>
     private const string DiffersSql =
         """
         DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL);
         INSERT INTO @t (N, PeriodKey, Since)
         SELECT N, PeriodKey, Since FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7));
 
-        DECLARE @j TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
-                          Id bigint NOT NULL, OldValue nvarchar(1000) NULL, NewValue nvarchar(1000) NULL,
-                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
-        INSERT INTO @j
-        SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.ChangedAt, c.Id, c.OldValue, c.NewValue
-          FROM aud.CellChange AS c
-         WHERE c.DocumentId = @document AND c.PeriodKey >= @from AND c.PeriodKey < @to AND c.ChangedAt > @since
+        DECLARE @s TABLE (Since datetime2(7) NOT NULL PRIMARY KEY, I int NOT NULL);
+        INSERT INTO @s (Since, I) SELECT Since, ROW_NUMBER() OVER (ORDER BY Since) FROM (SELECT DISTINCT Since FROM @t) AS d;
+
+        DECLARE @r TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, B int NOT NULL,
+                          ChangedAt datetime2(3) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
+                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, B));
+        INSERT INTO @r (PeriodKey, TableRowId, ColumnDefId, B, ChangedAt, Was, IsNow)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.B, x.ChangedAt, x.OldValue, x.IsNow
+          FROM (SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, b.I AS B, c.ChangedAt, c.OldValue,
+                       ROW_NUMBER() OVER (PARTITION BY c.PeriodKey, c.TableRowId, c.ColumnDefId, b.I ORDER BY c.ChangedAt, c.Id) AS F,
+                       FIRST_VALUE(c.NewValue) OVER (PARTITION BY c.PeriodKey, c.TableRowId, c.ColumnDefId
+                                                     ORDER BY c.ChangedAt DESC, c.Id DESC ROWS UNBOUNDED PRECEDING) AS IsNow
+                  FROM aud.CellChange AS c
+                 CROSS APPLY (SELECT TOP (1) s.I FROM @s AS s WHERE s.Since < c.ChangedAt ORDER BY s.Since DESC) AS b
+                 WHERE c.DocumentId = @document AND c.PeriodKey >= @from AND c.PeriodKey < @to AND c.ChangedAt > @since
 
         """
-        + "   AND c.Origin NOT IN (N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "')\n"
+        + "           AND c.Origin NOT IN (N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "')) AS x\n"
         + """
+         WHERE x.F = 1
         OPTION (RECOMPILE);
 
         SELECT t.N AS N, v.ColumnDefId AS ColumnDefId, MIN(v.ChangedAt) AS Since
-          FROM @t AS t
-         CROSS APPLY (SELECT j.ColumnDefId, j.ChangedAt,
-                             FIRST_VALUE(j.OldValue) OVER (PARTITION BY j.PeriodKey, j.TableRowId, j.ColumnDefId ORDER BY j.ChangedAt, j.Id) AS Was,
-                             FIRST_VALUE(j.NewValue) OVER (PARTITION BY j.PeriodKey, j.TableRowId, j.ColumnDefId ORDER BY j.ChangedAt DESC, j.Id DESC) AS IsNow
-                        FROM @j AS j
-                       WHERE j.PeriodKey < t.PeriodKey AND j.PeriodKey / 100 = t.PeriodKey / 100 AND j.ChangedAt > t.Since) AS v
+          FROM (SELECT r.PeriodKey, r.ColumnDefId, r.ChangedAt, r.B, r.Was, r.IsNow,
+                       LAG(r.B, 1, 0) OVER (PARTITION BY r.PeriodKey, r.TableRowId, r.ColumnDefId ORDER BY r.B) AS Previous
+                  FROM @r AS r) AS v
+          JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+          JOIN (SELECT t.N, t.PeriodKey, s.I FROM @t AS t JOIN @s AS s ON s.Since = t.Since) AS t
+            ON t.I > v.Previous AND t.I <= v.B AND v.PeriodKey < t.PeriodKey AND v.PeriodKey / 100 = t.PeriodKey / 100
          WHERE ISNULL(v.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
+        """
+        + "\n   AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), v.Was) IS NOT NULL"
+        + " AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL AND TRY_CONVERT(decimal(38,12), v.Was) = TRY_CONVERT(decimal(38,12), v.IsNow))\n"
+        + """
          GROUP BY t.N, v.ColumnDefId
         OPTION (RECOMPILE);
         """;
+
+    /// <summary>
+    /// <see cref="Domain.Enums.CellDataType.String"/>: a text column is compared letter by letter, elsewhere <c>0.5</c> is <c>0.50</c>.
+    /// </summary>
+    private const string TextType = "0";
 
     /// <summary>The marked months of a document. Without an approved sheet with a methodology: one short query.</summary>
     /// <param name="db">Context.</param>
@@ -96,19 +124,35 @@ internal static class ApprovedReadsMark
             return [];
         }
 
-        var key = cache is null ? null : new CacheKey(documentId, await StampAsync(db, documentId, targets, ct).ConfigureAwait(false));
-        if (key is not null && cache!.TryGetValue(key, out IReadOnlyList<Live>? kept) && kept is not null)
+        if (cache is null)
         {
-            return kept;
+            return await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false);
         }
 
-        var answer = await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false);
-        if (key is not null)
+        var key = new CacheKey(documentId);
+        var stamp = await StampAsync(db, documentId, targets, ct).ConfigureAwait(false);
+        if (cache.TryGetValue(key, out Kept? kept) && kept?.Stamp == stamp)
         {
-            cache!.Set(key, answer, Lifetime);
+            return kept.Months;
         }
 
-        return answer;
+        var gate = Gates[(int)((ulong)documentId % (ulong)Gates.Length)];
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (cache.TryGetValue(key, out kept) && kept?.Stamp == stamp)
+            {
+                return kept.Months;
+            }
+
+            var answer = await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false);
+            cache.Set(key, new Kept(stamp, answer), Lifetime);
+            return answer;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private static async Task<List<Target>> TargetsAsync(EcrDbContext db, long documentId, CancellationToken ct)
@@ -183,7 +227,9 @@ internal static class ApprovedReadsMark
             .ConfigureAwait(false);
 
         var marked = new List<Live>();
-        var versions = new Dictionary<int, (List<TableDef> Tables, List<RecalculationJob.OwnerReaderBinding> Bound)>();
+        var runtime = new ScriptRuntimeStore(db);
+        IReadOnlyList<MethodologyEdge>? edges = null;
+        var versions = new Dictionary<int, VersionReads>();
         foreach (var ofTarget in rows.GroupBy(r => r.N))
         {
             var target = targets[ofTarget.Key];
@@ -192,15 +238,15 @@ internal static class ApprovedReadsMark
                 continue;
             }
 
+            edges ??= await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
             if (!versions.TryGetValue(target.TemplateVersionId, out var version))
             {
-                versions[target.TemplateVersionId] = version = await VersionAsync(db, target.TemplateVersionId, ct).ConfigureAwait(false);
+                versions[target.TemplateVersionId] = version = await VersionAsync(db, target.TemplateVersionId, monthCodes, ct)
+                    .ConfigureAwait(false);
             }
 
             var ids = ofTarget.Select(r => r.ColumnDefId).ToHashSet();
-            var changed = version.Tables.SelectMany(t => t.Columns).Where(c => ids.Contains(c.Id)).ToList();
-            if (changed.Count > 0
-                && await ReadsChangedAsync(db, version.Tables, version.Bound, target.SheetDefId, changed, monthCodes, ct).ConfigureAwait(false))
+            if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, ids, ct).ConfigureAwait(false))
             {
                 marked.Add(new Live(target.PeriodKey, ofTarget.Min(r => r.Since)));
             }
@@ -209,8 +255,20 @@ internal static class ApprovedReadsMark
         return marked;
     }
 
-    private static async Task<(List<TableDef> Tables, List<RecalculationJob.OwnerReaderBinding> Bound)> VersionAsync(
-        EcrDbContext db, int templateVersionId, CancellationToken ct)
+    /// <summary>What a template version and the methodologies bound to it read; loaded once for all its sheets.</summary>
+    internal sealed record VersionReads(
+        List<TableDef> Tables,
+        List<ColumnDef> Columns,
+        List<RecalculationJob.OwnerReaderBinding> Bound,
+        Dictionary<int, RecalculationJob.ScriptFieldReads> Fields,
+        Dictionary<int, IReadOnlyList<string>> Names)
+    {
+        /// <summary>Methodologies that read a table by name, per set of tables.</summary>
+        public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
+    }
+
+    private static async Task<VersionReads> VersionAsync(
+        EcrDbContext db, int templateVersionId, MonthColumnCodes monthCodes, CancellationToken ct)
     {
         var tables = await db.TableDefs
             .AsNoTracking()
@@ -219,13 +277,28 @@ internal static class ApprovedReadsMark
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var tableIds = tables.Select(t => t.Id).ToList();
-        var bound = await db.CalculationBindings
-            .AsNoTracking()
-            .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
-            .ToListAsync(ct)
+        var bound = (await db.CalculationBindings
+                .AsNoTracking()
+                .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
+                .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Select(b => new RecalculationJob.OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))
+            .ToList();
+        var fields = await RecalculationJob
+            .ScriptFieldReadsAsync(
+                db, RecalculationJob.DefaultReadFieldsCap, [.. bound.Select(b => b.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
-        return (tables, [.. bound.Select(b => new RecalculationJob.OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))]);
+        var links = (await db.MonthInputAliases
+                .AsNoTracking()
+                .Where(a => tableIds.Contains(a.TableDefId))
+                .Select(a => new { a.TableDefId, a.Alias, a.MonthNumber, a.ColumnDefId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(a => a.TableDefId, a => new MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId));
+        var columns = tables.SelectMany(t => t.Columns).ToList();
+        var names = columns.ToDictionary(c => c.Id, c => new MonthColumnNames(links[c.TableDefId], monthCodes).NamesOf(c));
+        return new VersionReads(tables, columns, bound, fields, names);
     }
 
     /// <summary>
@@ -237,53 +310,46 @@ internal static class ApprovedReadsMark
     /// that a month which reads only its numbers is still named.
     /// </remarks>
     private static async Task<bool> ReadsChangedAsync(
-        EcrDbContext db, List<TableDef> tables, List<RecalculationJob.OwnerReaderBinding> bound, int sheetDefId, List<ColumnDef> changed,
-        MonthColumnCodes monthCodes, CancellationToken ct)
+        ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, int sheetDefId, HashSet<int> changed,
+        CancellationToken ct)
     {
-        var sheetTables = tables.Where(t => t.SheetDefId == sheetDefId).Select(t => t.Id).ToHashSet();
-        var onSheet = bound.Where(b => sheetTables.Contains(b.TableDefId)).ToList();
+        var sheetTables = version.Tables.Where(t => t.SheetDefId == sheetDefId).Select(t => t.Id).ToHashSet();
+        var onSheet = version.Bound.Where(b => sheetTables.Contains(b.TableDefId)).ToList();
         if (onSheet.Count == 0)
         {
             return false;
         }
 
-        var runtime = new ScriptRuntimeStore(db);
-        var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
-        var fieldReads = await RecalculationJob
-            .ScriptFieldReadsAsync(
-                db, RecalculationJob.DefaultReadFieldsCap, [.. bound.Select(b => b.MethodologyId).Distinct()], ct)
-            .ConfigureAwait(false);
-        var tableIds = tables.Select(t => t.Id).ToList();
-        var links = (await db.MonthInputAliases
-                .AsNoTracking()
-                .Where(a => tableIds.Contains(a.TableDefId))
-                .Select(a => new { a.TableDefId, a.Alias, a.MonthNumber, a.ColumnDefId })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToLookup(a => a.TableDefId, a => new MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId));
-        var columns = tables.SelectMany(t => t.Columns).ToList();
-        var affected = changed.Select(c => c.Id).ToHashSet();
-
-        IReadOnlyList<string> Names(ColumnDef column) => new MonthColumnNames(links[column.TableDefId], monthCodes).NamesOf(column);
+        var affected = version.Columns.Where(c => changed.Contains(c.Id)).Select(c => c.Id).ToHashSet();
+        if (affected.Count == 0)
+        {
+            return false;
+        }
 
         bool ReadsAnyMonth(int methodologyId, ColumnDef column)
-            => !fieldReads.TryGetValue(methodologyId, out var reads)
+            => !version.Fields.TryGetValue(methodologyId, out var reads)
                || reads.All
-               || (column.IsMonthColumn ? Names(column).Any(reads.Fields.ContainsKey) : reads.Fields.ContainsKey(column.Code));
+               || (column.IsMonthColumn
+                   ? version.Names[column.Id].Any(reads.Fields.ContainsKey)
+                   : reads.Fields.ContainsKey(column.Code));
 
         while (true)
         {
-            var current = columns.Where(c => affected.Contains(c.Id)).ToList();
+            var current = version.Columns.Where(c => affected.Contains(c.Id)).ToList();
             var currentTables = current.Select(c => c.TableDefId).ToHashSet();
-            var readers = (await runtime
-                    .GetReadersOfTablesAsync([.. tables.Where(t => currentTables.Contains(t.Id)).Select(t => t.Code).Distinct()], ct)
-                    .ConfigureAwait(false))
-                .Select(r => r.MethodologyId)
-                .ToHashSet();
-            var producers = bound.Where(b => affected.Contains(b.ColumnDefId)).Select(b => b.MethodologyId).ToHashSet();
+            string[] codes = [.. version.Tables.Where(t => currentTables.Contains(t.Id)).Select(t => t.Code).Distinct().Order(StringComparer.Ordinal)];
+            var key = string.Join('\n', codes);
+            if (!version.Readers.TryGetValue(key, out var readers))
+            {
+                version.Readers[key] = readers = (await runtime.GetReadersOfTablesAsync(codes, ct).ConfigureAwait(false))
+                    .Select(r => r.MethodologyId)
+                    .ToHashSet();
+            }
+
+            var producers = version.Bound.Where(b => affected.Contains(b.ColumnDefId)).Select(b => b.MethodologyId).ToHashSet();
             var consumers = edges.Where(e => producers.Contains(e.ToMethodologyId)).Select(e => e.FromMethodologyId).ToHashSet();
 
-            var next = bound
+            var next = version.Bound
                 .Where(b => !affected.Contains(b.ColumnDefId)
                             && (readers.Contains(b.MethodologyId) || consumers.Contains(b.MethodologyId)
                                 || current.Exists(c => c.TableDefId == b.TableDefId && ReadsAnyMonth(b.MethodologyId, c))))
@@ -293,8 +359,8 @@ internal static class ApprovedReadsMark
             {
                 return onSheet.Any(b => readers.Contains(b.MethodologyId) || consumers.Contains(b.MethodologyId)
                                         || current.Exists(c => c.TableDefId == b.TableDefId
-                                                               && (fieldReads.TryGetValue(b.MethodologyId, out var reads)
-                                                                   ? reads.ReadsForeign(c, Names(c))
+                                                               && (version.Fields.TryGetValue(b.MethodologyId, out var reads)
+                                                                   ? reads.ReadsForeign(c, version.Names[c.Id])
                                                                    : !c.IsMonthColumn)));
             }
 
