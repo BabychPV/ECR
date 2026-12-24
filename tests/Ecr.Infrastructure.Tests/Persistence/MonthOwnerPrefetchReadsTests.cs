@@ -220,6 +220,51 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// fx-owner-read-large-month: asking how many entered cells a large table has must stay a small part of the read. Where the answer
+    /// is "few", the read is the same as without the question, so the question is all it adds.
+    /// </summary>
+    [Fact]
+    public async Task The_question_for_the_index_adds_little_to_the_read_of_a_large_table_with_few_entered_cells()
+    {
+        const int rows = 200;
+        var s = await ArrangeAsync(rows);
+        int[] keys = [.. Enumerable.Range(1, 12).Select(Period)];
+        await using (var arrange = s.Builder.CreateContext())
+        {
+            await arrange.CellValues
+                .Where(c => c.TableDefId == s.Document.TableDefId && keys.Contains(c.PeriodKeyValue) && c.PeriodKeyValue != Period(1))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsCalculated, true));
+        }
+
+        var usual = await PagesAsync(largeTable: false);
+        var asked = await PagesAsync(largeTable: true);
+
+        Assert.True(usual > 12 * rows, $"The read costs only {usual} pages, so the test proves nothing.");
+        Assert.InRange(asked, usual, usual * 5 / 4);
+
+        // The lowest of five: a compilation counts pages of its own.
+        async Task<long> PagesAsync(bool largeTable)
+        {
+            await using var db = sql.CreateContext();
+            await db.Database.OpenConnectionAsync();
+            var lowest = long.MaxValue;
+            for (var i = 0; i < 5; i++)
+            {
+                var before = await ReadsAsync(db);
+                await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+                    db, s.Document.DocumentId, keys, [s.Document.TableDefId], [Period(1)], CancellationToken.None, largeTable: largeTable);
+                lowest = Math.Min(lowest, await ReadsAsync(db) - before);
+            }
+
+            return lowest;
+        }
+
+        static async Task<long> ReadsAsync(EcrDbContext db)
+            => await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID")
+                .SingleAsync();
+    }
+
+    /// <summary>
     /// fx-owner-read-large-month: the primary key reads the calculated cells too, so a table of many columns needs more entered cells.
     /// The same rows and entered cells are read by the primary key with 14 columns and by the index of entered cells with 72.
     /// </summary>
