@@ -1805,6 +1805,7 @@ public sealed class RecalculationService(
     /// <param name="now">Мить зміни для аудиту.</param>
     /// <param name="lockOverrides">✎ D-461: блокувати й перечитати позначки ручних значень перед записом (лише коли вони можливі).</param>
     /// <param name="correlationId">✎ PERF-01 (L-a): позначка записів перерахунку подання (<see cref="SubmitCorrelationOf"/>); <c>null</c> — інший прогін.</param>
+    /// <param name="marks">Позначки ручних значень усіх пакетів перемикання, взяті одним порядком; <c>null</c> — кожен пакет бере свої.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Виконується ВСЕРЕДИНІ транзакції запису, під спільними блокуваннями
