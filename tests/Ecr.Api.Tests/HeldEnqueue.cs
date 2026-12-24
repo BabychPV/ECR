@@ -129,7 +129,11 @@ internal class HeldEnqueue : DispatchProxy
         try
         {
             var first = await Task.WhenAny(gate.Reached, changing, Task.Delay(TimeSpan.FromMinutes(1))).ConfigureAwait(false);
-            Assert.True(first == gate.Reached, $"The change queued no recalculation: {await AnswerAsync(changing).ConfigureAwait(false)}\n{app.ErrorsText}");
+            if (first != gate.Reached)
+            {
+                Assert.Fail($"The change queued no recalculation: {await AnswerAsync(changing).ConfigureAwait(false)}\n{app.ErrorsText}");
+            }
+
             between = await ReasonAsync(app, month).ConfigureAwait(false);
             if (end == HeldEnqueueEnd.Cancelled)
             {
