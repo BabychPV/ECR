@@ -345,7 +345,8 @@ public sealed partial class DependentMonthsApiTests
 
     /// <summary>
     /// The fill makes January's numbers those of the whole year. A table stays as it is when an approved month would then show anything else than
-    /// it shows now: a calculated number, a number typed in place of a formula, the results of a methodology.
+    /// it shows now: a calculated number, a number typed in place of a formula, the results of a methodology. The same where people could no longer
+    /// type a number in place of a formula.
     /// </summary>
     /// <param name="approved">November is approved.</param>
     /// <param name="november">Calculated number November shows; January shows 5.</param>
@@ -360,6 +361,7 @@ public sealed partial class DependentMonthsApiTests
     [InlineData(false, 6, null, 1)]
     [InlineData(true, 5, "manual", 0)]
     [InlineData(false, 5, "methodology", 0)]
+    [InlineData(false, 5, "manual allowed", 0)]
     public async Task The_fill_does_not_change_what_an_approved_month_shows(bool approved, int? november, string? also, int filled)
     {
         var (s, other) = await OldTableAsync().ConfigureAwait(true);
@@ -386,8 +388,17 @@ public sealed partial class DependentMonthsApiTests
                 Show(other.RowIds[0], November, shown);
             }
 
-            if (also == "manual")
+            if (also == "manual allowed")
             {
+                var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Cell, "0", ExpressionDialect.Template);
+                formula.AssignCell(s.Doc.RowDefIds[0], s.ColumnIds[Free]);
+                formula.SetAllowManualOverride(true);
+                db.FormulaDefs.Add(formula);
+            }
+            else if (also == "manual")
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE cfg.ColumnDef SET DataType = {(int)CellDataType.Formula} WHERE Id = {s.ColumnIds[Free]}").ConfigureAwait(true);
                 db.Set<CellFormulaOverride>().Add(new CellFormulaOverride(
                     new CellAddress(new PeriodKey(November), other.RowIds[0], s.ColumnIds[Free]), other.TableInstanceId, "measured", s.WriterId, Now));
             }
