@@ -201,6 +201,11 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
     public async Task A_manual_value_in_the_second_pass_of_a_switch_does_not_deadlock_with_it(bool storeOfMain)
     {
         var first = await ArrangeAsync();
+
+        // A manual value that stands between the two in the key of the marks: the range lock of the first pass ends at it. Without it the
+        // lock covers the place of the new mark as well, and the edit waits with nothing in its hands.
+        var between = await ArrangeAsync();
+        await SetManualAsync(between, between.RowIds[0], useLockingOrder: true);
         var second = await ArrangeAsync();
         await using var db = CreateContext();
         ICellStore cells = storeOfMain ? new MainCellStore(db) : new NormalizedCellStore(db);
