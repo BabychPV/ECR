@@ -62,7 +62,7 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
 
     /// <summary>
     /// 3,000 formulas of other templates are read once and never compared with those of the document: the pages grow by their own ones and by a
-    /// look-up each. The old statement is the control: it reads far more.
+    /// look-up each at most. The old statement is the control: it joins the whole table with itself.
     /// </summary>
     [Fact]
     public async Task Formulas_of_other_templates_are_read_once()
@@ -80,7 +80,8 @@ public sealed partial class MoveFormulaMapTests(SqlServerFixture sql)
 
         Assert.Equal(small.Pairs, large.Pairs);
         Assert.Equal(1, large.ScansOfFormulas);
-        Assert.InRange(large.Pages - small.Pages, 0, 4 * others);
+        Assert.True(large.Pages - small.Pages <= 4 * others, $"{small.Pages} -> {large.Pages} pages");
+        Assert.True((await PairsAsync(s, OldSql)).ScansOfFormulas > 1, "the old statement joins the table with itself");
     }
 
     /// <summary>A document without a stored error pairs nothing and doesn't read the formulas.</summary>
