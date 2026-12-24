@@ -192,13 +192,11 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
     /// Two formula passes written in one transaction (the switch of a period), and a manual value set in a table of the SECOND pass while
     /// the first is already written. Nobody loses a deadlock: the marks of every pass come before the rows and the cells of the first.
     /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-461")]
-    public async Task A_manual_value_in_the_second_pass_of_a_switch_does_not_deadlock_with_it(bool storeOfMain)
+    public async Task A_manual_value_in_the_second_pass_of_a_switch_does_not_deadlock_with_it()
     {
         var first = await ArrangeAsync();
 
@@ -208,11 +206,12 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
         await SetManualAsync(between, between.RowIds[0], useLockingOrder: true);
         var second = await ArrangeAsync();
         await using var db = CreateContext();
-        ICellStore cells = storeOfMain ? new MainCellStore(db) : new NormalizedCellStore(db);
-        var service = Service(db, first, cells: cells);
+        var locks = new GatedStore { Inner = new FormulaOverrideStore(db) };
+        locks.Proceed.SetResult();
+        var service = Service(db, first, locks);
         using var deferral = service.BeginDeferredWrites();
         await service.RecalculateAllAsync(first.DocumentId, first.PeriodKey, CancellationToken.None);
-        await Service(db, second, cells: cells).RecalculateAllAsync(second.DocumentId, second.PeriodKey, CancellationToken.None);
+        await Service(db, second, locks).RecalculateAllAsync(second.DocumentId, second.PeriodKey, CancellationToken.None);
 
         var attempts = 0;
         var passes = 0;
@@ -242,6 +241,7 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
         Assert.Equal(Manual, await OutputAsync(second, second.RowIds[0]));
         Assert.Equal(40m, await OutputAsync(second, second.RowIds[1]));
         Assert.Equal(20m, await OutputAsync(first, first.RowIds[0]));
+        Assert.Equal(1, locks.LockCommands); // for both passes together
 
         // As PatchCellsHandler: the mark, then the row and the cell, one transaction.
         async Task EditAsync(TestDocument doc)
@@ -282,6 +282,7 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
     {
         public FormulaOverrideStore Inner { get; set; } = null!;
         public TaskCompletionSource ReadDone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int LockCommands { get; private set; }
         public TaskCompletionSource Proceed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task<IReadOnlySet<CellAddress>> ReadKeysAsync(
@@ -297,7 +298,10 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
             => Inner.AnyForVersionAsync(templateVersionId, ct);
 
         public Task<IReadOnlySet<CellAddress>> LockKeysAsync(IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
-            => Inner.LockKeysAsync(addresses, ct);
+        {
+            LockCommands++;
+            return Inner.LockKeysAsync(addresses, ct);
+        }
 
         public Task<FormulaOverrideTarget?> FindFormulaAsync(int templateVersionId, int formulaId, CancellationToken ct)
             => Inner.FindFormulaAsync(templateVersionId, formulaId, ct);

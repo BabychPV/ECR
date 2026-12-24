@@ -615,10 +615,22 @@ public sealed class RecalculationService(
 
         var written = 0;
         var passes = deferral.Pending(periodKey);
+        SwitchMarks? marks = null;
         if (passes.Count > 1)
         {
-            // One transaction (the switch), several writes: the rows of every pass before the first cell of the first one.
+            // One transaction (the switch), several writes: the override marks of every pass, then the rows of every pass, then the
+            // first cell of the first one. The rows alone would close a cycle: an edit that sets a manual value in a table of a
+            // later pass holds its mark and asks for the row, the switch holds the row and asks for the mark.
             cellStore.PlanRows(passes.SelectMany(RowsOfNewCells), forEdit: false);
+            if (formulaOverrides is not null && passes.Any(p => p.OverridesActive))
+            {
+                marks = new SwitchMarks(
+                    formulaOverrides,
+                    [
+                        .. passes.Where(p => p.OverridesActive).SelectMany(p => p.ByInstance.Values.SelectMany(cells => cells.Keys)).Distinct()
+                            .OrderBy(a => a.PeriodKey.Value).ThenBy(a => a.TableRowId).ThenBy(a => a.ColumnDefId),
+                    ]);
+            }
         }
 
         foreach (var pending in passes)
@@ -633,12 +645,25 @@ public sealed class RecalculationService(
                     ct,
                     sheetsHeld,
                     holdMonth is not null ? sheet => deferral.Overlaid(periodKey, sheet) : null,
-                    holdMonth)
+                    holdMonth,
+                    marks)
                 .ConfigureAwait(false);
             sheetsHeld |= holdMonth is not null;
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// The manual-value marks of all passes of a switch, locked by ONE command in front of the first write (after the sheets and the
+    /// month, as in a single pass) and kept for the later passes. One object per attempt of the transaction.
+    /// </summary>
+    private sealed class SwitchMarks(IFormulaOverrideStore store, IReadOnlyCollection<CellAddress> addresses)
+    {
+        private IReadOnlySet<CellAddress>? _locked;
+
+        public async Task<IReadOnlySet<CellAddress>> LockAsync(CancellationToken ct)
+            => _locked ??= await store.LockKeysAsync(addresses, ct).ConfigureAwait(false);
     }
 
     /// <summary>Rows of the computed cells that had no stored cell when the pass was computed.</summary>
@@ -1331,10 +1356,11 @@ public sealed class RecalculationService(
     /// <param name="sheetsHeld">The caller holds sheet locks already: no sheet lock is waited for (X6-02).</param>
     /// <param name="refuseIfApproved">Sheets whose approval refuses the write instead of skipping it (review MED-3).</param>
     /// <param name="holdMonth">The switch's own check and hold of the month; <c>null</c> - this write checks and holds it.</param>
+    /// <param name="marks">The marks of all passes of the switch; <c>null</c> - the only pass, it locks its own.</param>
     /// <returns>Number of cells written.</returns>
     private async Task<int> ApplyAsync(
         PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null,
-        Func<CancellationToken, Task>? holdMonth = null)
+        Func<CancellationToken, Task>? holdMonth = null, SwitchMarks? marks = null)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
@@ -1589,7 +1615,7 @@ public sealed class RecalculationService(
             {
                 await WriteBatchAsync(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
-                    SubmitCorrelationOf(heldSheet))
+                    SubmitCorrelationOf(heldSheet), marks)
                     .ConfigureAwait(false);
             }
 
@@ -1800,7 +1826,8 @@ public sealed class RecalculationService(
         DateTime now,
         CancellationToken ct,
         bool lockOverrides = false,
-        string? correlationId = null)
+        string? correlationId = null,
+        SwitchMarks? marks = null)
     {
         // ⚠ Старі значення читаються ДО запису — після `ApplyBatchAsync` їх уже
         // немає ніде, а саме вони й становлять половину запису аудиту
@@ -1808,11 +1835,13 @@ public sealed class RecalculationService(
         // ✎ D-461: ручне значення, поставлене ПАРАЛЕЛЬНО з цим прогоном (після читання позначок на старті), не
         // перезаписується: позначки адрес запису блокуються до коміту й перечитуються — та, що вже є, знімає адресу з
         // пакета; правка, що ставить нову, чекає на цей коміт і пише ручне значення після. Одна команда на пакет.
-        if (lockOverrides && formulaOverrides is not null)
+        if (marks is not null || (lockOverrides && formulaOverrides is not null))
         {
-            var locked = await formulaOverrides
-                .LockKeysAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
-                .ConfigureAwait(false);
+            var locked = marks is not null
+                ? await marks.LockAsync(ct).ConfigureAwait(false)
+                : await formulaOverrides!
+                    .LockKeysAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
+                    .ConfigureAwait(false);
             if (locked.Count > 0)
             {
                 var unlocked = batch
