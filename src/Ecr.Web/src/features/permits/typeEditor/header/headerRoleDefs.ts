@@ -41,9 +41,9 @@ function roleImpact(code: string, count: number): string[] {
     case 'permit.location':
       return [t('permits.headerRole.impact.permitLocation', { count })];
     case 'permit.issueDate':
-      return [t('permits.headerRole.impact.permitIssueDate', { count })];
+      return [t('permits.headerRole.impact.permitIssueDate', { count }), t('permits.headerRole.impact.reportDays')];
     case 'permit.actualEnd':
-      return [t('permits.headerRole.impact.permitActualEnd', { count }), t('permits.headerRole.impact.validityStays')];
+      return [t('permits.headerRole.impact.permitActualEnd', { count }), t('permits.headerRole.impact.reportDays')];
     default:
       return [];
   }

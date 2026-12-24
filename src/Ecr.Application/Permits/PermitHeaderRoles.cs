@@ -36,6 +36,9 @@ public static class PermitFieldRoles
 
     /// <summary>Roles a type can't do without: a permit has a number, and ending it writes the date.</summary>
     public static IReadOnlyCollection<string> Required { get; } = [Number, ActualEnd];
+
+    /// <summary>Roles <c>rpt.fn_PermitWindows</c> reads: which permit, under which number, a day of a report belongs to.</summary>
+    public static IReadOnlyList<string> ReadByReportPeriods { get; } = [Number, IssueDate, ActualEnd];
 }
 
 /// <summary>The header fields of one permit type by role. Built from an already loaded definition: no query of its own.</summary>

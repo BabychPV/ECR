@@ -115,6 +115,41 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PermitReportMonth>> ListApprovedMonthsOfMovedFieldAsync(
+        string typeCode, int headerRegistryDefId, int? fromFieldId, int? toFieldId, CancellationToken ct)
+    {
+        // Every stored value of one field without the same value of the other: also a permit that has a value in one of them only.
+        var changes = await ValuesWithoutPair(headerRegistryDefId, fromFieldId, toFieldId).AnyAsync(ct).ConfigureAwait(false)
+                      || await ValuesWithoutPair(headerRegistryDefId, toFieldId, fromFieldId).AnyAsync(ct).ConfigureAwait(false);
+        if (!changes)
+        {
+            return [];
+        }
+
+        return await (
+                from p in db.CalcSubjectPeriods.FromSql($"""
+                    SELECT x.*
+                      FROM calc.CalcSubjectPeriod AS x WITH (HOLDLOCK)
+                      JOIN calc.CalcSubject AS c ON c.Id = x.CalcSubjectId AND c.PermitTypeCode = {typeCode}
+                    """).AsNoTracking()
+                join s in db.CalcSubjects on p.CalcSubjectId equals s.Id
+                where p.Status == Ecr.Domain.Entities.Calculations.CalcSubjectPeriodStatus.Approved
+                      && s.SourceEntityId != null && db.CalcSubjectPermitRules.Any(r => r.CalcSubjectId == s.Id)
+                orderby p.PeriodKey, s.Code
+                select new PermitReportMonth(s.Code, p.PeriodKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    private IQueryable<Ecr.Domain.Entities.Dictionaries.RegistryValue> ValuesWithoutPair(int headerRegistryDefId, int? fieldId, int? otherFieldId)
+        => db.RegistryValues.AsNoTracking().Where(v =>
+            v.RegistryFieldDefId == fieldId && (v.ValueString != null || v.ValueDate != null)
+            && db.RegistryEntries.Any(e => e.Id == v.RegistryEntryId && e.RegistryDefId == headerRegistryDefId && !e.IsDeleted && e.IsActive)
+            && !db.RegistryValues.Any(o => o.RegistryEntryId == v.RegistryEntryId && o.RegistryFieldDefId == otherFieldId
+                                           && (o.ValueString == v.ValueString || (o.ValueString == null && v.ValueString == null))
+                                           && (o.ValueDate == v.ValueDate || (o.ValueDate == null && v.ValueDate == null))));
+
+    /// <inheritdoc />
     public async Task RemoveDraftTypeAsync(PermitTypeDef type, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(type);
