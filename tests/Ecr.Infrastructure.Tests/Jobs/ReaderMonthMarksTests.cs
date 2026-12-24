@@ -227,12 +227,13 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     /// <summary>
     /// A script reads the month column of January for another month. The job of the edit marks; when the mark cannot be written the job
     /// fails and its next attempt marks, instead of leaving February and March with numbers that look valid.
+    /// The first mark fails twice: in the attempt and once more when the attempt has failed.
     /// </summary>
     [Fact]
-    public async Task A_mark_that_fails_once_is_written_by_the_next_attempt_of_the_job()
+    public async Task A_mark_that_fails_is_written_by_the_next_attempt_of_the_job()
     {
         var s = await ArrangeAsync(reads: Reads.MonthColumn);
-        var fault = new MarkFailsOnce();
+        var fault = new MarkFails(times: 2);
         var request = new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.MonthColumn)]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(AttemptAsync);
@@ -477,17 +478,17 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
             """);
     }
 
-    /// <summary>The first mark cannot be written.</summary>
-    private sealed class MarkFailsOnce : DbCommandInterceptor
+    /// <summary>The first marks cannot be written.</summary>
+    private sealed class MarkFails(int times) : DbCommandInterceptor
     {
-        private bool _failed;
+        private int _failed;
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (!_failed && command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal))
+            if (_failed < times && command.CommandText.Contains("INSERT aud.RowChange", StringComparison.Ordinal))
             {
-                _failed = true;
+                _failed++;
                 throw new InvalidOperationException("The mark cannot be written.");
             }
 
