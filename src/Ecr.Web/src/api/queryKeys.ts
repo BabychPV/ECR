@@ -68,6 +68,12 @@ const templates = {
   /** `GET /api/v1/template-versions/{versionId}/structure` — одна версія. */
   version: (versionId: number) => ['templates', 'version', versionId] as const,
 
+  /** `GET /api/v1/template-versions/{versionId}/publish-connections`: what a publication would connect to the methodologies. */
+  publishConnections: (versionId: number) => ['templates', 'publishConnections', versionId] as const,
+
+  /** `GET /api/v1/template-versions/{versionId}/tables/{tableId}/results`: results the month columns of a table can show. */
+  tableResults: (versionId: number, tableId: number) => ['templates', 'tableResults', versionId, tableId] as const,
+
   /**
    * `GET /api/v1/template-versions/{versionId}/diff/{otherVersionId}`.
    *

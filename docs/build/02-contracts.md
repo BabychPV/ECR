@@ -3034,6 +3034,28 @@ public interface IMethodologyVersionDeletionStore
 }
 ```
 
+#### `ITemplateConnectionStore`
+
+What the publication of a template version needs to connect its result columns to the published methodologies: the columns nobody fills,
+their tables, the methodology versions, the bindings of earlier versions of the template, and the years of documents with a month that runs
+on the version (by the version of the period, not by the one the project uses now). `TemplateOutputConnector` decides; every read costs the
+same number of commands for one and for many columns or documents.
+
+#### `IPublicationOrder`
+
+A template version and a methodology published at the same moment: one common lock of the transaction (`ecr.publication-order`), so that the
+second one reads what the first one has committed. A template publication takes the row of its version first and this lock right before it
+reads the methodologies; a methodology publication takes only this lock, after its golden set, and then reads the live tables again. After
+15 s of waiting - `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.publicationBusy`, nothing is saved.
+
+```csharp
+public interface IPublicationOrder
+{
+    public Task EnterTemplateAsync(CancellationToken ct);
+    public Task EnterMethodologyAsync(CancellationToken ct);
+}
+```
+
 #### `ITemplateVersionDiscardStore`
 
 Відкидання чернетки версії шаблону (`DELETE /api/v1/template-versions/{id}`, право
@@ -5547,6 +5569,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed` | 409 | project-window (рішення власника 14.12): у році запису хоч один місяць має проєкта-власника під суворими правилами поза вікном — запис «рік → проєкт-джерело» не додається, не заміняється й не видаляється; деталі `code`, `year`, `projectCode` (коди через кому), `count`, `periods` (закриті місяці). Після продовження вікна проєкту — дозволено |
 | `err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived` | 409 | project-window (рішення власника 14.12): те саме блокування, що `calcSubjectSourceYearWindowClosed`, коли всі проєкти-власники закритих місяців року в архіві; без обіцянки продовжити вікно; ті самі деталі `code`, `year`, `projectCode`, `count`, `periods`. Не плутати з `calcSubjectSourceYearProjectArchived` (обраний проєкт-джерело в архіві) |
 | `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
+| `err.ECR-DOC-4091.publicationBusy` | 409 | publish-both-at-once: публікація версії шаблону чи методології 15 с чекала на іншу публікацію, що саме зберігається; нічого не збережено, дію можна повторити |
 
 ---
 
@@ -5688,6 +5711,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/templates/versions` | `Template.View` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/clone` | `Template.Edit` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/publish` | `Template.Publish` | 1 |
+| `GET` | `/api/v1/template-versions/{id}/publish-connections` | `Template.Publish` | 7 |
+| `GET` | `/api/v1/template-versions/{id}/tables/{tableId}/results` | `Template.Edit` | 7 |
+| `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result` | `Template.Edit` (a draft; a whole-table binding of the column to another result is removed with the choice, a binding with a row condition or a switched off one refuses it: `422 resultBoundByPerson`) | 7 |
 | `POST` | `/api/v1/template-versions/{id}/deprecate` | `Template.Publish` | 1 |
 | `DELETE` | `/api/v1/template-versions/{id}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/diff/{otherId}` | `Template.View` | 1 |
@@ -8228,7 +8254,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     ще не перевірявся. `404` — набору немає.
   - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
     `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
-    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
+    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` не змінює — попередження читається
     окремим запитом, а не каналом у відповіді публікації.
   - **Приєднання джерела** (`sources[].joins[]`, PLAN.md розд. 14) — довідкові вʼюхи, з яких гілка бере додаткові
     колонки: `{ alias, kind, target: { permitType, table, registry }, keys: [{ source, target, from }] }`. `kind`:

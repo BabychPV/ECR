@@ -37174,12 +37174,16 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description No Content */
-                204: {
+                /** @description OK */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
                 };
                 /** @description Unprocessable Entity */
                 422: {
@@ -37194,6 +37198,50 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/publish-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the publication would connect to the methodologies. Permission `Template.Publish`.
+         * @description Changes nothing. The publication answers with the same list, about what it has done.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -38548,6 +38596,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Chooses which result a month column of a draft shows. Permission `Template.Edit`.
+         * @description A name no methodology has yet is accepted: the column stays empty until a methodology with such a result is published. An empty name
+         *     removes the choice, then the code of the column decides.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Draft. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                    /** @description Column. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetColumnResultRequest"];
+                    "application/json": components["schemas"]["SetColumnResultRequest"];
+                    "text/json": components["schemas"]["SetColumnResultRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/tables/{tableId}/header-groups": {
         parameters: {
             query?: never;
@@ -38616,6 +38749,60 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/tables/{tableId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Results of methodologies that the month columns of a table show, and the ones that can be chosen. Permission `Template.Edit`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableResultsDto"];
+                        "text/json": components["schemas"]["TableResultsDto"];
+                        "text/plain": components["schemas"]["TableResultsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -42668,6 +42855,15 @@ export interface components {
          * @enum {unknown}
          */
         AuthProvider: "Windows" | "Local";
+        /** @description A result of a published methodology. */
+        AvailableResultDto: {
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Name of the result in the script. */
+            result: string;
+            /** @description Unit. */
+            unitCode: string;
+        };
         /** @description Тіло прив'язки. */
         BindRegistryExternalKeyCommand: {
             /**
@@ -45743,6 +45939,28 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description The result a month column shows. */
+        ColumnShownResultDto: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description Column name. */
+            columnNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Group of the column header.
+             */
+            headerGroupId: null | number;
+            headerGroupNameL10n: null | components["schemas"]["LocalizedText"];
+            /** @description `true` - chosen by the author; `false` - the code of the column gives it. */
+            isChosen: boolean;
+            /**
+             * Format: int32
+             * @description Month 1..12.
+             */
+            monthNumber: number;
+            /** @description Name of the result; `null` - none. */
+            result: null | string;
+        };
         /** @description Total of one column. */
         ColumnTotalDto: {
             /**
@@ -45969,6 +46187,20 @@ export interface components {
              * @default false
              */
             recalculateApproved: boolean;
+        };
+        /** @description Columns of one table connected to one methodology. */
+        ConnectedColumnsDto: {
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
         };
         /** @description Одне правило прогону. */
         ConsistencyCheckTally: {
@@ -51213,6 +51445,24 @@ export interface components {
             isDefault: boolean;
             /** @description Назва мови нею самою: «Русский», «Қазақша». */
             nameNative: string;
+        };
+        /** @description Columns of one table that stay empty for one reason. */
+        LeftColumnsDto: {
+            /** @description Names of the first columns. */
+            columnNamesL10n: components["schemas"]["LocalizedText"][];
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Names of the methodologies the reason is about; empty when there are none. */
+            methodologies: components["schemas"]["LocalizedText"][];
+            /** @description Reason. */
+            reason: components["schemas"]["UnconnectedReason"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
         };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
@@ -60208,6 +60458,16 @@ export interface components {
             /** @description Причина зміни; обов'язкова, іде в журнал. */
             reason: null | string;
         };
+        /** @description Which result a month column shows. */
+        SetColumnResultRequest: {
+            /** @description Name of the result; empty - no choice. */
+            result: null | string;
+            /**
+             * @description The same for the other month columns of its header group, each in its own month.
+             * @default false
+             */
+            wholeGroup: boolean;
+        };
         /** @description Запит на зміну поточного періоду. */
         SetCurrentPeriodRequest: {
             /**
@@ -62718,6 +62978,15 @@ export interface components {
             /** @description Зв'язки в порядку коду; порожньо — таблиці незалежні. */
             relations: components["schemas"]["TableRelationDto"][];
         };
+        /** @description Which results of methodologies the month columns of a table show, and which ones can be chosen. */
+        TableResultsDto: {
+            /** @description Results of the published methodologies that calculate the table. */
+            available: components["schemas"]["AvailableResultDto"][];
+            /** @description The version and the table have their months in columns: only there a column can be given a result. */
+            canChoose: boolean;
+            /** @description Calculated month columns of the table. */
+            columns: components["schemas"]["ColumnShownResultDto"][];
+        };
         /** @description ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону. */
         TableRowExclusionDto: {
             /** @description Записи довідника, при яких рядок РАХУЄТЬСЯ. */
@@ -63074,6 +63343,23 @@ export interface components {
              * @description Типова ширина колонки, px (D-234); `null` — типова за типом; презентаційне поле.
              */
             widthPx?: null | number;
+        };
+        /** @description What the publication of a template version connects by itself, before the press and after it. */
+        TemplateConnectionsDto: {
+            /** @description The connected columns by table and methodology. */
+            connected: components["schemas"]["ConnectedColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Columns connected to a methodology.
+             */
+            connectedColumns: number;
+            /** @description The columns that stay empty by table and reason. */
+            left: components["schemas"]["LeftColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Result columns that stay empty.
+             */
+            leftColumns: number;
         };
         /** @description Скільки всього посилається на шаблон — ціна архівування. */
         TemplateDependents: {
@@ -64308,6 +64594,11 @@ export interface components {
              */
             projectId: number;
         };
+        /**
+         * @description Why a result column is not connected by the publication of a template version.
+         * @enum {unknown}
+         */
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */

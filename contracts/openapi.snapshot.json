@@ -2348,6 +2348,29 @@
           "Local"
         ]
       },
+      "AvailableResultDto": {
+        "description": "A result of a published methodology.",
+        "properties": {
+          "methodologyNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Methodology name."
+          },
+          "result": {
+            "description": "Name of the result in the script.",
+            "type": "string"
+          },
+          "unitCode": {
+            "description": "Unit.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "unitCode",
+          "methodologyNameL10n"
+        ],
+        "type": "object"
+      },
       "BindRegistryExternalKeyCommand": {
         "description": "Тіло прив'язки.",
         "properties": {
@@ -8971,6 +8994,64 @@
         ],
         "type": "object"
       },
+      "ColumnShownResultDto": {
+        "description": "The result a month column shows.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "columnNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Column name."
+          },
+          "headerGroupId": {
+            "description": "Group of the column header.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "headerGroupNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the group."
+              }
+            ]
+          },
+          "isChosen": {
+            "description": "`true` - chosen by the author; `false` - the code of the column gives it.",
+            "type": "boolean"
+          },
+          "monthNumber": {
+            "description": "Month 1..12.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "result": {
+            "description": "Name of the result; `null` - none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "columnCode",
+          "columnNameL10n",
+          "monthNumber",
+          "headerGroupId",
+          "headerGroupNameL10n",
+          "result",
+          "isChosen"
+        ],
+        "type": "object"
+      },
       "ColumnTotalDto": {
         "description": "Total of one column.",
         "properties": {
@@ -9538,6 +9619,35 @@
         "required": [
           "hash",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ConnectedColumnsDto": {
+        "description": "Columns of one table connected to one methodology.",
+        "properties": {
+          "columns": {
+            "description": "Number of columns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodologyNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Methodology name."
+          },
+          "sheetNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Sheet name."
+          },
+          "tableNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Table name."
+          }
+        },
+        "required": [
+          "sheetNameL10n",
+          "tableNameL10n",
+          "methodologyNameL10n",
+          "columns"
         ],
         "type": "object"
       },
@@ -20178,6 +20288,51 @@
           "code",
           "nameNative",
           "isDefault"
+        ],
+        "type": "object"
+      },
+      "LeftColumnsDto": {
+        "description": "Columns of one table that stay empty for one reason.",
+        "properties": {
+          "columnNamesL10n": {
+            "description": "Names of the first columns.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "description": "Number of columns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodologies": {
+            "description": "Names of the methodologies the reason is about; empty when there are none.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/UnconnectedReason",
+            "description": "Reason."
+          },
+          "sheetNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Sheet name."
+          },
+          "tableNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Table name."
+          }
+        },
+        "required": [
+          "reason",
+          "sheetNameL10n",
+          "tableNameL10n",
+          "columnNamesL10n",
+          "columns",
+          "methodologies"
         ],
         "type": "object"
       },
@@ -39321,6 +39476,27 @@
         ],
         "type": "object"
       },
+      "SetColumnResultRequest": {
+        "description": "Which result a month column shows.",
+        "properties": {
+          "result": {
+            "description": "Name of the result; empty - no choice.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "wholeGroup": {
+            "default": false,
+            "description": "The same for the other month columns of its header group, each in its own month.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
       "SetCurrentPeriodRequest": {
         "description": "Запит на зміну поточного періоду.",
         "properties": {
@@ -44807,6 +44983,35 @@
         ],
         "type": "object"
       },
+      "TableResultsDto": {
+        "description": "Which results of methodologies the month columns of a table show, and which ones can be chosen.",
+        "properties": {
+          "available": {
+            "description": "Results of the published methodologies that calculate the table.",
+            "items": {
+              "$ref": "#/components/schemas/AvailableResultDto"
+            },
+            "type": "array"
+          },
+          "canChoose": {
+            "description": "The version and the table have their months in columns: only there a column can be given a result.",
+            "type": "boolean"
+          },
+          "columns": {
+            "description": "Calculated month columns of the table.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnShownResultDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "canChoose",
+          "available",
+          "columns"
+        ],
+        "type": "object"
+      },
       "TableRowExclusionDto": {
         "description": "✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону.",
         "properties": {
@@ -45429,6 +45634,42 @@
           "unitSymbol",
           "formulaExpression",
           "formulaDialect"
+        ],
+        "type": "object"
+      },
+      "TemplateConnectionsDto": {
+        "description": "What the publication of a template version connects by itself, before the press and after it.",
+        "properties": {
+          "connected": {
+            "description": "The connected columns by table and methodology.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedColumnsDto"
+            },
+            "type": "array"
+          },
+          "connectedColumns": {
+            "description": "Columns connected to a methodology.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "left": {
+            "description": "The columns that stay empty by table and reason.",
+            "items": {
+              "$ref": "#/components/schemas/LeftColumnsDto"
+            },
+            "type": "array"
+          },
+          "leftColumns": {
+            "description": "Result columns that stay empty.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connectedColumns",
+          "leftColumns",
+          "connected",
+          "left"
         ],
         "type": "object"
       },
@@ -48821,6 +49062,18 @@
           "pending"
         ],
         "type": "object"
+      },
+      "UnconnectedReason": {
+        "description": "Why a result column is not connected by the publication of a template version.",
+        "enum": [
+          "NoResult",
+          "SeveralResults",
+          "SwitchedOff",
+          "ChangedByPerson",
+          "SeveralTemplates",
+          "YearColumn",
+          "Cycle"
+        ]
       },
       "UncoveredColumn": {
         "description": "Колонка документа, за якою не стоїть нічого.",
@@ -103346,8 +103599,25 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              }
+            },
+            "description": "OK"
           },
           "422": {
             "content": {
@@ -103371,6 +103641,50 @@
           }
         },
         "summary": "Публікує версію. Право `Template.Publish`.",
+        "tags": [
+          "TemplateVersions"
+        ]
+      }
+    },
+    "/api/v1/template-versions/{id}/publish-connections": {
+      "get": {
+        "description": "Changes nothing. The publication answers with the same list, about what it has done.",
+        "parameters": [
+          {
+            "description": "Template version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateConnectionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the publication would connect to the methodologies. Permission `Template.Publish`.",
         "tags": [
           "TemplateVersions"
         ]
@@ -105430,6 +105744,134 @@
         ]
       }
     },
+    "/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result": {
+      "put": {
+        "description": "A name no methodology has yet is accepted: the column stays empty until a methodology with such a result is published. An empty name\nremoves the choice, then the code of the column decides.",
+        "parameters": [
+          {
+            "description": "Draft.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table.",
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Column.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetColumnResultRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetColumnResultRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetColumnResultRequest"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Chooses which result a month column of a draft shows. Permission `Template.Edit`.",
+        "tags": [
+          "TemplateVersions"
+        ]
+      }
+    },
     "/api/v1/template-versions/{id}/tables/{tableId}/header-groups": {
       "put": {
         "description": "Презентаційна операція: працює й на опублікованій версії, піднімає `PresentationRevision`.\nГрупи зіставляються за кодом; прибрані групи звільняють колонки. Колонки групи мають бути суміжними за\n`Ordinal` (`ECR-TMPL-4229`). Призначення колонки групі — звичайне поле `ColumnDef.HeaderGroupId`\nу `PATCH …/presentation`.",
@@ -105538,6 +105980,80 @@
           }
         },
         "summary": "Замінює ВСЕ дерево груп заголовків колонок таблиці (до 3 рівнів). Право `Template.Edit`.",
+        "tags": [
+          "TemplateVersions"
+        ]
+      }
+    },
+    "/api/v1/template-versions/{id}/tables/{tableId}/results": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Template version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table.",
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableResultsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableResultsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableResultsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Results of methodologies that the month columns of a table show, and the ones that can be chosen. Permission `Template.Edit`.",
         "tags": [
           "TemplateVersions"
         ]

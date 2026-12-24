@@ -76,10 +76,12 @@ public sealed partial class MetadataCacheInvalidationTests
     /// для залежностей пакета, тимчасовий граф для перевірки виразів імпорту) і в базу нічого не пишуть.</para>
     /// <para>✎ TPLPKG: <c>TemplatePackageDraftWriter</c> — адаптер, як клон: пише лише НОВУ чернетку (її ключа в кеші ще
     /// немає) у транзакції викликача; викликач <c>ImportTemplatePackageHandler</c> інвалідує кеш ПІСЛЯ коміту.</para>
+    /// <para><c>TemplateConnectionStore</c> (links of result columns to months) is an adapter: its caller <c>SetColumnResultHandler</c> takes the
+    /// lock of the version, so it is a writer itself and is checked here for <c>InvalidateAsync</c> after the commit.</para>
     /// </remarks>
     private static readonly string[] Plumbing =
         ["TemplateVersionStore", "DraftVersionLock", "PermitBindingStore", "TemplatePackageMapper", "TemplatePackageGraph",
-         "TemplatePackageDraftWriter"];
+         "TemplatePackageDraftWriter", "TemplateConnectionStore"];
 
     [Fact]
     [Trait("Requirement", "ФВ-2.12")]
@@ -113,6 +115,7 @@ public sealed partial class MetadataCacheInvalidationTests
         // PM-11c: записувачі прив'язок до дозволу (прапор у знімку) мають бути розпізнані й пройти перевірку.
         Assert.Contains("SavePermitBindingHandler", names);
         Assert.Contains("DeletePermitBindingHandler", names);
+        Assert.Contains("SetColumnResultHandler", names);
         Assert.True(writers.Count >= 15, $"Знайдено лише {writers.Count} записувачів — тригери сторожа зламались?");
 
         Assert.True(

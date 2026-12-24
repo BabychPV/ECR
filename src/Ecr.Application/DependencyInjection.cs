@@ -261,6 +261,10 @@ public static class DependencyInjection
         services.AddScoped<ValidateDocumentHandler>();
         services.AddScoped<GetValidationResultHandler>();
         services.AddScoped<Templates.PublishTemplateVersionHandler>();
+        services.AddScoped<Templates.TemplateOutputConnector>(); // fx-publish-connects-columns
+        services.AddScoped<Templates.GetTemplateConnectionsHandler>();
+        services.AddScoped<Templates.GetTableResultsHandler>(); // fx-column-shows-result
+        services.AddScoped<Templates.SetColumnResultHandler>();
 
         // Безпека (модулі 3.1–3.3)
         services.AddScoped<Security.EnsureBootstrapAdminHandler>();

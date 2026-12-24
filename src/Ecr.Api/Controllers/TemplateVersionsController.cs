@@ -17,6 +17,9 @@ namespace Ecr.Api.Controllers;
 public sealed class TemplateVersionsController(
     CloneTemplateVersionHandler clone,
     PublishTemplateVersionHandler publish,
+    GetTemplateConnectionsHandler connections,
+    GetTableResultsHandler tableResults,
+    SetColumnResultHandler setColumnResult,
     DiffTemplateVersionsHandler diff,
     PatchPresentationHandler patchPresentation,
     ReplaceHeaderGroupsHandler replaceHeaderGroups,
@@ -198,9 +201,9 @@ public sealed class TemplateVersionsController(
     /// журналі не відповідає на питання «чому саме цю версію ввели в обіг».
     /// </remarks>
     [HttpPost("publish")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<TemplateConnectionsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<IActionResult> Publish(
+    public async Task<ActionResult<TemplateConnectionsDto>> Publish(
         int id, [FromBody] PublishVersionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -208,9 +211,17 @@ public sealed class TemplateVersionsController(
         // A cycle in the formula graph, unresolved references, incompatible units and
         // an empty reason are PUBLICATION errors, and the handler throws them.
         // The controller only passes through.
-        await publish.PublishAsync(id, UserId, request.Reason, ct).ConfigureAwait(false);
-        return NoContent();
+        return await publish.PublishAsync(id, UserId, request.Reason, ct).ConfigureAwait(false);
     }
+
+    /// <summary>What the publication would connect to the methodologies. Permission <c>Template.Publish</c>.</summary>
+    /// <remarks>Changes nothing. The publication answers with the same list, about what it has done.</remarks>
+    /// <param name="id">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("publish-connections")]
+    [ProducesResponseType<TemplateConnectionsDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<TemplateConnectionsDto>> PublishConnections(int id, CancellationToken ct)
+        => await connections.HandleAsync(id, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Виводить версію з обігу. Право <c>Template.Publish</c>.
@@ -716,6 +727,43 @@ public sealed class TemplateVersionsController(
                     request.IsMonthColumn, request.MonthNumber),
                 ct)
             .ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Results of methodologies that the month columns of a table show, and the ones that can be chosen. Permission <c>Template.Edit</c>.
+    /// </summary>
+    /// <param name="id">Template version.</param>
+    /// <param name="tableId">Table.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("tables/{tableId:int}/results")]
+    [ProducesResponseType<TableResultsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TableResultsDto>> TableResults(int id, int tableId, CancellationToken ct)
+        => await tableResults.HandleAsync(id, tableId, ct).ConfigureAwait(false);
+
+    /// <summary>Chooses which result a month column of a draft shows. Permission <c>Template.Edit</c>.</summary>
+    /// <remarks>
+    /// A name no methodology has yet is accepted: the column stays empty until a methodology with such a result is published. An empty name
+    /// removes the choice, then the code of the column decides.
+    /// </remarks>
+    /// <param name="id">Draft.</param>
+    /// <param name="tableId">Table.</param>
+    /// <param name="code">Column.</param>
+    /// <param name="request">The choice.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpPut("tables/{tableId:int}/columns/{code}/result")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetColumnResult(
+        int id, int tableId, string code, [FromBody] SetColumnResultRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (result, wholeGroup) = request;
+        await setColumnResult.HandleAsync(id, tableId, code, result, wholeGroup, ct).ConfigureAwait(false);
+        return NoContent();
     }
 
     /// <summary>
@@ -1318,6 +1366,11 @@ public sealed record SaveColumnDefRequest(
 /// <summary>Тіло пакетного запису колонок таблиці (<c>PUT …/tables/{tableId}/columns</c>, G13).</summary>
 /// <param name="Columns">Колонки пачки; не більше 500; коди різні.</param>
 public sealed record SaveColumnsBatchRequest(IReadOnlyList<SaveColumnBatchItem> Columns);
+
+/// <summary>Which result a month column shows.</summary>
+/// <param name="Result">Name of the result; empty - no choice.</param>
+/// <param name="WholeGroup">The same for the other month columns of its header group, each in its own month.</param>
+public sealed record SetColumnResultRequest(string? Result, bool WholeGroup = false);
 
 /// <summary>Колонка пачки: код і ті самі налаштування, що в <see cref="SaveColumnDefRequest"/>.</summary>
 /// <param name="Code">Код колонки.</param>

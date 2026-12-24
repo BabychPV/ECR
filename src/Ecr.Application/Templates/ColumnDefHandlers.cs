@@ -501,21 +501,25 @@ public sealed class GetColumnDefHandler(
 
         // ⚠ Лише жива колонка: видалена в структурі не показується, і форма
         // правки для неї не відкривається.
-        var column = table.Columns.FirstOrDefault(
-                c => !c.IsDeleted && string.Equals(c.Code, code, StringComparison.Ordinal))
+        return SaveColumnDefHandler.Map(FindLive(table, code));
+    }
+
+    /// <summary>The column of the table that is not deleted.</summary>
+    /// <param name="table">Table.</param>
+    /// <param name="code">Code of the column.</param>
+    /// <exception cref="NotFoundException">There is no such column.</exception>
+    internal static ColumnDef FindLive(TableDef table, string code)
+        => table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, code, StringComparison.Ordinal))
             ?? throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Колонки «{code}» у таблиці {tableDefId} немає.",
+                $"Table {table.Code} has no column {code}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.columnCode",
                     ["columnCode"] = code,
-                    ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableDefId"] = table.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
-
-        return SaveColumnDefHandler.Map(column);
-    }
 }
 
 /// <summary>
