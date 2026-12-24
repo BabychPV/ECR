@@ -89,6 +89,7 @@ public static partial class EcrConfigurationValidation
         // AN-190: нуль версій — не «вимкнути прогрів» (для цього Startup:WarmEditPath), а прогрів, що нічого не гріє.
         (Infrastructure.Jobs.EditPathWarmer.MaxVersionsKey, 1),
         ("Jobs:QueueDepth:RefreshSeconds", 5),
+        ("Jobs:RowMonths:CompareSeconds", 1), // how long the first start of an update compares the months of one table with months in rows (about 0.5 s for a document with 80,000 cells); the application answers only after it
 
         // AN-116: нуль задач Excel одночасно — не «без межі», а книги, яких не бере ніхто.
         (Infrastructure.Jobs.JobLaneMap.ExcelMaxConcurrencyKey, 1),

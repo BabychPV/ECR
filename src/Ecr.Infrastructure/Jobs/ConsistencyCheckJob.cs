@@ -329,7 +329,7 @@ public sealed class ConsistencyCheckJob(
             checks[outcome.RuleCode] = checks[outcome.RuleCode] with { Ms = outcome.ElapsedMs };
         }
 
-        foreach (var months in await new MonthRowsCheck(db, router?.Enabled ?? true).RunAsync(MaxIssues, ct).ConfigureAwait(false))
+        foreach (var months in await new MonthRowsCheck(db, router?.Enabled ?? true, RowMonthFillDoubts.ReadCompareSeconds(configuration)).RunAsync(MaxIssues, ct).ConfigureAwait(false))
         {
             Collect([.. months.Found.Select(f => new ConsistencyIssue(MonthRowsCheck.Rule, 2, months.EntityType, f.Id, f.Text, f.PeriodKey))], MonthRowsCheck.Rule, months.EntityType, true);
         }

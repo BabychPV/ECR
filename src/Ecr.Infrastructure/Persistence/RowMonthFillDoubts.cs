@@ -1,7 +1,8 @@
 using System.Globalization;
-using Ecr.Domain.Entities.Documents;
+using System.Numerics;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -12,18 +13,75 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 internal static class RowMonthFillDoubts
 {
-    /// <summary>The first reason found; <c>null</c> - nothing is lost and no month changes.</summary>
+    /// <summary>
+    /// Setting: the most seconds one table is compared. All cells of all copies are read, about half a second for a document with 80,000 of them.
+    /// The fill holds the documents meanwhile and the application does not answer yet; the nightly check has other rules. Beyond it the table stays,
+    /// which is always safe: an installation with many documents raises it for one update.
+    /// </summary>
+    public const string CompareSecondsKey = "Jobs:RowMonths:CompareSeconds";
+
+    /// <summary>The seconds without a setting.</summary>
+    public const int DefaultCompareSeconds = 15;
+
+    private const int Typed = 1;
+    private const int Manual = 2;
+    private const int Archived = 3;
+    private const int Differs = 4;
+    private const int NotCompared = 5;
+
+    /// <summary>The seconds from the setting; without a valid one, <see cref="DefaultCompareSeconds"/>.</summary>
+    /// <param name="configuration">Configuration of the service.</param>
+    public static int ReadCompareSeconds(IConfiguration? configuration)
+        => int.TryParse(configuration?[CompareSecondsKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) && seconds >= 1
+            ? seconds
+            : DefaultCompareSeconds;
+
+    /// <summary>The reason to name; <c>null</c> - nothing is lost and no month changes.</summary>
     /// <param name="db">Context; for the fill, in the transaction that holds the documents of the table.</param>
     /// <param name="tableDefId">Table.</param>
+    /// <param name="compareSeconds">The most seconds of the comparison (<see cref="CompareSecondsKey"/>).</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>Typed values come first: they are what a person has to save before anything else is done with the table.</remarks>
-    public static async Task<RowMonthDoubt?> FindAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
+    public static async Task<RowMonthDoubt?> FindAsync(EcrDbContext db, int tableDefId, int compareSeconds, CancellationToken ct)
     {
-        if (await TypedOutsideFirstMonthAsync(db, tableDefId, ct).ConfigureAwait(false) is { Length: > 0 } typed)
+        var definition = await OfDefinitionAsync(db, tableDefId, ct).ConfigureAwait(false);
+        var copies = await OfCopiesAsync(db, tableDefId, definition is null, compareSeconds, ct).ConfigureAwait(false);
+        if (copies.Exists(c => c.Kind == Typed))
         {
+            var typed = string.Join(", ", copies.Where(c => c.Kind == Typed).Select(c => c.PeriodKey).Order());
             return new("MONTHS_IN_ROWS_TYPED", $"values were typed into {typed}, not into the first month of the year", typed);
         }
 
+        if (definition is not null)
+        {
+            return definition;
+        }
+
+        if (copies.MinBy(c => c.Kind) is not { } copy)
+        {
+            return null;
+        }
+
+        var month = (copy.Kind == Differs ? OtherMonth(copy) : copy.PeriodKey).ToString(CultureInfo.InvariantCulture);
+        return copy.Kind switch
+        {
+            Manual => ManualNumber,
+            Archived => new("MONTHS_IN_ROWS_ARCHIVED", $"month {month} is in the archive with a copy of its own", month),
+            Differs => new("MONTHS_IN_ROWS_DIFFERS", $"{month} shows other numbers than the first month of its year", month),
+            _ => new("MONTHS_IN_ROWS_NOT_COMPARED", "its months are too many to compare within " + CompareSecondsKey),
+        };
+    }
+
+    /// <summary>
+    /// A person may type a number in place of such a formula, or has done it. In one table of the year only a calculated column allows that
+    /// (<c>PatchCellsHandler.RefuseRoutedInput</c>): the number could neither be typed nor taken back any more.
+    /// </summary>
+    private static RowMonthDoubt ManualNumber => new(
+        "MONTHS_IN_ROWS_MANUAL",
+        "a formula of a cell in a column people type into allows a manual number, which a table of the whole year does not take");
+
+    private static async Task<RowMonthDoubt?> OfDefinitionAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
+    {
         // Kept once, the table is calculated in the first month: a formula that asks for the opened month would answer for that one.
         if (await db.FormulaDefs.AnyAsync(f => f.TableDefId == tableDefId && !f.IsDeleted && f.Expression.Contains("[Period"), ct).ConfigureAwait(false))
         {
@@ -36,143 +94,156 @@ internal static class RowMonthFillDoubts
             return new("MONTHS_IN_ROWS_METHODOLOGY", "a methodology gives results in it");
         }
 
-        if (await ManualNumbersAsync(db, tableDefId, ct).ConfigureAwait(false))
-        {
-            return new(
-                "MONTHS_IN_ROWS_MANUAL",
-                "a formula of a cell in a column people type into allows a manual number, which a table of the whole year does not take");
-        }
-
-        if (await ArchivedAsync(db, tableDefId, ct).ConfigureAwait(false) is { } archived)
-        {
-            var month = archived.ToString(CultureInfo.InvariantCulture);
-            return new("MONTHS_IN_ROWS_ARCHIVED", $"month {month} is in the archive with a copy of its own", month);
-        }
-
-        if (await OtherNumbersAsync(db, tableDefId, ct).ConfigureAwait(false) is { } other)
-        {
-            var month = other.ToString(CultureInfo.InvariantCulture);
-            return new("MONTHS_IN_ROWS_DIFFERS", $"{month} shows other numbers than the first month of its year", month);
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// A person may type a number in place of such a formula, or has done it. In one table of the year only a calculated column allows that
-    /// (<c>PatchCellsHandler.RefuseRoutedInput</c>): the number could neither be typed nor taken back any more.
-    /// </summary>
-    private static async Task<bool> ManualNumbersAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
-    {
-        var typed = db.ColumnDefs.AsNoTracking()
-            .Where(c => c.TableDefId == tableDefId && c.DataType != CellDataType.Formula && c.DataType != CellDataType.Calculated);
-        return await typed
-            .AnyAsync(
-                c => db.FormulaDefs.Any(f => f.TableDefId == tableDefId && f.ColumnDefId == c.Id && f.Scope == FormulaScope.Cell
-                                             && f.AllowManualOverride && !f.IsDeleted)
-                     || db.Set<CellFormulaOverride>().Any(o => o.ColumnDefId == c.Id),
+        return await db.FormulaDefs.AnyAsync(
+                f => f.TableDefId == tableDefId && f.Scope == FormulaScope.Cell && f.AllowManualOverride && !f.IsDeleted
+                     && db.ColumnDefs.Any(c => c.Id == f.ColumnDefId && c.TableDefId == tableDefId
+                                               && c.DataType != CellDataType.Formula && c.DataType != CellDataType.Calculated),
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ? ManualNumber
+            : null;
     }
 
-    /// <summary>The months, other than the first of their year, with a value a person typed; empty - none.</summary>
-    /// <remarks>Month by month, so that each reading goes to one partition. A copy of the sheet keeps its months apart and does not count.</remarks>
-    private static async Task<string> TypedOutsideFirstMonthAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
+    /// <summary>The first month whose copy is not like the one of the first month of the year.</summary>
+    private static int OtherMonth(CopyDoubt found)
     {
-        var found = new List<string>();
-        var periods = await db.TableInstances.AsNoTracking()
-            .Where(i => i.TableDefId == tableDefId && i.SheetCopyId == null)
-            .Select(i => i.PeriodKeyValue).Distinct().OrderBy(p => p).ToListAsync(ct).ConfigureAwait(false);
-        foreach (var period in periods)
-        {
-            var typed = await (
-                    from instance in db.TableInstances.AsNoTracking()
-                    where instance.PeriodKeyValue == period && instance.TableDefId == tableDefId && instance.SheetCopyId == null
-                    join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
-                    where db.Periods.Any(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue / 100 == period / 100 && p.PeriodKeyValue < period)
-                    join row in db.TableRows.AsNoTracking() on new { Period = instance.PeriodKeyValue, Instance = instance.Id }
-                        equals new { Period = row.PeriodKeyValue, Instance = row.TableInstanceId }
-                    where !row.IsDeleted
-                    join cell in db.CellValues.AsNoTracking() on new { Period = row.PeriodKeyValue, Row = row.Id }
-                        equals new { Period = cell.PeriodKeyValue, Row = cell.TableRowId }
-                    where !cell.IsCalculated && !cell.IsEmpty
-                    select cell.TableRowId)
-                .AnyAsync(ct)
-                .ConfigureAwait(false);
-            if (typed)
-            {
-                found.Add(period.ToString(CultureInfo.InvariantCulture));
-            }
-        }
-
-        return string.Join(", ", found);
+        var first = 1 << (found.PeriodKey % 100);
+        var others = (found.Same & first) != 0 ? found.Compared & ~found.Same : found.Same;
+        return others == 0 ? found.PeriodKey : (found.PeriodKey / 100 * 100) + BitOperations.TrailingZeroCount(others);
     }
-
-    private static async Task<int?> ArchivedAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
-        => (await db.Database
-                .SqlQuery<int>($"SELECT TOP (1) i.PeriodKey AS Value FROM arc.TableInstance AS i WHERE i.TableDefId = {tableDefId} ORDER BY i.PeriodKey")
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .Select(p => (int?)p).FirstOrDefault();
 
     /// <summary>
-    /// A month whose copy of the table differs from the one of the first month in anything that is shown: a row, a value of any type, whether it
-    /// is calculated or typed in place of a formula, a formula error. An open month counts like an approved one: when the first month is approved
-    /// and an input changes, only the open copies are calculated again, and theirs are the newer numbers.
+    /// What the copies say: a value typed outside the first month, a manual number, a month in the archive, or - only when none of these is there -
+    /// a month whose copy differs in anything that is shown: a row, a value of any type, whether it is calculated or typed in place of a formula, a
+    /// formula error. An open month counts like an approved one: when the first month is approved and an input changes, only the open copies are
+    /// calculated again, and theirs are the newer numbers.
     /// </summary>
     /// <remarks>
-    /// One command for all documents. A month without a copy is no difference while it and the first month are open: it was never opened. When one of
-    /// them is submitted or approved it is: nothing says that the kept numbers of the first month are those of today. Old states of a version
-    /// without approval count as well: a table too many stays as it is, never one too few.
+    /// <para>
+    /// One command. It begins with the documents of the template and goes to their copies by month and document, so the documents of others cost
+    /// nothing. Each copy is read once: what is the same is grouped, and a group has to hold every month of the document (a bit each). A document
+    /// that differs ends the reading. A copy of the sheet keeps its months apart and does not count.
+    /// </para>
+    /// <para>
+    /// A month without a copy is no difference while it and the first month are open: it was never opened. When one of them is submitted or approved
+    /// it is: nothing says that the kept numbers of the first month are those of today. Old states of a version without approval count as well: a
+    /// table too many stays as it is, never one too few.
+    /// </para>
     /// </remarks>
-    private static async Task<int?> OtherNumbersAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
-        => (await db.Database
-                .SqlQuery<int>(
-                    $"""
+    private static async Task<List<CopyDoubt>> OfCopiesAsync(EcrDbContext db, int tableDefId, bool compare, int compareSeconds, CancellationToken ct)
+    {
+        // The command ends by itself; the time of an ordinary one must not end it before.
+        var ordinary = db.Database.GetCommandTimeout();
+        db.Database.SetCommandTimeout(compareSeconds + 60);
+        try
+        {
+            return await ReadCopiesAsync(db, tableDefId, compare, compareSeconds, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            db.Database.SetCommandTimeout(ordinary);
+        }
+    }
+
+    private static async Task<List<CopyDoubt>> ReadCopiesAsync(EcrDbContext db, int tableDefId, bool compare, int compareSeconds, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<CopyDoubt>(
+                $"""
+                 DECLARE @copies TABLE (DocumentId bigint, PeriodKey int, InstanceId bigint, FirstKey int, Bit int, PRIMARY KEY (DocumentId, PeriodKey));
+                 INSERT INTO @copies
+                 SELECT d.Id, p.PeriodKey, i.Id, first.PeriodKey, POWER(2, p.PeriodKey % 100)
+                   FROM (SELECT v.TemplateId, t.SheetDefId
+                           FROM cfg.TableDef AS t
+                           JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                           JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                          WHERE t.Id = {tableDefId}) AS own
+                  CROSS APPLY (SELECT x.Id, x.ProjectId FROM doc.Document AS x WHERE x.TemplateId = own.TemplateId
+                               UNION ALL
+                               SELECT x.Id, x.ProjectId
+                                 FROM cfg.TemplateVersion AS main
+                                 JOIN doc.Project AS project ON project.TemplateVersionId = main.Id
+                                 JOIN doc.Document AS x ON x.ProjectId = project.Id AND x.TemplateId IS NULL
+                                WHERE main.TemplateId = own.TemplateId) AS d
+                   JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+                  CROSS APPLY (SELECT MIN(f.PeriodKey) AS PeriodKey FROM doc.Period AS f
+                                WHERE f.ProjectId = d.ProjectId AND f.PeriodKey / 100 = p.PeriodKey / 100) AS first
+                   LEFT JOIN doc.TableInstance AS i
+                     ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = {tableDefId} AND i.SheetCopyId IS NULL
+                  WHERE i.Id IS NOT NULL OR p.PeriodKey = first.PeriodKey
+                     OR EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                 WHERE a.DocumentId = d.Id AND a.SheetDefId = own.SheetDefId AND a.PeriodKey IN (p.PeriodKey, first.PeriodKey)
+                                   AND a.SheetCopyId IS NULL AND a.Status IN ({(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved}))
+                 OPTION (FORCE ORDER, LOOP JOIN);
+
+                 DECLARE @found TABLE (Kind int, PeriodKey int, Same int, Compared int);
+                 INSERT INTO @found
+                 SELECT DISTINCT {Typed}, c.PeriodKey, 0, 0
+                   FROM @copies AS c
+                  WHERE c.PeriodKey > c.FirstKey
+                    AND EXISTS (SELECT 1 FROM doc.TableRow AS r
+                                  JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.IsCalculated = 0 AND v.IsEmpty = 0
+                                 WHERE r.PeriodKey = c.PeriodKey AND r.TableInstanceId = c.InstanceId AND r.IsDeleted = 0)
+                 OPTION (FORCE ORDER, LOOP JOIN);
+                 INSERT INTO @found
+                 SELECT TOP (1) {Manual}, c.PeriodKey, 0, 0
+                   FROM @copies AS c
+                   JOIN doc.CellFormulaOverride AS o ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
+                   JOIN cfg.ColumnDef AS typed ON typed.Id = o.ColumnDefId
+                  WHERE typed.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated})
+                 OPTION (FORCE ORDER, LOOP JOIN);
+
+                 INSERT INTO @found
+                 SELECT TOP (1) {Archived}, i.PeriodKey, 0, 0 FROM arc.TableInstance AS i WHERE i.TableDefId = {tableDefId} ORDER BY i.PeriodKey;
+
+                 DECLARE @until datetime2 = DATEADD(SECOND, {compareSeconds}, SYSUTCDATETIME());
+                 DECLARE @document bigint = (SELECT MIN(DocumentId) FROM @copies WHERE InstanceId IS NOT NULL);
+                 WHILE {compare} = 1 AND @document IS NOT NULL AND SYSUTCDATETIME() < @until AND NOT EXISTS (SELECT 1 FROM @found)
+                 BEGIN
                      WITH shown AS
                      (
-                         SELECT i.DocumentId, i.PeriodKey, r.RowKey, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
-                                c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, o.Reason
-                           FROM doc.TableInstance AS i
-                           JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
-                           LEFT JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsEmpty = 0
-                           LEFT JOIN doc.CellFormulaOverride AS o
-                             ON o.PeriodKey = c.PeriodKey AND o.TableRowId = c.TableRowId AND o.ColumnDefId = c.ColumnDefId
-                          WHERE i.TableDefId = {tableDefId} AND i.SheetCopyId IS NULL
+                         SELECT c.FirstKey, c.Bit, r.RowKey, v.ColumnDefId, v.ValueString, v.ValueNumeric, v.ValueDate, v.ValueBool,
+                                v.ValueRegistryEntryId, v.ValueUnitId, v.IsCalculated, CAST(NULL AS nvarchar(max)) AS Reason
+                           FROM @copies AS c
+                           JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.TableInstanceId = c.InstanceId AND r.IsDeleted = 0
+                           LEFT JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.IsEmpty = 0
+                          WHERE c.DocumentId = @document
                          UNION ALL
-                         SELECT e.DocumentId, e.PeriodKey, e.RowKey, e.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, e.Kind + N':' + e.ErrorCode
-                           FROM calc.FormulaError AS e
-                          WHERE e.TableDefId = {tableDefId} AND e.SheetCopyId IS NULL
-                     ),
-                     held AS
-                     (
-                         SELECT x.DocumentId, p.PeriodKey, first.PeriodKey AS FirstKey
-                           FROM (SELECT DISTINCT i.DocumentId FROM doc.TableInstance AS i WHERE i.TableDefId = {tableDefId} AND i.SheetCopyId IS NULL) AS x
-                           JOIN doc.Document AS d ON d.Id = x.DocumentId
-                           JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
-                          CROSS APPLY (SELECT MIN(f.PeriodKey) AS PeriodKey FROM doc.Period AS f
-                                        WHERE f.ProjectId = d.ProjectId AND f.PeriodKey / 100 = p.PeriodKey / 100) AS first
-                          WHERE p.PeriodKey > first.PeriodKey
-                            AND (EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                                          WHERE i.PeriodKey = p.PeriodKey AND i.DocumentId = x.DocumentId AND i.TableDefId = {tableDefId} AND i.SheetCopyId IS NULL)
-                                 OR EXISTS (SELECT 1 FROM wf.ApprovalState AS a
-                                             JOIN cfg.TableDef AS t ON t.SheetDefId = a.SheetDefId AND t.Id = {tableDefId}
-                                            WHERE a.DocumentId = x.DocumentId AND a.PeriodKey IN (p.PeriodKey, first.PeriodKey) AND a.SheetCopyId IS NULL
-                                              AND a.Status IN ({(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved})))
+                         SELECT c.FirstKey, c.Bit, r.RowKey, o.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'manual:' + o.Reason
+                           FROM @copies AS c
+                           JOIN doc.CellFormulaOverride AS o ON o.PeriodKey = c.PeriodKey AND o.TableInstanceId = c.InstanceId
+                           JOIN doc.TableRow AS r ON r.PeriodKey = o.PeriodKey AND r.Id = o.TableRowId AND r.IsDeleted = 0
+                          WHERE c.DocumentId = @document
+                         UNION ALL
+                         SELECT c.FirstKey, c.Bit, e.RowKey, e.ColumnDefId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, e.Kind + N':' + e.ErrorCode
+                           FROM @copies AS c
+                           JOIN calc.FormulaError AS e ON e.DocumentId = c.DocumentId AND e.PeriodKey = c.PeriodKey AND e.SheetCopyId IS NULL
+                          WHERE c.DocumentId = @document AND e.TableDefId = {tableDefId}
                      )
-                     SELECT TOP (1) h.PeriodKey AS Value
-                       FROM held AS h
-                      WHERE EXISTS (SELECT s.RowKey, s.ColumnDefId, s.ValueString, s.ValueNumeric, s.ValueDate, s.ValueBool, s.ValueRegistryEntryId, s.ValueUnitId, s.IsCalculated, s.Reason FROM shown AS s WHERE s.DocumentId = h.DocumentId AND s.PeriodKey = h.PeriodKey
-                                    EXCEPT
-                                    SELECT s.RowKey, s.ColumnDefId, s.ValueString, s.ValueNumeric, s.ValueDate, s.ValueBool, s.ValueRegistryEntryId, s.ValueUnitId, s.IsCalculated, s.Reason FROM shown AS s WHERE s.DocumentId = h.DocumentId AND s.PeriodKey = h.FirstKey)
-                         OR EXISTS (SELECT s.RowKey, s.ColumnDefId, s.ValueString, s.ValueNumeric, s.ValueDate, s.ValueBool, s.ValueRegistryEntryId, s.ValueUnitId, s.IsCalculated, s.Reason FROM shown AS s WHERE s.DocumentId = h.DocumentId AND s.PeriodKey = h.FirstKey
-                                    EXCEPT
-                                    SELECT s.RowKey, s.ColumnDefId, s.ValueString, s.ValueNumeric, s.ValueDate, s.ValueBool, s.ValueRegistryEntryId, s.ValueUnitId, s.IsCalculated, s.Reason FROM shown AS s WHERE s.DocumentId = h.DocumentId AND s.PeriodKey = h.PeriodKey)
-                      ORDER BY h.PeriodKey
-                     """)
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .Select(p => (int?)p).FirstOrDefault();
+                     INSERT INTO @found
+                     SELECT TOP (1) {Differs}, g.FirstKey, g.Bits, every.Bits
+                       FROM (SELECT s.FirstKey, SUM(s.Bit) AS Bits
+                               FROM shown AS s
+                              GROUP BY s.FirstKey, s.RowKey, s.ColumnDefId, s.ValueString, s.ValueNumeric, s.ValueDate, s.ValueBool,
+                                       s.ValueRegistryEntryId, s.ValueUnitId, s.IsCalculated, s.Reason) AS g
+                       JOIN (SELECT c.FirstKey, SUM(c.Bit) AS Bits FROM @copies AS c WHERE c.DocumentId = @document GROUP BY c.FirstKey) AS every
+                         ON every.FirstKey = g.FirstKey
+                      WHERE g.Bits <> every.Bits
+                     OPTION (LOOP JOIN, HASH GROUP);
+                     SET @document = (SELECT MIN(DocumentId) FROM @copies WHERE InstanceId IS NOT NULL AND DocumentId > @document);
+                 END;
+                 IF {compare} = 1 AND @document IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @found)
+                     INSERT INTO @found VALUES ({NotCompared}, 0, 0, 0);
+                 SELECT Kind, PeriodKey, Same, Compared FROM @found;
+                 """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>One thing the copies say.</summary>
+    /// <param name="Kind">Which.</param>
+    /// <param name="PeriodKey">Month; for a difference, the first month of the year.</param>
+    /// <param name="Same">Months that show the same, a bit each.</param>
+    /// <param name="Compared">Months that were compared, a bit each.</param>
+    private sealed record CopyDoubt(int Kind, int PeriodKey, int Same, int Compared);
 }
 
 /// <summary>Why a table may not become one table of the year.</summary>

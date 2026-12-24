@@ -7,6 +7,7 @@ using Ecr.Domain.Services;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -47,7 +48,10 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
     /// How long one start may take over it. The rest of the tables stay as they are, which is how they were before the update, and the next update
     /// goes on with them: the script that updates an installation waits a minute for the application to answer.
     /// </summary>
-    internal TimeSpan Budget { get; init; } = TimeSpan.FromSeconds(20);
+    internal TimeSpan Budget { get; init; } = TimeSpan.FromSeconds(RowMonthFillDoubts.DefaultCompareSeconds + 5);
+
+    /// <summary>The most seconds one table is compared (<see cref="RowMonthFillDoubts.CompareSecondsKey"/>).</summary>
+    internal int CompareSeconds { get; init; } = RowMonthFillDoubts.DefaultCompareSeconds;
 
     /// <summary>The build that decides; tests give another one.</summary>
     internal string Build { get; init; } =
@@ -65,9 +69,14 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
         try
         {
             await using var scope = services.CreateAsyncScope();
+            var seconds = RowMonthFillDoubts.ReadCompareSeconds(scope.ServiceProvider.GetService<IConfiguration>());
             var fill = new RowMonthFill(
                 scope.ServiceProvider.GetRequiredService<EcrDbContext>(), scope.ServiceProvider.GetRequiredService<IMetadataCache>(),
-                scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), logger);
+                scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), logger)
+            {
+                CompareSeconds = seconds,
+                Budget = TimeSpan.FromSeconds(seconds + 5),
+            };
             await fill.RunOnceAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -226,8 +235,8 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
             async token =>
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
-                doubt = await HoldDocumentsAsync(tableDefId, token).ConfigureAwait(false)
-                    ? (await RowMonthFillDoubts.FindAsync(db, tableDefId, token).ConfigureAwait(false))?.Reason
+                doubt = await HoldDocumentsAsync(versionId, token).ConfigureAwait(false)
+                    ? (await RowMonthFillDoubts.FindAsync(db, tableDefId, CompareSeconds, token).ConfigureAwait(false))?.Reason
                     : "its documents are being changed right now";
                 if (doubt is not null)
                 {
@@ -256,15 +265,19 @@ public sealed partial class RowMonthFill(EcrDbContext db, IMetadataCache metadat
     }
 
     /// <summary>
-    /// Takes the documents that have the table, or the sheet of it, for this transaction. Every writer of a document and every submission holds
+    /// Takes the documents of the template for this transaction, those of its other versions too: which of them have the table is not worth a
+    /// reading of all copies. Every writer of a document and every submission holds
     /// the same lock shared (<see cref="SheetEditGate.StructureResourceOf"/>): what they have begun is finished first.
     /// </summary>
     /// <returns><c>false</c> - somebody did not finish in time.</returns>
-    private async Task<bool> HoldDocumentsAsync(int tableDefId, CancellationToken ct)
+    private async Task<bool> HoldDocumentsAsync(int versionId, CancellationToken ct)
     {
-        var documents = await db.TableInstances.AsNoTracking().Where(i => i.TableDefId == tableDefId).Select(i => i.DocumentId)
-            .Union(db.DocumentSheets.AsNoTracking()
-                .Where(d => db.TableDefs.Any(t => t.Id == tableDefId && t.SheetDefId == d.SheetDefId)).Select(d => d.DocumentId))
+        var templateId = await db.TemplateVersions.Where(v => v.Id == versionId).Select(v => v.TemplateId).SingleAsync(ct).ConfigureAwait(false);
+        var documents = await db.Documents.AsNoTracking()
+            .Where(d => d.TemplateId == templateId
+                        || (d.TemplateId == null && db.Projects.Any(p => p.Id == d.ProjectId && db.TemplateVersions.Any(
+                            v => v.Id == p.TemplateVersionId && v.TemplateId == templateId))))
+            .Select(d => d.Id)
             .OrderBy(d => d)
             .ToListAsync(ct)
             .ConfigureAwait(false);

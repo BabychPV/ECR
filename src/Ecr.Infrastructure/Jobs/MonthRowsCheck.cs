@@ -13,7 +13,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <param name="db">Context.</param>
 /// <param name="routing">Whether year tables are kept once a year at all; without it every copy is read.</param>
-internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
+/// <param name="compareSeconds">The most seconds one table is compared.</param>
+internal sealed class MonthRowsCheck(EcrDbContext db, bool routing, int compareSeconds = RowMonthFillDoubts.DefaultCompareSeconds)
 {
     /// <summary>Rule code.</summary>
     public const string Rule = "MONTHS_IN_ROWS";
@@ -39,7 +40,10 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
                 join row in db.RowDefs.AsNoTracking() on table.Id equals row.TableDefId
                 where version.Layout == TemplateLayout.YearWithMonthColumns
-                      && (version.Status == TemplateVersionStatus.Published || db.TableInstances.Any(i => i.TableDefId == table.Id))
+                      && (version.Status == TemplateVersionStatus.Published || db.Documents.Any(
+                          d => d.TemplateId == version.TemplateId && db.Periods.Any(
+                              p => p.ProjectId == d.ProjectId && db.TableInstances.Any(
+                                  i => i.PeriodKeyValue == p.PeriodKeyValue && i.DocumentId == d.Id && i.TableDefId == table.Id))))
                       && !table.IsDeleted && !sheet.IsDeleted && !row.IsDeleted
                       && (table.LayoutKind == TableLayoutKind.Static || table.LayoutKind == TableLayoutKind.MonthsInRows)
                       && !db.RowDefs.Any(r => r.TableDefId == table.Id && !r.IsDeleted && r.MonthNumber != null)
@@ -61,13 +65,14 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
                 continue;
             }
 
-            var name = new (string, object)[] { ("table", first.Table), ("sheet", first.Sheet), ("versionId", first.VersionId) };
+            // One text of nine names the setting; the others leave it out.
+            var name = new (string, object)[] { ("table", first.Table), ("sheet", first.Sheet), ("versionId", first.VersionId), ("setting", RowMonthFillDoubts.CompareSecondsKey) };
             string text;
             if (RowMonthProof.Prove(table.Select(r => r.Row)).Months is null)
             {
                 text = ConsistencyCheckJob.FindingText("MONTHS_IN_ROWS_NOT_PROVEN", [.. name, ("rows", top.Count), ("months", recognised)]);
             }
-            else if (await RowMonthFillDoubts.FindAsync(db, table.Key, ct).ConfigureAwait(false) is { } doubt)
+            else if (await RowMonthFillDoubts.FindAsync(db, table.Key, compareSeconds, ct).ConfigureAwait(false) is { } doubt)
             {
                 text = ConsistencyCheckJob.FindingText(
                     doubt.Finding, doubt.Periods is { } periods ? [.. name, ("periods", periods)] : name);
@@ -92,8 +97,9 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
                    FROM cfg.TableDef AS t
                    JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                    JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}
-                   JOIN doc.TableInstance AS i ON i.TableDefId = t.Id AND i.SheetCopyId IS NULL
-                   JOIN doc.Document AS d ON d.Id = i.DocumentId
+                   JOIN doc.Document AS d ON d.TemplateId = v.TemplateId
+                   JOIN doc.Period AS month ON month.ProjectId = d.ProjectId
+                   JOIN doc.TableInstance AS i ON i.PeriodKey = month.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
                   WHERE t.LayoutKind = {(byte)TableLayoutKind.PerPeriodInstance}
                     AND EXISTS (SELECT 1 FROM cfg.RowDef AS m WHERE m.TableDefId = t.Id AND m.IsDeleted = 0 AND m.MonthNumber IS NOT NULL)
                     AND EXISTS (SELECT 1 FROM doc.Period AS p
@@ -102,6 +108,7 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing)
                                   JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0 AND c.IsEmpty = 0
                                  WHERE r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0)
                   ORDER BY i.Id
+                 OPTION (FORCE ORDER, LOOP JOIN)
                  """)
             .ToListAsync(ct)
             .ConfigureAwait(false);

@@ -347,7 +347,8 @@ public sealed partial class DependentMonthsApiTests
     /// <summary>
     /// The fill makes January's numbers those of the whole year. A table stays as it is when any month, open or approved, would then show anything
     /// else than it shows now: a calculated number, a number typed in place of a formula, the results of a methodology. With January approved and an
-    /// input changed later, the open month has the newer number. The same where people could no longer type a number in place of a formula.
+    /// input changed later, the open month has the newer number; and a month never opened (March here) could get one, so it counts then, and only
+    /// then. The same where people could no longer type a number in place of a formula.
     /// </summary>
     /// <param name="approved">November is approved.</param>
     /// <param name="november">Calculated number November shows; every other copy shows 5.</param>
@@ -362,6 +363,7 @@ public sealed partial class DependentMonthsApiTests
     [InlineData(false, 6, null, 0)]
     [InlineData(false, 5, null, 1)]
     [InlineData(false, 6, "January approved", 0)]
+    [InlineData(false, 5, "January approved", 0)]
     [InlineData(true, 5, "manual", 0)]
     [InlineData(false, 5, "methodology", 0)]
     [InlineData(false, 5, "manual allowed", 0)]
