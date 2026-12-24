@@ -35,13 +35,24 @@ public sealed partial class IntegrationCellBatchTests
 
     private const int Repeats = 3;
 
-    /// <summary>First numbers: how long the locks of a batch are held by its size. It always ends with the table.</summary>
+    /// <summary>
+    /// The largest batches the collection writes, few cells in many documents and many cells in few. With 1,000 documents or 20,000 cells
+    /// the locks were held for 9.8 s (GitHub runner, SQL Server 2019), and so long a person waited; now it is a few tenths of a second.
+    /// </summary>
+    /// <remarks>
+    /// The ceiling is far above the measured time, because a runner shares its processor, and far below the old one. A save in the very row
+    /// that is written gets the version conflict as before, also next to a write of one document; another row does not wait at all.
+    /// </remarks>
     [Fact]
-    public async Task Lock_time_by_the_size_of_the_batch()
+    [Trait("Requirement", "perf-cascade-enqueue-list")]
+    public async Task The_merged_write_does_not_keep_people_waiting()
     {
         var results = await MeasureLocksAsync(
-            (1, 2), (25, 2), (50, 2), (100, 2), (200, 2), (500, 2), (1000, 2), (25, 20), (50, 20), (100, 20), (200, 20), (500, 20), (1000, 20));
-        Assert.Fail("\n" + string.Join("\n", results));
+            (MaterializeCollectedDataJob.WriteBatchSize, MaterializeCollectedDataJob.MaxCellsPerBatch / MaterializeCollectedDataJob.WriteBatchSize),
+            (MaterializeCollectedDataJob.MaxCellsPerBatch / 20, 20));
+
+        Assert.All(results, r => Assert.True(Math.Max(r.Held, Math.Max(r.SameRow, r.Submit)) <= 3_000, r.ToString()));
+        Assert.All(results, r => Assert.Contains("other row done, submit lock done", r.Answers, StringComparison.Ordinal));
     }
 
     private static readonly AsyncLocal<LockProbe?> Probe = new();
