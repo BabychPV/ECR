@@ -25,11 +25,11 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
   return (body.length > 0 ? JSON.parse(body) : {}) as T;
 }
 
-/** A decision waits for the recalculation of what was just typed. */
+/** A decision waits for the recalculation of what was just typed: the server's refusal is known by its key (`ownRecalculationPending`), not by its words. */
 async function post(request: APIRequestContext, url: string, data: unknown, what: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const response = await request.post(url, { data });
-    if (response.status() !== 422 || !(await response.text()).includes('recalculated')) return void (await ok(response, what));
+    if (response.status() !== 422 || !(await response.text()).includes('RecalculationPending')) return void (await ok(response, what));
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
   throw new Error(`${what}: still being recalculated`);

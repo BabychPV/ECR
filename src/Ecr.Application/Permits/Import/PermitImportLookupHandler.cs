@@ -171,14 +171,14 @@ public sealed class PermitImportLookupHandler(
         HashSet<long>? sources = null;
         if (isNae)
         {
-            if (RegistryFieldRoles.Find(def, RegistryFieldRoles.NaeCode) is { } naeCode)
+            // Without the role every number would be answered «unknown», as if the sources were missing: refused with what to do, as in
+            // the import of the air limits.
+            var naeCode = AirTables.FieldOfRole(def, RegistryFieldRoles.NaeCode);
+            foreach (var value in await rows.ListFieldValuesAsync([naeCode], null, ct).ConfigureAwait(false))
             {
-                foreach (var value in await rows.ListFieldValuesAsync([naeCode.Id], null, ct).ConfigureAwait(false))
+                if (!string.IsNullOrWhiteSpace(value.Text))
                 {
-                    if (!string.IsNullOrWhiteSpace(value.Text))
-                    {
-                        naeCodes[value.RegistryEntryId] = value.Text;
-                    }
+                    naeCodes[value.RegistryEntryId] = value.Text;
                 }
             }
 

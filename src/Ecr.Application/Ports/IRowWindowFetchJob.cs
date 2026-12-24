@@ -15,7 +15,10 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IRowWindowFetchJob : IBackgroundJob
 {
-    /// <summary>Reads one portion of the rows and queues nothing itself: the caller goes on until no source is left.</summary>
+    /// <summary>
+    /// Reads one portion of the rows; the caller goes on until no source is left. The only job it queues is the later repeat for rows that were
+    /// changed at every attempt.
+    /// </summary>
     /// <param name="request">Table and month.</param>
     /// <param name="triedSince">When the pass of the caller began: a row read since then is not read again.</param>
     /// <param name="progress">Progress.</param>
@@ -36,6 +39,10 @@ public sealed record RowWindowFetchRequest(long TableInstanceId, int PeriodKey)
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? TriedSince { get; init; }
+
+    /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Repeat { get; init; }
 
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);

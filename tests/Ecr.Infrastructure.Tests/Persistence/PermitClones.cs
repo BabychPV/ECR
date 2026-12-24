@@ -37,6 +37,19 @@ internal static class PermitClones
         UPDATE STATISTICS dic.RegistryEntry; UPDATE STATISTICS dic.RegistryValue;
         """;
 
+    /// <summary>The code of a copy starts with the tag of its test and ends with the id of what was copied.</summary>
+    private const string RemoveText = """
+        SET NOCOUNT ON; SET XACT_ABORT ON;
+        BEGIN TRANSACTION;
+        SELECT e.Id, e.RegistryDefId INTO #copies FROM dic.RegistryEntry AS e WHERE LEFT(e.Code, LEN(@tag)) = @tag;
+        DELETE FROM dic.RegistryEntryKey WHERE RegistryEntryId IN (SELECT Id FROM #copies);
+        DELETE FROM dic.RegistryValue WHERE RegistryEntryId IN (SELECT Id FROM #copies);
+        DELETE FROM dic.RegistryEntry WHERE Id IN (SELECT Id FROM #copies);
+        COMMIT;
+        SELECT COUNT(*) FROM #copies WHERE RegistryDefId = (SELECT RegistryDefId FROM dic.RegistryEntry WHERE Id = @permit);
+        DROP TABLE #copies;
+        """;
+
     public static async Task AddAsync(SqlConnection connection, SqlTransaction? transaction, long permitId, int count, string tag)
     {
         await using var command = new SqlCommand(Text, connection, transaction) { CommandTimeout = 120 };
@@ -44,6 +57,16 @@ internal static class PermitClones
         command.Parameters.AddWithValue("@count", count);
         command.Parameters.AddWithValue("@tag", tag);
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Removes the copies again, with their rows and values.</summary>
+    /// <returns>How many permits there were: the copies of <paramref name="permitId"/> itself, without the rows of the tables.</returns>
+    public static async Task<int> RemoveAsync(SqlConnection connection, long permitId, string tag)
+    {
+        await using var command = new SqlCommand(RemoveText, connection) { CommandTimeout = 120 };
+        command.Parameters.AddWithValue("@permit", permitId);
+        command.Parameters.AddWithValue("@tag", tag);
+        return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
     }
 
     /// <summary>Pages read by the session so far: the messages of <c>STATISTICS IO</c> don't reach an asynchronous reader.</summary>
