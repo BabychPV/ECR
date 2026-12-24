@@ -167,13 +167,13 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
     }
 
     /// <summary>A document of the same project that has January only.</summary>
-    private static async Task<long> SecondDocumentAsync(Stand stand)
+    private async Task<long> SecondDocumentAsync(Stand stand)
     {
         var first = await stand.Db.Documents.AsNoTracking().SingleAsync(d => d.Id == stand.Chain.DocumentId);
         var document = new Document(first.ProjectId, $"{first.BusinessKey}-2", first.CreatedByUserId, first.CreatedAt, first.TemplateId);
         stand.Db.Documents.Add(document);
         await stand.Db.SaveChangesAsync();
-        var instance = await stand.Db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Value").SingleAsync();
+        var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         await stand.Db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
             SELECT PeriodKey, {instance}, {document.Id}, TableDefId, CreatedAt, ModifiedAt
