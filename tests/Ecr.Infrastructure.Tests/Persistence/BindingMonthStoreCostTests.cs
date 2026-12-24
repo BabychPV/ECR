@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -76,8 +77,10 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         {
             await OtherYearsAsync(other, 500);
             var few = await ListAsync(chain);
+            await WriteNeighboursAsync(chain, 500);
             await OtherYearsAsync(other, 1_500);
             var many = await ListAsync(chain);
+            await WriteNeighboursAsync(chain, 2_000);
 
             output.WriteLine($"500 other documents: {few.Commands} commands, {few.Pages} pages ({few.Detail})");
             output.WriteLine($"2,000 other documents: {many.Commands} commands, {many.Pages} pages ({many.Detail})");
@@ -150,6 +153,53 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         }
     }
 
+    /// <summary>
+    /// The project itself names another version than the one of the table: it moved on from a later month (the version of the earlier months stands
+    /// in its timeline), or the template of the document is attached to it next to the main one.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_version_the_project_names_only_in_its_timeline_or_its_templates_is_found(bool inTimeline, bool byDocument)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        var newer = await builder.BuildAsync(ct: CancellationToken.None);
+        await CurrentRunAsync(builder, chain, chain.PeriodKey.Value);
+        await NameTemplatesAsync();
+        try
+        {
+            await using var db = builder.CreateContext();
+            var named = inTimeline
+                ? db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO doc.ProjectTemplateVersion (ProjectId, TemplateId, FromPeriodKey, TemplateVersionId)
+                    SELECT p.Id, v.TemplateId, {chain.PeriodKey.Value}, v.Id
+                      FROM doc.Project AS p JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE p.Id = {chain.ProjectId};
+                    """)
+                : db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId)
+                    SELECT p.Id, v.TemplateId, v.Id
+                      FROM doc.Project AS p JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE p.Id = {chain.ProjectId};
+                    """);
+            Assert.Equal(1, await named);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.Project SET TemplateVersionId = (SELECT n.TemplateVersionId FROM doc.Project AS n WHERE n.Id = {newer.ProjectId})
+                 WHERE Id = {chain.ProjectId};
+                """);
+
+            var month = Assert.Single(
+                await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], byDocument, CancellationToken.None));
+
+            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+        }
+        finally
+        {
+            await SupersedeAsync(chain);
+        }
+    }
+
     /// <summary>A copy of the sheet with its own table in the first month.</summary>
     private static async Task<long> CopySheetAsync(EcrDbContext db, TestDocument chain)
     {
@@ -176,15 +226,34 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         return state;
     }
 
+    /// <summary>The two other questions of the same save, only written down: this test does not judge them.</summary>
+    private async Task WriteNeighboursAsync(TestDocument chain, int others)
+    {
+        var overlaps = await MeasureAsync(s => s.RunOverlapsAsync([chain.TableDefId], DateTime.UtcNow, alsoRunning: true, CancellationToken.None));
+        var approved = await MeasureAsync(s => s.ListApprovedWithNumbersAsync(
+            new BindingNumbersQuestion(chain.TableDefId, 0, 0, "X", SwitchesOn: true), CancellationToken.None));
+        output.WriteLine($"{others} other documents: overlapping runs {overlaps.Pages} pages ({overlaps.Detail})");
+        output.WriteLine($"{others} other documents: approved numbers {approved.Pages} pages ({approved.Detail})");
+    }
+
     /// <summary>Asks for the months, checks the answer and sends the recorded commands again to see their pages.</summary>
     private async Task<(int Commands, long Pages, string Detail)> ListAsync(TestDocument chain)
+    {
+        return await MeasureAsync(async store =>
+        {
+            var month = Assert.Single(await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
+            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+        });
+    }
+
+    /// <summary>What the store sent, the pages of it and the indexes that were used.</summary>
+    private async Task<(int Commands, long Pages, string Detail)> MeasureAsync(Func<BindingMonthStore, Task> ask)
     {
         var recorder = new Recorder();
         await using (var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
         {
-            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
-            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+            await ask(new BindingMonthStore(db));
         }
 
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -300,6 +369,16 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
     /// <summary>Documents of the project, each with every table of its sheet and a current run in every month of the project.</summary>
     private async Task OtherYearsAsync(TestDocument other, int count)
     {
+        // In portions: the log of the shared test database has a ceiling (TestDatabaseSizeTests).
+        const int portion = 100;
+        for (var done = 0; done < count; done += portion)
+        {
+            await OtherYearsPortionAsync(other, portion);
+        }
+    }
+
+    private async Task OtherYearsPortionAsync(TestDocument other, int count)
+    {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(SetUpSeconds);
         var prefix = $"BY{Guid.NewGuid():N}"[..12];
@@ -323,6 +402,7 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
               FROM doc.Document AS d
               JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
              WHERE d.ProjectId = {other.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            CHECKPOINT;
             """);
     }
 
@@ -332,8 +412,14 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         db.Database.SetCommandTimeout(SetUpSeconds);
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM calc.CalculationRun WHERE ProjectId = {other.ProjectId};
-            DELETE i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
-             WHERE d.ProjectId = {other.ProjectId} AND d.Id <> {other.DocumentId};
+            CHECKPOINT;
+            WHILE EXISTS (SELECT 1 FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+                           WHERE d.ProjectId = {other.ProjectId} AND d.Id <> {other.DocumentId})
+            BEGIN
+                DELETE TOP (20000) i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+                 WHERE d.ProjectId = {other.ProjectId} AND d.Id <> {other.DocumentId};
+                CHECKPOINT;
+            END;
             DELETE FROM doc.Document WHERE ProjectId = {other.ProjectId} AND Id <> {other.DocumentId};
             """);
     }
