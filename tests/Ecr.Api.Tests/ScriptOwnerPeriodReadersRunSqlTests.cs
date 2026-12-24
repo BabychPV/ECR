@@ -420,6 +420,28 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.True(few > 0 && many <= full * 2, $"reads of the journal: 500 records {few}, 5,000 {full}, 20,000 {many}");
     }
 
+    /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_record_after_the_last_approved_month_does_not_throw_the_kept_answer_away()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 2);
+        using var cache = new CountingCache();
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 3, "10", "11", minutes: 1);
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 1, "10", "11", minutes: 2);
+        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
+    }
+
     /// <summary>A value changed before the approval is part of what was approved.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -555,6 +577,26 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
         var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
         return ([.. marked.Select(m => m.PeriodKey).Order()], reads);
+    }
+
+    /// <summary>Counts the answers put into the cache: one per comparison.</summary>
+    private sealed class CountingCache : IMemoryCache
+    {
+        private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+
+        public int Kept { get; private set; }
+
+        public ICacheEntry CreateEntry(object key)
+        {
+            Kept++;
+            return _inner.CreateEntry(key);
+        }
+
+        public bool TryGetValue(object key, out object? value) => _inner.TryGetValue(key, out value);
+
+        public void Remove(object key) => _inner.Remove(key);
+
+        public void Dispose() => _inner.Dispose();
     }
 
     private static async Task<int[]> MarkedAsync(World world, IMemoryCache? cache = null)
