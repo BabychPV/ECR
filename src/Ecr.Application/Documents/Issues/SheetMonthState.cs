@@ -184,16 +184,28 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="bypassClosed">Читач обходить закриття (AC-45).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="viewer">Читач (як у <see cref="GetAsync"/>).</param>
+    /// <param name="approvedReads">
+    /// fx-approved-month-mark: months whose approved sheets read data changed after the approval. No run calculates them, so they are never
+    /// "recalculable", also when another sheet of the month is still open.
+    /// </param>
     public async Task<IReadOnlyList<CalcStaleMonthDto>> CalcStaleMonthsAsync(
-        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct, Security.AccessProfile? viewer = null)
+        long documentId, int periodKey, int? year, bool bypassClosed, CancellationToken ct, Security.AccessProfile? viewer = null,
+        IReadOnlyList<StaleMonthFact>? approvedReads = null)
     {
         int[] keys = year is { } y ? [.. Enumerable.Range(1, 12).Select(m => (y * 100) + m)] : [periodKey];
-        return
-        [
-            .. (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct, viewer).ConfigureAwait(false))
-                .Where(v => v.IsStale)
-                .Select(v => new CalcStaleMonthDto(v.PeriodKey, v.InputsChangedAt, v.Recalculable, v.LockedReason)),
-        ];
+        var stale = (await GetAsync(documentId, keys, tableDefIds: null, bypassClosed, ct, viewer).ConfigureAwait(false))
+            .Where(v => v.IsStale)
+            .Select(v => new CalcStaleMonthDto(v.PeriodKey, v.InputsChangedAt, v.Recalculable, v.LockedReason))
+            .ToList();
+        var approved = (approvedReads ?? []).Where(m => keys.Contains(m.PeriodKey) && !stale.Exists(s => s.PeriodKey == m.PeriodKey)).ToList();
+        if (approved.Count == 0)
+        {
+            return stale;
+        }
+
+        var shown = (await classifier.ClassifyAsync(documentId, approved, bypassClosed, ct, viewer).ConfigureAwait(false))
+            .Select(m => m with { Recalculable = false, LockedReason = m.LockedReason ?? CalcLockedReasons.Approved });
+        return [.. stale.Concat(shown).OrderBy(m => m.PeriodKey)];
     }
 
     /// <summary>Збережена перевірка проти живої свіжості місяця (AC-2).</summary>

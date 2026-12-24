@@ -123,6 +123,33 @@ public sealed class MonthColumnRouterPeriodVersionTests(SqlServerFixture sql)
         Assert.True(onlyNew.ContainsKey(w.Instance202603));
     }
 
+    /// <summary>
+    /// An instance the caller has read with a plain version is answered from memory: the database, where its version is yearly here, is
+    /// not asked. The other month of the same document, on a yearly version, is still read.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Known_instance_of_a_plain_version_is_not_read_again_and_a_yearly_month_is()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        TableInstanceRef[] known =
+        [
+            new(w.Instance202602, w.Document1, w.TableV1, w.W1, 202602),
+            new(w.Instance202603, w.Document1, w.TableV2, w.V2, 202603),
+        ];
+        var router = Router(db, yearVersions: [w.V1, w.V2]);
+        router.RememberUnrouted(known);
+
+        Assert.Empty(await router.ResolveInstancesAsync([w.Instance202602], new PeriodKey(202602), CancellationToken.None));
+        Assert.Null(await router.GetDocumentAsync(w.Document1, new PeriodKey(202602), CancellationToken.None));
+        Assert.Equal(w.V2, (await router.GetDocumentAsync(w.Document1, new PeriodKey(202603), CancellationToken.None))!.TemplateVersionId);
+        Assert.Equal(
+            w.Instance202603,
+            Assert.Single(await router.ResolveInstancesAsync([w.Instance202602, w.Instance202603], null, CancellationToken.None)).Key);
+    }
+
     private static MonthColumnRouter Router(EcrDbContext db, int[] yearVersions)
     {
         var registry = Substitute.For<ITemplateLayoutRegistry>();

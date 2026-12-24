@@ -80,6 +80,7 @@ If a multi-step approval route is set for the project, the sheet goes through th
 - “Reject” — for a submitted sheet. The reason is required: the author will see exactly this text.
 - “Return for edits” — for a submitted or an already approved sheet. A special right is needed. In a project where work goes “via the owner”, the document owner can also do it, and while the owner is away, the owner’s deputy. The reason is required and stays in the log forever.
 - A closed period must first be reopened by an administrator.
+- A calculated value that is the same for the whole year (a column without a month) does not change while any month of the year is approved. The Issues list names the column and the approved months. After you reopen these months, it is calculated again by itself. Totals for the year made by formulas are different: they follow the open months and may change.
 
 ## 5.10. Email notifications
 

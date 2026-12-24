@@ -453,10 +453,10 @@ public sealed class ChangePermitListItemsHandler(
         {
             "typeOnlyNoChoices" => new(
                 ErrorCodes.PermitTypeInvalid, message,
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.typeOnlyNoChoices", ["columnCode"] = value, ["columnName"] = column ?? new() }),
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.typeOnlyNoChoices", ["columnCode"] = value, ["columnName"] = column ?? new LocalizedText() }),
             "display" => new(
                 ErrorCodes.PermitTypeInvalid, message,
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = value, ["columnName"] = column ?? new() }),
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = value, ["columnName"] = column ?? new LocalizedText() }),
             _ => new(
                 ErrorCodes.PermitTypeInvalid, message,
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.listChangeInvalid", ["action"] = value }),

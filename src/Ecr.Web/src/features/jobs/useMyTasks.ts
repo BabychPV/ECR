@@ -19,7 +19,7 @@ export const MyTasksActivePollMs = 3_000;
  * Polling when there are no active jobs.
  *
  * ⛔ Not `false`, and this is not wastefulness but exactly what the indicator
- * exists for. `useRecentJobs` stops polling on an empty list — and is
+ * exists for. `useJobList` stops polling on an empty list — and is
  * right: the `#/admin/jobs` screen is opened to look at the queue NOW.
  * The header, however, must NOTICE the appearance of a job that did not exist a second ago —
  * including one queued from another tab or another device (`UX-09`: the source is

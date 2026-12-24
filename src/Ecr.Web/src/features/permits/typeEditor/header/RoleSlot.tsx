@@ -113,6 +113,7 @@ export function RoleSlot({ role, roles, columns, published, pending, permitCount
             <Button
               size="xs"
               variant="default"
+              className="ph-more"
               aria-label={t('permits.editor.header.slot.undoAria', { role: roleName, from: was })}
               onClick={() => onUndo(role.code)}
             >

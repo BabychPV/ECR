@@ -25,7 +25,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// нічний прохід скасовував би те, що зробив денний.
 /// </para>
 /// </remarks>
-public sealed partial class OrphanScanJob(IOrphanScanner scanner, ILogger<OrphanScanJob> logger) : IOrphanScanJob
+public sealed partial class OrphanScanJob(
+    IOrphanScanner scanner, ILogger<OrphanScanJob> logger, WaitingValueSweep? waitingValues = null) : IOrphanScanJob
 {
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "orphan-scan";
@@ -76,6 +77,20 @@ public sealed partial class OrphanScanJob(IOrphanScanner scanner, ILogger<Orphan
         {
             LogCycle(logger, summary.CyclesCompleted, summary.LastCycleCompletedAt);
         }
+
+        // The same night, after the scan: values of sources that wait for the return of an approved month.
+        if (waitingValues is not null)
+        {
+            try
+            {
+                _ = await waitingValues.RunAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The scan itself is done: its result must not be lost with this check, which runs again the next night.
+                LogWaitingValuesFailed(logger, ex);
+            }
+        }
     }
 
     [LoggerMessage(
@@ -88,4 +103,7 @@ public sealed partial class OrphanScanJob(IOrphanScanner scanner, ILogger<Orphan
         Level = LogLevel.Information,
         Message = "orphan-scan: обхід набору ЗАМКНУВСЯ (всього {Cycles}); мітка часу — {CompletedAt}.")]
     private static partial void LogCycle(ILogger logger, int cycles, DateTime? completedAt);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The nightly check of values that wait for the return of an approved month failed.")]
+    private static partial void LogWaitingValuesFailed(ILogger logger, Exception exception);
 }

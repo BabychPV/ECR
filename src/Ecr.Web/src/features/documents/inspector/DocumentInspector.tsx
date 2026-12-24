@@ -47,6 +47,7 @@ import { auditValueText } from '@/features/audit/auditValue';
 import { issueOnSheet, issueSummary, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
 import { useIssueRecalcAction } from '../issues/issueRecalcAction';
+import { useIssueReopenAction } from '../issues/issueReopenAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
 import type { SavedCell } from '../issues/savedEdits';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
@@ -204,6 +205,8 @@ export function DocumentInspector({
   const [, setSheetParam] = useUrlState('sheet');
   // ✎ issue-recalc-action: the recalculation action of the page action row (snapshot is stable — IssuesPanel is in memo).
   const recalcAction = useIssueRecalcAction();
+  const reopenAction = useIssueReopenAction();
+  const waitingContext = useMemo(() => ({ documentId, tables }), [documentId, tables]);
   const noticeCount = useNoticeCount();
   const [historyMode, setHistoryMode] = useState<HistoryMode>('sheet');
   const tab = asTab(panel);
@@ -553,6 +556,8 @@ export function DocumentInspector({
                 onGoSheet={onGoSheet}
                 onSplit={onSplitIssue}
                 recalc={recalcAction}
+                reopen={reopenAction}
+                waiting={waitingContext}
                 onValidate={onValidate === undefined ? undefined : onCheckNow}
                 checkedPeriod={periodLabel}
                 checkedAt={checkedAt}

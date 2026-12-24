@@ -105,3 +105,48 @@
   gap: 4px;
   margin-top: 4px;
 }
+
+.ecr-issue[data-severity='Info'] .ecr-insp-sev {
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-waiting-values {
+  width: 100%;
+  margin: 4px 0;
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-waiting-values th,
+.ecr-waiting-values td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  text-align: end;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ecr-waiting-values thead th {
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-waiting-values th:first-child {
+  text-align: start;
+}
+
+.ecr-waiting-values .ecr-waiting-new {
+  font-weight: 600;
+}
+
+.ecr-waiting-left {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+.ecr-waiting-left-group {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: var(--mantine-spacing-xs) 0;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
