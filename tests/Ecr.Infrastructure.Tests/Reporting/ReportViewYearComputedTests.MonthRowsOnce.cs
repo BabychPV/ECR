@@ -130,6 +130,28 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>The row of March has only an old copy in March, nothing where the table is kept: the draft of March does not lower the total.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-month-rows-by-field")]
+    public async Task An_old_copy_of_a_later_month_does_not_count_for_the_status()
+    {
+        try
+        {
+            var (tpl, v, doc) = await RowMonthSheetAsync("total", layout: 1, lastMonth: 12, firstRowMonth: 3, typed: false);
+            await StatesAsync(doc, v.TableId, (209901, 2), (209903, 0));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "CALC", shared: "TYPED");
+
+            var row = Assert.Single(await QueryAsync($"SELECT [September], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R2'"));
+
+            Assert.Equal((6m, (byte)2), ((decimal?)row[0], (byte)row[1]!));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
     /// <summary>A monthly template: every month has rows and numbers of its own, whatever months the rows name.</summary>
     [Theory]
     [InlineData(ReportDatasetSourceShape.Wide)]
@@ -151,7 +173,7 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     private async Task<(string Template, Version Version, long Document)> RowMonthSheetAsync(
-        string second, int layout, int lastMonth, byte firstRowMonth = 1)
+        string second, int layout, int lastMonth, byte firstRowMonth = 1, bool typed = true)
     {
         var (templateId, tpl) = await NewTemplateAsync();
         var v = await AddRowMonthVersionAsync(templateId, rowMonths: true, firstRowMonth, second);
@@ -162,7 +184,18 @@ public sealed partial class ReportViewYearComputedTests
             await InstanceAsync(doc, 209900 + month, v.TableId);
         }
 
-        await AddCellAsync(doc, v.TableId, 209901, v.Cols["TYPED"], 3, calculated: false);
+        if (typed)
+        {
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["TYPED"], 3, calculated: false);
+        }
+
+        if (layout == 1 && lastMonth >= 3)
+        {
+            // Copies of March from before the months of the rows were known: they stay stored, and nothing may read them.
+            await AddCellAsync(doc, v.TableId, 209903, v.Cols["CALC"], 60, calculated: true);
+            await AddCellAsync(doc, v.TableId, 209903, v.Cols["CALC"], 600, calculated: true, "R2");
+        }
+
         await AddCellAsync(doc, v.TableId, 209901, v.Cols["CALC"], 6, calculated: true, "R2");
         await GenerateAsync(v.VersionId, routing: false);
         return (tpl, v, doc);

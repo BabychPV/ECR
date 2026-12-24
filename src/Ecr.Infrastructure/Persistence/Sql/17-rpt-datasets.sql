@@ -251,6 +251,7 @@ RETURN
 GO
 
 -- The same where a version of the table has its months in rows: also the months whose rows have a value.
+-- Such a table is kept in the first month it is opened in; copies that later months still have from before are not read.
 CREATE OR ALTER FUNCTION rpt.fn_DatasetYearRowValueMonths (
     @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @ProjectId int, @Lo int, @Hi int)
 RETURNS TABLE
@@ -265,6 +266,10 @@ RETURN
       JOIN doc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
       JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = r.RowKey AND rm.Mo IS NOT NULL
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+       AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
+       AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
     UNION
     SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
       FROM arc.TableInstance AS ti
@@ -273,6 +278,10 @@ RETURN
       JOIN arc.CellValue AS cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
       JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = r.RowKey AND rm.Mo IS NOT NULL
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+       AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
+       AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
     UNION
     SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
       FROM doc.TableInstance AS ti
@@ -281,6 +290,10 @@ RETURN
       JOIN calc.CalculationRun AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
       JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = cr.SourceRowKey AND rm.Mo IS NOT NULL
      WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+       AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
+       AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
     UNION
     SELECT ti.DocumentId, ti.PeriodKey / 100 * 100 + rm.Mo AS PeriodKey
       FROM arc.TableInstance AS ti
@@ -288,7 +301,11 @@ RETURN
       JOIN arc.v_CalcResultEff AS cr ON cr.PeriodKey = ti.PeriodKey AND cr.TableInstanceId = ti.Id
       JOIN arc.v_CalcRunEff AS run ON run.Id = cr.CalculationRunId AND run.[Status] = N'Current'
       JOIN rpt.fn_YearRowMonths(@TemplateCode, @SheetCode, @TableCode) AS rm ON rm.TableDefId = ti.TableDefId AND rm.RowKey = cr.SourceRowKey AND rm.Mo IS NOT NULL
-     WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL;
+     WHERE ti.PeriodKey BETWEEN @Lo AND @Hi AND ti.SheetCopyId IS NULL
+       AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1)
+       AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS e WHERE e.DocumentId = ti.DocumentId AND e.TableDefId = ti.TableDefId AND e.SheetCopyId IS NULL
+                          AND e.PeriodKey BETWEEN ti.PeriodKey / 100 * 100 AND ti.PeriodKey - 1);
 GO
 
 -- Which view "a month is a row" is for a source: the usual one, so that a data set gives the rows it always gave, or the one with every month
