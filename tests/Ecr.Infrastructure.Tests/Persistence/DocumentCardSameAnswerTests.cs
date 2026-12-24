@@ -260,6 +260,89 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// perf-freshness-last-edit: the date of the last edit after the run is read from the journal's index alone. Every edit used to be
+    /// looked up in the table for its column, which the whole document doesn't need: 0.1 to 1 s for 68 000.
+    /// </summary>
+    /// <param name="many">The read for several months at once.</param>
+    /// <param name="planForFew">The plan is made for the document without edits; otherwise for the one with the most.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task The_date_of_the_last_edit_is_read_from_the_index_of_the_journal(bool many, bool planForFew)
+    {
+        var documents = new List<(int Edits, long Id)>();
+        await using var db = sql.CreateContext();
+        foreach (var edits in new[] { 0, 1_000, 20_000 })
+        {
+            var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Month);
+            await CalculatedAsync(db, document, registriesAfter: 0);
+            for (var left = edits; left > 0; left -= 1_000)
+            {
+                // Over four months: several partitions of the journal.
+                await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 1_000, late: true, RunAt.AddDays(1 + (left / 1_000 * 5)));
+            }
+
+            documents.Add((edits, document.DocumentId));
+        }
+
+        var recorder = new LateEditCommand();
+        await using (var recording = sql.CreateContext(recorder))
+        {
+            var store = new MethodologyStore(recording);
+            var last = documents[^1].Id;
+            var changed = many
+                ? (await store.GetCalculationFreshnessManyAsync(last, [Month - 1, Month], null, CancellationToken.None))[Month].InputsChangedAt
+                : (await store.GetCalculationFreshnessAsync(last, Month, null, CancellationToken.None)).InputsChangedAt;
+            Assert.Equal(RunAt.AddDays(101), changed);
+        }
+
+        var text = $"/* {Guid.NewGuid():N} */ {recorder.Text}";
+        _ = await PagesAsync(text, recorder, (planForFew ? documents[0] : documents[^1]).Id, documents[^1].Id);
+        var pages = new List<(int Edits, int Pages)>();
+        foreach (var (edits, id) in documents)
+        {
+            pages.Add((edits, await PagesAsync(text, recorder, id, documents[^1].Id)));
+        }
+
+        // A few pages for each partition of the index and one for about a hundred edits; not two for each edit, nor the whole journal.
+        Assert.True(pages.TrueForAll(p => p.Pages <= 60 + (p.Edits / 50)), string.Join("; ", pages.Select(p => $"{p.Edits} edits: {p.Pages} pages")));
+    }
+
+    /// <summary>
+    /// The last line of the journal isn't always the answer: the recalculation writes there too, and an edit of another table doesn't
+    /// count for a reader of one. The answer is the last line that counts.
+    /// </summary>
+    [Fact]
+    public async Task Newer_lines_that_do_not_count_are_passed_over()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(periodKey: Month);
+        var other = await builder.BuildAsync(periodKey: Month);
+        await using var db = builder.CreateContext();
+        await CalculatedAsync(db, document, registriesAfter: 0);
+        await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 3, late: true, RunAt.AddDays(1));
+        await EditsAsync(document.DocumentId, Month, other.ColumnDefIds[0], 3, late: true, RunAt.AddDays(40));
+        foreach (var origin in new[] { "Recalculation", "CalcError", "CalcErrorResolved" })
+        {
+            await EditsAsync(document.DocumentId, Month, document.ColumnDefIds[0], 3, late: false, RunAt.AddDays(80), origin);
+        }
+
+        var store = new MethodologyStore(db);
+        foreach (var (tables, days) in new (int[]? Tables, int? Days)[]
+                 { (null, 40), ([document.TableDefId], 1), ([other.TableDefId], 40), ([document.TableDefId + 1_000_000], null) })
+        {
+            DateTime? expected = days is { } d ? RunAt.AddDays(d) : null;
+            var before = await LegacyDocumentCardReads.FreshnessAsync(db, document.DocumentId, Month, tables, CancellationToken.None);
+            var now = await store.GetCalculationFreshnessAsync(document.DocumentId, Month, tables, CancellationToken.None);
+            Assert.Equal(expected, now.InputsChangedAt);
+            Same(before, now);
+            Same(now, (await store.GetCalculationFreshnessManyAsync(document.DocumentId, [Month - 1, Month], tables, CancellationToken.None))[Month]);
+        }
+    }
+
     private static void Same(CalculationFreshness before, CalculationFreshness now)
     {
         Assert.Equal(before.CalculatedAt, now.CalculatedAt);
@@ -301,14 +384,14 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task EditsAsync(long documentId, int period, int columnDefId, int count, bool late, DateTime? at = null)
+    private async Task EditsAsync(long documentId, int period, int columnDefId, int count, bool late, DateTime? at = null, string origin = "UserEdit")
     {
         await using var db = sql.CreateContext();
         var changedAt = at ?? RunAt;
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange
                 (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
-            SELECT TOP ({count}) {changedAt}, {period}, {documentId}, 1, N'R1', {columnDefId}, N'1', N'2', 1, N'UserEdit', {late}
+            SELECT TOP ({count}) {changedAt}, {period}, {documentId}, 1, N'R1', {columnDefId}, N'1', N'2', 1, {origin}, {late}
               FROM sys.all_objects;
             """);
     }

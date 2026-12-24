@@ -107,7 +107,7 @@ internal sealed class MonthRowsCheck(EcrDbContext db, bool routing, int compareS
                                SELECT x.Id, x.ProjectId
                                  FROM cfg.TemplateVersion AS main
                                  JOIN doc.Project AS project ON project.TemplateVersionId = main.Id
-                                 JOIN doc.Document AS x WITH (FORCESEEK) ON x.ProjectId = project.Id AND x.TemplateId IS NULL
+                                 JOIN doc.Document AS x WITH (FORCESEEK (UQ_Document (ProjectId))) ON x.ProjectId = project.Id AND x.TemplateId IS NULL
                                 WHERE main.TemplateId = v.TemplateId) AS d
                    JOIN doc.Period AS month WITH (FORCESEEK) ON month.ProjectId = d.ProjectId
                    JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = month.PeriodKey AND i.DocumentId = d.Id AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL

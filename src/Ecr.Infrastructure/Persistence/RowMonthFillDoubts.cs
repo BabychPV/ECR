@@ -125,6 +125,7 @@ internal static class RowMonthFillDoubts
     /// that differs ends the reading. A copy of the sheet keeps its months apart and does not count. FORCESEEK: while a table is small the server
     /// reads all of it instead, and keeps that plan when the table has grown. The row of a manual number is asked for by TOP (1) after the number:
     /// as a join the server may begin with the rows, and then reads those of everybody in the month.
+    /// A document from before it knew its template is found by its project (UQ_Document); by the empty template it would be those of everybody.
     /// </para>
     /// <para>
     /// A month without a copy is no difference while it and the first month are open: it was never opened. When one of them is submitted or approved
@@ -164,7 +165,7 @@ internal static class RowMonthFillDoubts
                                SELECT x.Id, x.ProjectId
                                  FROM cfg.TemplateVersion AS main
                                  JOIN doc.Project AS project ON project.TemplateVersionId = main.Id
-                                 JOIN doc.Document AS x WITH (FORCESEEK) ON x.ProjectId = project.Id AND x.TemplateId IS NULL
+                                 JOIN doc.Document AS x WITH (FORCESEEK (UQ_Document (ProjectId))) ON x.ProjectId = project.Id AND x.TemplateId IS NULL
                                 WHERE main.TemplateId = own.TemplateId) AS d
                    JOIN doc.Period AS p WITH (FORCESEEK) ON p.ProjectId = d.ProjectId
                   CROSS APPLY (SELECT MIN(f.PeriodKey) AS PeriodKey FROM doc.Period AS f WITH (FORCESEEK)
