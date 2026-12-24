@@ -40,7 +40,7 @@ public sealed partial class PendingChangeNumberTests(PendingChangeNumberTests.Ow
     : IClassFixture<PendingChangeNumberTests.OwnDatabase>
 {
     private const string Password = "Pending-Change-Number-1!";
-    private static readonly string[] Permissions = ["Document.View"];
+    private static readonly string[] Permissions = ["Document.View", "GasComposition.View", "GasComposition.Edit"];
     private const string OutputCode = "OUT";
     private const int PeriodKeyValue = 202601;
     private static readonly PeriodKey January = new(PeriodKeyValue);

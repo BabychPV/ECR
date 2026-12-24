@@ -96,6 +96,8 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(gateOf(gate(GateKeys.sourceProject))).toBe('sourceProject');
     expect(gateOf(gate(GateKeys.cascadePending))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.ownRecalculation))).toBe('recalcPending');
+    expect(gateOf(gate(GateKeys.projectRecalculation))).toBe('recalcPending');
+    expect(gateOf(gate(GateKeys.registryRecalculation))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.publishWaiting))).toBe('recalcPending');
     expect(gateOf(gate(GateKeys.orphans))).toBe('orphans');
     expect(gateOf(gate(GateKeys.hidden))).toBe('hidden');

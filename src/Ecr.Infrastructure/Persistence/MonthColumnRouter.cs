@@ -396,6 +396,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     private static List<ForeignColumn> ForeignOf(TableDef table, PeriodKey viewPeriod, YearCalendar calendar, bool computed)
     {
         var foreign = new List<ForeignColumn>();
+        var written = computed ? Application.Recalculation.FormulaOutputs.ColumnsOf(table) : null;
         foreach (var column in table.Columns)
         {
             if (column.IsDeleted)
@@ -406,7 +407,7 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             var owner = OwnerOf(column, viewPeriod, calendar, computed);
             if (owner != viewPeriod)
             {
-                foreign.Add(new ForeignColumn(column, owner));
+                foreign.Add(new ForeignColumn(column, owner, written?.Contains(column.Id) == true));
             }
         }
 

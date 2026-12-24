@@ -42,7 +42,7 @@ public sealed class SourceDeletionReadersTests(SqlServerFixture sql, Xunit.Abstr
         }
 
         var ten = await ReadAsync();
-        output.WriteLine($"1 reader: {one.Cost}; 10 readers: {ten.Cost}");
+        output.WriteLine($"commands: 1 reader {one.Cost.Commands}, 10 readers {ten.Cost.Commands}");
         Assert.Equal(documents.Order(), ten.Documents);
         Assert.Equal(one.Cost.Commands, ten.Cost.Commands);
 

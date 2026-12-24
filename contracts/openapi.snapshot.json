@@ -14395,7 +14395,7 @@
           },
           "lockedSheetsCarried": {
             "default": 0,
-            "description": "LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення\nй журнал погодження лишаються. Формульні колонки таких аркушів не перераховуються до повернення в роботу.",
+            "description": "LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення\nй журнал погодження лишаються. Числа затверджених не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються.",
             "format": "int32",
             "type": "integer"
           },
@@ -19970,7 +19970,7 @@
             "type": "integer"
           },
           "sheetCode": {
-            "description": "Код аркуша вихідної версії.",
+            "description": "Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`.",
             "type": "string"
           },
           "status": {
@@ -32417,7 +32417,7 @@
             "type": "string"
           },
           "via": {
-            "description": "Через що: `methodology:&lt;код&gt;`, впорядковано.",
+            "description": "What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template.",
             "items": {
               "type": "string"
             },

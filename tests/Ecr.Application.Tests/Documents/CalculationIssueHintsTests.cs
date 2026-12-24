@@ -118,8 +118,28 @@ public sealed class CalculationIssueHintsTests
         Assert.Equal("ECW_C11_11_02", Assert.Single(table.Methodologies).Code);
     }
 
+    /// <summary>
+    /// R4: the hints of an approved month come from the methodologies it was approved with, whatever is bound now.
+    /// </summary>
+    /// <remarks>Mutation: the present bindings for every store in <c>CalculationIssueHints</c> - the second case has a hint.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task An_approved_month_has_the_hints_of_the_methodologies_of_its_approval(bool boundAtApproval)
+    {
+        var world = new World { BoundAtApproval = boundAtApproval };
+
+        var result = await world.Handler().HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal(boundAtApproval ? 1 : 0, result.Tables?.Count ?? 0);
+    }
+
     private sealed class World
     {
+        /// <summary><c>true</c> - bound at the approval and not now; <c>false</c> - only now; <c>null</c> - a store without approvals.</summary>
+        public bool? BoundAtApproval { get; init; }
+
         public bool ForeignRule { get; init; }
 
         public bool Unrecognized { get; init; }
@@ -198,7 +218,19 @@ public sealed class CalculationIssueHintsTests
                 versions.Add(later);
             }
 
-            var methodologies = Substitute.For<IMethodologyStore>();
+            var methodologies = BoundAtApproval is null
+                ? Substitute.For<IMethodologyStore>()
+                : Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+            if (BoundAtApproval is { } atApproval)
+            {
+                List<ColumnResultBinding> binding = [new(table.Id, code.Id, MethodologyId, "OUT", "{}", [])];
+                ((IApprovedResultBindings)methodologies)
+                    .GetResultBindingsWithoutVersionsAsync(
+                        Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                    .Returns(new ResultBindings(
+                        atApproval ? [] : binding, [new ApprovedTableBindings(Period, null, table.Id, atApproval ? binding : [])]));
+            }
+
             methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                          .Returns([MethodologyId]);
             methodologies.GetMethodologyIdsBoundPerTableAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())

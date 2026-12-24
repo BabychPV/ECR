@@ -36,6 +36,35 @@ public sealed class DocumentDataExporterCalculatedColumnTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Json_містить_результат_методології_в_колонці_Calculated()
     {
+        var methodologies = Substitute.For<IMethodologyStore>();
+        methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns([Binding("EMISSION")]);
+
+        Assert.Contains("\"EMISSION\": \"20\"", await JsonAsync(methodologies), StringComparison.Ordinal);
+    }
+
+    /// <summary>R4: an approved month is exported with the binding of its approval, not with the present one.</summary>
+    /// <remarks>Mutation: <c>GetColumnResultBindingsAsync</c> instead of <c>ResultBindings.ReadAsync</c> in <c>CalculatedCellOverlay</c>.</remarks>
+    [Theory]
+    [InlineData(true, "20")]
+    [InlineData(false, "30")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task An_approved_month_is_exported_with_the_binding_of_its_approval(bool approved, string expected)
+    {
+        var methodologies = Substitute.For<IMethodologyStore, IApprovedResultBindings>();
+        ((IApprovedResultBindings)methodologies)
+            .GetResultBindingsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<IReadOnlyCollection<int>>(), true, Arg.Any<CancellationToken>())
+            .Returns(new ResultBindings(
+                [Binding("OTHER")],
+                approved ? [new ApprovedTableBindings(PeriodKeyValue, null, TableId, [Binding("EMISSION")])] : []));
+
+        Assert.Contains($"\"EMISSION\": \"{expected}\"", await JsonAsync(methodologies), StringComparison.Ordinal);
+    }
+
+    private static ColumnResultBinding Binding(string output) => new(TableId, EmissionColumnId, 2, output, "{}", [5]);
+
+    private static async Task<string> JsonAsync(IMethodologyStore methodologies)
+    {
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Text("Sheet"), 1);
         SetId(sheet, 1);
         var table = new TableDef(
@@ -68,21 +97,15 @@ public sealed class DocumentDataExporterCalculatedColumnTests
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(snapshot);
 
-        var methodologies = Substitute.For<IMethodologyStore>();
-        methodologies.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns([new ColumnResultBinding(TableId, EmissionColumnId, 2, "EMISSION", "{}", [5])]);
-
         var results = Substitute.For<ICalculationResultStore>();
         results.ReadCurrentAsync(DocumentId, PeriodKeyValue, Arg.Any<CancellationToken>())
-            .Returns([new CalculationResultRow(5, "R1", "EMISSION", 20m, 8, null)]);
+            .Returns([new CalculationResultRow(5, "R1", "EMISSION", 20m, 8, null), new CalculationResultRow(5, "R1", "OTHER", 30m, 8, null)]);
 
         var exporter = new DocumentDataExporter(
             cells, rows, metadata, Substitute.For<IRegistryStore>(), methodologies, results);
 
         var bytes = await exporter.ExportAsync(DocumentId, PeriodKeyValue, DocumentExportFormat.Json, false, CancellationToken.None);
-        var json = Encoding.UTF8.GetString(bytes);
-
-        Assert.Contains("\"EMISSION\": \"20\"", json, StringComparison.Ordinal);
+        return Encoding.UTF8.GetString(bytes);
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });

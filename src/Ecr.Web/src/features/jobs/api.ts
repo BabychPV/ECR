@@ -12,6 +12,9 @@ import { showApiError } from '@/shared/ui/notify';
  * "unreachable from the interface".
  */
 
+/** The most jobs one answer holds (`ListJobsHandler.MaxLimit`): a list this long may have left older jobs out. */
+export const JobListCeiling = 50;
+
 /** How often to poll the list while it contains an unfinished job. */
 const ListPollMs = 3000;
 
@@ -33,6 +36,7 @@ export function recentJobsUrl(mine: boolean, scope: JobsScope = {}): string {
     // ✎ UAT recalc-progress (a5): the project and the schedule parent are filtered by the SERVER - up to the 50-row ceiling, not after it.
   if (scope.projectId !== undefined && scope.projectId !== null) query.set('projectId', String(scope.projectId));
   if (scope.parentJobId !== undefined && scope.parentJobId !== null) query.set('parentJobId', scope.parentJobId);
+  if (scope.state !== undefined && scope.state !== null) query.set('state', storedStateOf(scope.state));
 
   const text = query.toString();
 
@@ -43,7 +47,17 @@ export function recentJobsUrl(mine: boolean, scope: JobsScope = {}): string {
 export interface JobsScope {
   readonly projectId?: number | null;
   readonly parentJobId?: string | null;
+  /** State as the badge shows it. Asked of the server: a failure older than the 50 newest jobs was counted, but not in the list. */
+  readonly state?: string | null;
 }
+
+/** The state the server keeps: these three are finer readings of `Succeeded`, made for the answer only, and unknown to its filter. */
+export function storedStateOf(shown: string): string {
+  return shown === 'SucceededWithErrors' || shown === 'SucceededWithIssues' || shown === 'FannedOut' ? 'Succeeded' : shown;
+}
+
+/** How often to ask again for the jobs of one state: as often as their number above the list (`useJobsSummary`). */
+const StateListPollMs = 10_000;
 
 /**
  * How many rows the header drawer requests (P2-05).
@@ -80,16 +94,20 @@ export function myTasksUrl(): string {
 export function useRecentJobs(mine: boolean, scope: JobsScope = {}): UseQueryResult<JobSummary[]> {
   const projectId = scope.projectId ?? null;
   const parentJobId = scope.parentJobId ?? null;
+  const state = scope.state ?? null;
 
   return useQuery({
         // ⚠ `mine` is part of the key: otherwise toggling the flag would show
         // a cached answer to a DIFFERENT question - own jobs posing as all.
-    queryKey: projectId === null && parentJobId === null ? ['jobs', mine] : ['jobs', mine, projectId, parentJobId],
-    queryFn: () => apiFetch<JobSummary[]>(recentJobsUrl(mine, { projectId, parentJobId })),
+    queryKey: projectId === null && parentJobId === null && state === null
+      ? ['jobs', mine]
+      : ['jobs', mine, projectId, parentJobId, state],
+    queryFn: () => apiFetch<JobSummary[]>(recentJobsUrl(mine, { projectId, parentJobId, state })),
     refetchInterval: (query) => {
       const list = query.state.data ?? [];
       const active = list.filter((j) => j.state === 'Queued' || j.state === 'Running');
-      if (active.length === 0) return false;
+      // A list of one state does not show what is about to enter it: without this the number above would grow and the list would not.
+      if (active.length === 0) return state === null ? false : StateListPollMs;
 
       // PERF-08: ListPollMs (3 s) while something moves; the same answer again and again (a long queue wait)
       // stretches the beat to ~15 s, and every interval carries a +-20 % spread.

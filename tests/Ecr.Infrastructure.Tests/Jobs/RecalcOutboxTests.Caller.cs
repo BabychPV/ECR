@@ -57,26 +57,39 @@ public sealed partial class RecalcOutboxTests
     /// The recalculation of the first change may have started before the second change was written: whoever closes its intent must not
     /// close the work of the other one.
     /// </summary>
-    [Fact]
+    /// <param name="alone">The other change stores one intent (<c>AddAsync</c>, as the move to another template version), or parts of a caller.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
     [Trait("AC", "AC-D")]
-    public async Task Caller_does_not_close_an_intent_into_which_another_change_has_written()
+    public async Task Caller_does_not_close_an_intent_into_which_another_change_has_written(bool alone)
     {
         await ClearAsync();
         await using var db = Context();
         var outbox = Outbox(db, new TestClock(Start), enlist: true, new CountingHandler());
 
         var first = await StoreAsync(db, outbox, [], "a");
-        var second = await StoreAsync(db, outbox, [], "a");
         Assert.Single(first);
-        Assert.Empty(second);
+        if (alone)
+        {
+            RecalcIntentRef other = default;
+            await new UnitOfWork(db).ExecuteInTransactionAsync(
+                async t => other = await outbox.AddAsync(Work("a"), t), CancellationToken.None);
+            Assert.Equal(first[0].Id, other.Id);
+        }
+        else
+        {
+            Assert.Empty(await StoreAsync(db, outbox, [], "a"));
+        }
 
-        await outbox.DoneByCallerAsync(second, CancellationToken.None);
         await outbox.DoneByCallerAsync(first, CancellationToken.None);
 
         Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
     }
+
+    private static RecalcIntent Work(string key) => new(CountingHandler.TestKind, key, $$"""{"work":"{{key}}"}""");
 
     private static async Task<IReadOnlyList<RecalcIntentTicket>> StoreAsync(
         EcrDbContext db, RecalcOutbox outbox, IReadOnlyCollection<RecalcIntentTicket> held, params string[] keys)
@@ -84,7 +97,7 @@ public sealed partial class RecalcOutboxTests
         IReadOnlyList<RecalcIntentTicket> stored = [];
         await new UnitOfWork(db).ExecuteInTransactionAsync(
             async t => stored = await outbox.AddForCallerAsync(
-                CountingHandler.TestKind, [.. keys.Select(k => new RecalcIntent(CountingHandler.TestKind, k, $$"""{"work":"{{k}}"}"""))], held, t),
+                CountingHandler.TestKind, [.. keys.Select(Work)], held, t),
             CancellationToken.None);
         return stored;
     }

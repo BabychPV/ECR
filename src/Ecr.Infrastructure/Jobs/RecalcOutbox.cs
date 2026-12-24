@@ -85,6 +85,11 @@ public sealed partial class RecalcOutbox(
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
+        ELSE
+            -- Another change relies on the row now: a caller that stored it may not close it any more (DoneByCallerSql).
+            UPDATE itg.RecalcOutbox
+            SET PayloadJson = JSON_MODIFY(PayloadJson, '$.changedAt', CONVERT(varchar(33), SYSUTCDATETIME(), 126))
+            WHERE Id = @id AND ISJSON(PayloadJson) = 1;
         SELECT @id AS Value;
         """;
 
