@@ -102,6 +102,8 @@ public sealed class ClosedProjectBindingChangeTests(SqlServerFixture sql)
                 """);
         }
 
+        // Only an active project has a window.
+        await SetStatusAsync(f, ProjectStatus.Active);
         await SaveBindingAsync(db, f, other);
 
         Assert.Equal(expected, await OpenAsync(f, month == "closed, window is over" ? Now.AddYears(5) : null));
