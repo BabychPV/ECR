@@ -20,8 +20,8 @@ public sealed partial class PermitTypeDefinitionValidatorTests
     public void Header_with_its_own_codes_and_both_required_roles_is_published()
     {
         var content = WithHeader(Header);
-        PermitTypeDefinitionValidator.Validate("T1", content, null);
-        PermitTypeDefinitionValidator.ValidateForPublish(content);
+        Assert.Null(Record.Exception(() => PermitTypeDefinitionValidator.Validate("T1", content, null)));
+        Assert.Null(Record.Exception(() => PermitTypeDefinitionValidator.ValidateForPublish(content)));
     }
 
     [Fact]
