@@ -207,7 +207,8 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A yearly document with tables of January, October and November, opened as its page opens it.</summary>
-    private async Task OnYearlyPageAsync(int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act)
+    private async Task OnYearlyPageAsync(
+        int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -216,6 +217,12 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 await db.TemplateVersions.Where(v => v.Id == s.Doc.TemplateVersionId)
                     .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns)).ConfigureAwait(false);
+                if (requiredColumn is not null)
+                {
+                    var column = s.ColumnIds[requiredColumn];
+                    await db.ColumnDefs.Where(c => c.Id == column)
+                        .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsRequired, true)).ConfigureAwait(false);
+                }
             }
 
             await MayReopenAsync(s).ConfigureAwait(false);

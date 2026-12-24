@@ -140,6 +140,70 @@ public sealed partial class ApprovedContentFreezeScriptTests
         Assert.Equal([empty.InMonth], await HiddenAsync(y));
     }
 
+    /// <summary>
+    /// A hidden row had calculated numbers: a calculated cell, a result and a status of the current run. Reports read none of them any
+    /// more, and all of them again when the row is shown.
+    /// </summary>
+    [Fact]
+    public async Task Reports_leave_out_the_calculated_numbers_of_a_hidden_row()
+    {
+        var y = await ArrangeYearAsync();
+        var old = await AddRowAsync(y, "OLD", journalled: -2);
+        var late = await AddRowAsync(y, "LATE", journalled: 1);
+        await ApproveYearAsync(y, ApprovedAt);
+        await CalculateAsync(y, old.InMonth, late.InMonth);
+        Assert.Equal(["LATE cell", "LATE result", "LATE status", "OLD cell", "OLD result", "OLD status"], await ReportedAsync(y));
+
+        await RunAsync("Apply", TokenOf(await RunAsync("DryRun", "")));
+
+        Assert.Equal([late.InMonth], await HiddenAsync(y));
+        Assert.Equal(["OLD cell", "OLD result", "OLD status"], await ReportedAsync(y));
+
+        await using (var db = sql.CreateContext())
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            var state = await db.ApprovalStates.SingleAsync(a => a.DocumentId == y.DocumentId);
+            await new WorkflowStore(db).ShowHiddenRowsAsync(state, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(6, (await ReportedAsync(y)).Count);
+    }
+
+    private Task CalculateAsync(TestDocument y, params long[] rowIds)
+        => ExecuteAsync($"""
+            DECLARE @tag nvarchar(40) = N'HID' + LEFT(REPLACE(CONVERT(nvarchar(36), NEWID()), N'-', N''), 12), @methodology int, @version int, @run bigint;
+            INSERT INTO calc.Methodology (Code, NameL10n) VALUES (@tag, N'{"{"}"en":"Hidden rows"{"}"}');
+            SET @methodology = SCOPE_IDENTITY();
+            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Status, Level, CreatedAt, CreatedByUserId)
+            VALUES (@methodology, N'1.0', 1, 1, SYSUTCDATETIME(), 1);
+            SET @version = SCOPE_IDENTITY();
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            VALUES ({y.ProjectId}, {LaterMonth}, {y.DocumentId}, N'Current', SYSUTCDATETIME(), SYSUTCDATETIME());
+            SET @run = SCOPE_IDENTITY();
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+            SELECT PeriodKey, Id, {y.ColumnDefIds[0]}, {y.TableDefId}, 5, 1 FROM doc.TableRow
+             WHERE PeriodKey = {LaterMonth} AND Id IN ({string.Join(", ", rowIds)});
+            INSERT INTO calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq, @run, @version, PeriodKey, {y.DocumentId}, RowKey, N'OUT', 5, u.Id, TableInstanceId
+              FROM doc.TableRow CROSS JOIN (SELECT MIN(Id) AS Id FROM uom.Unit) u
+             WHERE PeriodKey = {LaterMonth} AND doc.TableRow.Id IN ({string.Join(", ", rowIds)});
+            INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
+            SELECT @run, TableInstanceId, RowKey, @methodology, {y.DocumentId}, PeriodKey, 0 FROM doc.TableRow
+             WHERE PeriodKey = {LaterMonth} AND Id IN ({string.Join(", ", rowIds)});
+            """);
+
+    private async Task<List<string>> ReportedAsync(TestDocument y)
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database.SqlQuery<string>($"""
+            SELECT RowKey + N' cell' AS Value FROM rpt.v_DocumentCells WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}
+            UNION ALL SELECT SourceRowKey + N' result' FROM rpt.v_CalculationResult WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}
+            UNION ALL SELECT RowKey + N' status' FROM rpt.v_CalculationRowStatus WHERE DocumentId = {y.DocumentId} AND PeriodKey = {LaterMonth}
+            ORDER BY Value
+            """).ToListAsync();
+    }
+
     /// <summary>Nothing is known about the time before the journal: one line for the month, and nothing counts as later.</summary>
     [Theory]
     [InlineData(true)]
