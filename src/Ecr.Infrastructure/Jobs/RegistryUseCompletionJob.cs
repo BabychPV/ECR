@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/RegistryUseCompletionJob.cs
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Extensions.Logging;
