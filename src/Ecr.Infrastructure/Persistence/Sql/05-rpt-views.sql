@@ -891,18 +891,14 @@ BEGIN
     IF EXISTS (SELECT 1 FROM @col WHERE Kind = 'A') OR NOT EXISTS (SELECT 1 FROM @mo)
         INSERT INTO @mo (Mo) VALUES (0);
 
-    -- An approved month never changes by itself. In a monthly version every sheet has the columns of all months, so a value of month k may
-    -- stand on the sheet of another month. An approved month k takes only its own sheet, whatever the state of the others: with a later
-    -- approval of the other sheet its number would move too. s - the sheets of such versions (ids); a year version needs no rule, it reads
-    -- month k from month k. The state asked for is that of month k: the row (w) knows only the one of its own sheet.
-    DECLARE @sheets nvarchar(max) = (SELECT MAX(j.s) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (s nvarchar(max) N'$.s') AS j);
-    DECLARE @approved nvarchar(max) = CASE WHEN @sheets IS NOT NULL AND EXISTS (SELECT 1 FROM @mo WHERE Mo > 0) THEN CONCAT(CAST(N'' AS nvarchar(max)), N'
-NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100 AND w.[_WorkflowMode] = 0
-           AND EXISTS (SELECT 1 FROM wf.ApprovalState AS ka JOIN doc.Project AS kp ON kp.Id = w.[_ProjectId] AND kp.PeriodKind = 0
-                         LEFT JOIN doc.DocumentSheet AS ks ON ks.Id = ka.SheetCopyId
-                        WHERE ka.DocumentId = w.[_DocumentId] AND ka.SheetDefId IN (', @sheets, N')
-                          AND ka.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month] AND ka.[Status] = 2
-                          AND COALESCE(ks.CopyOrdinal, 1) = w.[_SheetCopyOrdinal]))') END;
+    -- In a monthly version every sheet has the columns of all months, so a value of month k may stand on the sheet of another month. Month k
+    -- takes only its own sheet: its number is the same before and after its approval, and no other sheet moves it. A month without a period
+    -- has no sheet of its own and stays where it stands, as in a year version. s - the monthly versions (literals), '' if the table has no others.
+    DECLARE @monthly nvarchar(max) = (SELECT MAX(j.s) FROM OPENJSON(COALESCE(@Codes, N'[]')) WITH (s nvarchar(max) N'$.s') AS j);
+    DECLARE @ownSheet nvarchar(max) = CASE WHEN @monthly IS NOT NULL AND EXISTS (SELECT 1 FROM @mo WHERE Mo > 0) THEN CONCAT(CAST(N'' AS nvarchar(max)), N'
+NOT (mo.[_Month] > 0 AND mo.[_Month] <> w.[_PeriodKey] % 100', CASE WHEN @monthly <> N'' THEN N' AND w.[_TemplateVersion] IN (' + @monthly + N')' END, N'
+           AND EXISTS (SELECT 1 FROM doc.Period AS ke JOIN doc.Project AS kp ON kp.Id = ke.ProjectId AND kp.PeriodKind = 0
+                        WHERE ke.ProjectId = w.[_ProjectId] AND ke.PeriodKey = w.[_PeriodKey] / 100 * 100 + mo.[_Month]))') END;
 
     SET @list = STUFF((SELECT N',
        ' + CASE o.Kind WHEN 'S' THEN N'w.' ELSE N'mo.' END + QUOTENAME(o.Name)
@@ -937,8 +933,8 @@ WHERE (' + COALESCE(N'w.[_TemplateVersion] NOT IN (' + @yearVersions + N') OR ',
       THEN w.[_PeriodKey] / 100 * 100 + mo.[_Month]
       ELSE COALESCE((SELECT MIN(pe.PeriodKey) FROM doc.Period AS pe WHERE pe.ProjectId = w.[_ProjectId] AND pe.PeriodKey / 100 = w.[_PeriodKey] / 100), w.[_PeriodKey]) END)' ELSE N'' END,
         CASE WHEN @yearly = 1 THEN N'
-  AND ' + @approved ELSE N'
-WHERE ' + @approved END, N';');
+  AND ' + @ownSheet ELSE N'
+WHERE ' + @ownSheet END, N';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@mMarker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
@@ -1828,7 +1824,7 @@ UNION ALL
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
                               CAST(CASE WHEN @rc = 1 AND @layout = 0 THEN 1 ELSE 0 END AS tinyint) AS y,
-                              CASE WHEN @rc = 0 THEN CAST(@sheet AS nvarchar(10)) END AS s
+                              CASE WHEN @rc = 0 THEN N'' END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
         IF @ddl = 0
@@ -3242,12 +3238,14 @@ UNION ALL
                                     WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.LayoutKind = 0
                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
         SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.LayoutKind = 0)) THEN 0 ELSE 1 END;
-        DECLARE @monthSheets nvarchar(max);
-        SET @monthSheets = STUFF((SELECT N', ' + CAST(g.SheetDefId AS nvarchar(10)) FROM @gt AS g
-                                   WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0
-                                   ORDER BY g.SheetDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+        DECLARE @monthVersions nvarchar(max);
+        SET @monthVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
+                                     WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0
+                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
+        IF @monthVersions IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1)
+            SET @monthVersions = N'';
         SET @mCodes = (SELECT cc.Code AS c, CASE WHEN LastIsMonth = 1 AND LastMonthNo BETWEEN 1 AND 12 THEN LastMonthNo ELSE 0 END AS m,
-                              CAST(CASE WHEN @yearVersions IS NULL THEN 0 ELSE 1 END AS tinyint) AS y, CASE WHEN @yearAll = 0 THEN @yearVersions END AS v, @monthSheets AS s,
+                              CAST(CASE WHEN @yearVersions IS NULL THEN 0 ELSE 1 END AS tinyint) AS y, CASE WHEN @yearAll = 0 THEN @yearVersions END AS v, @monthVersions AS s,
                               (SELECT mf.Name AS n, mf.Mo AS m, mf.Born AS o FROM @mf AS mf WHERE mf.Code = cc.Code ORDER BY mf.Born, mf.Name FOR JSON PATH) AS f
                          FROM @cols AS cc FOR JSON PATH);
         SET @mNeed = 0;
