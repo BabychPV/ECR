@@ -138,4 +138,35 @@ public sealed partial class YearResultInApprovedMonthTests
     private static List<decimal> NumbersIn(string json, string column)
         => [.. Regex.Matches(json, "\"" + Regex.Escape(column) + "\"\\s*:\\s*[^,}]*?(?<n>-?[0-9]+(\\.[0-9]+)?)", RegexOptions.IgnoreCase)
             .Select(m => decimal.Parse(m.Groups["n"].Value, CultureInfo.InvariantCulture))];
+
+    /// <summary>
+    /// The return of the last approved month brings what an ordinary calculation of the year brings, without anybody's help, also when the
+    /// column is bound to nothing any more: the open months stop reading the number that is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(BindingChange.OtherMethodology)]
+    [InlineData(BindingChange.SwitchedOff)]
+    [InlineData(BindingChange.Removed)]
+    public async Task The_return_of_the_month_needs_no_second_calculation_when_the_binding_changed(BindingChange change)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns, withReader: true);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RunYearAsync(app, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await ChangeBindingAsync(w, change);
+        await RunYearAsync(app, w);
+        Assert.Equal((20m, 21m, 21m), await WithReadersAsync(writer, w));
+
+        await ReopenMarchAsync(app, approver, w);
+        var byItself = await WithReadersAsync(writer, w);
+        var named = (await HeldAsync(writer, w)).Count;
+        await RunYearAsync(app, w);
+
+        Assert.Equal((await WithReadersAsync(writer, w), 0), (byItself, named));
+        Assert.Equal(change == BindingChange.OtherMethodology ? 50m : (decimal?)null, byItself.Shared);
+    }
 }
