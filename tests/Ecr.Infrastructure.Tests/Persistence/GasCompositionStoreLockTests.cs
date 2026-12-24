@@ -72,6 +72,38 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         Assert.Equal(GasLockedPeriod.Approved, period.Reason);
     }
 
+    /// <summary>
+    /// Only a copy of the sheet is approved, the original is open. A methodology calculates the tables of the original only
+    /// (<c>RecalculationJobSheetScopeResultsTests.An_approved_copy_has_no_results_of_a_methodology</c>), so the approved copy holds no number
+    /// of this composition and does not lock it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task An_approved_copy_of_a_sheet_does_not_lock_an_open_month()
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using (var db = Context())
+        {
+            var sheet = await db.TableInstances.Where(i => i.DocumentId == f.DocumentId)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).FirstAsync();
+            var original = new DocumentSheet(f.DocumentId, sheet);
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync();
+            var approval = new ApprovalState(f.DocumentId, sheet, f.PeriodKey, copy.Id);
+            approval.Submit(1, Now);
+            approval.Approve(1, Now);
+            db.ApprovalStates.Add(approval);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await LockedAsync(f.Ids));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
