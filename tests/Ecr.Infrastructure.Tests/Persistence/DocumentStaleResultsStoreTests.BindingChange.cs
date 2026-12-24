@@ -40,7 +40,13 @@ public sealed partial class DocumentStaleResultsStoreTests
         {
             var view = layout == TemplateLayout.YearWithMonthColumns ? YearAnchor : YearMonth;
             var version = await BoundVersionAsync(db, chain, output);
-            await MonthInstanceAsync(db, chain);
+
+            // In a year template the month may have no table of its own: the mark stands at the table of the first month then.
+            if (layout == TemplateLayout.PerMonthCopies)
+            {
+                await MonthInstanceAsync(db, chain);
+            }
+
             await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
             if (closed)
             {
