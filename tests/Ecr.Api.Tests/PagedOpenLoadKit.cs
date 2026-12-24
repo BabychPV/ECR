@@ -178,7 +178,8 @@ internal static partial class PagedOpenLoadKit
                 {
                     // A refused or failed request is a result of the phase (reported, then asserted), not a reason to
                     // stop measuring the other phases.
-                    failures.Enqueue(e.Message.Split('\n')[0]);
+                    // The answer and the server's own error go with it: a status alone does not say why it failed.
+                    failures.Enqueue(e.Message.Length <= 3000 ? e.Message : e.Message[..3000]);
                 }
 
                 return clock.Elapsed.TotalMilliseconds;
