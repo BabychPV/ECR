@@ -22,10 +22,11 @@ public sealed partial class YearResultInApprovedMonthTests
     public async Task The_new_binding_waits_when_the_run_takes_the_approved_number_over()
     {
         var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        var otherSheet = await BindOnAnotherSheetTooAsync(w);
         using var app = Boot();
         using var writer = await SignInAsync(app, w.Writer);
         using var approver = await SignInAsync(app, w.Approver);
-        await ChangeWithTheOldMethodologyElsewhereAsync(app, writer, approver, w);
+        await ApproveAndChangeTheBindingAsync(app, writer, approver, w, otherSheet);
 
         var entry = Assert.Single(await HeldAsync(writer, w));
         Assert.Equal(
@@ -39,10 +40,11 @@ public sealed partial class YearResultInApprovedMonthTests
     public async Task A_submitted_month_is_marked_when_the_taken_over_number_gives_way()
     {
         var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        var otherSheet = await BindOnAnotherSheetTooAsync(w);
         using var app = Boot();
         using var writer = await SignInAsync(app, w.Writer);
         using var approver = await SignInAsync(app, w.Approver);
-        await ChangeWithTheOldMethodologyElsewhereAsync(app, writer, approver, w);
+        await ApproveAndChangeTheBindingAsync(app, writer, approver, w, otherSheet);
         var before = await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission);
 
         await ReopenMarchAsync(app, approver, w);
@@ -91,28 +93,30 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal(before, await StepCountAsync(w, other));
     }
 
-    /// <summary>March is approved and April submitted with 20; the column then gets another methodology, the earlier one stays on another sheet.</summary>
-    private static async Task ChangeWithTheOldMethodologyElsewhereAsync(EcrApiFactory app, HttpClient writer, HttpClient approver, World w)
+    /// <summary>One methodology gives 20 to the column of the year and to one of another sheet; before the start, the host keeps the template.</summary>
+    private static async Task<int> BindOnAnotherSheetTooAsync(World w)
     {
         await AddSheetWithYearResultAsync(w, 1);
-        int otherSheet;
-        await using (var db = w.Builder.CreateContext())
-        {
-            var columns = await db.ColumnDefs
-                .Where(c => (c.TableDefId == w.Doc.TableDefId && c.Code == "ZRES")
-                            || (c.Code == "ZMORE1" && db.TableDefs.Any(t => t.Id == c.TableDefId
-                                && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == w.Doc.TemplateVersionId))))
-                .ToListAsync();
-            Assert.Equal(2, columns.Count);
-            var ids = columns.ConvertAll(c => c.Id);
-            Assert.Equal(2, await db.CalculationBindings.Where(b => ids.Contains(b.ColumnDefId)).ExecuteDeleteAsync());
-            var other = columns.Single(c => c.Code == "ZMORE1").TableDefId;
-            var tables = await db.TableDefs.Where(t => t.Id == w.Doc.TableDefId || t.Id == other).ToListAsync();
-            otherSheet = tables.Single(t => t.Id == other).SheetDefId;
-            var rows = string.Concat(tables.Select(t => $"rows from {t.Code};\n"));
-            await PublishAsync(db, rows + "output Z: kg = 20;", "Z", [.. columns]);
-        }
+        await using var db = w.Builder.CreateContext();
+        var columns = await db.ColumnDefs
+            .Where(c => (c.TableDefId == w.Doc.TableDefId && c.Code == "ZRES")
+                        || (c.Code == "ZMORE1" && db.TableDefs.Any(t => t.Id == c.TableDefId
+                            && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == w.Doc.TemplateVersionId))))
+            .ToListAsync();
+        Assert.Equal(2, columns.Count);
+        var ids = columns.ConvertAll(c => c.Id);
+        Assert.Equal(2, await db.CalculationBindings.Where(b => ids.Contains(b.ColumnDefId)).ExecuteDeleteAsync());
+        var other = columns.Single(c => c.Code == "ZMORE1").TableDefId;
+        var tables = await db.TableDefs.Where(t => t.Id == w.Doc.TableDefId || t.Id == other).ToListAsync();
+        var rows = string.Concat(tables.Select(t => $"rows from {t.Code};\n"));
+        await PublishAsync(db, rows + "output Z: kg = 20;", "Z", [.. columns]);
+        return tables.Single(t => t.Id == other).SheetDefId;
+    }
 
+    /// <summary>March is approved and April submitted with 20, January of the other sheet is approved; the column then gets another methodology.</summary>
+    private static async Task ApproveAndChangeTheBindingAsync(
+        EcrApiFactory app, HttpClient writer, HttpClient approver, World w, int otherSheet)
+    {
         await PatchMayAsync(app, writer, w, 10m);
         await RecalculateAsync(app, writer, w);
         await SubmitMarchAsync(app, writer, w);
