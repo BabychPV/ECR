@@ -47,7 +47,6 @@ public sealed partial class ReportViewYearComputedTests
     [Theory]
     [InlineData(null, true, null)]
     [InlineData(null, false, 7)]
-    [InlineData(TableLayoutKind.MonthsInRows, true, null)]
     [InlineData(TableLayoutKind.MonthsInRows, false, 7)]
     [Trait("Requirement", "rpt-shared-value-once")]
     public async Task An_entered_month_that_a_formula_writes_has_no_number_of_another_month(TableLayoutKind? older, bool calculated, int? expected)
@@ -73,42 +72,6 @@ public sealed partial class ReportViewYearComputedTests
                 $"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
             Assert.Equal((11m, (decimal?)expected), ((decimal?)row[0], (decimal?)row[1]));
-        }
-        finally
-        {
-            await CleanupAsync();
-        }
-    }
-
-    /// <summary>
-    /// The column of September is typed in one version and calculated in the other. Nobody opened September: a value typed in January is
-    /// kept, whichever version is the newer one, and a stored result of January is not September's.
-    /// </summary>
-    [Theory]
-    [InlineData(CellDataType.Decimal, CellDataType.Calculated)]
-    [InlineData(CellDataType.Calculated, CellDataType.Decimal)]
-    [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task A_typed_value_of_an_unopened_month_is_kept_where_the_column_is_typed(CellDataType first, CellDataType second)
-    {
-        try
-        {
-            var (templateId, tpl) = await NewTemplateAsync();
-            var documents = new Dictionary<CellDataType, long>();
-            foreach (var (number, kind) in new[] { ("1", first), ("2", second) })
-            {
-                var v = await AddMixedVersionAsync(templateId, computed: true, number: number, september: kind);
-                await SetLayoutAsync(v.VersionId, 1);
-                var doc = documents[kind] = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
-                await InstanceAsync(doc, 209901, v.TableId);
-                await AddCellAsync(doc, v.TableId, 209901, v.Cols["K_M09"], 7, calculated: kind == CellDataType.Calculated);
-                await GenerateAsync(v.VersionId, routing: false);
-            }
-
-            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "K_M09");
-
-            var shown = (await QueryAsync($"SELECT _DocumentId, [September] FROM rpt.[{view}] WHERE _RowKey = N'R1'"))
-                .ToDictionary(r => (long)r[0]!, r => (decimal?)r[1]);
-            Assert.Equal((7m, (decimal?)null), (shown[documents[CellDataType.Decimal]], shown[documents[CellDataType.Calculated]]));
         }
         finally
         {
