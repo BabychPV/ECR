@@ -2128,7 +2128,7 @@
   "src/Ecr.Infrastructure/Jobs/QuartzJobAdapter.cs|literal": 5,
   "src/Ecr.Infrastructure/Jobs/QuartzJobQueuePosition.cs|comment": 11,
   "src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|comment": 387,
-  "src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|literal": 6,
+  "src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|literal": 4,
   "src/Ecr.Infrastructure/Jobs/QuartzJobTypeLimiter.cs|comment": 187,
   "src/Ecr.Infrastructure/Jobs/QuartzJobTypeLimiter.cs|literal": 7,
   "src/Ecr.Infrastructure/Jobs/QuartzLogging.cs|comment": 33,
