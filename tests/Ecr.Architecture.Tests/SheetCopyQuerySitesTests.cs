@@ -48,7 +48,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "архівні екземпляри несуть SheetCopyId; решта — за Id екземпляра",
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = "R4: approvals of the originals (SheetCopyId == null) - a copy has no mirrors of the first month",
         ["src/Ecr.Infrastructure/Persistence/RowMonthAnchors.cs"] =
-            "Months in rows: tables and approvals of the originals (SheetCopyId == null) - the row locks of the pass read the originals too",
+            "rows of open months kept in an approved first month: tables and approvals of the originals (SheetCopyId == null) - a copy of the sheet keeps its months apart",
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] =
             "a copy of the sheet keeps its months apart after the change too: only originals are compared (SheetCopyId IS NULL)",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
@@ -185,8 +185,6 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] =
             "формули — усі «види» (RecalculationService); методології, стани подання й гейти — лише оригінал",
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = "a copy of the sheet keeps its months apart: only originals are asked (SheetCopyId IS NULL)",
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.MonthRows.cs"] =
-            "rows of open months kept in an approved first month: originals only (SheetCopyId == null) - a copy of the sheet keeps its months apart",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.InProcessChain.cs"] =
             "is this document a source - instances of the ORIGINAL only (SheetCopyId == null), the same rule as the hook's own query "
             + "(SourceDocumentChangeHook) and the composition reader: consumers read the original, a sheet copy is not a source",
