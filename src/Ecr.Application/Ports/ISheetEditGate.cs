@@ -1,3 +1,4 @@
+using Ecr.Application.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -292,7 +293,7 @@ public interface ISheetEditGate
         {
             if (exclusive.Contains(sheet))
             {
-                await EnterSubmitOfAsync(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), sheet.SheetCopyId, ct).ConfigureAwait(false);
+                await this.EnterSubmitOfAsync(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), sheet.SheetCopyId, ct).ConfigureAwait(false);
             }
             else
             {
