@@ -194,7 +194,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Справжнє сховище переносу, що стоїть перед <c>ApplyAsync</c>, доки тест не відпустить.</summary>
-    private sealed class PausingMigrationStore(IDocumentVersionMigrationStore inner, ApplyPause pause)
+    private sealed class PausingMigrationStore(
+        IDocumentVersionMigrationStore inner, ApplyPause pause, Func<Task>? whileMoving = null, Func<Task>? beforeSwitch = null)
         : IDocumentVersionMigrationStore
     {
         public Task<VersionMigrationTemplatePair?> ReadTemplatePairAsync(long documentId, CancellationToken ct)
@@ -256,10 +257,34 @@ public sealed partial class DocumentVersionMigrationTests
         public Task<GrantedUsers> ListUsersWithGrantsAsync(VersionMigrationPlan plan, int limit, CancellationToken ct)
             => inner.ListUsersWithGrantsAsync(plan, limit, ct);
 
+        public Task MoveDataAsync(
+            int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep, CancellationToken ct)
+            => whileMoving is null ? Task.CompletedTask : MoveAndChangeAsync(projectId, targetVersionId, plan, onStep, ct);
+
+        /// <summary>With an action the move is the real one: the marker is set, the data is moved, then the action runs.</summary>
+        private async Task MoveAndChangeAsync(
+            int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep, CancellationToken ct)
+        {
+            await inner.MoveDataAsync(projectId, targetVersionId, plan, onStep, ct).ConfigureAwait(false);
+            await whileMoving!().ConfigureAwait(false);
+        }
+
+        public Task BeginMigrationAsync(
+            int projectId, int targetVersionId, VersionMigrationPlan plan, int? startedByUserId, CancellationToken ct)
+            => whileMoving is null ? Task.CompletedTask : inner.BeginMigrationAsync(projectId, targetVersionId, plan, startedByUserId, ct);
+
+        public Task<int?> ReadMigrationMarkerAsync(int projectId, CancellationToken ct)
+            => whileMoving is null ? Task.FromResult<int?>(null) : inner.ReadMigrationMarkerAsync(projectId, ct);
+
         public async Task ApplyAsync(int projectId, int targetVersionId, VersionMigrationPlan plan, CancellationToken ct)
         {
             pause.Reached.TrySetResult();
             await pause.Release.Task.WaitAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            if (beforeSwitch is not null)
+            {
+                await beforeSwitch().ConfigureAwait(false);
+            }
+
             await inner.ApplyAsync(projectId, targetVersionId, plan, ct).ConfigureAwait(false);
         }
     }

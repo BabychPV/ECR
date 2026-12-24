@@ -1,5 +1,6 @@
 // src/Ecr.Application/Calculations/MethodologyRegistryChecks.cs
 using System.Globalization;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
 using Ecr.Application.Localization;
 using Ecr.Application.Ports;
@@ -361,6 +362,37 @@ public static class MethodologyRegistryChecks
     }
 
     /// <summary>
+    /// fx-registry-use-complete: the named uses of a version plus what it reads without naming it. A registry that already has a record gets
+    /// no second one.
+    /// </summary>
+    /// <param name="methodologyVersionId">Version.</param>
+    /// <param name="named">Uses named in formulas or in the script.</param>
+    /// <param name="reads">Answer of <see cref="RegistryReadResolver"/>.</param>
+    /// <param name="columns">Lookup columns: ids of their registries.</param>
+    /// <param name="shapes">Registry definitions: ids of the rest.</param>
+    public static IEnumerable<RegistryUse> WithReads(
+        int methodologyVersionId,
+        IReadOnlyList<RegistryUse> named,
+        IReadOnlyList<RegistryRead> reads,
+        IReadOnlyList<LookupColumn> columns,
+        RegistryShapeCatalog? shapes)
+    {
+        ArgumentNullException.ThrowIfNull(named);
+        ArgumentNullException.ThrowIfNull(reads);
+        ArgumentNullException.ThrowIfNull(columns);
+
+        var recorded = named.Select(u => u.RegistryDefId).ToHashSet();
+        int? IdOf(string code)
+            => shapes?.IdOf(code)
+               ?? columns.FirstOrDefault(c => string.Equals(c.RegistryCode, code, StringComparison.OrdinalIgnoreCase))?.RegistryDefId;
+        return named.Concat(reads
+            .Select(r => (Id: IdOf(r.RegistryCode), r.Reason))
+            .Where(r => r.Id is > 0 && recorded.Add(r.Id.Value))
+            .Select(r => RegistryUse.ForMethodologyFormula(methodologyVersionId, r.Reason, r.Id!.Value, fieldPath: null)))
+            .ToList();
+    }
+
+    /// <summary>
     /// Ключі перевірок 15–19, які відхиляють публікацію методології (FEATURE-REGISTRY-TABLES §5.5).
     /// </summary>
     /// <remarks>
@@ -512,7 +544,8 @@ public sealed class RegistryShapeCatalog : IRegistryShapeSource
                     f.Code,
                     f.DataType,
                     f.UnitId,
-                    f.RefRegistryDefId is { } target ? codesById.GetValueOrDefault(target) : null))],
+                    f.RefRegistryDefId is { } target ? codesById.GetValueOrDefault(target) : null,
+                    f.RelationKind == RegistryRelationKind.Composition))],
                 [.. keys.Where(k => k.IsActive).Select(k => new RegistryKeyShape(
                     k.Code,
                     k.IsPrimary,

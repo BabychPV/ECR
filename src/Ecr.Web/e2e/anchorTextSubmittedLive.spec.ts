@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
+import { submitWhenRecalcDone } from './calcIdle';
 
 /**
  * AN-142 (Q-17, амендує D-457) на РЕАЛЬНОМУ стенді (`tools/e2e-stand.ps1`, workflow `e2e-stand`,
@@ -190,9 +191,7 @@ async function arrange(context: BrowserContext): Promise<Arranged> {
 
   // Подання всіх місяців по порядку → річний агрегат аркуша — Submitted.
   for (const periodKey of periodKeys) {
-    const submit = await request.post(`/api/v1/documents/${String(document.documentId)}/submit`, {
-      data: { sheetDefId, periodKey, acknowledgeWarnings: true },
-    });
+    const submit = await submitWhenRecalcDone(request, document.documentId, { sheetDefId, periodKey, acknowledgeWarnings: true });
     expect(submit.status(), `submit ${String(periodKey)}: ${await submit.text()}`).toBe(204);
   }
 

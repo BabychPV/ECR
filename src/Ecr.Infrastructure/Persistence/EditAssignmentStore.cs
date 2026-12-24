@@ -97,7 +97,6 @@ public sealed class EditAssignmentStore(EcrDbContext db) : IEditAssignmentStore
                 x.a.ExpiresAt,
                 x.r.StatusChangedAt,
             })
-            .Take(500)
             .ToListAsync(ct).ConfigureAwait(false);
 
         return [.. rows.Select(x => new EditAssignmentTaskRow(

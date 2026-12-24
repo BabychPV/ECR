@@ -152,6 +152,11 @@ public sealed class ApprovalStateConfiguration : IEntityTypeConfiguration<Approv
         builder.HasIndex(x => new { x.DocumentId, x.SheetDefId, x.PeriodKey, x.SheetCopyId })
                .IsUnique().HasFilter(null).HasDatabaseName("UQ_ApprovalState");
 
+        // The states of a whole document in one range, without a lookup per state: the list of documents (DocumentIssueCounts).
+        builder.HasIndex(x => new { x.DocumentId, x.PeriodKey })
+               .IncludeProperties(x => new { x.SheetDefId, x.SheetCopyId, x.Status, x.ReopenedAt })
+               .HasDatabaseName("IX_ApprovalState_Document");
+
         builder.HasOne<Domain.Entities.Documents.DocumentSheet>()
                .WithMany()
                .HasForeignKey(x => x.SheetCopyId)

@@ -636,7 +636,7 @@ public sealed class StructureScenarios(SqlServerFixture sql)
 
         // Директива очікує 422 (ECR-TMPL-0422); довіряємо контракту, а не
         // числу — головне, щоб це НЕ БУВ успіх (204).
-        Assert.NotEqual(HttpStatusCode.NoContent, publishEmpty.StatusCode);
+        Assert.NotEqual(HttpStatusCode.OK, publishEmpty.StatusCode);
         Assert.True(
             (int)publishEmpty.StatusCode >= 400,
             $"публікація порожньої версії мала відмовити, а повернула {publishEmpty.StatusCode}: {app.ErrorsText}");
@@ -706,7 +706,7 @@ public sealed class StructureScenarios(SqlServerFixture sql)
             new { reason = "S-09 звірка: справна структура" });
 
         Assert.True(
-            publishFull.StatusCode == HttpStatusCode.NoContent,
+            publishFull.StatusCode == HttpStatusCode.OK,
             $"публікація версії зі справною структурою мала пройти, а повернула {publishFull.StatusCode}: {app.ErrorsText}");
     }
 
@@ -811,7 +811,7 @@ public sealed class StructureScenarios(SqlServerFixture sql)
             new { reason = realReason });
 
         Assert.True(
-            publishReal.StatusCode == HttpStatusCode.NoContent,
+            publishReal.StatusCode == HttpStatusCode.OK,
             $"справна структура з непорожньою причиною мала опублікуватися, а повернула "
             + $"{publishReal.StatusCode}: {app.ErrorsText}");
 

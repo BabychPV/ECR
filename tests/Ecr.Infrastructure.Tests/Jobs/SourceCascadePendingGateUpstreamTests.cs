@@ -482,7 +482,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var bindings = autoBindings ?? [w.EdgeKey];
-        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: clock)
+        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: clock ?? new TestClock(DateTime.UtcNow))
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(

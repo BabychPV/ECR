@@ -147,15 +147,43 @@ public sealed class GetCalculationIssuesHandlerTests
         Assert.Null(Assert.Single(result.Items, i => i.Kind == "NoMatchingRule" && i.TableCode == "T1").TraceSteps);
     }
 
+    /// <summary>The held column is named; a column that no longer exists brings no entry.</summary>
+    [Fact]
+    public async Task A_held_result_of_the_year_names_its_column()
+    {
+        var (handler, _) = Arrange(
+            deny: false,
+            visibleDocument: true,
+            ofColumn: (table, column) =>
+            [
+                Held(table, "R1", "Z1") with
+                {
+                    HeldColumn = new CalculationIssueColumn(column, "Z1", new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = "Total" })),
+                },
+                Held(table, "R2", "GONE"),
+            ]);
+
+        var result = await handler.HandleAsync(Document, Period, null, CancellationToken.None);
+
+        var item = Assert.Single(result.Items, i => i.Kind == ICalculationIssueStore.YearResultHeld);
+        Assert.Equal("Z1", Assert.Single(item.Columns!).Code);
+        Assert.Equal(("001000000000", (int?)2), (item.ErrorCode, item.AffectedCount));
+
+        static CalculationIssueRow Held(int table, string row, string column)
+            => new(table, "T1", null, 0, row, ICalculationIssueStore.YearResultHeld, "M1", Detected,
+                StepCode: column, ErrorCode: "001000000000", AffectedCount: 2);
+    }
+
     private static (GetCalculationIssuesHandler Handler, ICalculationIssueStore Issues) Arrange(
         bool deny, bool visibleDocument, long? copyId = null, Func<int, CalculationIssueRow[]>? extra = null,
-        ICalculationTraceReader? traces = null)
+        ICalculationTraceReader? traces = null, Func<int, int, CalculationIssueRow[]>? ofColumn = null)
     {
         var template = new TemplateBuilder();
         var visibleSheet = template.Sheet("S1");
         var visibleTable = template.Table(visibleSheet, "T1");
         var hiddenSheet = template.Sheet("S2");
         var hiddenTable = template.Table(hiddenSheet, "T2");
+        var column = template.Column(visibleTable, "Z1");
         var snapshot = template.Build();
 
         var builder = new AccessBuilder { UserId = 9 }
@@ -180,6 +208,7 @@ public sealed class GetCalculationIssuesHandlerTests
                   new CalculationIssueRow(visibleTable.Id, "T1", copyId, 3, "R3", "NoMatchingRule", "M1", Detected),
                   new CalculationIssueRow(hiddenTable.Id, "T2", copyId, 1, "R1", "NoMatchingRule", "M2", Detected),
                   .. extra?.Invoke(visibleTable.Id) ?? [],
+                  .. ofColumn?.Invoke(visibleTable.Id, column.Id) ?? [],
               ]);
 
         var user = Substitute.For<ICurrentUser>();

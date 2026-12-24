@@ -75,7 +75,9 @@ public sealed class ReportArchiveBranchTests
             expected = expected.Replace(from, to, StringComparison.Ordinal);
         }
 
+        // The rule of late rows is told in which table the row lies.
         expected = expected.Replace("CAST(0 AS bit) AS IsArchived", "CAST(1 AS bit) AS IsArchived", StringComparison.Ordinal)
+                       .Replace("rpt.fn_LateRow(0, ", "rpt.fn_LateRow(1, ", StringComparison.Ordinal)
                    + NotInHot;
 
         Assert.Equal(expected, archived);

@@ -61,6 +61,9 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Validation/TableValidation.cs"] = "виробник: структура й обов'язковість",
         ["src/Ecr.Application/Documents/Issues/SheetMonthState.cs"] =
             "виробник і кеш (P-1204-ISSUES-ONE-SOURCE): «застаріло» аркуша (FromSheetRefusal) і «перевірка застаріла»; назовні — через ForViewer у ValidateDocumentHandler/GetValidationResultHandler",
+        ["src/Ecr.Application/Workflow/SourceCascadePendingCheck.cs"] =
+            "producer: the warning about a recalculation that is not queued yet; its text and parameters are the period and the minutes, no "
+            + "table, column or value; it leaves through SheetMonthState.LiveGatesAsync (Validate and GetValidationResult)",
         ["src/Ecr.Application/Documents/Issues/CheckIssueCounts.cs"] =
             "only numbers by sheet and keys of rows, saved with the check; the list gives the total to a reader of the whole document only (DocumentSheetVisibility.For), and ValidationResultStore takes the counts off before anyone reads the findings",
         ["src/Ecr.Application/Documents/RequiredInputs/MethodologyRequiredInputs.cs"] =
@@ -182,6 +185,8 @@ public sealed partial class DenyLeakGuardTests
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =
             (1, "те саме, що текст"),
+        ["src/Ecr.Application/Documents/CalcStatus/GetDocumentCalcStatusHandler.cs | текст | key.Value"] =
+            (1, "key of the server's own cache: the period the request itself names; it is not in the answer"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь headerFieldCodes | Validation.RequiredHeaderCheck.Codes(emptyFields)"] =
             (1, "D-PS: codes of the empty required fields of the HEADER (not a column or a table: the header has no visibility rules); no values"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь headerFieldNames | Validation.RequiredHeaderCheck.Names(emptyFields)"] =

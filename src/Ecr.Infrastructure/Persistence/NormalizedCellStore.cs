@@ -279,7 +279,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             .ConfigureAwait(false);
 
         // Архів (гаряча вибірка порожня чи частина року) — той самий вибір джерела, що й для всього зрізу, лише цих рядків.
-        var cells = FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), rowIds, periodKey.Value);
+        var cells = FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct, ids).ConfigureAwait(false), rowIds, periodKey.Value);
         return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
     }
 
@@ -323,6 +323,29 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesOfRowsAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableInstanceIds);
+        ArgumentNullException.ThrowIfNull(rowIds);
+        if (tableInstanceIds.Count == 0 || rowIds.Count == 0)
+        {
+            return new Dictionary<long, IReadOnlyList<CellRecord>>();
+        }
+
+        long[] ids = [.. rowIds];
+        var rows = await SliceRowsAsync(
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey)).Where(r => ids.Contains(r.TableRowId)),
+                byInstance: true,
+                ct)
+            .ConfigureAwait(false);
+
+        // The layer and the archive know no filter of rows here; it is applied to what they give.
+        var slices = FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
+        return slices.ToDictionary(t => t.Key, t => (IReadOnlyList<CellRecord>)[.. t.Value.Where(c => rowIds.Contains(c.Address.TableRowId))]);
     }
 
     /// <summary>
@@ -578,7 +601,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             };
 
     private async Task<IReadOnlyList<CellRecord>> SliceOrArchiveAsync(
-        long tableInstanceId, SliceRead rows, CancellationToken ct)
+        long tableInstanceId, SliceRead rows, CancellationToken ct, IReadOnlyCollection<long>? rowIds = null)
     {
         if (rows.Count == 0 && archive is not null)
         {
@@ -588,7 +611,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             // разом, тож сам `TableInstance` теж зникає з гарячої схеми, і
             // подальший join у нього вже не потрапляє). Різницю видає лише
             // запит до `arc.*`.
-            return await archive.ReadArchivedSliceAsync(tableInstanceId, ct).ConfigureAwait(false);
+            return await archive.ReadArchivedSliceAsync(tableInstanceId, ct, rowIds).ConfigureAwait(false);
         }
 
         // ⛔ V8-02 (Z6-01). Непорожня гаряча вибірка теж може бути лише частиною року: перерваний
@@ -600,6 +623,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                     [tableInstanceId], rows.Periods, ct).ConfigureAwait(false))
                 .Contains(tableInstanceId))
         {
+            // The whole table, also for a page: "nothing there" has to mean that the archive does not hold the instance.
             var archived = await archive.ReadArchivedSliceAsync(tableInstanceId, ct).ConfigureAwait(false);
             if (archived.Count > 0)
             {

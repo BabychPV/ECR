@@ -114,7 +114,7 @@ public sealed class ProjectPurgeStore(
                 SELECT DISTINCT a.PeriodKey AS Value
                   FROM arc.TableInstance AS a
                  WHERE a.DocumentId IN (SELECT CAST([value] AS bigint) FROM OPENJSON({JsonSerializer.Serialize(docIds)}))
-                """).OrderBy(k => k).Take(1_000).ToListAsync(ct).ConfigureAwait(false);
+                """).OrderBy(k => k).ToListAsync(ct).ConfigureAwait(false);
 
         // ✎ R3 C2-b: мапи подій на ВЛАСНІ документи — окремий перелік (інша причина й інший вихід: прибрати в Sources),
         // а не «залежні інших проєктів».
@@ -127,7 +127,6 @@ public sealed class ProjectPurgeStore(
             .Select(s => s.PeriodKey)
             .Distinct()
             .OrderBy(k => k)
-            .Take(1_000)
             .ToListAsync(ct).ConfigureAwait(false);
 
         // ✎ R3 C2-g: проєкт золотих тестів HSE400 — попередження (інструменти tools/hse400), не блок: вирішує людина.

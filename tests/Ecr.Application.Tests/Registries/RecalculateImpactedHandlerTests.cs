@@ -219,6 +219,9 @@ public sealed class RecalculateImpactedHandlerTests
         _impact.ListImpactedAsync(
                 RegistryId, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>([.. rows.Take(ci.ArgAt<int>(2))]));
+        _impact.ListOfferedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>(
+                [.. rows.Where(r => ci.ArgAt<IReadOnlyCollection<long>>(1).Contains(r.DocumentId))]));
 
         await Handler().HandleAsync(Code, new RecalculateImpactedRequest(null, "r"), default);
         Assert.Equal(Documents, Enqueued().DocumentIds.Count);
@@ -233,8 +236,7 @@ public sealed class RecalculateImpactedHandlerTests
     public async Task Невидимий_документ_відсутній_навіть_коли_сховище_його_віддало()
     {
         GlobalRoleProfile();
-        _impact.ListImpactedAsync(
-                RegistryId, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _impact.ListOfferedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns([Row(1, MyProject), Row(3, HiddenProject)]);
 
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(
@@ -247,10 +249,15 @@ public sealed class RecalculateImpactedHandlerTests
 
     /// <summary>Сховище, що поводиться як справжнє: фільтр проєктів — до стелі.</summary>
     private void Rows(params RegistryImpactRow[] rows)
-        => _impact.ListImpactedAsync(
+    {
+        _impact.ListOfferedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>(
+                [.. rows.Where(r => ci.ArgAt<IReadOnlyCollection<long>>(1).Contains(r.DocumentId))]));
+        _impact.ListImpactedAsync(
                 RegistryId, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>(
                 [.. rows.Where(r => ci.ArgAt<IReadOnlyCollection<int>?>(1) is not { } p || p.Contains(r.ProjectId))]));
+    }
 
     /// <summary>Обидва права ролями без області, грант читання — лише на <see cref="MyProject"/>.</summary>
     private void GlobalRoleProfile()

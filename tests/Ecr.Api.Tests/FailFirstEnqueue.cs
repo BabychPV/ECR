@@ -21,7 +21,11 @@ internal class FailFirstEnqueue : DispatchProxy
     /// <summary>What fails, shared by all scopes of a test.</summary>
     /// <param name="jobType">Job whose first enqueue fails.</param>
     /// <param name="afterInsert"><c>true</c> — the job is written first, then the enqueue throws.</param>
-    internal sealed class Plan(Type jobType, bool afterInsert = false)
+    /// <param name="documentId">
+    /// The document of the test. The dispatcher takes every waiting intent of the database, also those that other tests left; their jobs
+    /// neither fail nor count. <c>null</c> - every job counts.
+    /// </param>
+    internal sealed class Plan(Type jobType, bool afterInsert = false, long? documentId = null)
     {
         private int _failures;
 
@@ -33,6 +37,14 @@ internal class FailFirstEnqueue : DispatchProxy
 
         /// <summary>Targets enqueued without a failure.</summary>
         public ConcurrentQueue<string> Enqueued { get; } = new();
+
+        internal bool IsForeign(object? targets)
+            => documentId is { } id && !(targets switch
+            {
+                string one => [one],
+                IReadOnlyList<(string TargetKey, object? Payload)> many => many.Select(m => m.TargetKey),
+                _ => Enumerable.Empty<string>(),
+            }).Any(key => key.StartsWith($"doc{id}-", StringComparison.Ordinal));
 
         internal bool TakeFailure() => Interlocked.CompareExchange(ref _failures, 1, 0) == 0;
     }
@@ -53,7 +65,10 @@ internal class FailFirstEnqueue : DispatchProxy
 
         // After the wait: a publish leaves its enqueues to the dispatcher, so the first one fails there and not in the request.
         Xunit.Assert.Equal(1, plan.Failures);
-        Xunit.Assert.Equal(outbox ? 1 : 0, plan.Enqueued.Count);
+        var enqueued = plan.Enqueued.ToArray();
+        Xunit.Assert.True(
+            enqueued.Length == (outbox ? 1 : 0),
+            $"Expected {(outbox ? 1 : 0)} enqueue, got {enqueued.Length}: {string.Join(", ", enqueued)}");
     }
 
     /// <summary>
@@ -75,6 +90,9 @@ internal class FailFirstEnqueue : DispatchProxy
             // The publish handler writes its parts to the outbox, so without the outbox it cannot be built.
             services.RemoveAll<IRecalcIntentHandler>();
             services.RemoveAll<Ecr.Application.Calculations.MethodologyPublishedIntentHandler>();
+
+            // Stores the months of a reopened or migrated document in the outbox; the sites of these tests do not ask for it.
+            services.RemoveAll<IUnlockedMonthRecalculation>();
         }
     }
 
@@ -118,7 +136,7 @@ internal class FailFirstEnqueue : DispatchProxy
     {
         ArgumentNullException.ThrowIfNull(targetMethod);
         if (!targetMethod.Name.StartsWith("Enqueue", StringComparison.Ordinal) || !targetMethod.IsGenericMethod
-            || targetMethod.GetGenericArguments()[0] != _plan.JobType)
+            || targetMethod.GetGenericArguments()[0] != _plan.JobType || _plan.IsForeign(args![0]))
         {
             return Call(targetMethod, args);
         }

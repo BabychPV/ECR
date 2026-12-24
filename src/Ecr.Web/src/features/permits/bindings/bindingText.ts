@@ -1,4 +1,4 @@
-import { t } from '@/shared/i18n';
+import { language, t } from '@/shared/i18n';
 import type { PermitPreviewWarning } from '../api/bindingsTypes';
 import type { NoPermitReason, WarningKind } from './bindingModel';
 
@@ -53,7 +53,11 @@ export function warningText(kind: WarningKind, args?: PermitPreviewWarning['args
     case 'approvedMonths':
       return args?.count === undefined || args.months === undefined
         ? t('permits.sheetBinding.warning.approvedMonths')
-        : t('permits.sheetBinding.warning.approvedMonthsNamed', { count: args.count, months: args.months });
+        : t('permits.sheetBinding.warning.approvedMonthsNamed', {
+            count: args.count,
+            // The server writes the sheets by their names in every language they have: `months` is English, `months@ru` and so on.
+            months: args[`months@${language()}`] ?? args.months,
+          });
     case 'sheetLocked':
       return t('permits.sheetBinding.warning.sheetLocked');
     case 'periodUnknown':

@@ -415,7 +415,7 @@ public sealed class CollectionJob(
     /// дедуплікації однієї події. <c>#</c> перед числом не дає <c>#12</c> збігтися з <c>#112</c>.
     /// </remarks>
     public static string ConnectionTag(int dataSourceId)
-        => "[з'єднання #" + dataSourceId.ToString(CultureInfo.InvariantCulture) + "]";
+        => "[connection #" + dataSourceId.ToString(CultureInfo.InvariantCulture) + "]";
 
     /// <summary>
     /// Кладе алерт з'єднання в чергу, якщо в межах <see cref="AuthAlertQuietPeriod"/> його ще
@@ -439,9 +439,9 @@ public sealed class CollectionJob(
     {
         var tag = ConnectionTag(dataSourceId);
         var body = message
-            + "\n\nПовторні відмови цього з'єднання протягом "
+            + "\n\nRepeated failures of this connection within "
             + ((int)AuthAlertQuietPeriod.TotalHours).ToString(CultureInfo.InvariantCulture)
-            + " год окремих листів не дають — їх видно в погодинному зведенні.\n"
+            + " h send no separate mails; they appear in the hourly digest.\n"
             + tag;
 
         var strategy = db.Database.CreateExecutionStrategy();
@@ -585,9 +585,10 @@ public sealed class CollectionJob(
         await MaterializationTargets
             .EnsureInstancesAsync(
                 db, rowStore, sourceEntityId, projectId: null, periodKeys: null,
-                periodEndNotBefore, periodStartNotAfter, MaxMaterializationTargets, ct)
+                periodEndNotBefore, periodStartNotAfter, ct)
             .ConfigureAwait(false);
 
+        // ⛔ Every document: with a limit the documents and months beyond it kept their values raw, without a word.
         var targets = (await MaterializationTargets
                 .FindAsync(
                     db,
@@ -596,7 +597,6 @@ public sealed class CollectionJob(
                     periodKeys: null,
                     periodEndNotBefore,
                     periodStartNotAfter,
-                    MaxMaterializationTargets,
                     ct)
                 .ConfigureAwait(false))
             .Where(t => t.UtcBounds().Overlaps(from, to))
@@ -604,16 +604,6 @@ public sealed class CollectionJob(
 
         await MaterializationTargets.EnqueueAsync(jobs, targets, (from, to), ct).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// Стеля завдань перенесення на один прогін збору.
-    /// </summary>
-    /// <remarks>
-    /// Двісті — це вже не «сутність живить кілька таблиць», а наслідок
-    /// помилки мапінгу; поставити їх усі означало б забити чергу задачами,
-    /// кожна з яких нічого не знайде.
-    /// </remarks>
-    private const int MaxMaterializationTargets = 200;
 
     /// <summary>Скільки днів перекривати, коли розкладу немає.</summary>
     /// <remarks>

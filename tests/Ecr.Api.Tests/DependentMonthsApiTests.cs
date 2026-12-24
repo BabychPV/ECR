@@ -992,12 +992,12 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Хост із маршрутизацією місячних стовпців: змінна оточення діє лише на час його старту.</summary>
-    private EcrApiFactory Boot()
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql);
+            var app = new EcrApiFactory(sql) { ExtraServices = services };
             using var warm = app.CreateClient();
             return app;
         }
@@ -1168,13 +1168,14 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     /// <param name="readerOnOtherSheet">
     /// ✎ Квіз 16.11: FUEL читає НЕ формула аркуша A, а формула аркуша B тієї ж версії (окрема таблиця B).
     /// </param>
-    private async Task<Scenario> ArrangeAsync(bool readerOnOtherSheet = false)
+    /// <param name="rows">Rows of the table.</param>
+    private async Task<Scenario> ArrangeAsync(bool readerOnOtherSheet = false, int rows = 2)
     {
         (int Id, string Code, long CopyId)? readerSheet = null;
         long readerCopyId = 0;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            View, columnCount: 3, rowCount: 2, rowMode: TableRowMode.Mixed,
+            View, columnCount: 3, rowCount: rows, rowMode: TableRowMode.Mixed,
             layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
 
         var columnIds = new Dictionary<string, int> { [Fuel] = doc.ColumnDefIds[1], [Free] = doc.ColumnDefIds[2] };

@@ -18,8 +18,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Мутація: тіло методу делегує в <c>EnqueueExclusiveAsync</c> — червоніють
 /// «виконувана не перервана» (задача отримує скасування) і «Queued не
 /// дублюється» (інший jobId). Мутація: слухач не перепоставляє брудну задачу —
-/// червоний тест «перепоставляє один раз з останнім payload» (2 ключі очікувано,
-/// є 1); позначка тримає ПЕРШИЙ payload (TryAdd) — той самий тест, payload n=1.
+/// червоний тест <c>Requests_during_a_run_are_queued_once_after_it_starting_from_the_first</c>
+/// (2 ключі очікувано, є 1). Fields with a merge rule: <c>EditAutoRecalculationQuartzReviewTests.Running</c>.
 /// </remarks>
 public sealed class EnqueueCoalescedQuartzTests : IAsyncLifetime
 {
@@ -92,7 +92,7 @@ public sealed class EnqueueCoalescedQuartzTests : IAsyncLifetime
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Злиття_з_виконуваною_перепоставляє_один_раз_з_останнім_payload_після_завершення()
+    public async Task Requests_during_a_run_are_queued_once_after_it_starting_from_the_first()
     {
         var (jobs, quartz) = await SchedulerAsync();
         await quartz.Start();
@@ -127,7 +127,7 @@ public sealed class EnqueueCoalescedQuartzTests : IAsyncLifetime
             Assert.StartsWith(Prefix, newId, StringComparison.Ordinal);
 
             var detail = await quartz.GetJobDetail(new JobKey(newId));
-            Assert.Equal("{\"n\":2}", detail?.JobDataMap.GetString(QuartzJobScheduler.PayloadKey));
+            Assert.Equal("{\"n\":1}", detail?.JobDataMap.GetString(QuartzJobScheduler.PayloadKey));
         }
         finally
         {

@@ -297,6 +297,63 @@ public sealed partial class SourceImpactCascadeParityTests
     }
 
     /// <summary>Cost of the check inside the approval, and of the read of the consumers alone (with the owner of the changed month).</summary>
+    /// <summary>
+    /// The months of a document are found by its own tables. When the server took the table instances for a few, it read those of every
+    /// document of the month and dropped the foreign ones after that. A database of its own, because the statistics are set by hand.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "source-impact-versions")]
+    public async Task Tables_of_other_documents_in_the_same_months_are_not_read()
+    {
+        const int foreign = 5_000;
+        var own = SqlServerFixture.WithOwnDatabase("_impactmonths");
+        await own.InitializeAsync();
+        try
+        {
+            var document = await new SourceDependencyWorld(own).DocumentAsync([1, 2, 3]);
+            await using var db = own.CreateContext();
+            await db.Database.OpenConnectionAsync();
+            var before = await ConsumerPagesAsync(db, document);
+
+            await db.Database.ExecuteSqlAsync($"""
+                ALTER TABLE doc.TableInstance NOCHECK CONSTRAINT ALL;
+                WITH n AS (SELECT TOP ({foreign}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)
+                INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+                SELECT p.PeriodKey, 10000000 + n.N, {document.DocumentId} + n.N, 1, {Now}, {Now}
+                  FROM n CROSS JOIN (SELECT DISTINCT PeriodKey FROM doc.TableInstance WHERE DocumentId = {document.DocumentId}) AS p;
+                UPDATE STATISTICS doc.TableInstance WITH ROWCOUNT = 1, PAGECOUNT = 1;
+                UPDATE STATISTICS doc.Document WITH ROWCOUNT = 100000, PAGECOUNT = 2000;
+                ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+                """);
+            var after = await ConsumerPagesAsync(db, document);
+
+            // One more level of the index is one more page per month and seek.
+            Assert.True(after <= before + 20, $"{before} pages before, {after} after {foreign} tables of other documents in each month");
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    /// <summary>The lowest of a few reads: the first ones also pay for plans and statistics.</summary>
+    private static async Task<long> ConsumerPagesAsync(EcrDbContext db, TestDocument document)
+    {
+        var lowest = long.MaxValue;
+        for (var run = 0; run < 5; run++)
+        {
+            var (start, _) = await ServerCountersAsync(db);
+            var rows = await new RegistryImpactStore(db).ListTemplateConsumersAsync(
+                [document.TemplateId], SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(12), month: null, CancellationToken.None);
+            var (end, _) = await ServerCountersAsync(db);
+            Assert.Equal(3, rows.Count);
+            Assert.All(rows, r => Assert.Equal(document.DocumentId, r.DocumentId));
+            lowest = Math.Min(lowest, end - start);
+        }
+
+        return lowest;
+    }
+
     private async Task<VersionCost> MeasureVersionQuestionsAsync(TestDocument source, TestDocument consumer, int sheetDefId)
     {
         await using var db = Sql.CreateContext();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Abstractions;
@@ -70,6 +71,12 @@ public sealed class ConsistencyCheckJob(
     /// після затвердження.
     /// </summary>
     public const string StaleApprovedDependentRule = "STALE_APPROVED_DEPENDENT";
+
+    /// <summary>Rule code: a stored recalculation (<c>itg.RecalcOutbox</c>) that cannot be read, so it is never done.</summary>
+    public const string RecalculationUnreadableRule = "RECALCULATION_UNREADABLE";
+
+    /// <summary>Entity type of <see cref="RecalculationUnreadableRule"/>.</summary>
+    public const string RecalculationEntityType = "itg.RecalcOutbox";
 
     /// <summary>Префікс ключа каталогу тексту знахідки; повний ключ — префікс + код правила.</summary>
     /// <remarks>
@@ -283,6 +290,8 @@ public sealed class ConsistencyCheckJob(
         // B80 N4: затверджений місяць споживача зв'язки ApprovedOnly, чиє джерело змінилося після затвердження.
         Collect(await StaleApprovedDependentsAsync(ct).ConfigureAwait(false), StaleApprovedDependentRule, StaleApprovedDependentCheck.EntityType, true);
 
+        Collect(await UnreadableRecalculationsAsync(ct).ConfigureAwait(false), RecalculationUnreadableRule, RecalculationEntityType, true);
+
         // ✎ 24.11 (аудит «Consistency issues»): результати розрахунку й методології — R1–R5, R7, R8.
         // ✎ R3 F2 (AC-13/AC-14): провайдер і роутер — з контейнера (без власного кешу); без них — фабрика, звільняється тут.
         using var calculationChecks = new CalculationConsistencyChecks(db, clock.UtcNow, rowExclusion, router, metadata);
@@ -318,6 +327,11 @@ public sealed class ConsistencyCheckJob(
                 DataIntegrityInvariantChecks.EntityTypeOf(outcome.RuleCode),
                 outcome.Complete);
             checks[outcome.RuleCode] = checks[outcome.RuleCode] with { Ms = outcome.ElapsedMs };
+        }
+
+        foreach (var months in await new MonthRowsCheck(db, router?.Enabled ?? true, RowMonthFillDoubts.ReadCompareSeconds(configuration)).RunAsync(MaxIssues, ct).ConfigureAwait(false))
+        {
+            Collect([.. months.Found.Select(f => new ConsistencyIssue(MonthRowsCheck.Rule, 2, months.EntityType, f.Id, f.Text, f.PeriodKey))], MonthRowsCheck.Rule, months.EntityType, true);
         }
 
         // ⚠ Перерахунок ознаки IsOrphaned — В ОБИДВА боки (ФВ-8.13a). Задача
@@ -660,6 +674,31 @@ public sealed class ConsistencyCheckJob(
     }
 
     /// <summary>
+    /// The stored recalculations of any kind that cannot be read. Submit waits for one only a few minutes
+    /// (<see cref="SourceCascadePendingGate.HoldMinutesKey"/>), so this finding stays until a person has dealt with it.
+    /// </summary>
+    /// <remarks>Reads only the pending intents, and there are few of them.</remarks>
+    private async Task<List<ConsistencyIssue>> UnreadableRecalculationsAsync(CancellationToken ct)
+    {
+        var unreadable = await db.Database
+            .SqlQueryRaw<UnreadableRecalculation>(
+                $"""
+                SELECT TOP (@max) o.Id, o.DedupKey
+                  FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
+                 WHERE o.DispatchedAt IS NULL
+                   AND (ISJSON(o.PayloadJson) = 0 OR (o.Kind = '{RecalcIntents.DocumentPeriods}' AND {SourceCascadePendingGate.Unreadable}))
+                 ORDER BY o.Id
+                """,
+                new SqlParameter("@max", MaxIssues))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. unreadable.Select(u => new ConsistencyIssue(
+            RecalculationUnreadableRule, Severity: 2, RecalculationEntityType, u.Id,
+            FindingText(RecalculationUnreadableRule, ("intentId", u.Id), ("key", u.DedupKey))))];
+    }
+
+    private sealed record UnreadableRecalculation(long Id, string DedupKey);
+
+    /// <summary>
     /// Колонки типу <c>Calculated</c>, до яких не веде жодна ЧИННА прив'язка
     /// виходу методології (<c>cfg.CalculationBinding</c>).
     /// </summary>
@@ -955,8 +994,10 @@ public sealed class ConsistencyCheckJob(
     private IQueryable<long> SettledNonCurrentRuns(DateTime cutoff)
     {
         var failedBefore = cutoff - Persistence.SupersededPurgeOptions.FailedRunGrace;
+        var kept = db.Database.SqlQueryRaw<long>(Persistence.SupersededResultsPurger.KeptRunsSql);
         return from run in db.CalculationRuns.AsNoTracking()
-               where (run.Status == CalculationRun.SupersededStatus
+               // The run of a submission that waits for its decision is kept on purpose: the set of the purge itself.
+               where ((run.Status == CalculationRun.SupersededStatus && !kept.Contains(run.Id))
                       || (run.Status == "Failed"
                           && run.StartedAt < failedBefore
                           && db.CalculationRuns.Any(current =>
@@ -1162,6 +1203,7 @@ public sealed class ConsistencyCheckJob(
         UnsourcedFormulaRule,
         NonCurrentRunRowsRule,
         StaleApprovedDependentRule,
+        RecalculationUnreadableRule,
         CalculationConsistencyChecks.ResultVersionNotEffectiveRule,
         CalculationConsistencyChecks.EffectiveVersionFormulasRule,
         CalculationConsistencyChecks.RowInputsCompleteNoResultRule,
@@ -1177,6 +1219,8 @@ public sealed class ConsistencyCheckJob(
         DataIntegrityInvariantChecks.DuplicateSourceRowRule,
         DataIntegrityInvariantChecks.SubjectFailedAfterCurrentRule,
         DataIntegrityInvariantChecks.ApprovedMonthChangedRule,
+        DataIntegrityInvariantChecks.FieldRoleMissingRule,
+        MonthRowsCheck.Rule,
     ];
 
     /// <summary>Масив <c>checks</c> деталей прогону: правило, знахідок, повнота, пропуск, час (мс).</summary>

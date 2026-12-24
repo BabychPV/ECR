@@ -135,6 +135,19 @@ public sealed class CalculationRun : Entity<long>
     public DateTime? InputsAsOfUtc { get; private set; }
 
     /// <summary>
+    /// Since when (UTC) the month of the document stands calculated in full. A run that calculated everything has its own
+    /// <see cref="StartedAt"/> here; a run of one sheet, or one that left approved sheets out, takes the moment of the previous current run.
+    /// <c>null</c> - not recorded: a run from before this column, a run of a whole project, a partial run without an earlier one.
+    /// </summary>
+    /// <remarks>
+    /// If the previous run does not say that it was full, a partial run takes its <see cref="InputsAsOfUtc"/> or <see cref="StartedAt"/>:
+    /// an assumption, not a proof. If that run carried older results over, the older moment is taken. Only
+    /// <c>FullAsOfUtc = StartedAt</c> proves a full run. Read it through <c>FullCalculation</c>.
+    /// Planners do not read it: a month with an approved sheet would be queued for ever. Set by <c>PartialRunInheritance</c> with raw SQL.
+    /// </remarks>
+    public DateTime? FullAsOfUtc { get; private set; }
+
+    /// <summary>
     /// ✎ PERF-01 (<c>D-564a</c>, огляд H2): <c>IDENT_CURRENT('aud.CellChange')</c> у мить завершення прогону документа, ще під
     /// локом документа: кожен запис комірки документа, зроблений ПІСЛЯ прогону (каскад формул з іншого місяця бере той самий
     /// лок), має більший <c>Id</c>. Порівняння без годинників (Api і воркер — різні хости). <c>null</c> — прогін до

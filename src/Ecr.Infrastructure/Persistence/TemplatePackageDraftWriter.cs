@@ -176,6 +176,7 @@ public sealed class TemplatePackageDraftWriter(
                     row.SetExportAliases(r.ExportAliases);
                     row.SetCalculationRole(r.CalculationRole ?? Domain.Enums.RowCalculationRole.None);
                     row.SetCalculationTarget(r.CalculationTarget);
+                    row.SetMonthNumber(r.MonthNumber is 0 ? null : r.MonthNumber);
                     table.AddRow(row);
                 }
             }
@@ -185,6 +186,7 @@ public sealed class TemplatePackageDraftWriter(
         {
             var field = new HeaderFieldDef(version.Id, EcrCode.Create(f.Code), f.LabelL10n, f.Ordinal, f.DataType);
             field.SetRequired(f.IsRequired);
+            field.AssignSystemRole(f.SystemRole);
             if (f.LookupRegistry is not null)
             {
                 field.SetLookup(Registry(f.LookupRegistry));

@@ -382,6 +382,42 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Equal("Res", diagnostic.Params["column"]);
     }
 
+    /// <summary>
+    /// ms-script-alias-month-result: a result by month of another table read without a month is refused, and the message says what
+    /// to write; with a month it is accepted and its methodology is known as a source.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-script-alias-month-result")]
+    [InlineData("Res_M01", false)]
+    [InlineData("JAN_RES", true)]
+    public async Task A_result_by_month_of_another_table_is_read_by_month(string january, bool linked)
+    {
+        var other = ScriptTestKit.Table(
+            "T2", [ScriptTestKit.Column(2, january, CellDataType.Calculated, month: 1)], aliases: linked ? ["Res"] : [])
+            with
+            {
+                MonthLinks = linked ? [new MonthLink("Res", 1, 2)] : [],
+            };
+        var store = ScriptTestKit.Store(ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "A")], tableId: 101), other);
+        store.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ColumnResultBinding>>([new ColumnResultBinding(100, 2, 7, "X", "{}", [70])]));
+        var checker = ScriptTestKit.Checker(store);
+
+        var refused = await CheckAsync("rows from T1;\ntable G = T2;\nvar r = Sum(G.Res);\noutput O : t = r;", checker);
+
+        var diagnostic = Assert.Single(refused.Diagnostics);
+        Assert.Equal(ScriptEnvironmentCodes.AliasReadByMonth, diagnostic.Code);
+        Assert.Equal(3, diagnostic.Line);
+        Assert.Equal("Res", diagnostic.Params["column"]);
+        Assert.Equal("G", diagnostic.Params["alias"]);
+        Assert.Contains("write G.Res[month]", diagnostic.Message, StringComparison.Ordinal);
+
+        var accepted = await CheckAsync("rows from T1;\ntable G = T2;\nvar r = Sum(G.Res[1]);\noutput O : t = r;", checker);
+        Assert.Empty(accepted.Diagnostics);
+        Assert.Equal([7], accepted.ResultSourceMethodologyIds);
+    }
+
     // --- одиниці виразів (13.4): дзеркало перевірки одиниць методологій ---
 
     [Theory]

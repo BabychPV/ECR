@@ -131,6 +131,9 @@ public sealed class SaveValidationRuleHandler(
                     ["messageKey"] = "err.ECR-TMPL-0422.validationColumnNotInTable",
                     ["columnDefId"] = columnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["tableCode"] = table.Code,
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
+                    ["columnName"] = version.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => c.Id == columnDefId)
+                        .Select(c => c.HeaderL10n.Labelled(c.Code)).FirstOrDefault() ?? new LocalizedText(),
                 });
         }
 
@@ -343,6 +346,7 @@ public sealed class DeleteValidationRuleHandler(
                     ["messageKey"] = "err.ECR-TMPL-0404.validationRule",
                     ["code"] = code,
                     ["tableDefId"] = tableDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["tableName"] = table.NameL10n.Labelled(table.Code),
                 });
 
         var hasDocuments = await store.HasDocumentsAsync(templateVersionId, ct).ConfigureAwait(false);

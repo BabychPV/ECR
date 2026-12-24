@@ -51,8 +51,8 @@ namespace Ecr.Application.Projects.MyTasks;
 /// «потік читає документи (є запис на інший рік), а на рік проєкту запису немає».
 /// </para>
 /// <para>
-/// ⚠ Продуктивність: проєкти — один запит (<see cref="MaxProjects"/>); потоки без джерела — один запит на всі керовані
-/// проєкти (<see cref="MaxSourceRows"/>); останні роки джерел — ще один запит (та сама межа). Розв'язувач
+/// ⚠ Продуктивність: проєкти — один запит; потоки без джерела — один запит на всі керовані
+/// проєкти; останні роки джерел — ще один запит. Розв'язувач
 /// отримувачів і факти готовності — на проєкт, тому лише для
 /// проєктів, що вже пройшли перевірки в пам'яті, і не більше <see cref="MaxRecipientChecks"/> / <see cref="MaxArchiveChecks"/>
 /// за запит.
@@ -74,17 +74,11 @@ public sealed class ListMyProjectTasksHandler(
     /// <summary>Найбільший розмір сторінки.</summary>
     public const int MaxLimit = 200;
 
-    /// <summary>Скільки проєктів читається за запит.</summary>
-    public const int MaxProjects = 2000;
-
     /// <summary>Скільки чернеток перевіряється розв'язувачем отримувачів за запит.</summary>
     public const int MaxRecipientChecks = 20;
 
     /// <summary>Скільки проєктів із закритим вікном оцінюється на готовність до архіву за запит.</summary>
     public const int MaxArchiveChecks = 10;
-
-    /// <summary>Скільки рядків «потік без джерела» читається за запит.</summary>
-    public const int MaxSourceRows = 1000;
 
     /// <summary>Право керування проєктом.</summary>
     public const string ManagePermission = "Project.Manage";
@@ -121,7 +115,7 @@ public sealed class ListMyProjectTasksHandler(
             return Empty;
         }
 
-        var projects = await store.ListProjectsAsync(MaxProjects, ct).ConfigureAwait(false);
+        var projects = await store.ListProjectsAsync(int.MaxValue, ct).ConfigureAwait(false);
         var items = new List<ProjectTaskItemDto>();
 
         await AddActivationsAsync(items, projects, profile, userId, ct).ConfigureAwait(false);
@@ -281,7 +275,7 @@ public sealed class ListMyProjectTasksHandler(
         {
             missing.AddRange(await store
                 .ListMissingYearSourcesAsync(
-                    managed.Values.ToDictionary(p => p.Id, p => (short)p.PeriodStart.Year), MaxSourceRows, ct)
+                    managed.Values.ToDictionary(p => p.Id, p => (short)p.PeriodStart.Year), int.MaxValue, ct)
                 .ConfigureAwait(false));
         }
 
@@ -326,7 +320,7 @@ public sealed class ListMyProjectTasksHandler(
         // перехід року.
         var year = DateOnly.FromDateTime(now).Year;
         var rows = await store
-            .ListLastYearSourcesAsync((short)(year - 1), (short)year, MaxSourceRows, ct)
+            .ListLastYearSourcesAsync((short)(year - 1), (short)year, int.MaxValue, ct)
             .ConfigureAwait(false);
 
         var orphans = new List<MyTaskLastYearSource>();

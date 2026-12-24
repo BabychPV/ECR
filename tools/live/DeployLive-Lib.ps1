@@ -8,7 +8,7 @@ $script:DeployForbiddenDatabases = @('ECR', 'EcrLandUi', 'FLERT', 'EcrLegacyProd
 
 # The order of the b66-b68 window toolkits (b68-window.md), unchanged: the backup is always before the downtime (Stop)
 # and before Migrate; publishing and generating the migration script happen while live keeps running.
-$script:DeploySteps = @('Guard', 'Publish', 'MigGen', 'Pre', 'Backup', 'Stop', 'WorkerStop', 'Migrate', 'Upgrade', 'Grants',
+$script:DeploySteps = @('Guard', 'Publish', 'MigGen', 'Pre', 'Backup', 'Stop', 'WorkerStop', 'BackupStopped', 'Migrate', 'Upgrade', 'Grants',
     'WorkerSwitch', 'Start', 'Account', 'Verify', 'Post', 'LiveSha', 'Sweep', 'Finish')
 
 function Get-DeploySteps { , $script:DeploySteps }
@@ -137,7 +137,7 @@ function Assert-DeployDowntimeFits([datetime]$Start, [int]$BudgetSec, [string]$W
 # backup of THIS deploy (backup.json written by the Backup step of the same SHA folder).
 function Test-DeployNeedsBackupProof([string[]]$Steps) {
     if ($Steps -contains 'Backup') { return $false }
-    @($Steps | Where-Object { $_ -in @('Stop', 'WorkerStop', 'Migrate', 'Upgrade', 'Grants', 'WorkerSwitch', 'Start') }).Count -gt 0
+    @($Steps | Where-Object { $_ -in @('Stop', 'WorkerStop', 'BackupStopped', 'Migrate', 'Upgrade', 'Grants', 'WorkerSwitch', 'Start') }).Count -gt 0
 }
 
 function Assert-DeployBackupRecord($Record, [string]$Sha, [bool]$FileExists, [string]$ActualSha256, [datetime]$Now = (Get-Date), [int]$MaxAgeHours = 6) {
@@ -281,4 +281,105 @@ function Get-DeploySweepVerdict([int]$CalcSubjectRuns, [int]$SystemRecalcs, [int
     $red = $CalcSubjectRuns -gt 10 -or $SystemRecalcs -gt 10
     if ($red) { $msg = "RED FLAG mass recalc - $msg - report to the coordinator (no rollback by itself)" }
     [pscustomobject]@{ Red = $red; Message = $msg }
+}
+
+# What a CI package must be before it is laid out. $HashLine is the line of <msi>.sha256; $Files are paths relative to the
+# folder of Ecr.Api.exe; $Versions maps each Ecr binary to its ProductVersion (<version>+<commit>). Fails closed: the FULL
+# commit, so a package of a pull-request merge commit is refused.
+function Assert-DeployPackageHash([string]$HashLine, [string]$ActualHash, [string]$FullSha) {
+    if ($FullSha -cnotmatch '^[0-9a-f]{40}$') { throw "REFUSED: package: not a full commit SHA: '$FullSha'" }
+    $expected = ("$HashLine".Trim() -split '\s+')[0]
+    if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $expected -ine $ActualHash) { throw 'REFUSED: package: the MSI does not match its .sha256' }
+}
+function Assert-DeployPackage([string]$HashLine, [string]$ActualHash, [string]$FullSha, [string[]]$Files, [hashtable]$Versions) {
+    Assert-DeployPackageHash $HashLine $ActualHash $FullSha
+    $problems = New-Object Collections.Generic.List[string]
+    foreach ($f in 'Ecr.Api.exe', 'Ecr.Api.dll', 'Ecr.Worker.exe', 'Ecr.Worker.dll', 'worker.settings.json', 'appsettings.json', 'wwwroot\index.html') {
+        if ($Files -notcontains $f) { $problems.Add("missing $f") }
+    }
+    if (-not $Versions.Count) { $problems.Add('no Ecr binary') }
+    foreach ($name in $Versions.Keys) {
+        if ("$($Versions[$name])" -notlike "*+$FullSha") { $problems.Add("$name is '$($Versions[$name])', not built from $FullSha") }
+    }
+    foreach ($f in $Files) {
+        $leaf = ($f -split '[\\/]')[-1]
+        if ($leaf -match '\.(pfx|p12|pem|key|snk)$' -or $leaf -ieq 'live-env.json' -or
+            ($leaf -match '^appsettings\..*\.json$' -and $leaf -notin 'appsettings.Production.json', 'appsettings.Development.json')) { $problems.Add("a file that must not be in a package: $f") }
+    }
+    if ($problems.Count) { throw "REFUSED: package: $($problems -join '; ')" }
+}
+
+# The machine must be able to carry the update BEFORE the stand is stopped: after the stop nothing waits. $FreeDiskGb maps
+# a place to the free space of its drive.
+function Assert-DeployStopConditions([double]$FreeRamGb, [string[]]$Builders, [int]$BusySlots, [System.Collections.IDictionary]$FreeDiskGb) {
+    $missing = New-Object Collections.Generic.List[string]
+    if ($FreeRamGb -lt 2.5) { $missing.Add("free memory $FreeRamGb GB, 2.5 GB needed: close what uses it") }
+    if ($Builders.Count) { $missing.Add("a build or test run is going on ($($Builders -join ', ')): wait for it") }
+    if ($BusySlots -gt 0) { $missing.Add("$BusySlots heavy slot(s) taken by agents: wait or ask them to stop") }
+    foreach ($place in $FreeDiskGb.Keys) { if ($FreeDiskGb[$place] -lt 5) { $missing.Add("$place has $($FreeDiskGb[$place]) GB free, 5 GB needed for logs and database growth") } }
+    if ($missing.Count) { throw "REFUSED: the stand is not stopped: $($missing -join '; ')" }
+}
+
+# What people did since a moment (UTC): the audit journals, the workflow log and the tables that keep a person's work with
+# its author and time. The system user (0), the deploy's temporary account and recalculation results are not counted.
+# Whatever is not listed here is unknown, and the report says so. Each row of the result is "<what>|<count>".
+# PeriodStart = the system time of the versioned registry tables (hidden column), not their business validity.
+$script:DeployChangeSources = @(
+    # what | table | author | times (any of them since the backup)
+    'cell values|aud.CellChange|ChangedByUserId|ChangedAt'
+    'rows|aud.RowChange|ChangedByUserId|ChangedAt'
+    'documents, templates, registries (journal)|aud.StructureChange|ChangedByUserId|ChangedAt'
+    'access and security|aud.SecurityEvent|ChangedByUserId|ChangedAt'
+    'publications|aud.PublicationEvent|ChangedByUserId|ChangedAt'
+    'submissions, approvals, returns, recalls|wf.ApprovalEvent|ByUserId|At'
+    'documents|doc.Document|ISNULL(ModifiedByUserId, CreatedByUserId)|ModifiedAt,CreatedAt'
+    'comments|doc.TableDiscussionMessage|AuthorUserId|CreatedAt,EditedAt,DeletedAt'
+    'registry entries|dic.RegistryEntry|ChangedByUserId|PeriodStart'
+    'registry values|dic.RegistryValue|ChangedByUserId|PeriodStart'
+    'permits|doc.PermitSegment|CreatedByUserId|CreatedAt'
+    'permits|cfg.PermitTypeDef|UpdatedByUserId|UpdatedAt,PublishedAt'
+    'permits|cfg.PermitGroup|ISNULL(UpdatedByUserId, CreatedByUserId)|UpdatedAt,CreatedAt'
+    'templates|cfg.TemplateVersion|ISNULL(UpdatedByUserId, CreatedByUserId)|UpdatedAt,CreatedAt,PublishedAt'
+    'methodologies|calc.MethodologyVersion|ISNULL(PublishedByUserId, CreatedByUserId)|CreatedAt,PublishedAt'
+    'assignments|doc.EditAssignment|ISNULL(ModifiedByUserId, CreatedByUserId)|ModifiedAt,CreatedAt'
+    'source bindings|ext.CellSourceBinding|CreatedByUserId|CreatedAt,ModifiedAt'
+    'cell styles|doc.CellStyle|UpdatedByUserId|UpdatedAt'
+    'settings and texts|sys_ecr.SystemSetting|ModifiedByUserId|ModifiedAt'
+    'settings and texts|sys_ecr.SmtpSettings|UpdatedByUserId|UpdatedAt'
+    'settings and texts|sys_ecr.NotificationChannel|ModifiedByUserId|ModifiedAt'
+    'settings and texts|sys_ecr.UiString|ModifiedByUserId|ModifiedAt'
+    'personal settings|sec.UserPreference|UserId|UpdatedAt'
+)
+
+function Get-DeployChangesSql([datetime]$SinceUtc, [string]$DeployUser) {
+    $since = $SinceUtc.ToString('yyyy-MM-ddTHH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture)
+    $system = "(0, ISNULL((SELECT Id FROM sec.[User] WHERE UserName = N'$($DeployUser.Replace("'", "''"))'), 0))"
+    @($script:DeployChangeSources | ForEach-Object {
+        $what, $table, $author, $times = $_ -split '\|'
+        $moved = @($times -split ',' | ForEach-Object { "$_ >= '$since'" }) -join ' OR '
+        $recalc = if ($table -eq 'aud.CellChange') { " AND Origin <> N'Recalculation'" } else { '' }
+        "SELECT CONCAT(N'$what|', COUNT_BIG(*)) FROM $table WHERE ($moved) AND ISNULL($author, 0) NOT IN $system$recalc"
+    }) -join ' UNION ALL '
+}
+
+# The facts a person needs before deciding on a database restore. Read only; the script never restores.
+function Format-DeployRestoreReport($Record, [bool]$Stopped, [bool]$Intact, [string[]]$Counts) {
+    if (-not $Record) { return @('restore facts: there is NO backup of this deploy') }
+    $lines = New-Object Collections.Generic.List[string]
+    $lines.Add("restore facts: backup $($Record.file)")
+    $lines.Add("  taken $($Record.at) ($(if ($Stopped) { 'with the stand stopped' } else { 'while people could still work' })), sha256 $($Record.sha256)")
+    if ($Record.standStartedAt) { $lines.Add("  the stand has been started again since ($($Record.standStartedAt))") }
+    $lines.Add($(if ($Intact) { '  the file matches its recorded hash and passes VERIFYONLY' } else { '  the file does NOT match its hash or fails VERIFYONLY: do not use it' }))
+    $total = [ordered]@{}; $read = 0
+    foreach ($c in @($Counts | Where-Object { "$_" -match '\|\s*\d+\s*$' })) { $what, $n = "$c" -split '\|'; $read++; $total[$what] = [long]$total[$what] + [long]$n }
+    if (-not $read) { $lines.Add('  changes since the backup: NOT COUNTED (the database could not be read)') }
+    else {
+        $sum = 0L; $total.Values | ForEach-Object { $sum += $_ }
+        $parts = @($total.Keys | Where-Object { $total[$_] } | ForEach-Object { "$_ $($total[$_])" })
+        if ($sum) { $lines.Add("  CHANGES BY PEOPLE SINCE THE BACKUP: $sum ($($parts -join '; ')). A restore would LOSE them.") }
+        else { $lines.Add('  counted 0 changes by people in what was looked at') }
+        $lines.Add("  looked at: $($total.Keys -join '; '). Anything else is NOT KNOWN.")
+    }
+    $lines.Add('  this script does not restore: by hand, on the word of the person or the coordinator')
+    $lines.ToArray()    # no leading comma: each fact is its own log line
 }

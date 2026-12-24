@@ -40,7 +40,8 @@ public sealed class GetDocumentCalcStatusHandler(
     // ✎ D-577 (огляд M7): короткий кеш застарілості, актуального прогону й провалу на документ і період; без нього — щоразу.
     IMemoryCache? cache = null,
     // ✎ B2 L0 (A-1): шаблон документа для шкали пари (проєкт, шаблон); без нього (тести) — основний шаблон проєкту.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+    ISourceRefreshStore? refreshes = null)
 {
     /// <summary>
     /// ✎ Огляд M7: скільки живе кеш частини «застарілість + провал». Ключ несе склад живих задач документа (JobId і стан) і
@@ -77,12 +78,12 @@ public sealed class GetDocumentCalcStatusHandler(
         // ✎ b30 (role-scope-lows AC-2): у річній розкладці застарілі місяці й час прогону — по ВСЬОМУ року, тож читач, якому
         // схований хоч один місяць року (роль, звужена місяцями), їх не отримує — як і читач зі схованим у місяці запиту.
         var hidden = false;
+        DocumentReadScope? scope = null;
         if (DocumentSheetVisibility.HasRestrictions(profile))
         {
-            var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             hidden = DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(key))
-                     || (year is { } y && Enumerable.Range(1, 12)
-                         .Any(m => DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m)))));
+                     || (year is { } y && DocumentSheetVisibility.NarrowedInYear(scope, y));
         }
 
         var me = currentUser.UserId;
@@ -95,14 +96,14 @@ public sealed class GetDocumentCalcStatusHandler(
         var (months, calculatedAt, failure) = await FactsAsync(documentId, projectId, key, year, hidden, bypassClosed, jobs, ct, profile).ConfigureAwait(false);
         var recalculable = months.Where(m => m.Recalculable).ToList();
 
-        // ✎ b30 (огляд R3 MED): роль, звужена місяцями, — лише задачі й провал СВОЇХ місяців (без місяця — лише власні). Кеш
-        // фактів спільний для читачів, тож відсів — після нього. Профіль без звуженої ролі — без звернень.
-        if (profile.ProjectsSeenWithinScope().Any())
+        // Jobs and the last failure are named for the months the reader sees only; one that belongs to no month - to its author only, when
+        // some month is closed to the reader. The cache of the facts is shared by the readers, so this comes after it.
+        if (scope is { } limits)
         {
-            int[] periods = [.. jobs.Select(j => j.CurrentPeriodKey).Append(failure?.PeriodKey).OfType<int>().Distinct()];
-            var visible = (await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, periods, ct).ConfigureAwait(false))
-                .ToHashSet();
-            bool Shown(int? period, int? author) => period is { } p ? visible.Contains(p) : me is not null && author == me;
+            var monthsClosed = profile.ProjectsSeenWithinScope().Any()
+                               || !Enumerable.Range(1, 12).All(m => DocumentSheetVisibility.SeesMonth(limits, (key.Year * 100) + m));
+            bool Shown(int? period, int? author)
+                => period is { } p ? DocumentSheetVisibility.SeesMonth(limits, p) : !monthsClosed || (me is not null && author == me);
             jobs = [.. jobs.Where(j => Shown(j.CurrentPeriodKey, j.CreatedByUserId))];
             failure = failure is not null && Shown(failure.PeriodKey, failure.CreatedByUserId) ? failure : null;
         }
@@ -120,6 +121,7 @@ public sealed class GetDocumentCalcStatusHandler(
                 StartedByDisplayName: hidden ? null : job.CreatedByDisplayName));
         }
 
+        var refresh = refreshes is null ? null : await RefreshAsync(documentId, key.Value, year is not null, hidden, ct).ConfigureAwait(false);
         return new DocumentCalcStatusDto(
             documentId,
             key.Value,
@@ -135,7 +137,27 @@ public sealed class GetDocumentCalcStatusHandler(
                 : new CalcFailureDto(
                     failure.JobId, Utc(failure.FailedAt)!.Value, failure.ErrorCode, failure.CorrelationId,
                     CalcJobKinds.Of(failure.TargetKey ?? failure.JobId, failure.CreatedByUserId),
-                    Own: me is not null && failure.CreatedByUserId == me));
+                    Own: me is not null && failure.CreatedByUserId == me),
+            refresh);
+    }
+
+    /// <summary>The refresh from the sources of the month on the screen: everybody who has the sheet open sees that approval waits for it.</summary>
+    private async Task<SourceRefreshStateDto?> RefreshAsync(
+        long documentId, int periodKey, bool yearLayout, bool hidden, CancellationToken ct)
+    {
+        if (await refreshes!.FindLiveAsync(documentId, periodKey, wholeYear: true, ct).ConfigureAwait(false) is { } live)
+        {
+            return new SourceRefreshStateDto(live.Step.ToString(), live.Percent, hidden ? null : live.Sources, null);
+        }
+
+        var cacheKey = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"source-refresh-failure:{documentId}:{periodKey}");
+        if (cache is null || !cache.TryGetValue(cacheKey, out SourceRefreshFailure? failure))
+        {
+            failure = await refreshes.LastFailureAsync(documentId, periodKey, yearLayout, clock.UtcNow - FailureWindow, ct).ConfigureAwait(false);
+            cache?.Set(cacheKey, failure, CacheLifetime);
+        }
+
+        return failure is null ? null : new SourceRefreshStateDto("Failed", 0, hidden ? null : failure.Sources, failure.FailedAt);
     }
 
     /// <summary>
@@ -165,7 +187,11 @@ public sealed class GetDocumentCalcStatusHandler(
 
         IReadOnlyList<CalcStaleMonthDto> months = hidden
             ? []
-            : await state.CalcStaleMonthsAsync(documentId, key.Value, year, bypassClosed, ct, viewer).ConfigureAwait(false);
+            : await state
+                .CalcStaleMonthsAsync(
+                    documentId, key.Value, year, bypassClosed, ct, viewer,
+                    await store.ApprovedReadsChangedAsync(documentId, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
         var failure = await store

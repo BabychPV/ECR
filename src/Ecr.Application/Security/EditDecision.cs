@@ -60,6 +60,12 @@ public readonly record struct EditDecision(
     public IntegrationMonths? IntegrationMonths { get; init; }
 
     /// <summary>
+    /// fx-permit-rows-year-locks: months that would show a NEW row of an integration in a year sheet: only locked, not refused - a row
+    /// added after an approval is late for it. <c>null</c> - an existing row, a person, or another layout.
+    /// </summary>
+    public IReadOnlyList<int>? NewRowMonths { get; init; }
+
+    /// <summary>
     /// Q-17 (<c>Collection:MonthColumnRouting</c>): ключі періодів календаря року, агрегат яких керував цим рішенням
     /// (введений не-місячний стовпець чи склад рядків таблиці «місяці в колонках», <see cref="AnnualPeriodRule"/>);
     /// <c>null</c> — рішення не річне. Запис бере блокування ВСІХ цих періодів за зростанням ключа й повторює

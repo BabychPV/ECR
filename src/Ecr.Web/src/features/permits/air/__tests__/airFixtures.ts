@@ -217,10 +217,13 @@ export function airPermitType(sources: readonly (readonly [string, string])[] = 
     updatedAt: '2026-11-01T00:00:00Z',
     rowVersion: 'rv-published',
     headerFields: [],
+    headerRoles: [],
+    furtherFields: [],
     rules: [],
     tables: [
       {
         code: 'AIR_SOURCES',
+        systemRole: 'air.sources',
         nameL10n: { en: 'Sources' },
         order: 1,
         rules: [],
@@ -228,7 +231,7 @@ export function airPermitType(sources: readonly (readonly [string, string])[] = 
           newColumn(code, { letter: 'B', name, kind: 'text', level: 'Parent' }, at + 1),
         ),
       },
-      { code: 'AIR_SOURCE_SUBSTANCES', nameL10n: { en: 'Substances' }, order: 2, rules: [], columns: [] },
+      { code: 'AIR_SOURCE_SUBSTANCES', systemRole: 'air.sourceSubstances', nameL10n: { en: 'Substances' }, order: 2, rules: [], columns: [] },
     ],
   };
 }

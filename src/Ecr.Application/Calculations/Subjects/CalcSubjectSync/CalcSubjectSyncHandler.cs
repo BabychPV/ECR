@@ -1327,6 +1327,10 @@ public sealed partial class CalcSubjectSyncHandler(
     /// ✎ sync-months-outside-project: the same for a month outside the dates of every linked project
     /// (<see cref="StreamOwner.OutsideProjects"/>), under any stream rules.
     /// </remarks>
+    /// <remarks>
+    /// integ-recalc-self-heal: the same for a month frozen by its project (<see cref="StreamFreeze.ByProject"/>: the window is closed or
+    /// the project is archived). Its run would be refused; the first sync with the window open again queues it once.
+    /// </remarks>
     private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(
         CalcSubjectInfo subject, IReadOnlyList<int> dirty, IReadOnlyList<CalcSubjectProjectLink> links, int? userId, CancellationToken ct)
     {
@@ -1337,6 +1341,7 @@ public sealed partial class CalcSubjectSyncHandler(
             return [];
         }
 
+        var frozen = StreamFreeze.Of(links, clock.UtcNow);
         var enqueued = new List<int>();
         try
         {
@@ -1344,7 +1349,7 @@ public sealed partial class CalcSubjectSyncHandler(
             {
                 // ✎ sync-months-outside-project (AC-1): a month outside the dates of every linked project (the read
                 // margin of a neighbouring year) is not queued under any rules and stays dirty, like a month without a project.
-                if (StreamOwner.OutsideProjects(period, links) || StreamOwner.WithoutProject(period, links))
+                if (StreamOwner.OutsideProjects(period, links) || StreamOwner.WithoutProject(period, links) || frozen.ByProject(period))
                 {
                     continue;
                 }

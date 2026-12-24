@@ -8,6 +8,7 @@ import {
   brand,
   brandTextOnDark,
   cellRequired,
+  cellSinceSubmission,
   cellState,
   statusError,
   statusSuccess,
@@ -765,6 +766,16 @@ describe('theme.ts і cell-states.css не розходяться', () => {
 
       expect(hasShape, `стан ${name} не має другого носія`).toBe(true);
     }
+  });
+});
+
+/** fx-source-changed-cells-in-grid: the frame carries information, so 3:1 against everything it can stand on, in each theme. */
+describe('cellSinceSubmission', () => {
+  it.each(['light', 'dark'] as const)('%s: visible on every state fill and on the surface, one value in both files', (scheme) => {
+    for (const fill of [themeSurface[scheme].body, ...names.map((name) => cellState[name][scheme].bg)]) {
+      expect(contrast(cellSinceSubmission[scheme], fill), fill).toBeGreaterThanOrEqual(3);
+    }
+    expect(cssVar('--ecr-cell-since-submission', scheme)).toBe(cellSinceSubmission[scheme]);
   });
 });
 

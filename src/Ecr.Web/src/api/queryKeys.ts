@@ -68,6 +68,12 @@ const templates = {
   /** `GET /api/v1/template-versions/{versionId}/structure` — одна версія. */
   version: (versionId: number) => ['templates', 'version', versionId] as const,
 
+  /** `GET /api/v1/template-versions/{versionId}/publish-connections`: what a publication would connect to the methodologies. */
+  publishConnections: (versionId: number) => ['templates', 'publishConnections', versionId] as const,
+
+  /** `GET /api/v1/template-versions/{versionId}/tables/{tableId}/results`: results the month columns of a table can show. */
+  tableResults: (versionId: number, tableId: number) => ['templates', 'tableResults', versionId, tableId] as const,
+
   /**
    * `GET /api/v1/template-versions/{versionId}/diff/{otherVersionId}`.
    *
@@ -196,7 +202,42 @@ const slices = {
    */
   one: (tableInstanceId: number, periodKey: number) =>
     ['table-slice', tableInstanceId, periodKey] as const,
+
+  /** Paging (DESIGN-doc-server-paging §6): columns, maps, `totalRows`, `rowsetToken` - the only source of the length (R7). */
+  frame: (tableInstanceId: number, periodKey: number) =>
+    ['table-slice', tableInstanceId, periodKey, 'frame'] as const,
+
+  /** Rows of page `n` of one view (`viewToken`: `rowsetToken` of the natural order or the query's view token). */
+  page: (tableInstanceId: number, periodKey: number, viewToken: string, n: number) =>
+    ['table-slice', tableInstanceId, periodKey, 'page', viewToken, n] as const,
+
+  /** Per-view state that never goes through the page LRU (#1434 hatch set, ordered keys of a query). */
+  view: (tableInstanceId: number, periodKey: number, queryHash: string) =>
+    ['table-slice', tableInstanceId, periodKey, 'view', queryHash] as const,
+
+  /** Counter of the manual cells of a long table (`manualCountOptions`). */
+  manual: (tableInstanceId: number, periodKey: number) =>
+    ['table-slice', tableInstanceId, periodKey, 'manual'] as const,
+
+  /** Rows with a lost reference of a whole long table (`paging/lostRows.ts`). */
+  lostRows: (tableInstanceId: number, periodKey: number) =>
+    ['table-slice', tableInstanceId, periodKey, 'lost-rows'] as const,
+
+  /**
+   * Named rows of one table read by key for a dialog (frame + `POST …/rows/by-keys`, DESIGN §6 R2): under the table's prefix, so
+   * the same invalidation that re-reads the grid re-reads them.
+   */
+  rowsByKey: (tableInstanceId: number, periodKey: number, rowKeys: readonly string[]) =>
+    ['table-slice', tableInstanceId, periodKey, 'by-key', [...rowKeys].sort()] as const,
 };
+
+/** Which paging resource a slice key names; `null` - the prefix or another domain. */
+export function slicePartOf(key: readonly unknown[]): 'frame' | 'page' | 'view' | 'totals' | null {
+  if (!isSliceKey(key) || key.length < 4) return null;
+  const part = key[3];
+
+  return part === 'frame' || part === 'page' || part === 'view' || part === 'totals' ? part : null;
+}
 
 /** Чи належить ключ домену зрізів. */
 export function isSliceKey(key: readonly unknown[]): boolean {

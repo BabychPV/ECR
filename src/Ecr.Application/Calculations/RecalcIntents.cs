@@ -30,7 +30,7 @@ public static class RecalcIntents
 
     /// <summary>
     /// A1 (rows) and months unlocked after a migration: given documents × periods of a project
-    /// (<see cref="ICalculationTrigger.RequestManyAsync"/>).
+    /// (<see cref="IProjectMonthsRecalculationJob"/>).
     /// </summary>
     public const string DocumentPeriods = "DocumentPeriods";
 
@@ -211,11 +211,28 @@ public static class RecalcOutboxSteps
         this IRecalcOutbox outbox, IEnumerable<(int ProjectId, CalculationTarget Target)> targets, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        return outbox.AddDueAsync(
-            RecalcIntents.DocumentPeriods,
-            [.. targets.GroupBy(t => t.ProjectId).OrderBy(g => g.Key).Select(g => RecalcIntents.ForDocumentPeriods(g.Key, g.Select(t => t.Target))!)],
-            ct);
+        return outbox.AddDueAsync(RecalcIntents.DocumentPeriods, PerProject(targets), ct);
     }
+
+    /// <summary>
+    /// The same for a caller that queues the recalculation itself right after its commit (<see cref="IRecalcOutbox.AddForCallerAsync"/>):
+    /// the number of recalculations and their speed stay as they are, only a lost one is caught.
+    /// </summary>
+    /// <param name="outbox">Outbox.</param>
+    /// <param name="targets">Pairs with the project of the document; duplicates are merged.</param>
+    /// <param name="held">Tickets the caller holds already.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>What to close with <see cref="IRecalcOutbox.DoneByCallerAsync"/> when the recalculation is queued.</returns>
+    public static Task<IReadOnlyList<RecalcIntentTicket>> AddDocumentsForCallerAsync(
+        this IRecalcOutbox outbox, IEnumerable<(int ProjectId, CalculationTarget Target)> targets,
+        IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(outbox);
+        return outbox.AddForCallerAsync(RecalcIntents.DocumentPeriods, PerProject(targets), held, ct);
+    }
+
+    private static IReadOnlyList<RecalcIntent> PerProject(IEnumerable<(int ProjectId, CalculationTarget Target)> targets)
+        => [.. targets.GroupBy(t => t.ProjectId).OrderBy(g => g.Key).Select(g => RecalcIntents.ForDocumentPeriods(g.Key, g.Select(t => t.Target))!)];
 
     /// <summary>
     /// After the commit: the fast path of the stored intent; without one — the old after-commit call (no outbox).

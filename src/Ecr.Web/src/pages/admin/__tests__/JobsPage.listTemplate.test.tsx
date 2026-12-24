@@ -62,7 +62,7 @@ function LocationProbe(): JSX.Element | null {
   return null;
 }
 
-function show(entry = '/admin/jobs'): void {
+function show(entry = '/admin/jobs'): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
@@ -75,6 +75,8 @@ function show(entry = '/admin/jobs'): void {
       </MemoryRouter>
     </MantineProvider>,
   );
+
+  return client;
 }
 
 function shownIds(): string[] {
@@ -129,9 +131,120 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     await waitFor(() => expect(shownIds()).toEqual(['exp-1']));
   });
 
+  const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+  /** `count` failures, one per `stepMinutes`, newest first. */
+  function failures(count: number, stepMinutes: number): Record<string, unknown>[] {
+    return Array.from({ length: count }, (_, i) => ({ ...jobs[2]!, jobId: `old-${String(i)}`, updatedAt: at(i * stepMinutes) }));
+  }
+
+  /** The server that gives a list in pages and its number under the same filters; `hold` keeps an answer back. */
+  function respondInPages(queue: readonly Record<string, unknown>[], hold: (url: URL, nth: number) => boolean = () => false): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost');
+        const json = (body: unknown): Promise<Response> =>
+          Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
+        if (url.pathname !== '/api/v1/jobs' && url.pathname !== '/api/v1/jobs/count') return json(null);
+        const label = `${url.pathname.slice('/api/v1/'.length)}${url.search}`;
+        asked.push(label);
+        const state = url.searchParams.get('state');
+        const matching = queue.filter((job) => state === null || job['state'] === state);
+        if (url.pathname === '/api/v1/jobs/count') return json({ total: matching.length });
+        if (hold(url, asked.filter((one) => one === label).length)) return new Promise<Response>(() => {});
+        const beforeId = url.searchParams.get('beforeId');
+        const start = beforeId === null ? 0 : matching.findIndex((job) => job['jobId'] === beforeId) + 1;
+        return json(matching.slice(start, start + 50));
+      }),
+    );
+    return asked;
+  }
+
+  const loadMore = (): HTMLElement => screen.getByRole('button', { name: '⟦documents.more⟧' });
+
+  it('a state with 120 jobs says 120 and gives all of them, page by page', async () => {
+    const queue = [...failures(120, 60), { ...jobs[3]! }];
+    const asked = respondInPages(queue);
+    const after = (i: number): string => `before=${encodeURIComponent(String(queue[i]!['updatedAt']))}&beforeId=old-${String(i)}`;
+    show('/admin/jobs?state=Failed&mine=1');
+
+    expect(await screen.findByText('⟦common.shownOf (shown=50, total=120)⟧')).toBeTruthy();
+    expect(shownIds()).toHaveLength(50);
+    fireEvent.click(loadMore());
+    expect(await screen.findByText('⟦common.shownOf (shown=100, total=120)⟧')).toBeTruthy();
+    fireEvent.click(loadMore());
+    expect(await screen.findByText('⟦list.allShown (shown=120)⟧')).toBeTruthy();
+
+    expect(new Set(shownIds()).size).toBe(120);
+    expect(screen.queryByRole('button', { name: '⟦documents.more⟧' })).toBeNull();
+    // The number has the filters of the list, the boundary «only mine» included.
+    expect(asked).toEqual([
+      'jobs?mine=true&state=Failed',
+      'jobs/count?mine=true&state=Failed',
+      `jobs?mine=true&state=Failed&${after(49)}`,
+      `jobs?mine=true&state=Failed&${after(99)}`,
+    ]);
+  });
+
+  it('the total is asked on opening and then at most once a minute, not with every poll', async () => {
+    const asked = respondInPages(failures(120, 60));
+    const client = show('/admin/jobs?state=Failed');
+    const counts = (): number => asked.filter((one) => one.startsWith('jobs/count')).length;
+    const lists = (): number => asked.filter((one) => one.startsWith('jobs?')).length;
+    expect(await screen.findByText('⟦common.shownOf (shown=50, total=120)⟧')).toBeTruthy();
+
+    const started = Date.now();
+    await client.refetchQueries({ queryKey: ['jobs', 'list'] });
+    expect([lists(), counts()]).toEqual([2, 1]);
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(started + 61_000);
+    await client.refetchQueries({ queryKey: ['jobs', 'list'] });
+    expect([lists(), counts()]).toEqual([3, 2]);
+    clock.mockRestore();
+  });
+
+  it('without filters the older jobs can be loaded too', async () => {
+    respondInPages(failures(60, 1));
+    show();
+
+    expect(await screen.findByText('⟦common.shownOf (shown=50, total=60)⟧')).toBeTruthy();
+    fireEvent.click(loadMore());
+    await waitFor(() => expect(shownIds()).toHaveLength(60));
+  });
+
+  it('exactly one full page: all shown, nothing more to load', async () => {
+    respondInPages(failures(50, 1));
+    show();
+
+    expect(await screen.findByText('⟦list.allShown (shown=50)⟧')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '⟦documents.more⟧' })).toBeNull();
+  });
+
+  it('failures of the last day: past the day there is nothing more to load', async () => {
+    // One per hour: 50 loaded reach far beyond the day, 24 or 25 of them are inside it.
+    respondInPages(failures(120, 60));
+    show('/admin/jobs?state=Failed&since=24h');
+
+    expect(await screen.findByText(/^⟦jobs\.foundInLoaded \(found=2[45], count=50\)⟧$/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '⟦documents.more⟧' })).toBeNull();
+  });
+
+  it('«Load more» during a poll still brings the page', async () => {
+    // The second reading of the first page (the poll) never answers.
+    respondInPages(failures(60, 1), (url, nth) => !url.searchParams.has('beforeId') && nth === 2);
+    show();
+
+    expect(await screen.findByText('⟦common.shownOf (shown=50, total=60)⟧')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '⟦jobs.refresh⟧' }));
+    fireEvent.click(loadMore());
+
+    await waitFor(() => expect(shownIds()).toHaveLength(60));
+  });
+
   /** The server as it is: the state first, then the 50 newest. Two failures stand behind 60 newer successes. */
   function respondLikeServer(): string[] {
-    const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
     const queue = [
       ...Array.from({ length: 60 }, (_, i) => ({ ...jobs[3]!, jobId: `ok-${String(i)}`, updatedAt: at(i) })),
       { ...jobs[2]!, jobId: 'fail-1', updatedAt: at(100) },
@@ -176,7 +289,7 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     await waitFor(() => expect(lists).toEqual([asked]));
   });
 
-  // Type and search look through the jobs received, and there are never more than 50: a person must know that an older one can be missing.
+  // Type and search look through the jobs received: while there are more to load, a person must know that an older one can be missing.
   it.each([
     ['?q=taras', 'Search', true],
     ['?type=Ecr.Application.Ports.IExcelExportJob', 'the type', true],

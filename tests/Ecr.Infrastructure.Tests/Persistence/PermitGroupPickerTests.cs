@@ -10,7 +10,6 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
 
@@ -38,13 +37,13 @@ public sealed class PermitGroupPickerTests(SqlServerFixture sql)
 
     private string GroupCode => $"PKG{_tag}";
 
-    private static readonly IMemoryCache Memory = new MemoryCache(new MemoryCacheOptions());
+    private static readonly RegistryEntryCache Memory = new(TimeProvider.System);
 
     private static GetRegistryEntriesHandler Entries(PermitHarness h, PermitGroupSnapshotCache snapshot)
     {
         var store = new PermitGroupStore(h.Db);
         return new GetRegistryEntriesHandler(
-            h.Registries, new RegistryResolver(), new RegistryEntryCache(Memory), h.Access, h.User,
+            h.Registries, new RegistryResolver(), Memory, h.Access, h.User,
             null, null, store, new PermitGroupResolver(store, snapshot), h.Permits);
     }
 

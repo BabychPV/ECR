@@ -46,6 +46,9 @@
   /* ✎ DOCUX L2: "required value here" - the same values as `cellRequired` in `theme.ts` (checked by `contrast.test.ts`). */
   --ecr-cell-required-block: #b3170c;
   --ecr-cell-required-warn: #8a6100;
+
+  /* The same value as `cellSinceSubmission` in `theme.ts` (checked by `contrast.test.ts`). */
+  --ecr-cell-since-submission: #0b7285;
 }
 
 /*
@@ -75,6 +78,8 @@
 
   --ecr-cell-required-block: #ff9a8f;
   --ecr-cell-required-warn: #ffd24d;
+
+  --ecr-cell-since-submission: #3bc9db;
 }
 
 /*
@@ -502,6 +507,17 @@
 }
 
 /*
+ * The source has another value than the approved one: a small triangle in the bottom right corner (the top one is held by the lock and the
+ * unsaved edit), as a BACKGROUND like the stripe of a formula error below. Shape, not only colour; the words are in `title`.
+ */
+.ecr-cell-source-waits {
+  background-image: linear-gradient(135deg, transparent 50%, var(--ecr-cell-required-warn) 50%);
+  background-size: 9px 9px;
+  background-position: right bottom;
+  background-repeat: no-repeat;
+}
+
+/*
  * ── ✎ C-1 (D-475): formula error and "not updated because of an error" ──────────
  *
  * ⚠ An ADDITIONAL marker on top of any state; the corners and the top and bottom lines are already taken (save, required input,
@@ -529,6 +545,18 @@
 
 :root[data-mantine-color-scheme='dark'] .ecr-cell-calc-stale {
   background-image: linear-gradient(to bottom, #f07369 0 4px, transparent 4px 7px);
+}
+
+/*
+ * ── The value isn't the submitted one any more (a submitted month) ──────────
+ *
+ * ⚠ An ADDITIONAL marker on top of any state: a whole frame, 2 px, without a word (the thin frame of a required value always has one).
+ * An `outline` inside the cell: the corners, the top and bottom lines (`box-shadow`), the left stripe (background) and the left border are
+ * taken by the other markers and stay as they are. The submitted value is in `title` and in the line above the table.
+ */
+.ecr-cell-since-submission {
+  outline: 2px solid var(--ecr-cell-since-submission);
+  outline-offset: -2px;
 }
 
 /*

@@ -32,6 +32,10 @@ public sealed class DocumentReadScope
     private readonly int _projectId;
     private readonly PeriodKey? _period;
     private readonly TemplateVersionSnapshot _snapshot;
+
+    /// <summary>The template structure these bounds were built on (all versions of the project's periods, merged).</summary>
+    public TemplateVersionSnapshot Snapshot => _snapshot;
+
     private readonly IReadOnlyList<ParticipationGrant> _grants;
     private readonly int? _ownerUserId;
     private readonly Dictionary<int, byte> _monthOfColumn;
@@ -609,6 +613,9 @@ public sealed class DocumentReadScope
     /// <summary>Коди аркушів структури, яких профіль НЕ бачить, — за зростанням (зведення переліку).</summary>
     public IReadOnlyList<string> HiddenSheetCodes()
         => [.. _sheetCodes.Where(s => !CanReadSheet(s.Key)).Select(s => s.Value).Order(StringComparer.Ordinal)];
+
+    /// <summary>Whether the profile sees at least one sheet of the structure; a structure without sheets has nothing to hide.</summary>
+    public bool SeesAnySheet() => _sheetCodes.Count == 0 || _sheetCodes.Keys.Any(CanReadSheet);
 
     /// <summary>Ідентифікатори аркушів структури, яких профіль НЕ бачить, — за зростанням (фільтр переліку за станом).</summary>
     public IReadOnlyList<int> HiddenSheetIds()

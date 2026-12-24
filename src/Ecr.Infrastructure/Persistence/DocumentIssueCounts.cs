@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>Issues of one document over the requested months.</summary>
 /// <param name="Errors">Issues that block submission.</param>
 /// <param name="Warnings">The other issues.</param>
-internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
+/// <param name="AtLeast">There may be more: a month was not checked since its source document or its results changed.</param>
+internal readonly record struct DocumentIssueCount(int Errors, int Warnings, bool AtLeast = false)
 {
     /// <summary>What the Issues panel shows as «Whole document».</summary>
     public int Total => Errors + Warnings;
@@ -30,35 +32,61 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings)
 /// <list type="bullet">
 /// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
 /// another cell are not counted while the cell with the error is there, else once per source cell;</item>
+/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>) is a warning, one for each cell;</item>
 /// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
 /// <item>rows skipped by the activity filter are not issues;</item>
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
 /// layout no finding of such a sheet;</item>
 /// <item>a row with an empty required cell is counted once, as that cell; a failed step in a row with a formula error too;</item>
+/// <item>a value of a source that waits for an approved month is one warning, unless a person has decided to leave the approved one;
+/// one that did not come two days after the reopening too;</item>
 /// <item>nothing of a sheet that is excluded from the document is counted.</item>
 /// </list>
 /// <para>
-/// Not counted, unlike in the panel: warnings about the source document (its month is empty, ambiguous, or changed after approval).
-/// They are found per document from its results and cells, which a list of documents cannot afford.
+/// Issues of the source document come from <see cref="DocumentSourceNotes"/>, read once for the whole list: a month of the source that
+/// is not approved, or no source at all, is counted as it is now; an empty or ambiguous month is counted by the check of the document
+/// (<see cref="CheckSourceNote"/>). Where that check is older than the source or the results: <see cref="DocumentIssueCount.AtLeast"/>.
+/// A source changed after the approval is not counted here: the list row marks it itself.
 /// </para>
 /// <para>
 /// ⛔ No reader here: the number covers the whole document. A reader who does not see all of it gets no number
 /// (<c>DocumentSheetVisibility.For</c>, and the same condition in <c>DocumentListSummaryStore</c>).
 /// </para>
 /// <para>
-/// One command for any number of documents. The findings themselves are not read: a check is saved with its counts at the start of its
-/// text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
+/// One command for any number of documents, and the same number of commands for their sources. The findings themselves are not
+/// read: a check is saved with its counts at the start of its text (<see cref="CheckIssueCounts"/>). Only a check saved before that, or with too many sheets for it, is counted from its findings.
 /// </para>
 /// </remarks>
 internal static class DocumentIssueCounts
 {
+    /// <summary>
+    /// Waiting values of the document <c>x.d</c> nobody has decided about, by blockers: <c>total</c> and those not seen for long (<c>old</c>).
+    /// Read from <c>IX_WaitingCellValue_Undecided</c> alone, in the order of the grouping; a value a person has left is not in it.
+    /// </summary>
+    private const string WaitingGroups = """
+        SELECT w.BlockersHash AS h, COUNT(*) AS total,
+               SUM(CASE WHEN w.LastSeenAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN 1 ELSE 0 END) AS old
+        FROM ext.WaitingCellValue w WITH (FORCESEEK, INDEX(IX_WaitingCellValue_Undecided))
+        WHERE w.DocumentId = x.d AND w.LeftAt IS NULL AND w.PeriodKey >= @yearFrom AND w.PeriodKey <= @yearTo
+          AND CASE WHEN NOT EXISTS (SELECT 1 FROM @excludedTables h WHERE h.d = w.DocumentId AND h.t = w.TableDefId) THEN 1
+                   -- Only here is the copy of the instance asked for.
+                   WHEN EXISTS (SELECT 1 FROM doc.TableInstance i
+                                JOIN @excludedTables h ON h.d = w.DocumentId AND h.t = w.TableDefId AND h.copy = ISNULL(i.SheetCopyId, 0)
+                                WHERE i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId) THEN 0
+                   ELSE 1 END = 1
+        GROUP BY w.BlockersHash
+        """;
+
     private const string Sql = $"""
         SET NOCOUNT ON;
-        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY);
-        INSERT INTO @docs (d) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON(@issueDocuments) j;
+        DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY, j int NOT NULL, t int NULL);
+        INSERT INTO @docs (d, j, t)
+        SELECT d.Id, d.ProjectId, d.TemplateId
+        FROM (SELECT DISTINCT CAST(j.value AS bigint) AS id FROM OPENJSON(@issueDocuments) j) x
+        JOIN doc.Document d WITH (FORCESEEK(PK_Document (Id))) ON d.Id = x.id;
         IF @issueProjects IS NULL OR @issueProjects <> N'[]'
-            INSERT INTO @docs (d)
-            SELECT d.Id FROM doc.Document d
+            INSERT INTO @docs (d, j, t)
+            SELECT d.Id, d.ProjectId, d.TemplateId FROM doc.Document d
             WHERE (@issueProjects IS NULL OR d.ProjectId IN (SELECT CAST(j.value AS int) FROM OPENJSON(@issueProjects) j))
               AND NOT EXISTS (SELECT 1 FROM @docs x WHERE x.d = d.Id);
 
@@ -74,18 +102,47 @@ internal static class DocumentIssueCounts
                      WHERE v.DocumentId = m.DocumentId AND v.PeriodKey = m.PeriodKey
                      ORDER BY v.RunAt DESC, v.Id DESC) latest;
 
+        -- Months of documents that read a source document, with what is wrong with the source.
+        DECLARE @notes TABLE (j int NOT NULL, t int NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
+                              st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, d bigint NULL, INDEX ix CLUSTERED (j, p));
+        INSERT INTO @notes (j, t, p, na, ms, st, d)
+        SELECT k.j, k.t, k.p, k.na, k.ms, k.st, k.d
+        FROM OPENJSON(@issueSources) WITH (j int, t int, p int, na int, ms int, st nvarchar(64), d bigint) k;
+        DECLARE @sources TABLE (d bigint NOT NULL, j int NOT NULL, p int NOT NULL, na int NOT NULL, ms int NOT NULL,
+                                st nvarchar(64) COLLATE DATABASE_DEFAULT NULL, PRIMARY KEY (d, p));
+        INSERT INTO @sources (d, j, p, na, ms, st)
+        SELECT x.d, x.j, k.p, k.na, k.ms, k.st
+        FROM @docs x
+        JOIN @notes k ON k.j = x.j AND (k.t = x.t OR (k.t IS NULL AND x.t IS NULL))
+        WHERE k.d IS NULL;
+        -- A document whose approval reads a source of its own.
+        UPDATE k SET ms = 1 FROM @notes o JOIN @sources k ON k.d = o.d AND k.p = o.p WHERE o.d IS NOT NULL;
+        -- An approved month of the document does not wait for the source any more.
+        UPDATE k SET na = 0 FROM @sources k
+        WHERE k.na > 0
+          AND EXISTS (SELECT 1 FROM wf.ApprovalState a WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState a
+                          WHERE a.DocumentId = k.d AND a.PeriodKey = k.p AND a.SheetCopyId IS NULL AND a.Status <> @issueApproved);
+
         -- Its counts are at the start of its text: only the start is read, once.
         DECLARE @heads TABLE (d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, head nvarchar(4000) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @heads (d, p, id, head)
         SELECT c.d, c.p, c.id, CAST(v.MessagesJson AS nvarchar(4000))
         FROM @checks c
         JOIN wf.ValidationResult v ON v.Id = c.id
-        WHERE c.found > 0;
+        WHERE c.found > 0 OR @issueSources <> N'[]';
         DECLARE @saved TABLE (
             d bigint NOT NULL, p int NOT NULL, id bigint NOT NULL, counts nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
             rowsAt int NOT NULL, PRIMARY KEY (d, p));
         INSERT INTO @saved (d, p, id, counts, rowsAt)
-        SELECT e.d, e.p, e.id, CASE WHEN f.at > 0 THEN SUBSTRING(e.head, 2, f.at - 2) END, f.at + 1
+        SELECT e.d, e.p, e.id,
+               -- The first version also counted the gates about the source, which are read live now: where there is a source, the
+               -- findings are counted instead, until the next check of the month.
+               CASE WHEN f.at > 0
+                     AND (LEFT(e.head, LEN(@issueSavedStart) + 1) = N'[' + @issueSavedStart
+                          OR NOT EXISTS (SELECT 1 FROM @sources k WHERE k.d = e.d AND k.p = e.p))
+                    THEN SUBSTRING(e.head, 2, f.at - 2) END,
+               f.at + 1
         FROM @heads e
         CROSS APPLY (SELECT CASE WHEN LEFT(e.head, LEN(@issueCountsMarker) + 1) = N'[' + @issueCountsMarker
                                  THEN CHARINDEX(N',' + @issueRowsMarker, e.head) ELSE 0 END AS at) f;
@@ -102,7 +159,7 @@ internal static class DocumentIssueCounts
         DECLARE @findings TABLE (
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NULL,
             isError int NOT NULL, isInput int NOT NULL, isEmpty int NOT NULL);
-        IF EXISTS (SELECT 1 FROM @saved WHERE counts IS NULL)
+        IF EXISTS (SELECT 1 FROM @saved s JOIN @checks c ON c.id = s.id WHERE s.counts IS NULL AND c.found > 0)
         BEGIN
             INSERT INTO @findings (d, p, t, r, isError, isInput, isEmpty)
             SELECT q.d, q.p, m.TableDefId, m.RowKey, CASE WHEN m.Severity = 2 THEN 1 ELSE 0 END,
@@ -141,9 +198,10 @@ internal static class DocumentIssueCounts
             d bigint NOT NULL, p int NOT NULL, t int NOT NULL, copy bigint NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
             kind nvarchar(32) COLLATE DATABASE_DEFAULT NOT NULL, s int NOT NULL, PRIMARY KEY (d, p, t, copy, r, kind));
         INSERT INTO @problems (d, p, t, copy, r, kind, s)
-        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0), q.RowKey,
+        SELECT DISTINCT q.DocumentId, q.PeriodKey, q.TableDefId, ISNULL(q.SheetCopyId, 0),
+               CASE WHEN q.Kind = N'{CalculationIssue.YearResultHeldKind}' THEN q.StepCode ELSE q.RowKey END,   -- held: one per column
                CASE WHEN q.Kind IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.MissingInputsKind}',
-                                    N'{CalculationIssue.CategoryRuleRejectedKind}')
+                                    N'{CalculationIssue.CategoryRuleRejectedKind}', N'{CalculationIssue.YearResultHeldKind}')
                     THEN q.Kind ELSE N'{CalculationIssue.NoMatchingRuleKind}' END, s.Id
         FROM @docs x
         JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
@@ -181,31 +239,32 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind <> N'{CalculationIssue.StepErrorKind}');
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}' AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind <> N'{CalculationIssue.StepErrorKind}'
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
 
         DECLARE @errors TABLE (
             d bigint NOT NULL, p int NOT NULL, copy bigint NOT NULL, t int NOT NULL, r nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
-            c int NOT NULL, isRoot bit NOT NULL,
+            c int NOT NULL, isRoot bit NOT NULL, isMark bit NOT NULL,
             sp int NULL, st int NULL, sr nvarchar(100) COLLATE DATABASE_DEFAULT NULL, sc int NULL, INDEX ix (d, p, t));
-        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, sp, st, sr, sc)
+        INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
         SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
                CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
+               CASE WHEN e.ErrorCode = N'{FormulaError.ApprovedCode}' THEN 1 ELSE 0 END,
                ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
         FROM @docs x
         JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo
@@ -214,8 +273,95 @@ internal static class DocumentIssueCounts
         JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
         WHERE NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = e.DocumentId AND h.code = s.Code AND h.copy = ISNULL(e.SheetCopyId, 0));
 
-        SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings
+        -- Values of sources that wait for approved months, by the rules of WaitingValueIssue: counted while they wait and nobody has left the
+        -- approved value, or when they did not come in time after the reopening (a decision ends when the approved value is another, see
+        -- IWaitingValueStore.EndDecisionsAsync). A value of the whole year is stored in another month of it
+        -- than the ones that hold it back, so the year is read. The price follows the documents: one range of an index for the values
+        -- and one for the states of a document.
+        DECLARE @now datetime2(3) = SYSUTCDATETIME(), @yearFrom int = @issueFrom / 100 * 100, @yearTo int = @issueTo / 100 * 100 + 99;
+        DECLARE @excludedTables TABLE (d bigint NOT NULL, t int NOT NULL, copy bigint NOT NULL, PRIMARY KEY (d, t, copy));
+        INSERT INTO @excludedTables (d, t, copy)
+        SELECT DISTINCT h.d, ht.Id, h.copy
+        FROM @excluded h
+        JOIN cfg.SheetDef hs ON hs.Code = h.code
+        JOIN cfg.TableDef ht ON ht.SheetDefId = hs.Id
+        WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = h.d AND w.TableDefId = ht.Id);
+        DECLARE @noApproval TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
+        DECLARE @waiting TABLE (d bigint NOT NULL, n int NOT NULL);
+        IF EXISTS (SELECT 1 FROM @docs x WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue w WHERE w.DocumentId = x.d AND w.LeftAt IS NULL))
+        BEGIN
+            -- Months whose version of the template has no approval (WorkflowMode 1): a state left there holds nothing back. The version of a month
+            -- is a function: asked once per document and month, and only where the project has a template with such a version.
+            IF EXISTS (SELECT 1 FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
+                INSERT INTO @noApproval (d, p)
+                SELECT m.d, m.PeriodKey
+                FROM (SELECT DISTINCT x.d, x.j, x.t, a.PeriodKey
+                      FROM (SELECT z.d, z.j, z.t FROM @docs z
+                            WHERE z.t IN (SELECT nt.TemplateId FROM cfg.TemplateVersion nt WHERE nt.WorkflowMode = 1)
+                            UNION ALL
+                            SELECT z.d, z.j, z.t FROM @docs z
+                            WHERE z.t IS NULL
+                              AND z.j IN (SELECT pt.ProjectId FROM doc.ProjectTemplate pt
+                                          JOIN cfg.TemplateVersion nt ON nt.TemplateId = pt.TemplateId AND nt.WorkflowMode = 1)) x
+                      JOIN wf.ApprovalState a ON a.DocumentId = x.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo) m
+                JOIN cfg.TemplateVersion nv
+                  ON nv.WorkflowMode = 1
+                     AND nv.Id = CASE WHEN m.t IS NULL THEN doc.fn_VersionOf(m.j, m.PeriodKey)
+                                      ELSE doc.fn_TemplateVersionOf(m.j, m.t, m.PeriodKey) END;
+            -- What still holds a group back (2: Approved; a version without approval holds nothing) and in which months.
+            INSERT INTO @waiting (d, n)
+            SELECT held.d,
+                   SUM(CASE WHEN held.blocking > 0 THEN CASE WHEN held.here > 0 THEN held.total ELSE 0 END
+                            WHEN held.named = 0 THEN 0
+                            WHEN held.reopenedAt IS NULL THEN held.old
+                            WHEN held.reopenedAt < DATEADD(SECOND, -@issueWriteWithin, @now) THEN held.total
+                            ELSE 0 END)
+            FROM (SELECT x.d, g.h, MAX(g.total) AS total, MAX(g.old) AS old,
+                         COUNT(CASE WHEN a.Status = 2 THEN 1 END) AS blocking,
+                         COUNT(CASE WHEN a.Status = 2 AND a.PeriodKey >= @issueFrom AND a.PeriodKey <= @issueTo THEN 1 END) AS here,
+                         COUNT(CASE WHEN m.PeriodKey >= @issueFrom AND m.PeriodKey <= @issueTo THEN 1 END) AS named,
+                         MAX(a.ReopenedAt) AS reopenedAt
+                  FROM @docs x
+                  CROSS APPLY ({WaitingGroups}) g
+                  INNER HASH JOIN ext.WaitingBlockerMonth m ON m.BlockersHash = g.h
+                  LEFT HASH JOIN (SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, ISNULL(a.SheetCopyId, 0) AS copy, a.Status, a.ReopenedAt
+                                  FROM @docs y
+                                  INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
+                                    ON a.DocumentId = y.d AND a.PeriodKey >= @yearFrom AND a.PeriodKey <= @yearTo
+                                  WHERE NOT EXISTS (SELECT 1 FROM @noApproval na WHERE na.d = a.DocumentId AND na.p = a.PeriodKey)) a
+                    ON a.DocumentId = x.d AND a.SheetDefId = m.SheetDefId AND a.PeriodKey = m.PeriodKey AND a.copy = m.CopyKey
+                  GROUP BY x.d, g.h) held
+            GROUP BY held.d;
+        END;
+
+        DECLARE @older TABLE (d bigint NOT NULL PRIMARY KEY);
+        IF @issueExact = 1
+            INSERT INTO @older (d)
+            SELECT DISTINCT k.d
+            FROM @sources k
+            -- At most one current run of the document and one of the whole project: two seeks, not all runs of the month for each document.
+            CROSS APPLY (SELECT MAX(two.Id) AS id
+                         FROM (SELECT r.Id FROM calc.CalculationRun r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId = k.d
+                                 AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}'
+                               UNION ALL
+                               SELECT r.Id FROM calc.CalculationRun r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                               WHERE r.ProjectId = k.j AND r.PeriodKey = k.p AND r.DocumentId IS NULL
+                                 AND r.CalcSubjectId IS NULL AND r.Status = N'{CalculationRun.CurrentStatus}') two) run
+            LEFT JOIN @heads h ON h.d = k.d AND h.p = k.p
+            WHERE k.st IS NOT NULL AND run.id IS NOT NULL
+              AND (h.head IS NULL OR LEFT(h.head, LEN(@issueSavedStart) + 1) <> N'[' + @issueSavedStart
+                   OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
+
+        SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
+               CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast
         FROM (
+            SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
+            UNION ALL
+            SELECT q.d, 0, CAST(JSON_VALUE(q.counts, '$.IssueCounts.src.n') AS int)
+            FROM @saved q
+            WHERE JSON_VALUE(q.counts, '$.IssueCounts.src.n') > N'0'
+            UNION ALL
             SELECT c.d, 0 AS errors, 0 AS warnings FROM @checks c
             UNION ALL
             SELECT k.d, k.e - CASE WHEN l.d IS NULL THEN 0 ELSE k.ie END, k.w - CASE WHEN l.d IS NULL THEN 0 ELSE k.iw END
@@ -224,10 +370,14 @@ internal static class DocumentIssueCounts
             WHERE ISNULL(l.yearly, 0) = 0
               AND NOT EXISTS (SELECT 1 FROM @excluded h JOIN cfg.SheetDef s ON s.Id = k.s WHERE h.d = k.d AND h.code = s.Code AND h.copy = 0)
             UNION ALL
+            SELECT g.d, 0, g.n FROM @waiting g
+            UNION ALL
             SELECT e.d, 1, 0 FROM @errors e WHERE e.isRoot = 1
             UNION ALL
+            SELECT e.d, 0, 1 FROM @errors e WHERE e.isMark = 1
+            UNION ALL
             SELECT w.d, 1, 0
-            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0) w
+            FROM (SELECT DISTINCT e.d, e.p, e.copy, e.sp, e.st, e.sr, e.sc FROM @errors e WHERE e.isRoot = 0 AND e.isMark = 0) w
             WHERE NOT EXISTS (SELECT 1 FROM @errors root
                               WHERE root.isRoot = 1 AND root.d = w.d AND root.p = w.p AND root.copy = w.copy
                                 AND root.p = w.sp AND root.t = w.st AND root.r = w.sr AND root.c = w.sc)
@@ -247,37 +397,43 @@ internal static class DocumentIssueCounts
     /// calculation problem: «not known», which is not zero.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="documentIds">Documents of the page.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> OfDocumentsAsync(
-        EcrDbContext db, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
+        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IssueMonths months, CancellationToken ct)
         => documentIds.Count == 0
             ? new Dictionary<long, DocumentIssueCount>()
-            : await ReadAsync(db, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
+            : await ReadAsync(db, sources, documentIds, projectIds: [], months, exact: true, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Documents with at least one issue, as JSON for the summary query. Only documents of the reader's projects are counted; the finer
     /// limits (hidden sheets, a limited role) are applied by the summary query.
     /// </summary>
     /// <param name="db">Context.</param>
+    /// <param name="sources">Notes about source documents; <c>null</c> (tests) — none.</param>
     /// <param name="projectIds">Projects of the reader; <c>null</c> — all.</param>
     /// <param name="documentIds">Documents opened to the reader outside those projects.</param>
     /// <param name="months">Month or year.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<string> WithIssuesJsonAsync(
-        EcrDbContext db, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
+        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<int>? projectIds, IReadOnlyCollection<long> documentIds, IssueMonths months,
         CancellationToken ct)
         => JsonSerializer.Serialize(
-            (await ReadAsync(db, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
+            (await ReadAsync(db, sources, documentIds, projectIds, months, exact: false, ct).ConfigureAwait(false))
                 .Where(d => d.Value.Total > 0)
                 .Select(d => d.Key)
                 .Order());
 
     private static async Task<IReadOnlyDictionary<long, DocumentIssueCount>> ReadAsync(
-        EcrDbContext db, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
+        EcrDbContext db, DocumentSourceNotes? sources, IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int>? projectIds, IssueMonths months,
         bool exact, CancellationToken ct)
     {
+        IReadOnlyList<SourceNote> notes = sources is null
+            ? []
+            : await sources.OfListAsync(documentIds, projectIds, months, withState: exact, ct).ConfigureAwait(false);
+
         // Not composed (ToListAsync): a batch with table variables cannot be a subquery.
         var rows = await db.Database
             .SqlQueryRaw<Row>(
@@ -287,19 +443,24 @@ internal static class DocumentIssueCounts
                 new SqlParameter("@issueFrom", months.From),
                 new SqlParameter("@issueTo", months.To),
                 Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
+                Text("@issueSavedStart", CheckIssueCounts.SavedStart),
+                new SqlParameter("@issueApproved", (int)DocumentStatus.Approved),
+                Text("@issueNoteEnd", "}"),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
                 new SqlParameter("@issueExact", exact),
-                Text("@issueShortLivedGates", JsonSerializer.Serialize(SheetMonthState.ShortLivedGateKeys)))
+                new SqlParameter("@issueWriteWithin", (int)Ecr.Application.Documents.Waiting.WaitingBlockers.WriteWithin.TotalSeconds),
+                Text("@issueShortLivedGates", JsonSerializer.Serialize(CheckIssueCounts.LiveGateKeys)),
+                Text("@issueSources", SourceNote.Json(notes)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings));
+        return rows.ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
     }
 
     private static SqlParameter Text(string name, string? value)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
 
     /// <summary>Row of the query; the column names are the property names.</summary>
-    public sealed record Row(long DocumentId, int Errors, int Warnings);
+    public sealed record Row(long DocumentId, int Errors, int Warnings, bool AtLeast);
 }
 
 /// <summary>Months whose issues are counted, both ends included.</summary>

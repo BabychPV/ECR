@@ -4,7 +4,7 @@ import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { originLabel } from '@/features/audit/CellChangesTable';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
-import { sourceRefreshText } from '@/features/workflow/sourceRefresh';
+import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -155,6 +155,8 @@ function outOfDateHint(origin: string | null | undefined): string {
       return t('inspector.resultsOutOfDateReturnedHint');
     case 'MethodologyPublished':
       return t('inspector.resultsOutOfDateMethodologyHint');
+    case 'CalculationSettings':
+      return t('inspector.resultsOutOfDateSettingsHint');
     default:
       return t('inspector.resultsOutOfDateHint');
   }
@@ -328,7 +330,7 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = item.action === 'SourceRefreshed' ? sourceRefreshText(item.reason) : (item.reason ?? '');
+  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : (item.reason ?? '');
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (
@@ -371,6 +373,8 @@ function eventActionLabel(action: string): string {
       return t('workflow.eventAction.Recall');
     case 'SourceRefreshed':
       return t('workflow.eventAction.SourceRefreshed');
+    case 'WaitingValuesDecided':
+      return t('workflow.eventAction.WaitingValuesDecided');
     default:
       return action;
   }

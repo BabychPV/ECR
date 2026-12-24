@@ -28,12 +28,28 @@ public sealed class CheckIssueCountsTests
                 Finding("ISSUES-OUTDATED", 0, null, ValidationSeverity.Info),
                 Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.ownRecalculationPending" },
                 Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceMonthNotApproved" },
+                Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceMonthNotApprovedHidden" },
+                Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" },
             ],
             SheetOfTable);
 
         Assert.Equal(
             new List<CheckSheetCount> { new(0, 1, 0, 0, 0), new(3, 1, 2, 0, 0), new(4, 1, 3, 0, 3) }, counts.Sheets);
         Assert.Equal(new List<CheckEmptyRequiredRow> { new(41, "R1", 0), new(41, "R2", 1) }, counts.EmptyRequired);
+    }
+
+    /// <summary>The list compares the note as text: its place and form at the start of the saved text are fixed.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public void Note_about_the_source_is_at_the_start_of_the_text()
+    {
+        var counts = CheckIssueCounts.Of([], SheetOfTable) with { Source = new CheckSourceNote(2, "AB12", 77) };
+
+        var saved = counts.AddTo("[]");
+
+        Assert.StartsWith("[" + CheckIssueCounts.SavedStart + "\"src\":{\"n\":2,\"st\":\"AB12\",\"run\":77},", saved, StringComparison.Ordinal);
+        Assert.Equal("[]", CheckIssueCounts.Strip(saved));
+        Assert.StartsWith("[" + CheckIssueCounts.SavedStart, CheckIssueCounts.Of([], SheetOfTable).AddTo("[]"), StringComparison.Ordinal);
     }
 
     [Theory]

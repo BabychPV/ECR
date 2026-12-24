@@ -47,7 +47,10 @@ public sealed partial class MaterializationScheduler
 
                     // Read again under the lock: the tables may have been filled or moved to another version meanwhile.
                     var tables = await WithoutPermitRowsAsync(documentId, sheetDefId, periodKey, token).ConfigureAwait(false);
-                    created = await permits.MaterializeAsync(documentId, key, tables, token).ConfigureAwait(false);
+                    if (await permits.EnterMonthsAsync(documentId, key, tables, token).ConfigureAwait(false))
+                    {
+                        created = await permits.MaterializeAsync(documentId, key, tables, token).ConfigureAwait(false);
+                    }
                 },
                 ct).ConfigureAwait(false);
         }
@@ -57,7 +60,7 @@ public sealed partial class MaterializationScheduler
             return;
         }
 
-        await PermitMaterializationRecalculation.EnqueueAsync(jobs, _logger, documentId, key, created, ct).ConfigureAwait(false);
+        await PermitMaterializationRecalculation.EnqueueAsync(jobs, _logger, documentId, key, created, permits, ct).ConfigureAwait(false);
     }
 
     /// <summary>Bound tables of the original sheet in the month that have no row of a permit, removed ones included.</summary>

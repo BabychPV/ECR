@@ -1,0 +1,223 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { JSX } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import type { ColumnDto, DocumentTableDto, TableSliceDto } from '@/api/types';
+import { submissionTargetKey } from '@/features/workflow/api';
+import { currentCellNavigation, clearCellNavigation } from '../cellNavigation';
+import { NoLocalFlags } from '../cellState';
+import { gridColumns } from '../DocumentGrid';
+import { publishFocus, resetFocus } from '../focusStore';
+import { GridFormulaBar } from '../GridFormulaBar';
+import { SheetWorkspace } from '../SheetWorkspace';
+import { sinceSubmissionMark } from '../SinceSubmission';
+
+/**
+ * fx-source-changed-cells-in-grid: a cell whose value is not the submitted one any more is framed in the table while its month is
+ * submitted; the submitted value stands in the hint and in the line above the table; «Next changed cell» walks through the tables of
+ * the sheet. Invented data.
+ */
+vi.mock('@/features/grid/SheetTables', () => ({ SheetTables: (): JSX.Element => <div data-testid="tables" /> }));
+
+const Period = 202603;
+
+function table(ordinal: number): DocumentTableDto {
+  return {
+    allowsDynamicRows: false,
+    copyOrdinal: 1,
+    isCopyable: false,
+    maxDynamicRows: null,
+    sheetCode: 'S1',
+    sheetDefId: 9,
+    sheetNameL10n: { values: { en: 'Sheet' } },
+    sheetOrdinal: 1,
+    tableCode: `T${String(ordinal)}`,
+    tableDefId: ordinal,
+    tableInstanceId: 100 + ordinal,
+    tableNameL10n: { values: { en: `Table ${String(ordinal)}` } },
+    tableOrdinal: ordinal,
+  };
+}
+
+const Tables = [table(1), table(2)];
+
+const changed = (tableCode: string, rowKey: string, columnCode: string, submittedValue: string | null) => ({
+  periodKey: Period, tableCode, rowKey, columnCode, submittedValue, changedAt: '2026-04-02T08:00:00Z', source: 'SRC-A', isResult: false,
+});
+
+let answer: { cells: ReturnType<typeof changed>[]; moreCells: boolean; resultsNotCompared: number };
+let asked: string[];
+
+beforeEach(() => {
+  answer = { cells: [changed('T1', 'R1', 'C1', '12.4'), changed('T2', 'R7', 'C1', null)], moreCells: false, resultsNotCompared: 0 };
+  asked = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const own = url.includes('/cells-changed-since-submission');
+    if (own) asked.push(url);
+    return new Response(JSON.stringify(own ? answer : url.includes('/tables/status') ? [] : { items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearCellNavigation();
+  resetFocus();
+});
+
+function workspace(sheetState: string, client = new QueryClient()): { rerender: (state: string) => void; client: QueryClient } {
+  const page = (state: string): JSX.Element => (
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/documents/1?periodKey=${String(Period)}`]}>
+          <SheetWorkspace documentId={1} periodKey={Period} readOnly sheetState={state} tables={Tables} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </MantineProvider>
+  );
+  const view = render(page(sheetState));
+
+  return { rerender: (state) => view.rerender(page(state)), client };
+}
+
+describe('the sheet asks once and says how many cells changed', () => {
+  it('a submitted sheet: one read, the count, «next» goes to every table in turn', async () => {
+    workspace('Submitted');
+
+    await screen.findByText(/grid\.sinceSubmission\.count/);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`/api/v1/documents/1/sheets/9/cells-changed-since-submission?periodKey=${String(Period)}`);
+
+    const next = screen.getByTestId('since-submission-next');
+    fireEvent.click(next);
+    expect(currentCellNavigation()).toMatchObject({ tableDefId: 1, tableInstanceId: 101, rowKey: 'R1', columnCode: 'C1', keepPage: true });
+    fireEvent.click(next);
+    expect(currentCellNavigation()).toMatchObject({ tableDefId: 2, tableInstanceId: 102, rowKey: 'R7', columnCode: 'C1' });
+    fireEvent.click(next);
+    expect(currentCellNavigation()).toMatchObject({ tableDefId: 1, rowKey: 'R1' });
+  });
+
+  it.each(['Draft', 'Approved', 'Rejected'])('a sheet that is %s asks nothing', async (state) => {
+    workspace(state);
+    await act(async () => { await new Promise((done) => { setTimeout(done, 50); }); });
+    expect(asked).toHaveLength(0);
+    expect(screen.queryByText(/grid\.sinceSubmission/)).toBeNull();
+  });
+
+  it('a year sheet asks when any of its months is submitted', async () => {
+    const client = new QueryClient();
+    client.setQueryData(submissionTargetKey(1, 9, Period, null), {
+      monthColumns: [{ tableDefId: 1, columnCode: 'M5', monthNumber: 5, periodKey: 202605, sheetStatus: 'Submitted' }],
+    });
+    workspace('Draft', client);
+    await waitFor(() => expect(asked).toHaveLength(1));
+  });
+
+  it('returned: the count goes away; submitted again: read anew, never the old list', async () => {
+    const view = workspace('Submitted');
+    await screen.findByText(/grid\.sinceSubmission\.count/);
+
+    view.rerender('Rejected');
+    await waitFor(() => expect(screen.queryByText(/grid\.sinceSubmission/)).toBeNull());
+
+    answer = { cells: [], moreCells: false, resultsNotCompared: 0 };
+    view.rerender('Submitted');
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(screen.queryByText(/grid\.sinceSubmission/)).toBeNull();
+  });
+
+  it('says so when not everything is framed', async () => {
+    answer = { ...answer, moreCells: true, resultsNotCompared: 5 };
+    workspace('Submitted');
+    await screen.findByText(/grid\.sinceSubmission\.atLeast/);
+    expect(screen.getByText(/grid\.sinceSubmission\.resultsNotCompared/)).toBeTruthy();
+  });
+
+  it('more changes than were looked at and none of the newest differs: never «at least 0»', async () => {
+    answer = { cells: [], moreCells: true, resultsNotCompared: 0 };
+    workspace('Submitted');
+    await screen.findByText(/grid\.sinceSubmission\.newestSame/);
+    expect(screen.queryByText(/grid\.sinceSubmission\.(atLeast|count)/)).toBeNull();
+    expect(screen.queryByTestId('since-submission-next')).toBeNull();
+  });
+});
+
+function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
+  return {
+    id: 1, code: 'C1', header: 'Mass', dataType: 'Decimal', ordinal: 1, isReadOnly: false, isRequired: false, isRequiredByMethodology: false,
+    displayFormat: null, defaultValue: null, lookupRegistryDefId: null, unitId: null, unitSymbol: null, style: null, ...overrides,
+  };
+}
+
+const slice: TableSliceDto = {
+  tableInstanceId: 101,
+  periodKey: Period,
+  columns: [column(), column({ id: 2, code: 'K1', dataType: 'Calculated' })],
+  rows: ['R1', 'R2'].map((rowKey, index) => ({
+    rowKey, ordinal: index + 1, rowKind: 'Item', label: `Unit ${String(index + 1)}`, rowVersion: '0x01', cells: { C1: '14.2', K1: '24' }, isOrphaned: false,
+  })),
+  cellPermissions: {},
+  cellConfirmations: {},
+};
+
+const marks = new Map([
+  ['R1|C1', sinceSubmissionMark('1234.5', 'SRC-A')],
+  ['R1|K1', sinceSubmissionMark(null, null)],
+]);
+
+function cellProps(rowKey: string, code: string, given: unknown = marks): Record<string, unknown> {
+  const build = gridColumns as unknown as (...args: unknown[]) => { prop?: unknown; cellProperties?: unknown }[];
+  const args: unknown[] = [slice, true, NoLocalFlags, {}, { blocked: new Map(), warning: new Map() }];
+  while (args.length < 22) args.push(undefined);
+  args.push(given);
+  const found = build(...args).find((c) => c.prop === code);
+  if (typeof found?.cellProperties !== 'function') throw new Error(`no column ${code}`);
+
+  return (found.cellProperties as (p: unknown) => Record<string, unknown>)({ model: { __rowKey: rowKey, C1: '14.2', K1: '24' } });
+}
+
+describe('the cell', () => {
+  it('is framed and names the submitted value in the format of the column', () => {
+    const props = cellProps('R1', 'C1');
+    expect(props.class).toContain('ecr-cell-since-submission');
+    expect(props['data-since-submission']).toBe('true');
+    expect(props.title).toContain('grid.sinceSubmission.hint');
+  });
+
+  it('a calculated result is framed too, an empty submitted value is said in words', () => {
+    const props = cellProps('R1', 'K1');
+    expect(props.class).toContain('ecr-cell-since-submission');
+    expect(props.class).toContain('ecr-cell--calculated');
+  });
+
+  it('another row of the same column has no frame', () => {
+    expect(String(cellProps('R2', 'C1').class ?? '')).not.toContain('ecr-cell-since-submission');
+  });
+});
+
+describe('the line above the table', () => {
+  function bar(rowIndex: number): void {
+    render(
+      <MantineProvider>
+        <GridFormulaBar
+          tableInstanceId={101} periodKey={Period} slice={slice} columns={[{ prop: 'C1' }, { prop: 'K1' }]}
+          rows={[{ __rowKey: 'R1', C1: '14.2', K1: '24' }, { __rowKey: 'R2', C1: '14.2', K1: '24' }]} labelProp="__rowLabel"
+          {...({ changedSince: marks } as object)}
+        />
+      </MantineProvider>,
+    );
+    act(() => { publishFocus(101, Period, { rowIndex, columnIndex: 0 }); });
+  }
+
+  it('names the submitted value of the selected cell: keyboard and touch have no hint', () => {
+    bar(0);
+    expect(document.querySelector('[data-formula-bar-submitted]')?.textContent).toContain('grid.sinceSubmission.submitted');
+  });
+
+  it('says nothing for a cell that has not changed', () => {
+    bar(1);
+    expect(document.querySelector('[data-formula-bar-submitted]')).toBeNull();
+  });
+});

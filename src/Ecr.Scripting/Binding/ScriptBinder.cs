@@ -68,7 +68,7 @@ internal sealed class ScriptBinder
     private readonly List<UnitUse> units = [];
     private readonly List<MemberInfo> members = [];
     private readonly List<AggregateInfo> aggregates = [];
-    private readonly Dictionary<string, List<string>> tableColumns = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<RowFieldInfo>> tableColumns = new(StringComparer.Ordinal);
     private readonly List<ScriptStatement> topStatements = [];
     private readonly Stack<AggregateContext> aggregateStack = new();
     private readonly List<(int IfId, int Branch)> ifPath = [];
@@ -291,7 +291,7 @@ internal sealed class ScriptBinder
     private CompiledScript BuildResult()
     {
         var tableColumnMap = tableColumns.ToDictionary(
-            kv => kv.Key, kv => (IReadOnlyList<string>)[.. kv.Value], StringComparer.Ordinal);
+            kv => kv.Key, kv => (IReadOnlyList<RowFieldInfo>)[.. kv.Value], StringComparer.Ordinal);
         var readTables = tables.Values.Select(t => t.TableCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         var codes = registryCodes.ToList();
@@ -330,6 +330,7 @@ internal sealed class ScriptBinder
             MatchColumns = matchColumns,
             RegistryEntries = registryEntries,
             RegistryCodes = codes,
+            Libraries = new Dictionary<string, CompiledScript>(imports, StringComparer.Ordinal),
             NeedsRegistries = needs,
             RegistryAsOf = registryAsOf,
             RegistryAsOfText = registryAsOfText,
@@ -1558,9 +1559,10 @@ internal sealed class ScriptBinder
             tableColumns[alias] = columns;
         }
 
-        if (!columns.Contains(column, StringComparer.Ordinal))
+        var monthly = monthKey is not null;
+        if (!columns.Exists(c => c.IsMonthly == monthly && string.Equals(c.Name, column, StringComparison.Ordinal)))
         {
-            columns.Add(column);
+            columns.Add(new RowFieldInfo(column, IsOptional: false, monthly) { Span = span });
         }
 
         return monthKey is null

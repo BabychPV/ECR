@@ -123,20 +123,12 @@ public sealed class ScriptRuntime
         _monthlyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var script in AllScripts(program))
         {
-            foreach (var field in script.RowFields)
+            foreach (var field in script.RowFields.Concat(script.TableColumns.Values.SelectMany(c => c)))
             {
                 _wantedNames.Add(field.Name);
                 if (field.IsMonthly)
                 {
                     _monthlyNames.Add(field.Name);
-                }
-            }
-
-            foreach (var columns in script.TableColumns.Values)
-            {
-                foreach (var column in columns)
-                {
-                    _wantedNames.Add(column);
                 }
             }
         }

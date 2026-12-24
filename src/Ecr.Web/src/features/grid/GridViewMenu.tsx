@@ -1,7 +1,13 @@
-import type { JSX } from 'react';
+import { useEffect, useMemo, useRef, type JSX, type RefObject } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActionIcon, Badge, Button, Group, Stack } from '@mantine/core';
+import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { showApiError } from '@/shared/ui/notify';
 import { FrozenColumnsSelect } from './FrozenColumnsSelect';
+import { manualIndexOf } from './manualIndex';
+import { stepLocal, stepManual, type ManualCell } from './paging/manualCells';
+import { manualCountOptions } from './paging/manualCount';
 
 /*
  * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the content of the "View ▾" menu (column pinning, "manual
@@ -15,9 +21,13 @@ export interface GridViewMenuProps {
   readonly manualFilter: boolean;
   readonly filteringManual: boolean;
   readonly manualOnly: boolean;
-  readonly manualCount: number;
+  /** A table of one page: its manual cells are all here; `null` - a longer one: the server counts them and finds the next. */
+  readonly slice: TableSliceDto | null | undefined;
+  readonly table: { readonly documentId: number; readonly tableInstanceId: number; readonly periodKey: number };
+  /** The cell the steps stand on; the menu is mounted only while open. */
+  readonly manualCursor: RefObject<ManualCell | null>;
   readonly onToggleManual: () => void;
-  readonly onStepManual: (step: 1 | -1) => void;
+  readonly onGoTo: (cell: { readonly rowKey: string; readonly columnCode: string; readonly position?: number }) => void;
   readonly canResetWidths: boolean;
   readonly onResetWidths: () => void;
 }
@@ -29,12 +39,38 @@ export default function GridViewMenu({
   manualFilter,
   filteringManual,
   manualOnly,
-  manualCount,
+  slice,
+  table,
+  manualCursor,
   onToggleManual,
-  onStepManual,
+  onGoTo,
   canResetWidths,
   onResetWidths,
 }: GridViewMenuProps): JSX.Element {
+  const client = useQueryClient();
+  const manualCells = useMemo(() => (slice === null ? null : manualIndexOf(slice).cells), [slice]);
+  const { documentId, tableInstanceId, periodKey } = table;
+  const counted = useQuery({ ...manualCountOptions(documentId, tableInstanceId, periodKey), enabled: manualFilter && manualCells === null });
+  const manualCount = manualCells?.length ?? counted.data?.count ?? 0;
+  const { error } = counted;
+  useEffect(() => {
+    if (error !== null) showApiError(error);
+  }, [error]);
+
+  // One step after another: two quick clicks are two steps, each from where the one before it arrived.
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const onStepManual = (step: 1 | -1): void => {
+    last.current = last.current
+      .then(async () => {
+        const from = manualCursor.current;
+        const cell = manualCells === null ? await stepManual(client, documentId, { tableInstanceId, periodKey }, step, from) : stepLocal(manualCells, step, from);
+        if (cell === null) return;
+        manualCursor.current = cell;
+        onGoTo({ rowKey: cell.rowKey, columnCode: cell.columnCode, ...(cell.position === undefined ? {} : { position: cell.position }) });
+      })
+      .catch(showApiError);
+  };
+
   return (
     <Stack gap="xs" align="flex-start">
       <FrozenColumnsSelect columnNames={columnNames} override={frozenOverride} onChange={onFrozenChange} />

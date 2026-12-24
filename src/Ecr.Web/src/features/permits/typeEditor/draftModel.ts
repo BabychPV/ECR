@@ -5,7 +5,7 @@ import { ListScopes, isValidCode, type ColumnDataType, type ListScopeKey, type T
  * Working copy of a permit type definition (Permits, PM-08b). PURE model: no React and no network.
  *
  * The working copy is the same fields that go into `PUT /api/v1/permit-types/{code}` (name, category,
- * checks, tables). The server fixes the permit header itself, so the copy does not have it.
+ * checks, tables, header fields).
  *
  * ⛔ All functions are immutable: they return a NEW copy (or the same one if there is nothing to change). Dialogs
  * (PM-08c) call them via `useTypeEditor().apply(...)` and depend ONLY on the signatures of this file.
@@ -29,12 +29,13 @@ export class DraftModelError extends Error {
 }
 
 /** Working copy from the server response. */
-export function draftOf(type: Pick<PermitType, 'nameL10n' | 'category' | 'rules' | 'tables'>): TypeDraft {
+export function draftOf(type: Pick<PermitType, 'nameL10n' | 'category' | 'rules' | 'tables' | 'headerFields'>): TypeDraft {
   return {
     nameL10n: type.nameL10n,
     category: type.category,
     rules: type.rules,
     tables: type.tables.map((table) => ({ ...table, columns: table.columns.map(normalizeColumn) })),
+    headerFields: type.headerFields.map(normalizeColumn),
   };
 }
 
@@ -93,6 +94,25 @@ function mapTable(
     ...draft,
     tables: draft.tables.map((table) => (sameCode(table.code, tableCode) ? change(table) : table)),
   };
+}
+
+/** Replaces the header fields; `order` follows the position. */
+export function withHeaderFields(draft: TypeDraft, fields: readonly PermitTypeColumn[]): TypeDraft {
+  return { ...draft, headerFields: renumberColumns(fields) };
+}
+
+/** Appends a header field. Code taken or invalid — `DraftModelError`. */
+export function addHeaderField(draft: TypeDraft, field: PermitTypeColumn): TypeDraft {
+  if (!isValidCode(field.code)) throw new DraftModelError('codeInvalid', `Header field code ${field.code} is not allowed.`);
+  if (draft.headerFields.some((column) => sameCode(column.code, field.code))) {
+    throw new DraftModelError('columnExists', `The header already has a field ${field.code}.`);
+  }
+  return withHeaderFields(draft, [...draft.headerFields, field]);
+}
+
+/** Deletes a header field with its role. */
+export function removeHeaderField(draft: TypeDraft, code: string): TypeDraft {
+  return withHeaderFields(draft, draft.headerFields.filter((column) => !sameCode(column.code, code)));
 }
 
 /** Template of a new table (the "Add table…" wizard). */

@@ -148,6 +148,61 @@ internal static class ProjectMonthsJobs
                 new SqlParameter("@documents", System.Text.Json.JsonSerializer.Serialize(documents.Select(d => new { d = d.DocumentId, y = d.Year }))))
             .SingleAsync(ct).ConfigureAwait(false) == 1;
 
+    /// <summary>
+    /// The failed jobs of this type. The primary key starts with the name of the type, so a range of it reads the jobs of this type and
+    /// nothing else, however many others failed. ⛔ Not the index of the state: it reads every failed job of the queue to compare the key
+    /// (about 250 pages for 8,000). The jobs of this type are few: one per opening or move of a project.
+    /// </summary>
+    private static readonly string FailedJobs = $"""
+        itg.JobProgress AS q WITH (INDEX(PK_JobProgress), FORCESEEK)
+             WHERE q.[State] = 'Failed' AND q.JobId LIKE N'{nameof(IProjectMonthsRecalculationJob)}%' AND q.TargetKey IS NOT NULL
+        """;
+
+    /// <summary>
+    /// The last failed job that names the document <c>@doc</c> after <c>@since</c>: the last attempt of the project, so some documents
+    /// were not queued. A job started again is live and not found. Columns as of the own job of a document, for
+    /// <c>DocumentCalcStatusStore</c>; <c>PeriodKey</c> only when it names one month.
+    /// </summary>
+    public static readonly string LastFailureOfDocumentSql = $"""
+        SELECT TOP (1) q.JobId, q.UpdatedAt, q.ErrorCode, q.CorrelationId, q.TargetKey, q.CreatedByUserId, CAST(NULL AS nvarchar(max)) AS Payload,
+               (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(CAST(m.[value] AS int)) END FROM OPENJSON(named.months) AS m) AS PeriodKey
+          FROM (
+            SELECT q.JobId, q.UpdatedAt, q.ErrorCode, q.CorrelationId, q.TargetKey, q.CreatedByUserId, q.Payload
+              FROM {FailedJobs}
+               AND q.UpdatedAt > @since) AS q
+          JOIN doc.Document AS owner
+            ON owner.Id = @doc AND q.TargetKey >= CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-')
+           AND q.TargetKey < CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-Z')
+         CROSS APPLY OPENJSON(q.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
+         WHERE named.document = @doc
+         ORDER BY q.UpdatedAt DESC
+        """;
+
+    /// <summary>
+    /// One row <c>(FailedAt, ErrorCode, Documents)</c> or none: of the documents named by the <c>@jobs</c> newest failed jobs of the
+    /// project (targets from <c>@from</c> to <c>@to</c>), those without a recalculation of their own (<c>@code</c>) after the failure.
+    /// The own jobs of a document are sought by the document, whatever number of jobs the server expects.
+    /// </summary>
+    public static readonly string LastFailureOfProjectSql = $"""
+        WITH failed AS (
+            SELECT TOP (@jobs) q.UpdatedAt, q.ErrorCode, q.Payload
+              FROM {FailedJobs}
+               AND q.TargetKey >= @from AND q.TargetKey < @to
+             ORDER BY q.UpdatedAt DESC),
+        named AS (
+            SELECT n.document, f.UpdatedAt, f.ErrorCode, ROW_NUMBER() OVER (PARTITION BY n.document ORDER BY f.UpdatedAt DESC) AS Newest
+              FROM failed AS f
+             CROSS APPLY OPENJSON(f.Payload, '$.documents') WITH (document bigint) AS n)
+        SELECT TOP (1) named.UpdatedAt AS FailedAt, named.ErrorCode, COUNT(*) OVER () AS Documents
+          FROM named
+          JOIN doc.Document AS d ON d.Id = named.document
+         WHERE named.Newest = 1
+           AND NOT EXISTS (SELECT 1 FROM itg.JobProgress AS own WITH (INDEX(IX_JobProgress_Document_State_UpdatedAt), FORCESEEK)
+                            WHERE own.DocumentId = named.document AND own.DocumentId IS NOT NULL AND own.JobCode = @code
+                              AND own.[State] IN ('Queued', 'Running', 'Succeeded') AND own.UpdatedAt > named.UpdatedAt)
+         ORDER BY named.UpdatedAt DESC
+        """;
+
     private static string LiveMonthsPart(string state) => $"""
         SELECT live.JobId, live.TargetKey, live.[State], TRY_CAST(month.[value] AS int) AS PeriodKey
           FROM doc.Document AS owner

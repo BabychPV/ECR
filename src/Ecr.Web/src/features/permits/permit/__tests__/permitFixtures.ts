@@ -47,6 +47,8 @@ export function permitType(): PermitType {
     hasUnpublishedChanges: false,
     rowVersion: 'type-rv',
     headerFields: [],
+    headerRoles: [],
+    furtherFields: [],
     rules: [],
     publishedAt: null,
     updatedAt: null,
@@ -102,6 +104,7 @@ export function permit(over: Partial<Permit> = {}): Permit {
     updatedAt: null,
     updatedByDisplayName: null,
     boundSheets: [],
+    fields: [],
     tables: [
       {
         code: 'Limits',

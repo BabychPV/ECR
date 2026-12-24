@@ -1,7 +1,9 @@
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Security;
@@ -68,6 +70,50 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
         Assert.Contains(EditDenyReason.OutsidePermitWindow, reasons);
         Assert.Contains(EditDenyReason.NoGrant, reasons);
         Assert.Contains(EditDenyReason.DocumentSubmitted, reasons);
+    }
+
+    /// <summary>
+    /// The two questions about a whole table, "may be edited" and "may be coloured", answered from one set of conditions
+    /// are the same decisions as when each reads its own.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-open-table-once")]
+    public async Task One_set_of_conditions_gives_the_same_decisions_for_every_cell()
+    {
+        var world = await ArrangeAsync();
+        await ExecuteAsync("UPDATE cfg.RowDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.RowDefIds[1]));
+        await ExecuteAsync("UPDATE cfg.ColumnDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.ColumnDefIds[2]));
+
+        var reasons = new HashSet<EditDenyReason>();
+        foreach (var (name, profile) in world.Profiles)
+        {
+            foreach (var instanceId in world.InstanceIds)
+            {
+                await using var db = world.Builder.CreateContext();
+                var service = Service(db);
+                var edit = await service.CanEditSliceAsync(profile, instanceId, CancellationToken.None);
+                var style = await service.CanStyleSliceAsync(profile, instanceId, CancellationToken.None);
+
+                using (service.ReuseSliceContexts(rowsStayAsTheyAre: true))
+                {
+                    AssertRecordsEqual($"edit, {name}, {instanceId}", edit, await service.CanEditSliceAsync(profile, instanceId, CancellationToken.None));
+                    AssertRecordsEqual($"colour, {name}, {instanceId}", style, await service.CanStyleSliceAsync(profile, instanceId, CancellationToken.None));
+                }
+
+                Assert.NotEmpty(edit);
+                reasons.UnionWith(edit.Values.Concat(style.Values).Select(d => d.Reason));
+            }
+        }
+
+        Assert.Superset(
+            new HashSet<EditDenyReason>
+            {
+                EditDenyReason.None, EditDenyReason.NoGrant, EditDenyReason.DocumentSubmitted, EditDenyReason.DocumentApproved,
+                EditDenyReason.PeriodClosed, EditDenyReason.RowReadOnly, EditDenyReason.ColumnReadOnly, EditDenyReason.OutsidePermitWindow,
+            },
+            reasons);
     }
 
     /// <summary>
@@ -172,6 +218,19 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
                     $"сторінка фарбування, профіль «{name}», екземпляр {instanceId}",
                     style.Where(kv => page.Contains(kv.Key.TableRowId)).ToDictionary(),
                     stylePage);
+
+                // doc-server-paging: with the instance, structure and row keys given by the caller - the same decisions.
+                var rows = db.TableRows.AsNoTracking().Where(r => page.Contains(r.Id) && !r.IsDeleted).ToDictionary(r => r.Id, r => r.RowKeyValue);
+                var instance = db.TableInstances.AsNoTracking().Single(t => t.Id == instanceId);
+                var scope = await service.ReadScopeAsync(profile, instance.DocumentId, CancellationToken.None);
+                var given = await service.PageDecisionsAsync(
+                    profile,
+                    new TableInstanceRef(
+                        instanceId, instance.DocumentId, instance.TableDefId, scope.Snapshot.TemplateVersionId, instance.PeriodKeyValue,
+                        instance.SheetCopyId),
+                    scope, rows, CancellationToken.None);
+                AssertRecordsEqual($"page, edit, profile {name}, instance {instanceId}", editPage, given.Edit);
+                AssertRecordsEqual($"page, style, profile {name}, instance {instanceId}", stylePage, given.Style);
                 Assert.True(rowIds.Count < 2 || editPage.Count < edit.Count, "Сторінка не відфільтрувала рядки.");
                 compared += editPage.Count;
                 differ += editPage.Count(kv => stylePage.TryGetValue(kv.Key, out var st) && st.Reason != kv.Value.Reason);

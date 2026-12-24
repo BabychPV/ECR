@@ -138,7 +138,7 @@ if ($existingFields.Count -eq 0) {
     if ($dry) { Write-Host "[dry-run] додав би поля SUBSTANCE_CODE, CHEMICAL_FORMULA, PHYSICAL_STATE_EN, PHYSICAL_STATE_RU до $RegistryCode" }
     else {
         $specs = @(
-            @{ code = 'SUBSTANCE_CODE'; en = 'Substance code'; ru = 'Код вещества'; key = $true },
+            @{ code = 'SUBSTANCE_CODE'; en = 'Substance code'; ru = 'Код вещества'; key = $true; role = 'substance.code' },
             @{ code = 'CHEMICAL_FORMULA'; en = 'Chemical formula'; ru = 'Химическая формула'; key = $false },
             @{ code = 'PHYSICAL_STATE_EN'; en = 'Physical state (EN)'; ru = 'Агрегатное состояние (EN)'; key = $false },
             @{ code = 'PHYSICAL_STATE_RU'; en = 'Physical state (RU)'; ru = 'Агрегатное состояние (RU)'; key = $false }
@@ -148,7 +148,7 @@ if ($existingFields.Count -eq 0) {
         foreach ($s in $specs) {
             $fieldBodies += @{
                 id = $null; code = $s.code; nameL10n = @{ values = @{ en = $s.en; ru = $s.ru } }; dataType = 'String'
-                ordinal = $ordinal; isRequired = $s.key; isKey = $s.key; lookupRegistryDefId = $null; unitId = $null
+                ordinal = $ordinal; isRequired = $s.key; isKey = $s.key; lookupRegistryDefId = $null; unitId = $null; systemRole = $s['role']
             }
             $ordinal++
         }
