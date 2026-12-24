@@ -146,8 +146,8 @@ public sealed partial class DocumentStaleResultsStoreTests
                 if (key == "list, RECOMPILE")
                 {
                     var marks = await CountAsync(db, "SELECT COUNT_BIG(*) AS Value FROM aud.StructureChange WHERE Operation LIKE N'%Published'");
-                    var version = await db.Database.SqlQueryRaw<string>("SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(50)) AS Value").SingleAsync();
-                    red.Add($"DIAG {version} period {period} docs {documents} changes {changes} marksBefore {marksBefore} marksNow {marks} passed {passed} {state}");
+                    var product = await db.Database.SqlQueryRaw<string>("SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(50)) AS Value").SingleAsync();
+                    red.Add($"DIAG {product} period {period} docs {documents} changes {changes} marksBefore {marksBefore} marksNow {marks} passed {passed} {state}");
                     red.Add("DIAG BEFORE " + planBefore);
                     red.Add("DIAG AFTER " + OperatorsOf(await ActualPlanAsync(statements[key])));
                 }
