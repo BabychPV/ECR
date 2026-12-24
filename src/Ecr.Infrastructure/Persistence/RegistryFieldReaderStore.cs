@@ -473,7 +473,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 => ("err.ECR-REG-0422.retireProgramGas", FlertRegistryProvisioner.FieldCodes(registryRole)),
             FlaringRegistryLock.LocationRole or FlaringRegistryLock.SplitRole or FlaringRegistryLock.PinRole
                 => ("err.ECR-REG-0422.retireProgramFlaring", FlaringRegistryProvisioner.FieldCodes(registryRole)),
-            _ => (null, []),
+            _ => ((string?)null, Enumerable.Empty<string>()),
         };
 
         return codes.Contains(fieldCode, StringComparer.OrdinalIgnoreCase) ? key : null;
