@@ -18,13 +18,21 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
     private const int Calculated = 12;
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
+    [InlineData(true, false, 1)]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 2)]
+    [InlineData(true, true, 2)]
+    [InlineData(true, false, 3)]
+    [InlineData(true, true, 3)]
+    [InlineData(false, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(false, false, 2)]
+    [InlineData(false, true, 2)]
+    [InlineData(false, false, 3)]
+    [InlineData(false, true, 3)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Edits_during_the_first_calculation_of_a_large_table(bool inputsExist, bool rowsHeldFirst)
+    public async Task Edits_during_the_first_calculation_of_a_large_table(bool inputsExist, bool repaired, int run)
     {
         var ct = CancellationToken.None;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -42,23 +50,34 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
         var cells = doc.RowIds.SelectMany(r => Enumerable.Range(1, Calculated).Select(c => Cell(r, c, r + c))).ToList();
         var now = DateTime.UtcNow;
         var clock = Stopwatch.StartNew();
+        Task JournalAsync(EcrDbContext db) => new AuditWriter(db).WriteCellChangesAsync(
+            [.. cells.Select(c => new CellChangeRecord(
+                now, c.Address, doc.DocumentId, c.Address.TableRowId.ToString(CultureInfo.InvariantCulture), null, "1", 1, "Recalculation",
+                false, null))], ct);
         var calculation = Task.Run(async () =>
         {
             await using var db = builder.CreateContext();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
+            if (repaired)
+            {
+                await JournalAsync(db);
+            }
+
+            var started = clock.ElapsedMilliseconds;
             await new NormalizedCellStore(db).ApplyBatchAsync(
-                [new CellChangeSet(doc.TableInstanceId, cells, [], [], 1, false) 
+                [new CellChangeSet(doc.TableInstanceId, cells, [], [], 1, false)
                 {
                     TouchesInstance = true,
-                    RowsOfNewCells = rowsHeldFirst ? null : [], // empty: as before the repair, no row is held in advance
+                    RowsOfNewCells = repaired ? null : [], // empty: as before the repair, no row is held in advance
                 }], ct);
             var written = clock.ElapsedMilliseconds;
-            await new AuditWriter(db).WriteCellChangesAsync(
-                [.. cells.Select(c => new CellChangeRecord(
-                    now, c.Address, doc.DocumentId, c.Address.TableRowId.ToString(CultureInfo.InvariantCulture), null, "1", 1, "Recalculation",
-                    false, null))], ct);
+            if (!repaired)
+            {
+                await JournalAsync(db);
+            }
+
             await tx.CommitAsync(ct);
-            return (written, total: clock.ElapsedMilliseconds);
+            return (started, written, total: clock.ElapsedMilliseconds);
         }, ct);
 
         await Task.Delay(300, ct);
@@ -91,10 +110,9 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
         var seen = await Task.WhenAll(edits);
         var took = seen.Select(e => e.Took).Order().ToArray();
         var report =
-            $"MEASURE inputsExist={inputsExist} rowsHeldFirst={rowsHeldFirst} cells={cells.Count} cells written at {done.written} ms, commit at {done.total} ms; "
+            $"MEASURE inputsExist={inputsExist} repaired={repaired} run={run} cells={cells.Count} from {done.started} ms, cells written at {done.written} ms, commit at {done.total} ms; "
             + $"edits {took.Length}: median {took[took.Length / 2]} ms, max {took[^1]} ms; "
-            + string.Join(", ", seen.GroupBy(e => e.Result).Select(g => $"{g.Key} x{g.Count()}"))
-            + "\n" + string.Join(" ", seen.Select(e => $"{e.Start}+{e.Took}"));
+            + string.Join(", ", seen.GroupBy(e => e.Result).Select(g => $"{g.Key} x{g.Count()}"));
         output.WriteLine(report);
 
         // Temporary: the short CI prints the output of failed tests only.
