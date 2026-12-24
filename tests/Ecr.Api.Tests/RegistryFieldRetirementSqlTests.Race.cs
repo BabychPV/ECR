@@ -71,7 +71,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
             audit.WritePublicationEventAsync(Arg.Any<PublicationEventRecord>(), Arg.Any<CancellationToken>())
                 .Returns(async _ =>
                 {
-                    rival = Task.Run(async () =>
+                    rival = Task.Run<Exception?>(async () =>
                     {
                         await using var db = Context();
                         return await Record.ExceptionAsync(() => Retirement(db).RetireAsync(
