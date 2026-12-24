@@ -85,9 +85,8 @@ public sealed class ForbiddenApiTests
         // Запит, який неможливо скасувати, тримає з'єднання і після того, як
         // клієнт пішов. У пік останнього дня періоду це прямий шлях до
         // вичерпання пулу.
-        // The parameters may hold brackets themselves (a tuple in a Func): the list ends at its own bracket, not at the first one.
         var signature = new Regex(
-            @"public\s+(?:async\s+)?(?:Task|ValueTask)(?:<[^>]+>)?\s+(\w+)\s*\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
+            @"public\s+(?:async\s+)?(?:Task|ValueTask)(?:<[^>]+>)?\s+(\w+)\s*\(",
             RegexOptions.Singleline);
 
         var offenders = new List<string>();
@@ -96,7 +95,7 @@ public sealed class ForbiddenApiTests
             foreach (Match match in signature.Matches(file.Text))
             {
                 var name = match.Groups[1].Value;
-                var parameters = match.Groups[2].Value;
+                var parameters = UpToClosingBracket(file.Text, match.Index + match.Length);
 
                 // ⚠ Методи, чию сигнатуру диктує ЧУЖИЙ інтерфейс: додати до
                 // них токен неможливо. Скасування там береться з контексту
@@ -119,6 +118,20 @@ public sealed class ForbiddenApiTests
         }
 
         Assert.Empty(offenders);
+    }
+
+    /// <summary>The parameters of a method: they may hold brackets themselves, such as a tuple inside a <c>Func</c>.</summary>
+    private static string UpToClosingBracket(string text, int start)
+    {
+        var depth = 1;
+        var end = start;
+        while (end < text.Length && depth > 0)
+        {
+            depth += text[end] switch { '(' => 1, ')' => -1, _ => 0 };
+            end++;
+        }
+
+        return text[start..Math.Max(start, end - 1)];
     }
 
     [Fact]
