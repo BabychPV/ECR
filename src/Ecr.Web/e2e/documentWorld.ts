@@ -58,7 +58,7 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
         targetPeriodKey: world.submittedBy === undefined ? FirstMonth + 1 : null, nextPeriodKey: null, periods: months.map((key) => ({ periodKey: key, state: 'Open', sheetStatus: status(key), submittable: status(key) === 'Draft' })),
         anchorUnapprovedSourcePeriodKey: null,
         monthColumns: world.columns.flatMap((column) => {
-          const key = months[(column.monthNumber ?? 0) - 1];
+          const key = months[Number(column.monthNumber ?? 0) - 1];
           return key === undefined ? [] : [{ tableDefId: 1, columnCode: column.code, monthNumber: column.monthNumber, periodKey: key, sheetStatus: status(key), canDecide: status(key) === 'Submitted', canRecall: false, canReturn: false, unapprovedSourcePeriodKey: null }];
         }),
       };
