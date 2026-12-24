@@ -264,7 +264,7 @@ public sealed class CompareDocumentVersionsHandler(
         removed = removed.Take(MaxItems).ToList();
 
         var rows = await versions
-            .DescribeRowsAsync(key, changed.Select(k => k.RowId).Concat(added).Concat(removed).ToHashSet(), ct)
+            .DescribeRowsAsync(documentId, key, changed.Select(k => k.RowId).Concat(added).Concat(removed).ToHashSet(), ct)
             .ConfigureAwait(false);
         var columns = await versions
             .ColumnCodesAsync(changed.Select(k => k.ColumnDefId).ToHashSet(), ct)
