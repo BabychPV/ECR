@@ -197,6 +197,73 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// An update runs the script again and adds migrations. When the views would get the same text, nothing is built: the update
+    /// forgot every fingerprint before, so reports waited for minutes after each of them.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task An_update_that_changes_no_view_builds_none_again()
+    {
+        var a = await CreateTemplateAsync("UA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: false)),
+        ]);
+        await RunAllAsync();
+        var views = await ViewsAsync($"v_{a.TemplateCode}_");
+        var dates = await ModifyDatesAsync(views);
+
+        await RunViewScriptAsync(script => script);
+        await ExecAsync("INSERT INTO dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES (N'99991231235959_Synthetic', N'0')");
+
+        var after = await RunAllAsync();
+        Assert.Equal(["Skipped"], after.Template);
+        Assert.Equal(["Skipped"], after.Stable.Select(x => x.Action));
+        Assert.Equal(dates, await ModifyDatesAsync(views));
+    }
+
+    /// <summary>
+    /// The other side of the rule above: an update with another text of any generator builds every view again (its answer may differ),
+    /// and a view whose text comes out the same is still not touched.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "ФВ-10.2")]
+    [InlineData("PROCEDURE rpt.usp_GenerateTemplateViews")]
+    [InlineData("PROCEDURE rpt.usp_GenerateStableViews")]
+    [InlineData("PROCEDURE rpt.usp_GenerateMonthView")]
+    [InlineData("FUNCTION rpt.fn_ViewBranchSources")]
+    public async Task An_update_with_another_generator_builds_the_views_again(string generator)
+    {
+        var a = await CreateTemplateAsync("UG", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
+        ]);
+        await RunAllAsync();
+        var views = await ViewsAsync($"v_{a.TemplateCode}_");
+        var dates = await ModifyDatesAsync(views);
+
+        var created = $"CREATE OR ALTER {generator}";
+        await RunViewScriptAsync(script =>
+        {
+            Assert.Contains(created, script, StringComparison.Ordinal);
+            return script.Replace(created, "-- another generator\n" + created, StringComparison.Ordinal);
+        });
+
+        var after = await RunAllAsync();
+        Assert.DoesNotContain("Skipped", after.Template);
+        Assert.DoesNotContain(after.Stable, x => x.Action == "Skipped");
+        Assert.Contains("Unchanged", after.Template);
+        Assert.Equal(dates, await ModifyDatesAsync(views));
+    }
+
+    /// <summary>Runs the script of the report views as an update does.</summary>
+    private async Task RunViewScriptAsync(Func<string, string> edit)
+    {
+        var script = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Persistence", "Sql", "05-rpt-views.sql"));
+        foreach (var batch in Ecr.Infrastructure.Persistence.SqlBatches.Split(edit(script)))
+        {
+            await ExecAsync(batch);
+        }
+    }
+
+    /// <summary>
     /// AC-P: the number of SQL statements the procedure executes for a view is the same for a table of 1 column and of 40
     /// columns (each executed statement returns its plan under <c>SET STATISTICS XML ON</c>). Before the set-based rewrite the
     /// column loop ran ~4 statements per column.
