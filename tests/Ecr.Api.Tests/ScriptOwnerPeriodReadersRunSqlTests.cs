@@ -446,11 +446,11 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         await UnchangedRecordsAsync(world, from: 0, count: 10_000, world.Doc.DocumentId + 2_000_000);
         await UnchangedRecordsAsync(world, from: 0, count: 50, world.Doc.DocumentId);
         using var cache = new CountingCache();
-        await CountReadsAsync(world, cache);
-        var (_, small) = await CountReadsAsync(world, cache);
+        await MarkedAsync(world, cache);
+        var small = await SessionReadsAsync(world, cache);
 
         await UnchangedRecordsAsync(world, from: 10_000, count: 50_000, world.Doc.DocumentId + 2_000_000);
-        var (_, large) = await CountReadsAsync(world, cache);
+        var large = await SessionReadsAsync(world, cache);
 
         Assert.Equal(1, cache.Kept);
         // The same ceiling at six times the journal of others: it does not grow with them.
@@ -634,7 +634,26 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>The marked months and the pages of the journal read for them.</summary>
-    private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world, IMemoryCache? cache = null)
+    /// <summary>
+    /// All logical reads of one reading of the mark, from the counter of the session: the messages of STATISTICS IO of a single
+    /// query are lost when its reader is closed.
+    /// </summary>
+    private static async Task<long> SessionReadsAsync(World world, IMemoryCache cache)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.OpenConnectionAsync();
+
+        async Task<long> SoFarAsync()
+            => (await db.Database
+                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
+                .ToListAsync()).Single();
+
+        var before = await SoFarAsync();
+        await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        return await SoFarAsync() - before;
+    }
+
+    private static async Task<(int[] Marked, long Reads)> CountReadsAsync(World world)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.OpenConnectionAsync();
@@ -643,7 +662,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
             .Matches(e.Message, @"'CellChange'\. Scan count \d+, logical reads (\d+)")
             .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
         await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
-        var marked = await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
+        var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
         return ([.. marked.Select(m => m.PeriodKey).Order()], reads);
     }
 
