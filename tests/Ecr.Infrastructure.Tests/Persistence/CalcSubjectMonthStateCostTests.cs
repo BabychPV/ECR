@@ -17,7 +17,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// Both views start from the months. Mutation: join the state to the result rows (<c>LEFT JOIN … ON ms.CurrentRunId = run.Id</c>, the form
-/// before) — SQL Server 2022 reads it again for every row (884 → 37 208 pages), red there, green on 2019: run the class on both. A
+/// before), or take the <c>TOP</c> out of <c>v_FlaringResults</c> — SQL Server 2022 reads it again for every row, red there, green on 2019:
+/// run the class on both. A
 /// <c>CROSS APPLY</c> of the state per row is red on each.
 /// </remarks>
 [Collection("SqlServer")]
