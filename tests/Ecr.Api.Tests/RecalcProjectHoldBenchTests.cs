@@ -237,12 +237,18 @@ public sealed class RecalcProjectHoldBenchTests
                        AVG(1.0*DATEDIFF(ms, StartedAt, FinishedAt)) AS run_avg_ms, MAX(DATEDIFF(ms, StartedAt, FinishedAt)) AS run_max_ms
                   FROM calc.CalculationRun WHERE Id > {runFrom} GROUP BY Status
                 """)));
+            // Only the plans of this database: the text of another one's plan opens that database (PlanCacheForeignDatabaseTests).
             text.Append(await TableAsync(s, """
+                SET NOCOUNT ON;
+                DECLARE @own TABLE (sql_handle varbinary(64), statement_start_offset int, query_hash binary(8), execution_count bigint,
+                                    total_worker_time bigint, total_elapsed_time bigint, total_logical_reads bigint);
+                INSERT @own
+                SELECT q.sql_handle, q.statement_start_offset, q.query_hash, q.execution_count, q.total_worker_time, q.total_elapsed_time, q.total_logical_reads
+                  FROM sys.dm_exec_query_stats q CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) a
+                 WHERE a.attribute = 'dbid' AND CAST(a.value AS int) = DB_ID();
                 SELECT TOP (14) SUM(q.execution_count) AS n, SUM(q.total_worker_time)/1000 AS cpu_ms, SUM(q.total_elapsed_time)/1000 AS elapsed_ms,
                        SUM(q.total_logical_reads) AS reads, LEFT(REPLACE(REPLACE(MIN(SUBSTRING(t.text, q.statement_start_offset/2+1, 150)), CHAR(13), ' '), CHAR(10), ' '), 150) AS stmt
-                  FROM sys.dm_exec_query_stats q CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) t
-                 CROSS APPLY sys.dm_exec_plan_attributes(q.plan_handle) a
-                 WHERE a.attribute = 'dbid' AND CAST(a.value AS int) = DB_ID()
+                  FROM @own AS q CROSS APPLY sys.dm_exec_sql_text(q.sql_handle) t
                  GROUP BY q.query_hash ORDER BY SUM(q.total_elapsed_time) DESC
                 """));
             text.Append(await TableAsync(s, """
