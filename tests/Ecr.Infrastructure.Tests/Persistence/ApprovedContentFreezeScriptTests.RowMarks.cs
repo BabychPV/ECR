@@ -175,8 +175,10 @@ public sealed partial class ApprovedContentFreezeScriptTests
             DECLARE @tag nvarchar(40) = N'HID' + LEFT(REPLACE(CONVERT(nvarchar(36), NEWID()), N'-', N''), 12), @methodology int, @version int, @run bigint;
             INSERT INTO calc.Methodology (Code, NameL10n) VALUES (@tag, N'{"{"}"en":"Hidden rows"{"}"}');
             SET @methodology = SCOPE_IDENTITY();
-            INSERT INTO calc.MethodologyVersion (MethodologyId, Version, Status, Level, CreatedAt, CreatedByUserId)
-            VALUES (@methodology, N'1.0', 1, 1, SYSUTCDATETIME(), 1);
+            INSERT INTO calc.MethodologyVersion
+                   (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId, Engine, PublishedAt, EffectiveFrom, ChangeReason)
+            VALUES (@methodology, N'1.0', 1, {(int)TemplateVersionStatus.Published}, SYSUTCDATETIME(), 1, {(int)MethodologyEngine.Script},
+                    SYSUTCDATETIME(), '2026-01-01', N'test');
             SET @version = SCOPE_IDENTITY();
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
             VALUES ({y.ProjectId}, {LaterMonth}, {y.DocumentId}, N'Current', SYSUTCDATETIME(), SYSUTCDATETIME());

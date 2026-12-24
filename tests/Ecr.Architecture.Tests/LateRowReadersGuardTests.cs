@@ -35,6 +35,9 @@ public sealed partial class LateRowReadersGuardTests
 
         /// <summary>Hands out what it is asked for. Its callers are in this list.</summary>
         Store,
+
+        /// <summary>Ought to ask the rule and does not yet; the reason says what it still reads. To be decided, not an example.</summary>
+        Open,
     }
 
     private static readonly Dictionary<string, (Use Use, int Places, string Reason)> Reviewed = new(StringComparer.Ordinal)
@@ -43,7 +46,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (Use.Shown, 2, "Rows a file is compared with; the late row is not in the month that is imported."),
         ["src/Ecr.Application/Audit/CellChangeRowPositions.cs"] = (Use.Known, 1, "Position of a row in the history of a cell."),
         ["src/Ecr.Application/Documents/CalculationIssueHints.cs"] = (Use.Known, 1, "Values for issues that were already chosen."),
-        ["src/Ecr.Application/Documents/CalculationReasonsReadCache.cs"] = (Use.Shown, 6, "Why a cell has no result, for the rows of the opened month and of the first month."),
+        ["src/Ecr.Application/Documents/CalculationReasonsReadCache.cs"] = (Use.Open, 6, "Why a cell has no result, for the rows of the opened month and of the first month. Still reads the late rows of the first month."),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = (Use.Writer, 2, "Creates a row in every month of the year."),
         ["src/Ecr.Application/Documents/DocumentDataExporter.cs"] = (Use.Shown, 1, "Rows of the data export."),
         ["src/Ecr.Application/Documents/GetTableSliceHandler.cs"] = (Use.Shown, 5, "The grid."),
@@ -63,16 +66,16 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs"] = (Use.Shown, 2, "Permits of the rows of the month."),
         ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs"] = (Use.Known, 1, "Permit history of one row."),
         ["src/Ecr.Application/Permits/History/SaveCellSplitsHandler.cs"] = (Use.Known, 1, "Split of the month of one row."),
-        ["src/Ecr.Application/Recalculation/RecalculationService.cs"] = (Use.Shown, 2, "Totals, formulas and relations: a late row must not count for the approved month."),
+        ["src/Ecr.Application/Recalculation/RecalculationService.cs"] = (Use.Open, 2, "Recalculates an approved month only when somebody orders it; the first month then takes the rows of the whole year."),
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] = (Use.Shown, 2, "Permit checks of the month."),
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = (Use.Shown, 1, "Relation checks of the month."),
-        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Shown, 2, "Checks before the submission; the rows of the first month may be late for it."),
-        ["src/Ecr.Calculations/CalculationInputBuilder.cs"] = (Use.Shown, 2, "Input of a calculation, also from another month."),
-        ["src/Ecr.Calculations/MethodologyResolver.cs"] = (Use.Shown, 3, "Which rows a methodology calculates."),
-        ["src/Ecr.Calculations/MonthColumnArgumentsModule.cs"] = (Use.Shown, 2, "Arguments from the columns of other months."),
-        ["src/Ecr.Calculations/ScriptRuntime.cs"] = (Use.Shown, 2, "Rows a script reads, also of other months and documents."),
+        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Known, 2, "Checks before the submission of a month that is not approved, so no row of it is late."),
+        ["src/Ecr.Calculations/CalculationInputBuilder.cs"] = (Use.Open, 2, "Input of a calculation, also from another month. Still reads the late rows of the first month."),
+        ["src/Ecr.Calculations/MethodologyResolver.cs"] = (Use.Known, 3, "Rows of the month that is being calculated; an approved month is not, see RecalculationService."),
+        ["src/Ecr.Calculations/MonthColumnArgumentsModule.cs"] = (Use.Open, 2, "Arguments from the columns of other months. Still reads the late rows of the first month."),
+        ["src/Ecr.Calculations/ScriptRuntime.cs"] = (Use.Open, 2, "Rows a script reads, also of other months and documents. Still reads the late rows of the first month."),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (Use.Writer, 4, "Rows collected values are written to."),
-        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Shown, 5, "Rows without a result; a late row must not become a finding of the approved month."),
+        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Known, 5, "Rows without a result; approved instances are left out before the rows are read."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Whole, 1, "Broken references of all rows."),
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Whole, 1, "What an edit has to recalculate; a wider answer only costs time."),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Whole, 4, "Runs the queries once with an id that does not exist."),
@@ -85,49 +88,50 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/AuditReader.PermitLabels.cs"] = (Use.Known, 2, "Label of the row of an audit record."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs"] = (Use.Known, 1, "Rows of the changes since a submission; a sheet that waits for a decision has no approval a row could be later than."),
         ["src/Ecr.Infrastructure/Persistence/AuditReader.cs"] = (Use.Known, 1, "Key of the row of an audit record."),
-        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] = (Use.Store, 4, "Rows and cells for the year view; the year view asks the rule."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] = (Use.Open, 4, "Rows and cells for the year view, which shows the late rows of the first month."),
         ["src/Ecr.Infrastructure/Persistence/CellSourceStore.cs"] = (Use.Known, 3, "Source of one cell the user opened."),
         ["src/Ecr.Infrastructure/Persistence/CellStyleStore.cs"] = (Use.Known, 2, "Colours by row id; a row that is not shown shows none."),
         ["src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs"] = (Use.Known, 2, "Where the row of a finding is."),
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] = (Use.Whole, 4, "Counts and deletes the rows of a document."),
-        ["src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs"] = (Use.Shown, 1, "Number of formula errors of the month."),
+        ["src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs"] = (Use.Known, 1, "Formula errors that are stored; an approved month gets none for a late row, it is not calculated."),
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] = (Use.Whole, 1, "Deletes a document."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] = (Use.Whole, 1, "Deletes a sheet copy."),
-        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] = (Use.Shown, 5, "State of a source month: a late row must not make its consumers out of date."),
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] = (Use.Open, 5, "State of a source month. Still reads the late rows of the first month."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Writer, 36, "Moves the rows of a document to another template version."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] = (Use.Shown, 2, "Content of a submission: a late row must not look like a change since the approval. The other place is the label of a known row."),
         ["src/Ecr.Infrastructure/Persistence/EcrDbContext.cs"] = (Use.Whole, 1, "The table itself."),
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] = (Use.Whole, 1, "Converts stored values of a field."),
-        ["src/Ecr.Infrastructure/Persistence/FormulaErrorStore.cs"] = (Use.Shown, 4, "Formula errors of the month; the two last places are the number of a row, which a later id never moves."),
-        ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = (Use.Shown, 5, "Number and list of manual values."),
+        ["src/Ecr.Infrastructure/Persistence/FormulaErrorStore.cs"] = (Use.Known, 4, "Formula errors that are stored, as in DocumentIssueCounts, and the number of a row, which a later id never moves."),
+        ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = (Use.Known, 5, "Manual values somebody entered; an approved month takes none."),
+        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Shown, 1, "The rule itself for the rows of instances."),
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = (Use.Store, 5, "Cells of the month a value is kept in, joined by the key of the row; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/NormalizedCellStore.cs"] = (Use.Store, 3, "Cells of an instance, and the claim of an edited row; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/OrphanScanner.cs"] = (Use.Whole, 3, "Marks rows whose registry entry is gone."),
         ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] = (Use.Whole, 2, "Moves marks to the month the value is kept in."),
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = (Use.Writer, 6, "Adds and refreshes rows from the permit."),
-        ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] = (Use.Shown, 1, "Months with data for a permit: shared numbers of a late row lie in the first month."),
+        ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] = (Use.Open, 1, "Months with data for a permit: shared numbers of a late row lie in the first month."),
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] = (Use.Whole, 3, "Is a permit used by any row."),
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = (Use.Whole, 4, "Documents that use a permit."),
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] = (Use.Whole, 1, "Deletes a project."),
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Whole, 1, "Documents that use a registry entry."),
         ["src/Ecr.Infrastructure/Persistence/RowLockStore.cs"] = (Use.Known, 2, "Rows a lock names, by key."),
-        ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (Use.Store, 18, "The rows themselves; it creates them and answers for an instance. Never filter here: the first month holds the rows of the whole year."),
+        ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (Use.Store, 21, "The rows themselves; it creates them and answers for an instance. Never filter here: the first month holds the rows of the whole year."),
         ["src/Ecr.Infrastructure/Persistence/RuleCoverageReader.cs"] = (Use.Whole, 1, "Combinations of values no rule covers."),
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] = (Use.Known, 2, "Which rows changed since a moment, so that an open page reads them again."),
-        ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] = (Use.Shown, 2, "Composition of the source document per month, also of approved months only."),
+        ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] = (Use.Known, 2, "Values of month columns; an approved month takes none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] = (Use.Whole, 1, "Newest change of the year; a late row makes it newer once and changes no value."),
         ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] = (Use.Known, 1, "Starts from results; an approved month has none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = (Use.Known, 1, "The row a source event was written to."),
         ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Whole, 30, "Archives and restores all rows."),
-        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Shown, 17, "Report views."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Open, 17, "Report views: the first month carries the values of the whole year, so its late rows stay."),
         ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Whole, 7, "The archive table itself."),
         ["src/Ecr.Infrastructure/Persistence/Sql/integrity/data-integrity-invariants.sql"] = (Use.Whole, 3, "Integrity checks over all rows."),
-        ["src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs"] = (Use.Shown, 1, "Approved months of a source that have data."),
+        ["src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs"] = (Use.Known, 1, "Values of the month; an approved month takes none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (Use.Shown, 4, "Fill counters of the month."),
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] = (Use.Whole, 2, "Is a version used by any row."),
         ["src/Ecr.Infrastructure/Persistence/WhereUsedStore.cs"] = (Use.Whole, 1, "Is a column used by any row."),
         ["src/Ecr.Infrastructure/Persistence/WorkflowStore.cs"] = (Use.Writer, 2, "A month returned to work gets the rows back that were hidden in it."),
-        ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = (Use.Shown, 5, "Which approvals protect a row; the other places decide about rows that were read already."),
+        ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = (Use.Open, 5, "Which approvals protect a row; the other places decide about rows that were read already."),
         ["src/Ecr.Infrastructure/Security/FormulaOverrideFacts.cs"] = (Use.Known, 2, "Manual marks by row id; a row that is not shown shows none."),
     };
 
@@ -149,6 +153,22 @@ public sealed partial class LateRowReadersGuardTests
             wrong.Count == 0,
             "Does the place show or count the rows of an approved month? Then it asks LateRowRule. Decide, then correct the list:\n"
             + string.Join('\n', wrong));
+    }
+
+    /// <summary>The class alone proves nothing: a place that shows rows has to ask the rule.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Every_place_that_shows_rows_asks_the_rule()
+    {
+        var root = Root();
+        var silent = Reviewed
+            .Where(r => r.Value.Use == Use.Shown && !Asks().IsMatch(File.ReadAllText(Path.Combine(root, r.Key))))
+            .Select(r => r.Key)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.True(silent.Count == 0, "Shows the rows of a month and does not ask LateRowRule:\n" + string.Join('\n', silent));
     }
 
     [Theory]
@@ -213,6 +233,9 @@ public sealed partial class LateRowReadersGuardTests
         @"\.TableRows\b|\bSet<TableRow>\(|\.GetRow(?:s|Ids|Versions)\w*Async\(|\b(?:doc|arc)\]?\.\[?TableRow\b(?!"")",
         RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Read();
+
+    [GeneratedRegex(@"\bLateRows\s*\.LeaveOutAsync\(|\.GetLateRowIdsAsync\(|\bLateRowReader\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Asks();
 
     [GeneratedRegex(@"\s(?://|--).*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Tail();

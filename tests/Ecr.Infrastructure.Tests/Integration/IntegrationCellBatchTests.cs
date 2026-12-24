@@ -472,6 +472,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             await ExecuteAsync(
                 "INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedRowMark) "
                 + $"VALUES ({chain.DocumentId}, {chain.SheetDefId}, {chain.PeriodKey.Value}, 2, NEXT VALUE FOR doc.TableRowSeq)");
+            await ExecuteAsync($"UPDATE cfg.TableDef SET RowMode = {(byte)Ecr.Domain.Enums.TableRowMode.Mixed} WHERE Id = {chain.TableDefId}");
             var column = monthColumn ? chain.MonthColumnDefIds[(chain.PeriodKey.Value % 100) - 1] : chain.ColumnDefIds[1];
 
             await using var provider = BuildProvider();
