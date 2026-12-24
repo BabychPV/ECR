@@ -106,6 +106,7 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publica
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|Take(1000)|1|archived registries
+screen|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/StyleCatalog.cs|Take(MaxStyles)|1|cell styles of a template version
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
@@ -163,7 +164,7 @@ told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItems
 told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
 told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMapConversionStore.MaxCandidates + 1)|1|the handler refuses above the limit
 told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
-told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|1|the number is shown as "at least"
+told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|2|the number is shown as "at least"; formulas: the refusal names the first ten and stands for any number
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
@@ -208,6 +209,7 @@ bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2
 bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
+bounded|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
@@ -237,6 +239,9 @@ batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProject
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(MaxRetries)|3|versions tried again at one start, the next start goes on; the log says "..." when it names a part
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(PageSize)|2|page of the versions; the loop goes on
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|loop<MaxVersions|1|versions of one start; the state is not done, the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/SourceReadEdgesBackfill.cs|Take(MaxItems)|2|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/StaleMapWarmer.cs|Take(ring ? 120 : hotLimit)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Persistence/TemplateCloneBulkRelink.cs|Take(ChunkSize)|1|a batch; the next pass or chunk goes on
