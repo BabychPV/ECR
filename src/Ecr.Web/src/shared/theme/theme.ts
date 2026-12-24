@@ -232,6 +232,12 @@ export const cellRequired = {
 } as const;
 
 /**
+ * The frame of a cell whose value isn't the submitted one any more: at least 3:1 against every state fill and the grid surface
+ * (`contrast.test.ts`). The shape, a whole frame, tells the state; no other state has it.
+ */
+export const cellSinceSubmission = { light: '#0b7285', dark: '#3bc9db' } as const;
+
+/**
  * Surfaces and text of the mockup (`UI-01`, directive no. 15 §1, rows `--ground…--hatch`).
  *
  * ⛔ Why a separate object and not a set of fields in `createTheme`: Mantine has no

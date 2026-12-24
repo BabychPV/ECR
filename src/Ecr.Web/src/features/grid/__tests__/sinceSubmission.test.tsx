@@ -18,7 +18,7 @@ import { SheetWorkspace } from '../SheetWorkspace';
  * submitted; the submitted value stands in the hint and in the line above the table; «Next changed cell» walks through the tables of
  * the sheet. Invented data.
  */
-vi.mock('../SheetTables', () => ({ SheetTables: (): JSX.Element => <div data-testid="tables" /> }));
+vi.mock('@/features/grid/SheetTables', () => ({ SheetTables: (): JSX.Element => <div data-testid="tables" /> }));
 
 const Period = 202603;
 

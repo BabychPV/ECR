@@ -139,6 +139,14 @@
 }
 
 /*
+ * The frame «not the submitted value any more» (`cell-states.css`) on a fill, which can have the colour of the frame: a line of the surface
+ * between them keeps it visible. The markers that hold `box-shadow` themselves keep theirs.
+ */
+:root revo-grid[theme] revogr-data .rgCell.ecr-cell-since-submission.ecr-cell-filled:not(.ecr-cell-formula-manual):not(.ecr-cell-out-of-window):not(.ecr-cell-needs-input):not(.ecr-cell-nav-target) {
+  box-shadow: inset 0 0 0 3px var(--ecr-grid-surface);
+}
+
+/*
  * ── Navigation target from a validation remark (`ФВ-5.6`) ───────────────────
  *
  * ⚠ The frame is INSIDE the cell (`inset`), not an `outline`: neighboring RevoGrid

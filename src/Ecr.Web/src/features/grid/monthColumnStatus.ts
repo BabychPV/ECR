@@ -37,6 +37,17 @@ export function useMonthColumnStatuses(
   );
 }
 
+/** Whether some month of a year sheet is submitted, whichever month is opened; the same response, no request of its own. */
+export function useAnyMonthSubmitted(documentId: number, sheetDefId: number, periodKey: number, sheetCopyId: number | null): boolean {
+  const { data } = useQuery({
+    queryKey: submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId),
+    queryFn: () => fetchSubmissionTarget(documentId, sheetDefId, periodKey, sheetCopyId),
+    enabled: false,
+  });
+
+  return Array.isArray(data?.monthColumns) && data.monthColumns.some((month) => month.sheetStatus === 'Submitted');
+}
+
 /** Column month: number 1..12 and the period it corresponds to. */
 export interface MonthOfColumn {
   readonly monthNumber: number;

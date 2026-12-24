@@ -92,6 +92,7 @@ import {
   type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
+import { NoSinceSubmission, sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
   publishTableAttention,
@@ -2003,6 +2004,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [tableQuery.sort],
   );
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const changedSince = useSinceSubmissionCells(tableCode);
   const plainColumns = useMemo(
     () =>
       drawn === undefined
@@ -2030,6 +2032,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             piText,
             sortDirs,
             groupCounts ?? NoGroupCounts,
+            changedSince,
           ),
     [
       drawn,
@@ -2054,6 +2057,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       piText,
       sortDirs,
       groupCounts,
+      changedSince,
     ],
   );
   const columns = useMemo(
@@ -3949,6 +3953,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           pending={pending}
           columnMonths={columnMonths}
           displayOf={displayOf}
+          changedSince={changedSince}
         />
       )}
 
@@ -4378,6 +4383,9 @@ export function gridColumns(
 
   // ✎ integ-table-filter-sort AC-1: group row → "k of n" shown rows (only with an active filter).
   groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
+
+  // Cells of a submitted month whose value isn't the submitted one any more (`sinceSubmissionMarks`).
+  changedSince: SinceSubmissionCells = NoSinceSubmission,
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4753,6 +4761,25 @@ export function gridColumns(
           calcError === null ? null : calcError.kind === 'Blocked' ? 'ecr-cell-calc-stale' : 'ecr-cell-calc-error';
         const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
 
+        // A frame on top of the state; the submitted value in words, in the format of the column.
+        const changed = changedSince.size === 0 ? undefined : changedSince.get(sinceSubmissionCellKey(rowKey, column.code));
+        const changedHint =
+          changed === undefined
+            ? null
+            : t(changed.source === null ? 'grid.sinceSubmission.hint' : 'grid.sinceSubmission.hintSource', {
+                value:
+                  changed.submittedValue === null
+                    ? t('grid.sinceSubmission.empty')
+                    : lookupEntries === null
+                      ? display(changed.submittedValue)
+                      : lookupCellDisplay(
+                          changed.submittedValue,
+                          lookupEntries,
+                          column.lookupRegistryDefId === null ? undefined : unlistedLabelsByRegistryId.get(column.lookupRegistryDefId),
+                        ),
+                source: changed.source ?? '',
+              });
+
         // ⛔ Directive registry-lookup / cell-style, PR B2: the template
         // author's styling is a LAYER UNDER any state (`cellStateOf` above),
         // not a replacement: it is computed ALWAYS, regardless of whether
@@ -4807,6 +4834,7 @@ export function gridColumns(
           manualClass === null &&
           piClass === null &&
           calcErrorClass === null &&
+          changed === undefined &&
           appearance === undefined
         ) {
           return numericClass === null
@@ -4844,6 +4872,7 @@ export function gridColumns(
 
         const hint = [
           calcErrorHintText,
+          changedHint,
           orphanedHint,
           manualHint,
           piHint,
@@ -4870,6 +4899,7 @@ export function gridColumns(
             manualClass,
             piClass,
             calcErrorClass,
+            changed === undefined ? null : 'ecr-cell-since-submission',
             numericClass,
             appearanceClass,
           ]
@@ -4884,6 +4914,7 @@ export function gridColumns(
           ...(isOutOfWindow ? { 'data-out-of-window': 'true' } : {}),
           ...(manual === null ? {} : { 'data-formula-manual': 'true' }),
           ...(calcError === null ? {} : { 'data-calc-error': calcError.kind }),
+          ...(changed === undefined ? {} : { 'data-since-submission': 'true' }),
 
           // ⚠ That a rule painted the cell — as an attribute, not only colour: the test
           // and a person with developer tools see the reason for the highlight.
