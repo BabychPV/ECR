@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ArchivedEntryUsageTests.cs
 using Ecr.Application.Common;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
@@ -21,6 +22,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
 {
     private const int Period = 202706;
+    private static readonly string[] Codes = ["A", "B", "C"];
 
     [Theory]
     [InlineData("references")]
@@ -89,7 +91,7 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
         user.SetPassword("not-a-real-hash");
         db.Users.Add(user);
         await db.SaveChangesAsync();
-        RegistryEntry[] entries = [.. new[] { "A", "B", "C" }.Select(c => new RegistryEntry(registry.Id, EcrCode.Create(c), Text(c)))];
+        RegistryEntry[] entries = [.. Codes.Select(c => new RegistryEntry(registry.Id, EcrCode.Create(c), Text(c)))];
         db.RegistryEntries.AddRange(entries);
         await db.SaveChangesAsync();
 
