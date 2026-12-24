@@ -1,6 +1,7 @@
 import { lazy, Suspense, type JSX } from 'react';
-import { Button, Code, Skeleton, Stack, Table, Text, Textarea } from '@mantine/core';
+import { Alert, Anchor, Button, Code, Skeleton, Stack, Table, Text, Textarea } from '@mantine/core';
 import type { MethodologyPublicationDiff } from '@/api/types';
+import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 
@@ -14,6 +15,7 @@ const DateOnlyInput = lazy(async () => ({
  * page stood at the 250 KB limit, while the dialogs are needed only after pressing "Publish".
  */
 export function PublishVersionDialogs({
+  methodologyId,
   publishing,
   publishReason,
   publishEffectiveFrom,
@@ -26,6 +28,7 @@ export function PublishVersionDialogs({
   onCloseDiff,
   onPublish,
 }: {
+  readonly methodologyId: number;
   readonly publishing: { readonly versionId: number } | null;
   readonly publishReason: string;
   readonly publishEffectiveFrom: string;
@@ -135,10 +138,66 @@ export function PublishVersionDialogs({
                 <Code block>{(publishDiff.warnings ?? []).join('\n')}</Code>
               </>
             )}
+
+            <SwitchedOffBindings methodologyId={methodologyId} bindings={publishDiff.switchedOffBindings ?? []} />
           </Stack>
         )}
       </ResizableModal>
     </>
+  );
+}
+
+/**
+ * fx-binding-change-marks-months: bindings the publication added switched off, with links to the months that are the reason and to the
+ * list where a binding is switched on. The links open a new tab: the result of the publication is shown only once.
+ */
+function SwitchedOffBindings({
+  methodologyId,
+  bindings,
+}: {
+  readonly methodologyId: number;
+  readonly bindings: NonNullable<MethodologyPublicationDiff['switchedOffBindings']>;
+}): JSX.Element | null {
+  if (bindings.length === 0) return null;
+  return (
+    <Alert color="statusWarning" data-testid="publish-switched-off">
+      <Stack gap="xs">
+        {bindings.map((binding) => {
+          const values = {
+            output: binding.outputCode,
+            column: `${binding.tableCode}.${binding.columnCode}`,
+            count: binding.monthCount,
+          };
+          const more = binding.monthCount - binding.months.length;
+          return (
+            <Stack gap="xs" key={`${binding.tableCode}|${binding.columnCode}|${binding.outputCode}`}>
+              <Text size="sm">
+                {t('methodologies.switchedOffApproved', values)}
+              </Text>
+              {binding.months.map((month) => (
+                <Anchor
+                  key={`${String(month.documentId)}|${String(month.periodKey)}`}
+                  size="sm"
+                  href={`/documents/${String(month.documentId)}?periodKey=${String(month.periodKey)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t('methodologies.switchedOffMonth', { document: month.documentId, period: formatPeriodKey(month.periodKey) })}
+                </Anchor>
+              ))}
+              {more > 0 && (
+                <Text size="sm" c="dimmed">
+                  {t('methodologies.switchedOffMore', { count: more })}
+                </Text>
+              )}
+            </Stack>
+          );
+        })}
+        <Anchor size="sm" href={`/admin/methodologies/${String(methodologyId)}/versions`} target="_blank" rel="noreferrer">
+          {t('methodologies.switchedOffOpenBindings')}
+        </Anchor>
+      </Stack>
+    </Alert>
   );
 }
 

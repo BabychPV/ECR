@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ecr.Application.Validation;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Documents.Issues;
@@ -15,8 +16,8 @@ namespace Ecr.Application.Documents.Issues;
 /// <remarks>
 /// <para>
 /// Per sheet, not per document: which sheets count depends on their state (submitted, excluded), and that changes without a new check.
-/// Not counted here: formula errors (the list reads them from <c>calc.FormulaError</c>), the short-lived gates and the note «the check
-/// is out of date» (they are not issues).
+/// Not counted here: formula errors (the list reads them from <c>calc.FormulaError</c>), the gates about the source document (the list
+/// reads the source as it is now), the short-lived gates and the note «the check is out of date» (they are not issues).
 /// </para>
 /// <para>
 /// Saved as the first two elements of the array in <c>wf.ValidationResult.MessagesJson</c>: the list reads only the start of the text.
@@ -29,6 +30,23 @@ namespace Ecr.Application.Documents.Issues;
 public sealed record CheckIssueCounts(
     IReadOnlyList<CheckSheetCount> Sheets, IReadOnlyList<CheckEmptyRequiredRow> EmptyRequired)
 {
+    /// <summary>What the check found about the source document; <c>null</c> — the document reads none.</summary>
+    public CheckSourceNote? Source { get; init; }
+
+    /// <summary>
+    /// Version of the saved counts. The first one had no number and counted the gates about the source document too: the list does not
+    /// use it for a document that reads a source.
+    /// </summary>
+    public const int Version = 2;
+
+    /// <summary>How a check saved with counts of this version starts, after the bracket of the array.</summary>
+    public static readonly string SavedStart = $"{CountsMarker}{{\"v\":{Version},";
+
+    /// <summary>Gates of a check that the list never counts from it: they pass, or are read live.</summary>
+    public static readonly IReadOnlyList<string> LiveGateKeys =
+        [.. SheetMonthState.ShortLivedGateKeys, SourceMonthApprovalCheck.MessageKey, SourceMonthApprovalCheck.HiddenMessageKey,
+            SourceMonthApprovalCheck.ProjectMissingMessageKey];
+
     /// <summary>Rule «a required cell is empty».</summary>
     public const string EmptyRequiredCellRule = "ECR-CELL-0422";
 
@@ -54,7 +72,7 @@ public sealed record CheckIssueCounts(
 
         var counted = messages
             .Where(m => m.RuleCode is not (FormulaErrorIssues.RuleCode or SheetMonthState.OutdatedRuleCode)
-                        && !SheetMonthState.IsShortLivedGate(m))
+                        && (m.MessageKey is null || !LiveGateKeys.Contains(m.MessageKey)))
             .ToList();
         return new CheckIssueCounts(
             [
@@ -87,7 +105,7 @@ public sealed record CheckIssueCounts(
         ArgumentNullException.ThrowIfNull(messagesJson);
 
         var rows = RowsMarker + JsonSerializer.Serialize(EmptyRequired, Readable) + "}";
-        var counts = CountsMarker + JsonSerializer.Serialize(new Head(rows.Length, Sheets)) + "}";
+        var counts = CountsMarker + JsonSerializer.Serialize(new Head(Version, Source, rows.Length, Sheets)) + "}";
         if (!messagesJson.StartsWith('[') || counts.Length + RowsMarker.Length + 2 > HeadLength)
         {
             return messagesJson;
@@ -122,9 +140,23 @@ public sealed record CheckIssueCounts(
     }
 
     private sealed record Head(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("src")] CheckSourceNote? Source,
         [property: JsonPropertyName("rows")] int RowsLength,
         [property: JsonPropertyName("sheets")] IReadOnlyList<CheckSheetCount> Sheets);
 }
+
+/// <summary>
+/// Months of the source document without data, or with an ambiguous condition, that the document read, and closed months calculated from
+/// source data that has changed since. Found from the results and cells of the document, so they are counted with the check, not by the list.
+/// </summary>
+/// <param name="Count">How many the Issues panel shows.</param>
+/// <param name="State">State of the source it was counted on.</param>
+/// <param name="RunId">The newest current run of the month it was counted on; 0 — none.</param>
+public sealed record CheckSourceNote(
+    [property: JsonPropertyName("n")] int Count,
+    [property: JsonPropertyName("st")] string State,
+    [property: JsonPropertyName("run")] long RunId);
 
 /// <summary>Issues of one sheet in a saved check.</summary>
 /// <param name="SheetDefId">Template sheet; 0 — the document itself (header, submission gates).</param>

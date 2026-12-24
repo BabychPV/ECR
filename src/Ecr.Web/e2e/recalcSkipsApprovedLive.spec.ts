@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
+import { submitWhenRecalcDone } from './calcIdle';
 import { signIn } from './multiSheet';
 import { pickOption } from './mantineSelect';
 
@@ -199,9 +200,7 @@ test.describe('Recalculation skips approved sheets and marks recalculated submit
 
     const submit = async (sheet: DocumentTable): Promise<void> => {
       await ok(
-        await page.request.post(`/api/v1/documents/${id}/submit`, {
-          data: { sheetDefId: sheet.sheetDefId, periodKey: periodKey, acknowledgeWarnings: true },
-        }),
+        await submitWhenRecalcDone(page.request, id, { sheetDefId: sheet.sheetDefId, periodKey: periodKey, acknowledgeWarnings: true }),
         `submit ${sheet.sheetCode}`,
       );
     };

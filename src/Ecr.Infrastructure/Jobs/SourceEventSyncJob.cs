@@ -1862,9 +1862,13 @@ public sealed partial class SourceEventSyncJob(
             audit.Parameters.Add("@cc", System.Data.SqlDbType.TinyInt).Value = (byte)Ecr.Domain.Enums.ChangeClass.Guarded;
             audit.Parameters.Add("@old", System.Data.SqlDbType.NVarChar, -1).Value = oldJson;
             audit.Parameters.Add("@reason", System.Data.SqlDbType.NVarChar, -1).Value =
-                $"Повна звірка подій: подію «{state.SourceEventId}» (мапінг {map.Id.ToString(CultureInfo.InvariantCulture)}) "
-                + $"немає в джерелі; рядок «{rowKey}» періоду {periodKey.ToString(CultureInfo.InvariantCulture)} видалено разом зі зв'язком. "
-                + $"Прогін {_runId}.";
+                Ecr.Application.Sources.IntegrationAuditReason.Encode(
+                    "integrationAudit.sourceEventReconcileRemoved",
+                    ("event", state.SourceEventId),
+                    ("map", map.Id),
+                    ("row", rowKey),
+                    ("period", periodKey),
+                    ("run", _runId));
             audit.Parameters.Add("@user", System.Data.SqlDbType.Int).Value = _actorUserId;
             audit.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
             await audit.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
