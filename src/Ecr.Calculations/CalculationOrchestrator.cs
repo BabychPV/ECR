@@ -241,7 +241,7 @@ public sealed class CalculationOrchestrator(
             using var heldScope = scopeFactory.CreateScope();
             HoldRecalcScope(heldScope.ServiceProvider);
             await heldScope.ServiceProvider.GetRequiredService<CalculationOutputWriter>()
-                .WriteAsync(calculationRunId, [.. notComputed.SelectMany(h => h.Apply(documentId, []).Outputs)], TraceLevel.Off, ct)
+                .WriteAsync(calculationRunId, [.. notComputed.SelectMany(h => h.Apply(documentId, []).Outputs)], Domain.Enums.TraceLevel.Off, ct)
                 .ConfigureAwait(false);
         }
 
