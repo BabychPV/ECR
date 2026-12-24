@@ -188,6 +188,49 @@ public sealed partial class DependentMonthsApiTests
         Assert.Equal([7m, 6m, 6m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// November waits for its approval. What changed since: the rows of November and the shared ones. A change of December is not listed, not
+    /// counted, and does not send the person who approves back to read the list again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task Changes_since_submission_are_those_of_the_month_and_of_the_shared_rows()
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [11, 12]).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 2, (Free, 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        // The moment of the submission is before these edits: they count as made after it.
+        await SetStatusAsync(s, 11, DocumentStatus.Submitted).ConfigureAwait(true);
+        var before = await SinceSubmissionAsync(client, s).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 1, (Free, 6m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        var after = await SinceSubmissionAsync(client, s).ConfigureAwait(true);
+
+        string[] expected = [s.RowKeys[0], s.RowKeys[2]];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), RowsOf(before));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), RowsOf(after));
+
+        // The token: moment of the submission - records of the document - records of the sheet - results. December is in the second one only.
+        Assert.Equal(Records(before), Records(after));
+
+        static IEnumerable<string?> RowsOf(JsonElement page) => page.GetProperty("items").EnumerateArray()
+            .Select(i => i.GetProperty("rowKey").GetString()).Distinct().Order(StringComparer.Ordinal);
+        static string Records(JsonElement page) => page.GetProperty("token").GetString()!.Split('-')[2];
+    }
+
+    private static async Task<JsonElement> SinceSubmissionAsync(HttpClient client, Scenario s)
+        => await client.GetFromJsonAsync<JsonElement>(new Uri(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/changes-since-submission?periodKey={November}"),
+                UriKind.Relative)).ConfigureAwait(false);
+
     /// <summary>Every row after the first takes over the number of the row before.</summary>
     private static async Task TakeOverAsync(Scenario s, bool monthColumns)
     {
