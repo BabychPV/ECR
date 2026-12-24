@@ -6,10 +6,12 @@ using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Notifications;
 using Ecr.TestKit;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Api.Tests;
@@ -278,6 +280,27 @@ public sealed class EcrApiFactory(
         }
 
         base.Dispose(disposing);
+
+        if (disposing)
+        {
+            foreach (var limiter in _limiters)
+            {
+                limiter.Dispose();
+            }
+
+            _limiters.Clear();
+        }
+    }
+
+    /// <summary>The rate limiters of the hosts of this factory and of the factories derived from it (<see cref="PipelineTimers"/>).</summary>
+    private readonly List<IDisposable> _limiters = [];
+
+    /// <inheritdoc />
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        _limiters.AddRange(PipelineTimers.LimitersOf(host.Services.GetRequiredService<IServer>()));
+        return host;
     }
 
     /// <summary>
