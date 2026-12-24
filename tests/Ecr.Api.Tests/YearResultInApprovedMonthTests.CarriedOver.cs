@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -15,8 +14,9 @@ namespace Ecr.Api.Tests;
 public sealed partial class YearResultInApprovedMonthTests
 {
     /// <summary>
-    /// The earlier methodology still works on another sheet, so a calculation of this sheet takes its numbers over from the present run. The
-    /// new methodology waits all the same: the list of issues says so, and a submitted month, where nothing changed, gets no mark.
+    /// The earlier methodology still works on another sheet, and January of that sheet is approved: no run works it out any more, all its
+    /// numbers are taken over from the present run. The new methodology waits all the same: the list of issues says so, and a submitted
+    /// month, where nothing changed, gets no mark.
     /// </summary>
     [Fact]
     public async Task The_new_binding_waits_when_the_run_takes_the_approved_number_over()
@@ -46,7 +46,7 @@ public sealed partial class YearResultInApprovedMonthTests
         var before = await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission);
 
         await ReopenMarchAsync(app, approver, w);
-        await RecalculateSheetAsync(app, writer, w);
+        await RecalculateAsync(app, writer, w);
 
         Assert.Equal(
             ((decimal?)50m, 1),
@@ -95,9 +95,9 @@ public sealed partial class YearResultInApprovedMonthTests
     private static async Task ChangeWithTheOldMethodologyElsewhereAsync(EcrApiFactory app, HttpClient writer, HttpClient approver, World w)
     {
         await AddSheetWithYearResultAsync(w, 1);
+        int otherSheet;
         await using (var db = w.Builder.CreateContext())
         {
-            // It names no table, so nothing but its binding decides where it works.
             var columns = await db.ColumnDefs
                 .Where(c => (c.TableDefId == w.Doc.TableDefId && c.Code == "ZRES")
                             || (c.Code == "ZMORE1" && db.TableDefs.Any(t => t.Id == c.TableDefId
@@ -106,7 +106,11 @@ public sealed partial class YearResultInApprovedMonthTests
             Assert.Equal(2, columns.Count);
             var ids = columns.ConvertAll(c => c.Id);
             Assert.Equal(2, await db.CalculationBindings.Where(b => ids.Contains(b.ColumnDefId)).ExecuteDeleteAsync());
-            await PublishAsync(db, "output Z: kg = 20;", "Z", [.. columns]);
+            var other = columns.Single(c => c.Code == "ZMORE1").TableDefId;
+            var tables = await db.TableDefs.Where(t => t.Id == w.Doc.TableDefId || t.Id == other).ToListAsync();
+            otherSheet = tables.Single(t => t.Id == other).SheetDefId;
+            var rows = string.Concat(tables.Select(t => $"rows from {t.Code};\n"));
+            await PublishAsync(db, rows + "output Z: kg = 20;", "Z", [.. columns]);
         }
 
         await PatchMayAsync(app, writer, w, 10m);
@@ -115,16 +119,11 @@ public sealed partial class YearResultInApprovedMonthTests
         await ApproveMarchAsync(app, approver, w);
         await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(4), acknowledgeWarnings = true });
         Assert.Equal(20m, await ShownAsync(writer, w, 4));
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = otherSheet, periodKey = Period(1), acknowledgeWarnings = true });
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = otherSheet, periodKey = Period(1), approved = true });
 
         await ChangeBindingAsync(w, BindingChange.OtherMethodology);
-        await RecalculateSheetAsync(app, writer, w);
-    }
-
-    private static async Task RecalculateSheetAsync(EcrApiFactory app, HttpClient client, World w)
-    {
-        using var response = await client.PostAsJsonAsync(Uri(w, "recalculate"), new { periodKey = Period(5), sheetDefId = w.Doc.SheetDefId });
-        await AssertOkAsync(app, "recalculate", response);
-        await DrainAsync(app, w);
+        await RecalculateAsync(app, writer, w);
     }
 
     private static async Task<int> StepCountAsync(World w, int methodologyId)
