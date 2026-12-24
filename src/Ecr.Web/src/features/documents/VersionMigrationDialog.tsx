@@ -63,6 +63,9 @@ export function refusalText(reason: string): string {
     // ✎ LAND-YEAR L3 (B-static): the year anchor is empty, the year months disagree in a non-monthly cell.
     case 'nonMonthConflict':
       return t('documents.migrateRefusalNonMonthConflict');
+    // months-by-data: both columns are named by an item of the report.
+    case 'monthLinkConflict':
+      return t('documents.migrateRefusalMonthLinkConflict');
     default:
       return reason;
   }
@@ -97,6 +100,11 @@ export function itemKindText(kind: string): string {
       return t('documents.migrateKindLockedMonthRowsDisappear');
     case 'YearTotalFormula':
       return t('documents.migrateKindYearTotalFormula');
+    // months-by-data: a note, it stops nobody.
+    case 'TakenByCode':
+      return t('documents.migrateKindTakenByCode');
+    case 'MonthLinkConflict':
+      return t('documents.migrateKindMonthLinkConflict');
     default:
       return kind;
   }

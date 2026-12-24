@@ -142,6 +142,14 @@ public sealed partial class DenyLeakGuardTests
             (2, "⚠ ВІДОМИЙ ВИТІК: «RowMode» іде ДО RequireCreateAllowedAsync; «межа рядків» — після доступу"),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs | деталь tableCode | table.Code"] =
             (2, "⚠ ВІДОМИЙ ВИТІК: те саме, що текст (rowsFromTemplate до доступу, rowLimitReached після)"),
+        ["src/Ecr.Application/Documents/CreateRowHandler.cs | деталь tableName | table.NameL10n"] =
+            (2, "fx-names-in-refusals: the name of the table the person adds a row to; a table that is hidden from the person is a 404 before both"),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.cs | деталь tableName | table.NameL10n"] =
+            (2, "fx-names-in-refusals: the name of the table the person writes to; a hidden table is a 404 before that"),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.FormulaOverride.cs | деталь columnName | columnName"] =
+            (1, "fx-names-in-refusals: the column of a manual value; the reason is asked for after the access decision about the cell"),
+        ["src/Ecr.Adapters.Excel/ImportDiffBuilder.cs | деталь tableName | table.NameL10n"] =
+            (1, "fx-names-in-refusals: ExcelImporter gives the builder only tables with CanReadTable; a hidden one is refused before (S6), as if it did not exist"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | change.Code"] =
             (1, "поле шапки з запиту, якого немає у версії (ехо вводу); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | change.Code"] =

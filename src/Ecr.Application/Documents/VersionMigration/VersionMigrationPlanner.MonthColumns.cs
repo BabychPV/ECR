@@ -177,10 +177,8 @@ public static partial class VersionMigrationPlanner
     public const string RecomputedKind = "Recomputed";
 
     /// <summary>Накопичувач місячних відповідностей під час розбору таблиць.</summary>
-    private sealed class MonthOutcome(TemplateVersionSnapshot target)
+    private sealed class MonthOutcome
     {
-        public TemplateVersionSnapshot Target { get; } = target;
-
         public List<VersionMigrationMonthColumn> Map { get; } = [];
 
         public HashSet<int> Sources { get; } = [];
@@ -189,31 +187,37 @@ public static partial class VersionMigrationPlanner
 
         public List<string> Unmapped { get; } = [];
 
-        public HashSet<int> ClaimedTargets { get; } = [];
+        /// <summary>Taken month column of the new version → code of the old column that took it.</summary>
+        public Dictionary<int, string> ClaimedTargets { get; } = [];
     }
 
     /// <summary>
-    /// Колонка, якої немає в цільовій таблиці за кодом: місячні цілі (код <c>C_Mmm</c> або псевдонім <c>C</c> місяця
-    /// <c>m</c>) — 12 відповідностей і пункт <see cref="MonthColumnsKind"/>; обчислювана колонка, ім'я якої лишилось лише
-    /// псевдонімом на НАЯВНІ колонки (селектор), — пункт <see cref="RecomputedKind"/>. Інакше <c>false</c> (звичайне видалення).
+    /// A column the new table has no code for. Its month targets are the columns linked to its name in the month, else the columns with
+    /// the usual code of the name (<see cref="Domain.Services.MonthColumnCodes"/>), whatever those are linked to: 12 pairs and an item
+    /// <see cref="MonthColumnsKind"/>. A computed column whose name stays only as a link to columns that exist already (a selector) is an
+    /// item <see cref="RecomputedKind"/>. Otherwise <c>false</c> (an ordinary removal).
     /// </summary>
     /// <remarks>
-    /// ⚠ Ціль мусить бути НОВОЮ колонкою (її коду немає у вихідній таблиці): інакше значення лягли б поверх уже
-    /// перенесених 1:1. Одна ціль — одне джерело; неповний набір (менше 12 місяців) — не мапа (значення не мали б
-    /// місця в частині місяців).
+    /// ⚠ A target must be NEW (its code is not in the old table), else the values would land on those moved one to one. One target has one
+    /// source: an entered column that is linked to a taken one is a conflict that names both. Fewer than 12 months are no map (the values
+    /// of the other months would have no place).
     /// </remarks>
     private static bool TryMapMonthColumns(
-        MonthOutcome? month, List<VersionMigrationItem> items, string path, TableDef to,
-        ColumnDef column, long values, HashSet<string> sourceColumnCodes, HashSet<int> renamedTargets)
+        MonthOutcome? month, MonthLinkOutcome links, List<VersionMigrationItem> items, string tablePath, TableDef to,
+        ColumnDef column, long values, List<LinkedMonth> targetLinks, HashSet<string> sourceColumnCodes, HashSet<int> renamedTargets,
+        List<(List<string> Names, ColumnDef Target, long Values)> takenByCode)
     {
         if (month is null || column.IsMonthColumn || to.LayoutKind != TableLayoutKind.MonthsInColumns)
         {
             return false;
         }
 
-        var targetColumns = Live(to.Columns).ToList();
-        var byCode = targetColumns.ToDictionary(c => c.Code, StringComparer.Ordinal);
-        var byId = targetColumns.ToDictionary(c => c.Id);
+        var path = $"{tablePath}.{column.Code}";
+        var byCode = Live(to.Columns).ToDictionary(c => c.Code, StringComparer.Ordinal);
+        List<string> names = [column.Code];
+
+        // ⚠ The values of a computed column are calculated again: two claims on its month lose nothing.
+        var entered = column.IsComputed ? 0 : values;
 
         bool Usable(ColumnDef? candidate, int m)
             => candidate is not null
@@ -221,41 +225,33 @@ public static partial class VersionMigrationPlanner
                && candidate.MonthNumber == m
                && !sourceColumnCodes.Contains(candidate.Code)
                && !renamedTargets.Contains(candidate.Id)
-               && !month.ClaimedTargets.Contains(candidate.Id);
+               && !month.ClaimedTargets.ContainsKey(candidate.Id);
 
         var found = new List<ColumnDef>(12);
-        var aliasNamesColumn = false;
+        var byCodeOnly = new List<ColumnDef>();
         for (var m = 1; m <= 12; m++)
         {
-            var code = string.Create(CultureInfo.InvariantCulture, $"{column.Code}_M{m:00}");
-            if (byCode.TryGetValue(code, out var byCodeTarget) && Usable(byCodeTarget, m))
+            var linked = LinkedTarget(links, tablePath, targetLinks, names, m, entered);
+            if (Usable(linked, m))
             {
-                found.Add(byCodeTarget);
+                found.Add(linked!);
                 continue;
             }
 
-            ColumnDef? aliasTarget = null;
-            foreach (var alias in month.Target.MonthInputAliasesFor(to.Id, m))
+            if (linked is not null && entered > 0)
             {
-                if (!string.Equals(alias.Alias, column.Code, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                aliasNamesColumn = true;
-                if (byId.TryGetValue(alias.ColumnDefId, out var candidate) && Usable(candidate, m))
-                {
-                    aliasTarget = candidate;
-                    break;
-                }
+                var owner = month.ClaimedTargets.GetValueOrDefault(linked.Id) ?? linked.Code;
+                AddConflict(links, path, $"{tablePath}.{owner}", column.Code, m);
+                break;
             }
 
-            if (aliasTarget is null)
+            if (!byCode.TryGetValue(links.Target.MonthCodes.CodeOf(column.Code, m), out var usual) || !Usable(usual, m))
             {
                 break;
             }
 
-            found.Add(aliasTarget);
+            found.Add(usual);
+            byCodeOnly.Add(usual);
         }
 
         if (found.Count == 12)
@@ -263,8 +259,11 @@ public static partial class VersionMigrationPlanner
             for (var i = 0; i < 12; i++)
             {
                 month.Map.Add(new VersionMigrationMonthColumn(column.Id, i + 1, found[i].Id, to.Id));
-                month.ClaimedTargets.Add(found[i].Id);
+                month.ClaimedTargets[found[i].Id] = column.Code;
             }
+
+            // The values are counted per column, not per month: the note stands for the whole family.
+            takenByCode.AddRange(byCodeOnly.Select((target, i) => (names, target, i == 0 ? values : 0L)));
 
             month.Sources.Add(column.Id);
             items.Add(new(path, MonthColumnsKind, ChangeClass.Safe, values, "Code", column.Code,
@@ -273,9 +272,7 @@ public static partial class VersionMigrationPlanner
         }
 
         // Селектор «поточного місяця»: його ім'я — псевдонім аргументу на наявні колонки, значення — похідне.
-        aliasNamesColumn |= Enumerable.Range(1, 12)
-            .Any(m => month.Target.MonthInputAliasesFor(to.Id, m).Any(a => string.Equals(a.Alias, column.Code, StringComparison.Ordinal)));
-        if (column.IsComputed && aliasNamesColumn)
+        if (column.IsComputed && targetLinks.Exists(l => SameName(l.Name, column.Code)))
         {
             month.Recomputed.Add(column.Id);
             items.Add(new(path, RecomputedKind, ChangeClass.Guarded, values));

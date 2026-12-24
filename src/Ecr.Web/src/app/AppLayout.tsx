@@ -1,4 +1,5 @@
 import {
+  useCallback,
   lazy,
   Suspense,
   useEffect,
@@ -201,6 +202,10 @@ function sessionLanguageOf(profileLanguage: string): string {
  * (`NavLink`, 2 × 12) + відступи панелі (`p="xs"`, 2 × 10).
  */
 const NavbarWidth = 260;
+
+/** Saved settings, or the texts of their language, that do not come must not keep the person out: the page opens in the language of the profile. */
+const LongestLanguageWaitMs = 3_000;
+
 const NavbarIconsOnlyWidth = 64;
 
 /**
@@ -358,7 +363,17 @@ export function AppLayout(): JSX.Element {
   // профілю (`ru`) — тоді вибір на логіні, що збігається з профілем, не позначав ключ, і значення
   // налаштувань перекривало його. Дубль запису відсікає `PreferenceSync.changed` (`known`).
   const loginChoice = loginChosenLanguage();
-  usePreferenceSync(me !== undefined, me !== undefined ? loginChoice : null);
+  const [languageKnown, setLanguageKnown] = useState(false);
+  const languageSettled = useCallback(() => setLanguageKnown(true), []);
+  const [waited, setWaited] = useState(false);
+  const signedIn = me !== undefined;
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const timer = setTimeout(() => setWaited(true), LongestLanguageWaitMs);
+
+    return () => clearTimeout(timer);
+  }, [signedIn]);
+  usePreferenceSync(me !== undefined, me !== undefined ? loginChoice : null, languageSettled);
 
   // Приватний каталог рядків тягнеться після входу і мовою сесії (D-114).
   useEffect(() => {
@@ -370,9 +385,22 @@ export function AppLayout(): JSX.Element {
   // ⛔ Ані профіль, ані приватний каталог іще не приїхали — тексту немає.
   // `t('app.loading')` тут показав би `⟦app.loading⟧`: цей ключ живе в
   // ПУБЛІЧНІЙ області, якої на цьому шляху ніхто не вантажив (`D-138`).
-  const catalogReady = me === undefined || isCatalogResolved(sessionLanguageOf(me.language), 'private');
+  //
+  // fx-first-request-language: the language of the person must be known too. It comes with the settings, not with the profile: a page opened
+  // earlier asked the server in the language of the profile (`en`), and the answer stayed English. Settings and texts are asked for at
+  // the same time, so an ordinary opening is not longer and sends no more requests. One rule for all requests, not a list.
+  // Only until the page is first shown: a language chosen later never takes an open page away.
+  const [shown, setShown] = useState(false);
+  // After the longest wait, as before this rule: as soon as the texts of the profile's language are there (the settings or their texts did not answer).
+  const ready =
+    me === undefined ||
+    (languageKnown && isCatalogResolved(language(), 'private')) ||
+    (waited && isCatalogResolved(sessionLanguageOf(me.language), 'private'));
+  useEffect(() => {
+    if (ready && me !== undefined) setShown(true);
+  }, [ready, me]);
 
-  if (session.isPending || !catalogReady) {
+  if (session.isPending || !(ready || shown)) {
     return (
       <Center p="md">
         <Loader size="sm" />

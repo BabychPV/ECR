@@ -91,10 +91,15 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
         // (cfg.TemplateVersion x4, ext.CellSourceBinding x1) that are a clock effect, not growth with N.
         // The security stamp of a session is the same kind of read: with 300 s a slow runner crossed the window and showed +6
         // commands of the first users. Both windows are longer than the whole run.
+        // The idle limit of a session is read once per 30 s per process, and that window has no setting: when it ended before
+        // the N=100 phase, the requests that came before the first answer each read it (+7 commands). It is a fixed value here.
         using var app = new EcrApiFactory(database, stampCacheSeconds: 1800, revisionWindow: TimeSpan.FromMinutes(30))
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance,
-            ExtraServices = services => services.AddSingleton<IStartupFilter, CountRequestsWhileMeasuring>(),
+            ExtraServices = services => services
+                .AddSingleton<IStartupFilter, CountRequestsWhileMeasuring>()
+                .AddSingleton<Ecr.Application.Ports.IIdleTimeoutPolicy>(
+                    new Security.IdleSignOutApiTests.FixedPolicy(Ecr.Application.Security.SessionSettings.MaxIdleTimeoutMinutes)),
 
             // 100 sign-ins from one test address would hit the per-address login limit (60/min); the limit is not what
             // is measured. Set on this host only, so parallel tests of the shard keep the real limit.

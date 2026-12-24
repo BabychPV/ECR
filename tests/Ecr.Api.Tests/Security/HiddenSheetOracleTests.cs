@@ -290,7 +290,7 @@ public sealed class HiddenSheetOracleTests(SqlServerFixture sql)
         var response = await DestructiveAsync(client, s, action).ConfigureAwait(true);
 
         Assert.True(response.Status == HttpStatusCode.Conflict, $"{action}: {response.Status}\n{response.Body}");
-        foreach (var word in new[] { "sheetDefId", "Submitted", "Approved", s.HiddenCode })
+        foreach (var word in new[] { "sheetDefId", "sheetName", "Submitted", "Approved", s.HiddenCode, s.HiddenName })
         {
             Assert.DoesNotContain(word, response.Body, StringComparison.Ordinal);
         }
@@ -312,6 +312,13 @@ public sealed class HiddenSheetOracleTests(SqlServerFixture sql)
 
         Assert.True(response.Status == HttpStatusCode.Conflict, $"{action}: {response.Status}\n{response.Body}");
         Assert.Contains("sheetDefId", response.Body, StringComparison.Ordinal);
+
+        // fx-names-in-refusals: the sentence has the name of the sheet; its number stays among the parameters only.
+        var problem = JsonDocument.Parse(response.Body).RootElement;
+        var number = problem.GetProperty("sheetDefId").GetString()!;
+        Assert.Equal(s.HiddenSheetId.ToString(CultureInfo.InvariantCulture), number);
+        Assert.Contains(s.HiddenName, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(number, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     // ── допоміжне ────────────────────────────────────────────────────────────────────────
