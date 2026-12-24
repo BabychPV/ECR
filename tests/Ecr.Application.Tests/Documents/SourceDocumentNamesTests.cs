@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
@@ -91,7 +92,7 @@ public sealed class SourceDocumentNamesTests
             ]);
         var router = Substitute.For<IMonthColumnRouter>();
         router.Enabled.Returns(true);
-        router.GetDocumentAsync(Document, Arg.Any<CancellationToken>()).Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
+        router.GetDocumentAsync(Document, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(new MonthRoutingDocument(Document, AccessBuilder.ProjectId, 9));
         router.RoutesComputedVersion(9).Returns(true);
         router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2098, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<int>)[Anchor, Anchor + 1]);
         var user = Substitute.For<ICurrentUser>();
