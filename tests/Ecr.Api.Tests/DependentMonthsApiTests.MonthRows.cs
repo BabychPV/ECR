@@ -330,6 +330,7 @@ public sealed partial class DependentMonthsApiTests
             await db.Database.ExecuteSqlAsync(
                 $"DELETE FROM doc.CellValue WHERE PeriodKey = {View} AND TableRowId IN (SELECT Id FROM doc.TableRow WHERE PeriodKey = {View} AND TableInstanceId = {s.Doc.TableInstanceId})")
                 .ConfigureAwait(true);
+            await db.Database.ExecuteSqlAsync($"DELETE FROM calc.FormulaError WHERE TableDefId = {s.Doc.TableDefId}").ConfigureAwait(true);
         }
 
         Assert.Equal(1, await FillAsync(app, s, key).ConfigureAwait(true));
@@ -344,12 +345,12 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>
-    /// The fill makes January's numbers those of the whole year. A table stays as it is when an approved month would then show anything else than
-    /// it shows now: a calculated number, a number typed in place of a formula, the results of a methodology. The same where people could no longer
-    /// type a number in place of a formula.
+    /// The fill makes January's numbers those of the whole year. A table stays as it is when any month, open or approved, would then show anything
+    /// else than it shows now: a calculated number, a number typed in place of a formula, the results of a methodology. With January approved and an
+    /// input changed later, the open month has the newer number. The same where people could no longer type a number in place of a formula.
     /// </summary>
     /// <param name="approved">November is approved.</param>
-    /// <param name="november">Calculated number November shows; January shows 5.</param>
+    /// <param name="november">Calculated number November shows; every other copy shows 5.</param>
     /// <param name="also">What else is different.</param>
     /// <param name="filled">Tables that became one table of the year.</param>
     [Theory]
@@ -358,31 +359,34 @@ public sealed partial class DependentMonthsApiTests
     [InlineData(true, 6, null, 0)]
     [InlineData(true, null, null, 0)]
     [InlineData(true, 5, null, 1)]
-    [InlineData(false, 6, null, 1)]
+    [InlineData(false, 6, null, 0)]
+    [InlineData(false, 5, null, 1)]
+    [InlineData(false, 6, "January approved", 0)]
     [InlineData(true, 5, "manual", 0)]
     [InlineData(false, 5, "methodology", 0)]
     [InlineData(false, 5, "manual allowed", 0)]
-    public async Task The_fill_does_not_change_what_an_approved_month_shows(bool approved, int? november, string? also, int filled)
+    public async Task The_fill_does_not_change_what_any_month_shows(bool approved, int? november, string? also, int filled)
     {
         var (s, other) = await OldTableAsync().ConfigureAwait(true);
         await using (var db = s.Builder.CreateContext())
         {
-            // The scenario already has January's copy of the table.
+            // The scenario already has copies of the table in January and in other months.
             var firstKey = s.RowKeys[0];
-            var january = await (
+            var copies = await (
                     from instance in db.TableInstances.AsNoTracking()
-                    where instance.PeriodKeyValue == Anchor && instance.DocumentId == s.Doc.DocumentId && instance.TableDefId == s.Doc.TableDefId
+                    where instance.PeriodKeyValue != November && instance.DocumentId == s.Doc.DocumentId && instance.TableDefId == s.Doc.TableDefId
                     join kept in db.TableRows.AsNoTracking() on new { Period = instance.PeriodKeyValue, Instance = instance.Id }
                         equals new { Period = kept.PeriodKeyValue, Instance = kept.TableInstanceId }
                     where kept.RowKeyValue == firstKey
-                    select kept.Id)
-                .SingleAsync().ConfigureAwait(true);
+                    select new { kept.Id, Period = kept.PeriodKeyValue })
+                .ToListAsync().ConfigureAwait(true);
+            Assert.Contains(copies, c => c.Period == Anchor);
 
             void Show(long rowId, int period, decimal number) => db.CellValues.Add(new CellValue(
                 new CellAddress(new PeriodKey(period), rowId, s.ColumnIds[Free]), s.Doc.TableDefId,
                 new CellValueData { ValueNumeric = number, IsCalculated = true }));
 
-            Show(january, Anchor, 5m);
+            copies.ForEach(c => Show(c.Id, c.Period, 5m));
             if (november is { } shown)
             {
                 Show(other.RowIds[0], November, shown);
@@ -417,6 +421,10 @@ public sealed partial class DependentMonthsApiTests
         if (approved)
         {
             await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        }
+        else if (also == "January approved")
+        {
+            await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
         }
 
         using var app = Boot();
