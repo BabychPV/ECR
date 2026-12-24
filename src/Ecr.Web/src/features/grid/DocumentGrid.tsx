@@ -308,7 +308,7 @@ import { useRowHeight } from '@/shared/theme/preferences';
 import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { chooseMarkedMonth, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
+import { chooseMarkedMonth, monthColumnShown, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
 // ⚠ Style order preserved: `cell-states.css` (previously in `App.tsx`) comes
 // BEFORE `cellEditors.css`, as it did in the single bundle. The reason the file is
 // here and not in the entry chunk is the route budget (`D-132`).
@@ -2126,15 +2126,23 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [frozenColumns, data?.headerGroups, data?.columns],
   );
 
-  // Changing the freezing rebuilds the viewports: the old selection/focus (global indexes) would point to the wrong place.
+  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cells stay the same: they are counted over all columns.
+  // ⛔ Dropped here before: the person's choice of frozen columns comes from the server after the table, and what was pasted into the cell clicked
+  // meanwhile went into the first cell of the table, or nowhere without a word.
   const lastFrozenCount = useRef(frozenCount);
   useEffect(() => {
     if (lastFrozenCount.current === frozenCount) return;
     lastFrozenCount.current = frozenCount;
-    selection.current = null;
-    totalsSelection.current = null;
-    publishFocus(tableInstanceId, periodKey, null);
-    publishSelection(tableInstanceId, periodKey, null);
+    const node = gridContainer.current;
+    const chosen = selection.current;
+    const active = document.activeElement;
+    if (node === null || chosen === null || (active !== null && active !== document.body && !node.contains(active))) return;
+    // The cursor goes back. Several chosen cells stay chosen without it: the grid would make one cell of them.
+    const { anchor, range } = chosen;
+    if (range.fromRow !== range.toRow || range.fromColumn !== range.toColumn) return;
+    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false).then((revealed) => {
+      if (revealed && selection.current === chosen) publishFocus(tableInstanceId, periodKey, anchor);
+    });
   }, [frozenCount, tableInstanceId, periodKey]);
 
   // ⚠ `overrides` overrides the slice value only for cells confirmed
@@ -3468,7 +3476,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         installF2Edit(node),
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
-        installKeyCommitGate(node, (why) => showWarning(t(why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate'))),
+        installKeyCommitGate(node, (why) => {
+          const key = why === 'click' ? 'grid.typedBeforeClickLost' : 'grid.typedLate';
+          showWarning(t(key), key);
+        }),
         // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
         installPasteQueue(
           node,
@@ -3637,13 +3648,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // fx-month-link-selects-month: a month chosen in the strip - its column comes into view; focus, selection and rows stay as they are.
   const monthToShow = useMonthColumnToShow(documentId);
-  const shownMonthSeq = useRef(monthToShow?.seq ?? 0);
+  // ⛔ The wish may be older than the table, its rows or the months of its columns: it counts as done only when a column has been shown.
+  const shownMonthSeq = useRef(monthToShow?.done === true ? monthToShow.seq : 0);
   useEffect(() => {
     if (monthToShow === null || monthToShow.seq === shownMonthSeq.current || data === undefined || gridContainer.current === null) return;
-    shownMonthSeq.current = monthToShow.seq;
     const column = data.columns.find((candidate) => columnMonths.get(candidate.code)?.periodKey === monthToShow.periodKey);
     const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
-    if (at !== null) void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
+    if (at === null) return;
+    shownMonthSeq.current = monthToShow.seq;
+    monthColumnShown(monthToShow.seq);
+    void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
   }, [monthToShow, data, columnMonths]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and

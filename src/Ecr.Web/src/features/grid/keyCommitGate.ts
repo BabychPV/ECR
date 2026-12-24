@@ -904,21 +904,22 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     // ⛔ A paste or copy waiting for the step was meant for the cell below; after the click it would overwrite the clicked one.
     const waited = afterSettled.length > 0;
     afterSettled = [];
-    // Keys still waiting were meant for a cell the grid has not reached. An Enter alone is nothing to tell about.
-    const lost = waited || queue.some(isTyped);
+    // Only steps can be waiting here: with something typed among them the click waits as well (`onPointerDown`).
     queue = [];
     deadlineSeen = false;
     // The larger one: a second click must not forget the step the first one is still waiting for.
     staleSteps = Math.max(staleSteps, holding === 'open' ? 0 : holding === 'nav' ? navPending : focusSeen || inPlace ? 0 : 1);
 
-    return lost;
+    return waited;
   };
 
   // A mouse click in the field - Excel's "edit mode": arrows move the cursor again.
   const onPointerDown = (event: Event): void => {
     const onCell = event.target instanceof Element && !inEditor(event.target) && event.target.closest('.rgCell') !== null;
     // Something was typed and its field is only just opening (or a click already waits for that): the click waits its turn.
-    if (onCell && !passing && holding !== null && (mouseWaits() || (holding === 'open' && (queue.length > 0 || typedOpenAt !== null)))) {
+    // ⛔ Also while the cell before is still being left. A series «click, value, arrow» on a page that draws late lost every value but the first and
+    // the last: each was typed while the grid was leaving the cell before it, and the next click dropped it with a message that is gone in seconds.
+    if (onCell && !passing && holding !== null && (mouseWaits() || queue.some(isTyped) || (holding === 'open' && (queue.length > 0 || typedOpenAt !== null)))) {
       enqueueMouse(event as MouseEvent);
       return;
     }
