@@ -250,7 +250,7 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         """;
 
     /// <inheritdoc />
-    async Task<ChangedCells> IChangedCellMarkStore.ReadAsync(
+    public async Task<ChangedCells> ReadChangedCellsAsync(
         long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(months);

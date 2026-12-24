@@ -84,7 +84,7 @@ public sealed class CellsChangedSinceSubmission(
             return Nothing;
         }
 
-        var read = await store.ReadAsync(documentId, sheetCopyId, months, RecordsPerRead, ct).ConfigureAwait(false);
+        var read = await store.ReadChangedCellsAsync(documentId, sheetCopyId, months, RecordsPerRead, ct).ConfigureAwait(false);
         var cells = read.Stored
             .Select(c => (c.Order, Cell: new ChangedCellDto(
                 c.PeriodKey, c.TableCode, c.RowKey, c.ColumnCode, c.SubmittedValue, c.ChangedAt, c.Source, IsResult: false)))

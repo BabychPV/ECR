@@ -41,21 +41,21 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
             command => command.Parameters.Contains("@documentId")
                        && Convert.ToString(command.Parameters["@documentId"].Value, CultureInfo.InvariantCulture) == own);
         using var cache = new ChangedCellMarkCache();
-        var read = await Store(db, cache).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+        var read = await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
         Assert.Equal((cells, false), (read.Stored.Count, read.MoreStored));
         Assert.Equal(2, counter.Tally.Snapshot().Total);
 
         // Another person who sees the same columns: only the cheap question.
-        Assert.Same(read, await Store(db, cache).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None));
+        Assert.Same(read, await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None));
         Assert.Equal(3, counter.Tally.Snapshot().Total);
 
         // Who sees fewer columns has an answer of his own.
         IReadOnlyList<SubmittedMonthColumns> narrow = [.. scope.Select(m => m with { ColumnDefIds = [doc.ColumnDefIds[0]] })];
-        Assert.Empty((await Store(db, cache).ReadAsync(doc.DocumentId, null, narrow, 2000, CancellationToken.None)).Stored);
+        Assert.Empty((await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, narrow, 2000, CancellationToken.None)).Stored);
 
         // A new number: read again.
         await WriteAsync(db, doc, Cell(doc, 0, 2, "2", "3") with { NewValue = "1" });
-        Assert.Equal(cells - 1, (await Store(db, cache).ReadAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None)).Stored.Count);
+        Assert.Equal(cells - 1, (await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None)).Stored.Count);
     }
 
     /// <summary>The cache has a ceiling in cells, whatever is put into it.</summary>
@@ -89,8 +89,8 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
             Cell(doc, 0, 5, "b", "e"));
         IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, doc.ColumnDefIds)];
 
-        var window = await Store(db).ReadAsync(doc.DocumentId, null, scope, 2, CancellationToken.None);
-        var all = await Store(db).ReadAsync(doc.DocumentId, null, scope, 100, CancellationToken.None);
+        var window = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2, CancellationToken.None);
+        var all = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 100, CancellationToken.None);
 
         // The newest two records: one cell, submitted as «a»; the other one is the submitted value again.
         Assert.Equal(("a", true), (Assert.Single(window.Stored).SubmittedValue, window.MoreStored));
@@ -99,10 +99,10 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         Assert.All(all.Stored, c => Assert.Equal("SRC-A", c.Source));
 
         // The copy of the sheet has none of the changes of the original.
-        Assert.Empty((await Store(db).ReadAsync(doc.DocumentId, 1, scope, 100, CancellationToken.None)).Stored);
+        Assert.Empty((await Store(db).ReadChangedCellsAsync(doc.DocumentId, 1, scope, 100, CancellationToken.None)).Stored);
     }
 
-    private static IChangedCellMarkStore Store(EcrDbContext db, ChangedCellMarkCache? cache = null) => new AuditReader(db, changedCells: cache);
+    private static AuditReader Store(EcrDbContext db, ChangedCellMarkCache? cache = null) => new AuditReader(db, changedCells: cache);
 
     private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync(int rows)
     {

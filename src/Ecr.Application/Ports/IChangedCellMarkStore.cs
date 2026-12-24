@@ -59,6 +59,6 @@ public interface IChangedCellMarkStore
     /// <param name="months">Submitted months with their columns.</param>
     /// <param name="window">How many records of the journal are looked at: the price of the read.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<ChangedCells> ReadAsync(
+    public Task<ChangedCells> ReadChangedCellsAsync(
         long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct);
 }
