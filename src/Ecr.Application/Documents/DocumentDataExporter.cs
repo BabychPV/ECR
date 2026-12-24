@@ -170,7 +170,7 @@ public sealed class DocumentDataExporter(
         var rowIds = await rowStore.GetRowIdsBatchAsync(ids, key, ct).ConfigureAwait(false);
         var slices = await cellStore.ReadSlicesAsync(ids, key, ct).ConfigureAwait(false);
         (rowIds, slices) = await Security.LateRows
-            .LeaveOutAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct).ConfigureAwait(false);
+            .LeaveOutAsync(rowStore, Security.LateRowsOf.Page, key, rowIds, slices, ct, snapshot).ConfigureAwait(false);
 
         // ⛔ F-02: колонка `Calculated` і розрахункові рядки — числом методології, як у сітці й xlsx
         // (`ShownResults`). Порти необов'язкові лише заради тестів.

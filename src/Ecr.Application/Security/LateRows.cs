@@ -30,6 +30,7 @@ public static class LateRows
     /// <param name="rowIds">Rows by instance.</param>
     /// <param name="cells">Cells by instance.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="structure">Version of the instances; for a page of the year, whose tables may hold their months in rows.</param>
     public static async Task<(IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> RowIds, IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> Cells)>
         LeaveOutAsync(
             IRowStore rows,
@@ -37,9 +38,10 @@ public static class LateRows
             PeriodKey periodKey,
             IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
             IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells,
-            CancellationToken ct)
+            CancellationToken ct,
+            TemplateVersionSnapshot? structure = null)
     {
-        var content = await ContentAsync(rows, view, periodKey, rowIds, cells, ct).ConfigureAwait(false);
+        var content = await ContentAsync(rows, view, periodKey, rowIds, cells, ct, structure).ConfigureAwait(false);
         return (content.RowIds, content.Cells);
     }
 
@@ -50,13 +52,15 @@ public static class LateRows
     /// <param name="rowIds">Rows by instance.</param>
     /// <param name="cells">Cells by instance.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="structure">Version of the instances; for a page of the year, whose tables may hold their months in rows.</param>
     public static async Task<MonthContent> ContentAsync(
         IRowStore rows,
         LateRowsOf view,
         PeriodKey periodKey,
         IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
         IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells,
-        CancellationToken ct)
+        CancellationToken ct,
+        TemplateVersionSnapshot? structure = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(rowIds);
@@ -74,69 +78,39 @@ public static class LateRows
             cells = cells.ToDictionary(i => i.Key, i => Without(i.Value, late));
         }
 
-        List<LateColumn> columns =
-            [.. (await rows.GetLateColumnsAsync([.. rowIds.Keys], periodKey, view, ct).ConfigureAwait(false)).Where(c => c.IsLeftOut)];
-        return new MonthContent(rowIds, WithoutColumns(cells, columns, periodKey, rowIds), columns);
+        var columns = await rows.GetLateColumnsAsync([.. rowIds.Keys], periodKey, view, ct).ConfigureAwait(false);
+        return new MonthContent(
+            rowIds, WithoutColumns(cells, columns, periodKey, rowIds, structure), [.. columns.Where(c => c.IsLeftOut)]);
     }
 
-    /// <summary>The cells with the late columns empty in every row.</summary>
+    /// <summary>The cells of several tables with the late ones empty (<see cref="LateCells"/>).</summary>
     /// <param name="cells">Cells by instance.</param>
-    /// <param name="columns">Late columns; those that are not left out change nothing.</param>
+    /// <param name="columns">Late columns of the instances.</param>
     /// <param name="periodKey">Month of the instances.</param>
     /// <param name="rowIds">Rows by instance.</param>
-    /// <remarks>An explicit emptiness and not a missing cell: a missing one takes the default of the column or of the row.</remarks>
-    public static IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> WithoutColumns(
+    /// <param name="structure">Version of the instances; <c>null</c> - not at hand.</param>
+    private static IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> WithoutColumns(
         IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells,
-        IReadOnlyCollection<LateColumn> columns,
+        IReadOnlyList<LateColumn> columns,
         PeriodKey periodKey,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds)
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
+        TemplateVersionSnapshot? structure)
     {
-        ArgumentNullException.ThrowIfNull(cells);
-        ArgumentNullException.ThrowIfNull(columns);
-        ArgumentNullException.ThrowIfNull(rowIds);
-
-        var byInstance = columns.Where(c => c.IsLeftOut).ToLookup(c => c.TableInstanceId);
-        if (byInstance.Count == 0)
+        Dictionary<long, IReadOnlyList<CellRecord>>? result = null;
+        foreach (var instance in columns.GroupBy(c => c.TableInstanceId))
         {
-            return cells;
+            var tableDefId = instance.First().TableDefId;
+            var late = LateCells.Of(
+                structure?.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId), periodKey, [.. instance]);
+            var before = cells.GetValueOrDefault(instance.Key) ?? [];
+            var after = late.Empty(before, rowIds.GetValueOrDefault(instance.Key) ?? new Dictionary<string, long>());
+            if (!ReferenceEquals(before, after))
+            {
+                (result ??= new Dictionary<long, IReadOnlyList<CellRecord>>(cells))[instance.Key] = after;
+            }
         }
 
-        var result = new Dictionary<long, IReadOnlyList<CellRecord>>(cells);
-        foreach (var instance in byInstance)
-        {
-            result[instance.Key] = WithoutColumns(
-                cells.GetValueOrDefault(instance.Key) ?? [], [.. instance], periodKey,
-                rowIds.TryGetValue(instance.Key, out var ids) ? ids.Values : []);
-        }
-
-        return result;
-    }
-
-    /// <summary>The cells of one instance with the late columns empty in the rows given.</summary>
-    /// <param name="cells">Cells.</param>
-    /// <param name="columns">Late columns of the instance; those that are not left out change nothing.</param>
-    /// <param name="periodKey">Month of the instance.</param>
-    /// <param name="rowIds">Rows that are read.</param>
-    public static IReadOnlyList<CellRecord> WithoutColumns(
-        IReadOnlyList<CellRecord> cells, IReadOnlyCollection<LateColumn> columns, PeriodKey periodKey, IEnumerable<long> rowIds)
-    {
-        ArgumentNullException.ThrowIfNull(cells);
-        ArgumentNullException.ThrowIfNull(columns);
-        ArgumentNullException.ThrowIfNull(rowIds);
-
-        List<LateColumn> leftOut = [.. columns.Where(c => c.IsLeftOut)];
-        if (leftOut.Count == 0)
-        {
-            return cells;
-        }
-
-        var ids = leftOut.Select(c => c.ColumnDefId).ToHashSet();
-        return
-        [
-            .. cells.Where(c => !ids.Contains(c.Address.ColumnDefId)),
-            .. rowIds.SelectMany(row => leftOut.Select(c =>
-                new CellRecord(new CellAddress(periodKey, row, c.ColumnDefId), c.TableDefId, CellValueData.Empty))),
-        ];
+        return result ?? cells;
     }
 
     /// <summary>
@@ -157,13 +131,29 @@ public static class LateRows
 
         var period = new PeriodKey(instance.PeriodKey);
         var live = await rows.GetRowIdsAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false);
+        var cells = await CellsOfPageAsync(rows, table, instance, ct).ConfigureAwait(false);
         if (router is not { Enabled: true } || instance.SheetCopyId is not null || !router.AppliesToTable(table))
         {
-            return new PageRows(live, live.Count, new HashSet<long>());
+            return new PageRows(live, live.Count, new HashSet<long>(), cells);
         }
 
         var late = await rows.GetLateRowIdsAsync([instance.TableInstanceId], period, LateRowsOf.Page, ct).ConfigureAwait(false);
-        return new PageRows(late.Count == 0 ? live : Without(live, late), live.Count, late);
+        return new PageRows(late.Count == 0 ? live : Without(live, late), live.Count, late, cells);
+    }
+
+    /// <summary>The late columns of one table as its page shows them. One command, in every document: a sheet with a page per month has them too.</summary>
+    /// <param name="rows">Rows.</param>
+    /// <param name="table">Table.</param>
+    /// <param name="instance">Its instance; a copy of a sheet has an approval of its own.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<LateCells> CellsOfPageAsync(IRowStore rows, TableDef table, TableInstanceRef instance, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(instance);
+
+        var period = new PeriodKey(instance.PeriodKey);
+        return LateCells.Of(
+            table, period, await rows.GetLateColumnsAsync([instance.TableInstanceId], period, LateRowsOf.Page, ct).ConfigureAwait(false));
     }
 
     /// <summary>The rows without the late ones.</summary>
@@ -183,7 +173,8 @@ public static class LateRows
 /// <param name="Shown">Row key to row id, without the late rows.</param>
 /// <param name="Live">Number of the live rows, the late ones included: what the table itself says.</param>
 /// <param name="Late">Ids of the late rows.</param>
-public sealed record PageRows(IReadOnlyDictionary<string, long> Shown, int Live, IReadOnlySet<long> Late);
+/// <param name="Columns">Late columns: which cells of the shown rows are empty.</param>
+public sealed record PageRows(IReadOnlyDictionary<string, long> Shown, int Live, IReadOnlySet<long> Late, LateCells Columns);
 
 /// <summary>What a month or its page consists of: without the late rows, with the late columns empty.</summary>
 /// <param name="RowIds">Rows by instance.</param>

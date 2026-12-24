@@ -175,7 +175,7 @@ public sealed class ManualCellsHandler(
         var ownerBlocked = await MonthOwnerReadScope
             .BlockedColumnsAsync(monthRouter, documentId, open.Table, open.Instance.PeriodKey, open.AnyPeriod, ct).ConfigureAwait(false);
         var page = await LateRows.OfPageAsync(rowStore, monthRouter, open.Table, open.Instance, ct).ConfigureAwait(false);
-        var found = await ReadAsync(open, columns, ownerBlocked, page.Shown, ct).ConfigureAwait(false);
+        var found = await ReadAsync(open, columns, ownerBlocked, page, ct).ConfigureAwait(false);
         return new ManualCellsDto(found.Cells.Count, found.Token, found.Step(step, rowKey, columnCode, index));
     }
 
@@ -188,9 +188,11 @@ public sealed class ManualCellsHandler(
     /// <summary>The index over rows and columns already read by the caller.</summary>
     internal async Task<ManualCellIndex> ReadAsync(
         GetTableSliceHandler.OpenedTable open, IReadOnlyList<ColumnDef> columns, IReadOnlySet<int> ownerBlocked,
-        IReadOnlyDictionary<string, long> rowIds, CancellationToken ct)
+        PageRows page, CancellationToken ct)
     {
-        var mask = new SliceCellMask(rowIds.ToDictionary(r => r.Value, r => r.Key), columns.Select(c => (c.Id, c.Code)), ownerBlocked);
+        var rowIds = page.Shown;
+        var mask = new SliceCellMask(
+            rowIds.ToDictionary(r => r.Value, r => r.Key), columns.Select(c => (c.Id, c.Code)), ownerBlocked, page.Columns);
         var ordered = TableRowOrder.Of(rowIds, open.Table).ConvertAll(r => r.RowKey);
         var bound = (await bindings.ForVersionAsync(open.Instance.TemplateVersionId, ct).ConfigureAwait(false)).ForTable(open.Table.Id);
         var possible = ManualCellIndex.CanHoldManualValues(FormulaOverride.FormulaOverridePolicy.For(open.Table), bound is { Count: > 0 });

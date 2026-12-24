@@ -171,6 +171,7 @@ public sealed class RequiredInputsScanner(
     /// <param name="cells">Зріз екземпляра (логічний — з колонками власників, як у сітці).</param>
     /// <param name="rowIds">Рядки екземпляра: ключ → <c>Id</c>.</param>
     /// <param name="language">Мова тексту.</param>
+    /// <param name="notAsked">Columns added after the approval of the month (<c>LateColumnRule</c>): it is not asked for them.</param>
     /// <returns>Повідомлення <c>ECR-CALC-0437</c> з колонкою (вимога без колонки у версії — C1 — пропускається).</returns>
     public static List<Validation.ValidationMessage> Scan(
         RequiredInputPlan plan,
@@ -178,8 +179,9 @@ public sealed class RequiredInputsScanner(
         IReadOnlyDictionary<int, ColumnDef> columnsById,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, long> rowIds,
-        string? language)
-        => Scan(plan, table, columnsById, cells, rowIds, language, int.MaxValue, _ => true, out _);
+        string? language,
+        IReadOnlySet<int>? notAsked = null)
+        => Scan(plan, table, columnsById, cells, rowIds, language, int.MaxValue, _ => true, out _, notAsked);
 
     /// <summary>
     /// ✎ Огляд H4: те саме зі стелею — у список потрапляє щонайбільше <paramref name="limit"/> повідомлень, що проходять
@@ -195,7 +197,8 @@ public sealed class RequiredInputsScanner(
         string? language,
         int limit,
         Func<Validation.ValidationMessage, bool> include,
-        out int total)
+        out int total,
+        IReadOnlySet<int>? notAsked = null)
     {
         ArgumentNullException.ThrowIfNull(include);
         total = 0;
@@ -221,6 +224,9 @@ public sealed class RequiredInputsScanner(
             }
         }
 
+        var silent = notAsked is not { Count: > 0 }
+            ? []
+            : table.Columns.Where(c => !c.IsDeleted && notAsked.Contains(c.Id)).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
         var predefined = table.Rows.Select(r => r.RowKeyValue).ToHashSet(StringComparer.Ordinal);
 
         // ✎ DOCUX (живий прохід 27.11): порожній ключ правил розпочатого рядка, якого не порахує жодна методологія, —
@@ -282,7 +288,7 @@ public sealed class RequiredInputsScanner(
 
             foreach (var message in missing.Messages(table.Id, columnsById, rowKey, language, rendered))
             {
-                if (message.ColumnCode is null || !include(message))
+                if (message.ColumnCode is null || silent.Contains(message.ColumnCode) || !include(message))
                 {
                     continue;
                 }

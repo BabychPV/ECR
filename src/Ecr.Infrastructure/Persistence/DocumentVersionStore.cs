@@ -68,8 +68,10 @@ public sealed class DocumentVersionStore(
                     .OfInstancesAsync(db, router, instanceIds, periodKey, Application.Security.LateRowsOf.Month, ct).ConfigureAwait(false))
                 .Select(r => r.RowId)
                 .ToHashSet();
+            var lateColumns = await LateColumnsAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
             return SubmissionPayload.Read(SubmissionPayload.Write(
-                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p && !late.Contains(c.Address.TableRowId))));
+                slices.SelectMany(s => s.Value.Where(c => !lateColumns.Contains((s.Key, c.Address.ColumnDefId))))
+                    .Where(c => c.Address.PeriodKey.Value == p && !late.Contains(c.Address.TableRowId))));
         }
 
         var cells = await (
@@ -83,7 +85,7 @@ public sealed class DocumentVersionStore(
                 equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
             where !row.IsDeleted
             select new CellRow(
-                cell.TableRowId, cell.ColumnDefId, cell.TableDefId, cell.ValueNumeric, cell.ValueString,
+                instance.Id, cell.TableRowId, cell.ColumnDefId, cell.TableDefId, cell.ValueNumeric, cell.ValueString,
                 cell.ValueDate, cell.ValueBool, cell.ValueRegistryEntryId, cell.ValueUnitId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -97,12 +99,16 @@ public sealed class DocumentVersionStore(
         {
             var archived = await ArchivedInstanceIdsAsync(archive, documentId, periodKey, ct).ConfigureAwait(false);
             var slices = await cellStore.ReadSlicesAsync(archived, periodKey, ct).ConfigureAwait(false);
+            var lateArchived = await LateColumnsAsync(archived, periodKey, ct).ConfigureAwait(false);
             return SubmissionPayload.Read(SubmissionPayload.Write(
-                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
+                slices.SelectMany(s => s.Value.Where(c => !lateArchived.Contains((s.Key, c.Address.ColumnDefId))))
+                    .Where(c => c.Address.PeriodKey.Value == p)));
         }
 
+        var lateLive = await LateColumnsAsync([.. cells.Select(c => c.TableInstanceId).Distinct()], periodKey, ct).ConfigureAwait(false);
+
         // Той самий запис, що й у зрізі (SubmitSheetHandler): обидві сторони порівняння — одна форма.
-        return SubmissionPayload.Read(SubmissionPayload.Write(cells.Select(c => new CellRecord(
+        return SubmissionPayload.Read(SubmissionPayload.Write(cells.Where(c => !lateLive.Contains((c.TableInstanceId, c.ColumnDefId))).Select(c => new CellRecord(
             new CellAddress(periodKey, c.RowId, c.ColumnDefId),
             c.TableDefId,
             new CellValueData
@@ -115,6 +121,13 @@ public sealed class DocumentVersionStore(
                 ValueUnitId = c.UnitId,
             }))));
     }
+
+    /// <summary>A column the template got after the approval is no change of what was approved either.</summary>
+    private async Task<HashSet<(long TableInstanceId, int ColumnDefId)>> LateColumnsAsync(
+        IReadOnlyCollection<long> instanceIds, PeriodKey periodKey, CancellationToken ct)
+        => [.. (await LateColumnReader
+                .OfInstancesAsync(db, instanceIds, periodKey, Application.Security.LateRowsOf.Month, ct).ConfigureAwait(false))
+            .Select(c => (c.TableInstanceId, c.ColumnDefId))];
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, RowLabel>> DescribeRowsAsync(
@@ -152,7 +165,7 @@ public sealed class DocumentVersionStore(
         => [.. (await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false)).Select(i => i.TableInstanceId)];
 
     private sealed record CellRow(
-        long RowId, int ColumnDefId, int TableDefId, decimal? Numeric, string? Text,
+        long TableInstanceId, long RowId, int ColumnDefId, int TableDefId, decimal? Numeric, string? Text,
         DateTime? Date, bool? Bool, long? RegistryEntryId, int? UnitId);
 
     /// <inheritdoc />

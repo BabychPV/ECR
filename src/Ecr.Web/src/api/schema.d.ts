@@ -46181,6 +46181,8 @@ export interface components {
         };
         /** @description Опис колонки для клієнта. */
         ColumnDto: {
+            /** @description Approved months this column is no part of: the template got it after their approval; null - none. */
+            addedAfterApprovalOf?: null | number[];
             calculatedBy?: null | components["schemas"]["ColumnMethodologyDto"][];
             code: string;
             dataType: string;
@@ -46192,6 +46194,8 @@ export interface components {
             headerGroupId?: null | number;
             /** Format: int32 */
             id: number;
+            /** @description The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones. */
+            isLeftOut?: boolean;
             isReadOnly: boolean;
             isRequired: boolean;
             /** @default false */

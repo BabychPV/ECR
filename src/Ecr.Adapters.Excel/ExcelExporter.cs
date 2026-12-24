@@ -185,7 +185,7 @@ public sealed class ExcelExporter(
 
         // R4: the workbook has the rows of the grid.
         (rowIdsBatch, slicesBatch) = await Ecr.Application.Security.LateRows
-            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct)
+            .LeaveOutAsync(rowStore, Ecr.Application.Security.LateRowsOf.Page, periodKey, rowIdsBatch, slicesBatch, ct, snapshot)
             .ConfigureAwait(false);
 
         // CELL-STYLE L3b: user formatting is style, so only with styles; ONE batch query per document.

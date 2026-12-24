@@ -8790,6 +8790,17 @@
       "ColumnDto": {
         "description": "Опис колонки для клієнта.",
         "properties": {
+          "addedAfterApprovalOf": {
+            "description": "Approved months this column is no part of: the template got it after their approval; null - none.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "calculatedBy": {
             "items": {
               "$ref": "#/components/schemas/ColumnMethodologyDto"
@@ -8836,6 +8847,10 @@
           "id": {
             "format": "int32",
             "type": "integer"
+          },
+          "isLeftOut": {
+            "description": "The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.",
+            "type": "boolean"
           },
           "isReadOnly": {
             "type": "boolean"

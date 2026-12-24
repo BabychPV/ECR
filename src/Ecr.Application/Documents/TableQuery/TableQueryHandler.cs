@@ -188,6 +188,9 @@ public sealed class TableQueryHandler(
         var cells = await columnReader
             .ReadAsync(documentId, instance, table, rowIds, read, visible.Contains, foreign, ct).ConfigureAwait(false);
 
+        // The cells the page shows empty because of an approval are empty for the filter, the sort and the list of values too.
+        cells = page.Columns.Empty(cells, rowIds);
+
         var codeById = read.ToDictionary(c => c.Id, c => c.Code);
         var cellsByRow = new Dictionary<long, Dictionary<string, object?>>();
         foreach (var cell in cells)
@@ -233,7 +236,7 @@ public sealed class TableQueryHandler(
         }
 
         // First the rows with a manual value, then the conditions over them - the order of a table of one page.
-        var manual = await manualCells.ReadAsync(open, defs, ownerBlocked, rowIds, ct).ConfigureAwait(false);
+        var manual = await manualCells.ReadAsync(open, defs, ownerBlocked, page, ct).ConfigureAwait(false);
         var withManual = manual.Cells.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal);
         return new View(columns, [.. rows.Where(r => withManual.Contains(r.RowKey))], page, manual.Token);
     }
