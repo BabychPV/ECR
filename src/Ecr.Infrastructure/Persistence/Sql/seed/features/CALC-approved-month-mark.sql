@@ -2,28 +2,28 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'calcStatus.approvedMonthsHint', N'en', N'Data that the calculations of these months can read was changed after the approval. The approved figures stay. The new ones come when the sheet is reopened for edits and recalculated; someone who approves the sheet can reopen it.', 1),
-    (N'grid.calcError.approved', N'en', N'This number was approved, so it stays. {source} was changed later: calculated today, the number would be different · since {when}. The new number comes when the sheet is reopened for edits and recalculated; someone who approves the sheet can reopen it.', 1),
-    (N'grid.calcError.approvedHidden', N'en', N'This number was approved, so it stays. A value it depends on was changed later: calculated today, the number would be different · since {when}. The new number comes when the sheet is reopened for edits and recalculated; someone who approves the sheet can reopen it.', 1),
+    (N'calcStatus.approvedMonthsHint', N'en', N'Data that the calculations of these months may use was changed after the approval. The approved figures stay. New ones come only after the sheet is returned to draft and recalculated. Returning needs the right to return documents, approving alone is not enough; a closed period has to be opened first.', 1),
+    (N'grid.calcError.approved', N'en', N'This number was approved, so it stays. {source} was changed later: calculated today, the number would be different · since {when}. A new number comes only after the sheet is returned to draft and recalculated; that needs the right to return documents (approving alone is not enough), and a closed period has to be opened first.', 1),
+    (N'grid.calcError.approvedHidden', N'en', N'This number was approved, so it stays. A value it depends on was changed later: calculated today, the number would be different · since {when}. A new number comes only after the sheet is returned to draft and recalculated; that needs the right to return documents (approving alone is not enough), and a closed period has to be opened first.', 1),
     (N'document.formulaErrors.approvedTitle', N'en', N'Approved numbers that would be different today', 1),
     (N'document.formulaErrors.approvedSummary', N'en', N'Cells: {count} · the approved numbers stay', 1),
     (N'document.formulaErrors.approvedBy', N'en', N'the approved number stays, {source} was changed later', 1),
     (N'document.formulaErrors.approvedHidden', N'en', N'the approved number stays, a value it depends on was changed later', 1),
     (N'document.calcIssues.approvedNumber.title', N'en', N'Approved numbers that would be different today', 1),
     (N'inspector.issues.calc.approvedNumber.problem', N'en', N'Approved numbers that would be different today', 1),
-    (N'inspector.issues.calc.approvedNumber.why', N'en', N'A value they depend on was changed after the month was approved. The approved numbers stay. The new ones come when the sheet is reopened for edits and recalculated; someone who approves the sheet can reopen it.', 1)
+    (N'inspector.issues.calc.approvedNumber.why', N'en', N'A value they depend on was changed after the month was approved. The approved numbers stay. New ones come only after the sheet is returned to draft and recalculated; that needs the right to return documents (approving alone is not enough), and a closed period has to be opened first.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'calcStatus.approvedMonthsHint', N'ru', N'Данные, которые могут читать расчёты этих месяцев, изменены после утверждения. Утверждённые показатели остаются. Новые появятся, когда лист переоткроют для правок и пересчитают; переоткрыть его может тот, кто его утверждает.'),
-    (N'calcStatus.approvedMonthsHint', N'kz', N'Осы айлардың есептеулері оқи алатын деректер бекітілгеннен кейін өзгертілді. Бекітілген көрсеткіштер сақталады. Жаңалары парақ түзету үшін қайта ашылып, қайта есептелгенде шығады; парақты оны бекітетін адам қайта аша алады.'),
-    (N'grid.calcError.approved', N'ru', N'Это число утверждено, поэтому оно остаётся. {source} изменено позже: при расчёте сегодня число было бы другим · с {when}. Новое число появится, когда лист переоткроют для правок и пересчитают; переоткрыть его может тот, кто его утверждает.'),
-    (N'grid.calcError.approved', N'kz', N'Бұл сан бекітілген, сондықтан ол сақталады. {source} кейін өзгертілді: бүгін есептелсе, сан басқа болар еді · {when} бастап. Жаңа сан парақ түзету үшін қайта ашылып, қайта есептелгенде шығады; парақты оны бекітетін адам қайта аша алады.'),
-    (N'grid.calcError.approvedHidden', N'ru', N'Это число утверждено, поэтому оно остаётся. Значение, от которого оно зависит, изменено позже: при расчёте сегодня число было бы другим · с {when}. Новое число появится, когда лист переоткроют для правок и пересчитают; переоткрыть его может тот, кто его утверждает.'),
-    (N'grid.calcError.approvedHidden', N'kz', N'Бұл сан бекітілген, сондықтан ол сақталады. Ол тәуелді мән кейін өзгертілді: бүгін есептелсе, сан басқа болар еді · {when} бастап. Жаңа сан парақ түзету үшін қайта ашылып, қайта есептелгенде шығады; парақты оны бекітетін адам қайта аша алады.'),
+    (N'calcStatus.approvedMonthsHint', N'ru', N'Данные, которые могут использовать расчёты этих месяцев, изменены после утверждения. Утверждённые показатели остаются. Новые появятся только после возврата листа в черновик и пересчёта. Для возврата нужно право возвращать документы, одного права утверждать недостаточно; закрытый период сначала нужно открыть.'),
+    (N'calcStatus.approvedMonthsHint', N'kz', N'Осы айлардың есептеулері пайдалануы мүмкін деректер бекітілгеннен кейін өзгертілді. Бекітілген көрсеткіштер сақталады. Жаңалары парақ нобайға қайтарылып, қайта есептелгеннен кейін ғана шығады. Қайтару үшін құжаттарды қайтару құқығы керек, бекіту құқығы ғана жеткіліксіз; жабық кезеңді алдымен ашу керек.'),
+    (N'grid.calcError.approved', N'ru', N'Это число утверждено, поэтому оно остаётся. {source} изменено позже: при расчёте сегодня число было бы другим · с {when}. Новое число появится только после возврата листа в черновик и пересчёта; для этого нужно право возвращать документы (одного права утверждать недостаточно), а закрытый период сначала нужно открыть.'),
+    (N'grid.calcError.approved', N'kz', N'Бұл сан бекітілген, сондықтан ол сақталады. {source} кейін өзгертілді: бүгін есептелсе, сан басқа болар еді · {when} бастап. Жаңа сан парақ нобайға қайтарылып, қайта есептелгеннен кейін ғана шығады; ол үшін құжаттарды қайтару құқығы керек (бекіту құқығы ғана жеткіліксіз), ал жабық кезеңді алдымен ашу керек.'),
+    (N'grid.calcError.approvedHidden', N'ru', N'Это число утверждено, поэтому оно остаётся. Значение, от которого оно зависит, изменено позже: при расчёте сегодня число было бы другим · с {when}. Новое число появится только после возврата листа в черновик и пересчёта; для этого нужно право возвращать документы (одного права утверждать недостаточно), а закрытый период сначала нужно открыть.'),
+    (N'grid.calcError.approvedHidden', N'kz', N'Бұл сан бекітілген, сондықтан ол сақталады. Ол тәуелді мән кейін өзгертілді: бүгін есептелсе, сан басқа болар еді · {when} бастап. Жаңа сан парақ нобайға қайтарылып, қайта есептелгеннен кейін ғана шығады; ол үшін құжаттарды қайтару құқығы керек (бекіту құқығы ғана жеткіліксіз), ал жабық кезеңді алдымен ашу керек.'),
     (N'document.formulaErrors.approvedTitle', N'ru', N'Утверждённые числа, которые сегодня были бы другими'),
     (N'document.formulaErrors.approvedTitle', N'kz', N'Бүгін басқаша болатын бекітілген сандар'),
     (N'document.formulaErrors.approvedSummary', N'ru', N'Ячеек: {count} · утверждённые числа остаются'),
@@ -36,17 +36,17 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.calcIssues.approvedNumber.title', N'kz', N'Бүгін басқаша болатын бекітілген сандар'),
     (N'inspector.issues.calc.approvedNumber.problem', N'ru', N'Утверждённые числа, которые сегодня были бы другими'),
     (N'inspector.issues.calc.approvedNumber.problem', N'kz', N'Бүгін басқаша болатын бекітілген сандар'),
-    (N'inspector.issues.calc.approvedNumber.why', N'ru', N'Значение, от которого они зависят, изменено после утверждения месяца. Утверждённые числа остаются. Новые появятся, когда лист переоткроют для правок и пересчитают; переоткрыть его может тот, кто его утверждает.'),
-    (N'inspector.issues.calc.approvedNumber.why', N'kz', N'Олар тәуелді мән ай бекітілгеннен кейін өзгертілді. Бекітілген сандар сақталады. Жаңалары парақ түзету үшін қайта ашылып, қайта есептелгенде шығады; парақты оны бекітетін адам қайта аша алады.')
+    (N'inspector.issues.calc.approvedNumber.why', N'ru', N'Значение, от которого они зависят, изменено после утверждения месяца. Утверждённые числа остаются. Новые появятся только после возврата листа в черновик и пересчёта; для этого нужно право возвращать документы (одного права утверждать недостаточно), а закрытый период сначала нужно открыть.'),
+    (N'inspector.issues.calc.approvedNumber.why', N'kz', N'Олар тәуелді мән ай бекітілгеннен кейін өзгертілді. Бекітілген сандар сақталады. Жаңалары парақ нобайға қайтарылып, қайта есептелгеннен кейін ғана шығады; ол үшін құжаттарды қайтару құқығы керек (бекіту құқығы ғана жеткіліксіз), ал жабық кезеңді алдымен ашу керек.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
-    (N'calcStatus.approvedMonths', N'en', N'{months}: approved — figures are never recalculated', N'{months}: approved figures kept, their data was changed later'),
-    (N'calcStatus.approvedMonths', N'ru', N'{months}: утверждены — показатели не пересчитываются', N'{months}: утверждённые показатели сохранены, их данные изменены позже'),
-    (N'calcStatus.approvedMonths', N'kz', N'{months}: бекітілген — көрсеткіштер қайта есептелмейді', N'{months}: бекітілген көрсеткіштер сақталды, олардың деректері кейін өзгертілді')
+    (N'calcStatus.approvedMonths', N'en', N'{months}: approved — figures are never recalculated', N'{months}: approved figures kept, data they may use was changed later'),
+    (N'calcStatus.approvedMonths', N'ru', N'{months}: утверждены — показатели не пересчитываются', N'{months}: утверждённые показатели сохранены, данные, которые они могут использовать, изменены позже'),
+    (N'calcStatus.approvedMonths', N'kz', N'{months}: бекітілген — көрсеткіштер қайта есептелмейді', N'{months}: бекітілген көрсеткіштер сақталды, олар пайдалануы мүмкін деректер кейін өзгертілді')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO

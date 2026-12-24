@@ -350,9 +350,11 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         var world = await ArrangeAsync();
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
-        // The reader's recorded reads: the X of other months only.
-        await ReadsAsync(world, MethodologyReadField.RecordedMarker, otherMonths: false);
-        await ReadsAsync(world, "X", otherMonths: true);
+        // The recorded reads: the source takes the IN of its own month, the reader the X of other months.
+        await ReadsAsync(world, "M02", MethodologyReadField.RecordedMarker, otherMonths: false);
+        await ReadsAsync(world, "M02", "IN", otherMonths: false);
+        await ReadsAsync(world, "Z", MethodologyReadField.RecordedMarker, otherMonths: false);
+        await ReadsAsync(world, "Z", "X", otherMonths: true);
         await SetInputAsync(world, month: 2, 10m);
         await harness.RunAsync(world, periodKey: null);
         await harness.RunPassesAsync(world);
@@ -371,18 +373,18 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal(0, await ChangedReadMarksAsync(world, 3));
 
         // The reader of March now also reads that input of an earlier month.
-        await ReadsAsync(world, "IN", otherMonths: true);
+        await ReadsAsync(world, "Z", "IN", otherMonths: true);
 
         await harness.RunAsync(world, periodKey: Period(2));
         Assert.Equal(1, await ChangedReadMarksAsync(world, 3));
     }
 
-    /// <summary>Records a field read of the reader methodology (the one bound with the output Z), as publication does.</summary>
-    private static async Task ReadsAsync(World world, string field, bool otherMonths)
+    /// <summary>Records a field read of the methodology bound with <paramref name="output"/>, as publication does.</summary>
+    private static async Task ReadsAsync(World world, string output, string field, bool otherMonths)
     {
         await using var db = world.Builder.CreateContext();
         var reader = await db.CalculationBindings
-            .Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "Z")
+            .Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == output)
             .Select(b => b.MethodologyId)
             .SingleAsync();
         var version = await db.MethodologyVersions.Where(v => v.MethodologyId == reader).Select(v => v.Id).SingleAsync();

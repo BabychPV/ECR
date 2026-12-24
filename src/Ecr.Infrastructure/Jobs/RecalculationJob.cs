@@ -1406,6 +1406,9 @@ public sealed partial class RecalculationJob(
 
             await ReadUnwritableMonthsAsync(request, ct).ConfigureAwait(false);
             var unchangedPeriods = new HashSet<int>();
+            // fx-approved-month-mark: numbers that differ from the previous run, collected only where an approved month could be marked.
+            var changedResults = new List<ChangedResult>();
+            var markable = new Dictionary<long, bool>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
                 var guards = completionGuards.GetValueOrDefault(period) ?? [];
@@ -1421,6 +1424,7 @@ public sealed partial class RecalculationJob(
                         // ✎ fx-s1 review MED: the period's run reproduced the previous numbers (S1 mark written) — its readers
                         // need no pass. Reset per attempt: a rolled-back attempt's mark is gone.
                         var periodUnchanged = false;
+                        var attemptResults = new List<ChangedResult>();
 
                         // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
                         FormulaWriteOutputs? formulaOutputs = null;
@@ -1497,6 +1501,8 @@ public sealed partial class RecalculationJob(
                                     await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
+                                    attemptResults.Clear();
+                                    await ChangedForMarksAsync(run.Id, period, guards, markable, attemptResults, token).ConfigureAwait(false);
 
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
@@ -1522,6 +1528,7 @@ public sealed partial class RecalculationJob(
                             .ConfigureAwait(false);
                         _waitingParts = waitingParts;
                         submittedChanges.UnionWith(periodResultChanges);
+                        changedResults.AddRange(attemptResults);
                         if (periodUnchanged)
                         {
                             unchangedPeriods.Add(period);
@@ -1646,8 +1653,7 @@ public sealed partial class RecalculationJob(
                 .ConfigureAwait(false);
 
             // The approved months that read these numbers are not calculated again: they get a mark.
-            await MarkApprovedReadersAsync(request, ChangedOwnerScope(scopeByDocument, request.DocumentId, unchangedPeriods), ct)
-                .ConfigureAwait(false);
+            await MarkApprovedReadersAsync(request, scopeByDocument.Keys, changedResults, ct).ConfigureAwait(false);
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
             // задачі). Після перемикання: записується лише те, що справді стало актуальним.
@@ -2452,37 +2458,6 @@ public sealed partial class RecalculationJob(
                         .ConfigureAwait(false);
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// fx-approved-month-mark: marks the approved sheets whose methodologies read a number of another month that this run changed
-    /// (<see cref="ApprovedReadsMark"/>). The readers are asked for month by month: a month that was calculated too may hold an approved sheet.
-    /// </summary>
-    private async Task MarkApprovedReadersAsync(RecalculationRequest request, Dictionary<long, int[]> changed, CancellationToken ct)
-    {
-        if (audit is null || monthRouter is not { Enabled: true })
-        {
-            return;
-        }
-
-        foreach (var (documentId, periods) in changed.Where(d => d.Value.Length > 0))
-        {
-            var unmarked = await ApprovedReadsMark.UnmarkedAsync(db, documentId, ct).ConfigureAwait(false);
-            if (unmarked.Count == 0)
-            {
-                continue;
-            }
-
-            var readers = new HashSet<int>();
-            foreach (var owner in periods)
-            {
-                readers.UnionWith(await ReaderPeriodsByYearAsync(documentId, [owner], ct).ConfigureAwait(false));
-            }
-
-            await ApprovedReadsMark
-                .WriteAsync(audit, clock, documentId, unmarked.Where(t => readers.Contains(t.PeriodKey)), request.TriggeredByUserId ?? 0, ct)
-                .ConfigureAwait(false);
         }
     }
 

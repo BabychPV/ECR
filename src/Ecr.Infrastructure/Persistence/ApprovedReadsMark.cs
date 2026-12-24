@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.ValueObjects;
@@ -36,7 +37,8 @@ internal static class ApprovedReadsMark
         """;
 
     /// <summary>An approved sheet of a month with a methodology and without a mark.</summary>
-    internal sealed record Target(int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, string SheetCode);
+    internal sealed record Target(
+        int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, string SheetCode, DateTime ApprovedAt);
 
     /// <summary>A mark that counts now.</summary>
     internal sealed record Live(int PeriodKey, string CorrelationId, DateTime Since);
@@ -71,7 +73,8 @@ internal static class ApprovedReadsMark
                         && db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == a.SheetCopyId
                                                       && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == a.SheetDefId)
                                                       && db.CalculationBindings.Any(b => b.IsActive && b.TableDefId == i.TableDefId)))
-            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => new Target(a.PeriodKey, a.SheetDefId, a.SheetCopyId, s.TemplateVersionId, s.Code))
+            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => new Target(
+                a.PeriodKey, a.SheetDefId, a.SheetCopyId, s.TemplateVersionId, s.Code, a.ApprovedAt ?? DateTime.MinValue))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (approved.Count == 0)
@@ -82,6 +85,35 @@ internal static class ApprovedReadsMark
         var marked = (await LiveAsync(db, documentId, ct).ConfigureAwait(false)).Select(m => m.CorrelationId).ToHashSet(StringComparer.Ordinal);
         return [.. approved.Where(t => !marked.Contains(CorrelationOf(documentId, t)))];
     }
+
+    /// <summary>A column of a month whose value was changed, and when last.</summary>
+    internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime LastAt);
+
+    private const string ChangedCellsSql =
+        "SELECT c.PeriodKey AS PeriodKey, c.ColumnDefId AS ColumnDefId, MAX(c.ChangedAt) AS LastAt FROM aud.CellChange AS c "
+        + "WHERE c.DocumentId = @document AND c.PeriodKey >= @from AND c.PeriodKey < @to AND c.ChangedAt >= @since "
+        + "AND c.Origin NOT IN (N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "') "
+        + "GROUP BY c.PeriodKey, c.ColumnDefId";
+
+    /// <summary>
+    /// What the journal of cell changes holds since the earliest approval, in the months before the approved ones: typed, imported and collected
+    /// values, and the numbers that formulas really changed (a recalculation writes only a value that differs).
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="targets">Sheets out of <see cref="UnmarkedAsync"/>; not empty.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<Change>> ChangedCellsAsync(
+        EcrDbContext db, long documentId, IReadOnlyCollection<Target> targets, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<Change>(
+                ChangedCellsSql,
+                new SqlParameter("@document", documentId),
+                new SqlParameter("@from", targets.Min(t => t.PeriodKey) / 100 * 100),
+                new SqlParameter("@to", targets.Max(t => t.PeriodKey)),
+                new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.ApprovedAt) })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
     /// <summary>Marks the sheets.</summary>
     /// <param name="audit">Journal.</param>

@@ -133,7 +133,7 @@ test('approvedMonthMark: an approved number that would be another one today says
   const item = page.locator('aside [data-issue-kind="calc"]').first();
   await expect(item).toHaveAttribute('data-severity', 'Warning', { timeout: 60_000 });
   await expect(item).toContainText('Approved numbers that would be different today');
-  await expect(item).toContainText('someone who approves the sheet can reopen it');
+  await expect(item).toContainText('approving alone is not enough');
   await expect(item).not.toContainText(/formula error|blocked/i);
   await testInfo.attach('approved-mark', { body: await page.screenshot(), contentType: 'image/png' });
 

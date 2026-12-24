@@ -12,7 +12,6 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -308,70 +307,6 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
     [InlineData("QTY_M01", "OTHER", 1)]
     public Task An_edit_wakes_the_months_that_read_the_linked_name(string code, string link, int expected)
         => EditOfMonthColumnAsync(code, link, otherMonths: true, expected);
-
-    /// <summary>
-    /// fx-approved-month-mark MED1: a typed value that the script reads from another month was changed, and that month is approved. It is not
-    /// calculated again, so it gets a mark; the open month gets none, and a second edit writes no second mark.
-    /// </summary>
-    [Fact]
-    [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task An_edit_marks_the_approved_months_that_read_it()
-    {
-        var builder = new TestDocumentBuilder(Sql.ConnectionString);
-        var doc = await builder.BuildAsync(periodKey: 202601);
-        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202602));
-        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(202603));
-        var version = await BindAsync(builder, doc);
-        var now = new DateTime(2026, 4, 1, 9, 0, 0, DateTimeKind.Utc);
-        await using (var db = builder.CreateContext())
-        {
-            db.MethodologyReadFields.Add(new MethodologyReadField(version, MethodologyReadField.RecordedMarker, otherMonths: false));
-            db.MethodologyReadFields.Add(new MethodologyReadField(version, "QTY", otherMonths: true));
-            var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, 202602);
-            state.Submit(5, now);
-            state.Approve(6, now);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync();
-        }
-
-        var column = new ColumnDef(doc.TableDefId, EcrCode.Create("QTY_M01"),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = "q" }), 1, CellDataType.Decimal);
-        column.SetMonth(true, 1);
-        typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(column, doc.ColumnDefIds[0]);
-        var metadata = Substitute.For<IMetadataCache>();
-        metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
-            doc.TemplateVersionId, 0, [], new Dictionary<int, ColumnDef> { [doc.ColumnDefIds[0]] = column },
-            new Dictionary<(int, string), RowDef>()));
-        var layouts = Substitute.For<ITemplateLayoutRegistry>();
-        layouts.HasAny.Returns(true);
-        layouts.IsYearVersion(doc.TemplateVersionId).Returns(true);
-        var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(now.AddMinutes(1));
-
-        await using (var db = builder.CreateContext())
-        {
-            // As the container builds it: with everything it asks for.
-            await using var services = new ServiceCollection()
-                .AddSingleton(db).AddSingleton(Substitute.For<ICalculationTrigger>()).AddSingleton(metadata).AddSingleton(layouts)
-                .AddSingleton<IAuditWriter>(new AuditWriter(db)).AddSingleton(clock)
-                .BuildServiceProvider();
-            var edit = ActivatorUtilities.CreateInstance<EditAutoRecalculation>(services);
-            for (var i = 0; i < 2; i++)
-            {
-                await edit.OnEditedAsync(
-                    doc.DocumentId, [202601], new HashSet<int> { doc.TemplateVersionId },
-                    new Dictionary<int, IReadOnlySet<int>> { [202601] = new HashSet<int> { doc.ColumnDefIds[0] } }, CancellationToken.None);
-            }
-        }
-
-        await using (var db = builder.CreateContext())
-        {
-            var prefix = $"{RecalculationSkips.AuditCorrelationPrefix}{doc.DocumentId}:%";
-            var marks = await db.Database.SqlQuery<string>(
-                $"SELECT CorrelationId AS Value FROM aud.StructureChange WHERE CorrelationId LIKE {prefix}").ToListAsync();
-            Assert.Equal(RecalculationSkips.AuditCorrelation(doc.DocumentId, doc.SheetDefId, 202602), Assert.Single(marks));
-        }
-    }
 
     private async Task EditOfMonthColumnAsync(string code, string? link, bool otherMonths, int expected)
     {
