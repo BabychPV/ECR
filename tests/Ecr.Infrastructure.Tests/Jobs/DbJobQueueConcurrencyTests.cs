@@ -312,7 +312,7 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
             _ = holder switch
             {
                 "request" => await a.Db.Database.ExecuteSqlRawAsync(
-                    "DECLARE @first nvarchar(100) = {0};\n" + DbJobQueue.LockFirstSql, behind),
+                    "DECLARE @target nvarchar(200) = {0};\n" + DbJobQueue.LockWaitingOfTargetSql, target),
                 "cancel" => await a.Db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET [Percent] = 1 WHERE JobId = {behind}"),
                 _ => (await a.Queue.EnqueueAsync(Request(target), CancellationToken.None)).JobId == behind ? 1 : 0,
             };
@@ -389,7 +389,8 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
     }
 
     /// <summary>
-    /// The owner holds the row of its running job (the first lock of everything it does), the request starts and must wait for it, then the
+    /// The owner holds what it takes first (the row of its running job, and before it the target if it gives the job back), the request starts
+    /// and must wait for it, then the
     /// owner does the rest. Returns the error numbers of both.
     /// </summary>
     private async Task<(string Running, JobEnqueueResult? Answer, List<int> Errors)> SupersedeHalfWayAsync(string owner, bool wrongOrder)
@@ -408,6 +409,13 @@ public sealed class DbJobQueueConcurrencyTests(SqlServerFixture sql) : DbJobQueu
         Task<JobEnqueueResult?> request;
         await using (var tx = await b.Db.Database.BeginTransactionAsync())
         {
+            if (owner != "complete")
+            {
+                await b.Db.Database.ExecuteSqlRawAsync(
+                    "DECLARE @id nvarchar(100) = {0}, @token uniqueidentifier = {1}, @target nvarchar(200);\n" + DbJobQueue.LockWaitingBehindOwnerSql,
+                    claim.JobId, claim.Token);
+            }
+
             Assert.True(await b.Queue.FenceAsync(claim, CancellationToken.None));
             request = Task.Run(() => SupersedeAsync(a, target, running, wrongOrder));
             await UntilWaitsAsync(sessionA, sessionB);

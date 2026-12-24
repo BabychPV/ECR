@@ -799,11 +799,19 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
-    /// Finds the waiting row of <c>@target</c> without a lock and locks it (<see cref="LockFirstSql"/>). The one order of locks for everybody
-    /// who needs more than one row of a target: the waiting row, the running row, and only then the entries in the indexes of targets.
+    /// Takes the target, finds its waiting row without a lock and locks it (<see cref="LockFirstSql"/>). The one order of locks for everybody
+    /// who needs more than one row of a target: the target itself, the waiting row, the running row, and only then the entries in the indexes
+    /// of targets. Who changes a single row (claim, cancel, complete) takes the row and its entries, and fits into that order.
     /// </summary>
-    private const string LockWaitingOfTargetSql = """
-            DECLARE @first nvarchar(100) = NULL;
+    /// <remarks>
+    /// The lock of the target makes the look sure: without it a row that another request has just put there is found only in the index, that
+    /// is entry first and row after it, while a third request already goes the right way. It is held until the end of the transaction, like
+    /// the entry in the index before. A deadlock on it is only a return code; the request then goes on without it.
+    /// </remarks>
+    internal const string LockWaitingOfTargetSql = """
+            DECLARE @first nvarchar(100) = NULL, @targetLock nvarchar(255) = N'ecr.job-target.' + UPPER(@target);
+            IF @target IS NOT NULL
+                EXEC sys.sp_getapplock @Resource = @targetLock, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
             IF @target IS NOT NULL
                 SELECT @first = p.JobId
                 FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
@@ -831,7 +839,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// The same for the owner of a running job that gives it back: its own row is read here without a lock and locked only after the waiting
     /// one, because a request that supersedes the running job goes the same way.
     /// </summary>
-    private const string LockWaitingBehindOwnerSql =
+    internal const string LockWaitingBehindOwnerSql =
         "SELECT @target = TargetKey FROM itg.JobProgress WITH (READCOMMITTED) " + OwnedBy + ";\n" + LockWaitingOfTargetSql + "\nSET @target = NULL;";
 
     /// <summary>
@@ -846,7 +854,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// підказкою діапазон — лише ключ цілі; якщо фільтр індексу колись перестане
     /// збігатися із запитом, SQL Server відмовить (8622), а не просканує мовчки.
     /// <para>
-    /// ⛔ The row is locked by its own key first and by the target after it (<see cref="LockWaitingOfTargetSql"/>), in the order of the claim, which
+    /// ⛔ The row is locked by its own key first and by its entry in the index after it (<see cref="LockWaitingOfTargetSql"/>), in the order of the claim, which
     /// takes the row and then its entry in the index of targets. The other way round they wait for each other (error 1205): the person who
     /// pressed waits for the detection, up to five seconds, and gets "database busy".
     /// </para>
