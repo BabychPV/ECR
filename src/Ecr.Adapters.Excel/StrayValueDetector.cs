@@ -24,8 +24,9 @@ public static class StrayValueDetector
     /// <summary>Rejections for each value outside the table rows of the sheet.</summary>
     /// <param name="worksheet">Workbook sheet.</param>
     /// <param name="blocks">Map blocks lying on this sheet, with table descriptions.</param>
+    /// <param name="canReadColumn">Whether the person sees a column, for its name; without it no name is given.</param>
     public static IReadOnlyList<ImportRejection> Find(
-        IXLWorksheet worksheet, IReadOnlyList<(ExcelTableBlock Block, TableDef Table)> blocks)
+        IXLWorksheet worksheet, IReadOnlyList<(ExcelTableBlock Block, TableDef Table)> blocks, Func<int, bool>? canReadColumn = null)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
         ArgumentNullException.ThrowIfNull(blocks);
@@ -94,7 +95,12 @@ public static class StrayValueDetector
                 owner.Table?.Code,
                 owner.Table?.NameL10n,
                 ImportMessageKeys.OutsideRows,
-                address.ToString()));
+                address.ToString())
+            {
+                ColumnNameL10n = owner.Table is null || column is null || canReadColumn is null
+                    ? null
+                    : ImportColumnNames.Of(owner.Table, canReadColumn)(column.Code),
+            });
         }
 
         return rejected;

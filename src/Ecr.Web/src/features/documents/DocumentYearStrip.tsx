@@ -8,6 +8,7 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { siteUntilText } from '@/shared/siteMoment';
 import { StripLegend, stripCell, type StripCell } from './yearStripModel';
+import { monthQuery } from '@/shared/documentMonth';
 
 type DocumentPeriodState = components['schemas']['DocumentPeriodState'];
 type DocumentReopenedPeriod = components['schemas']['DocumentReopenedPeriod'];
@@ -131,7 +132,7 @@ export function DocumentYearStrip({
         return (
           <li key={month}>
             <Link
-              to={`/documents/${String(documentId)}?periodKey=${String(periodKey)}`}
+              to={`/documents/${String(documentId)}?${monthQuery(periodKey)}`}
               className="ecr-year-strip-cell"
               aria-label={label}
               title={label}

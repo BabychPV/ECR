@@ -38,7 +38,8 @@ public sealed class MetadataCache(
     IMemoryCache memory,
     EcrDbContext db,
     CacheLifetimes? lifetimes = null,
-    SingleFlight<TemplateVersionSnapshot>? flight = null) : IMetadataCache
+    SingleFlight<TemplateVersionSnapshot>? flight = null,
+    Domain.Services.MonthColumnCodes? monthCodes = null) : IMetadataCache
 {
     /// <summary>
     /// Shared "one flight per key".
@@ -588,6 +589,7 @@ public sealed class MetadataCache(
             HasActiveRollupOrCheck = hasRelations,
             HasActivePermitBindings = hasPermitBindings,
             MonthInputAliases = monthInputAliases,
+            MonthCodes = monthCodes ?? Domain.Services.MonthColumnCodes.Default,
             WorkflowNone = workflowNone,
         };
     }

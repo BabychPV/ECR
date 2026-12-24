@@ -528,7 +528,7 @@ describe('кампанія ★: дія в рядку (B4)', () => {
     await waitFor(() => expect(shownDocuments()).toEqual(['1', '3', '2']));
 
     const open = document.querySelector('tr[data-row-key="1"] [data-open-document]') as HTMLAnchorElement;
-    expect(open.getAttribute('href')).toBe(`/documents/1?periodKey=${String(Period)}`);
+    expect(open.getAttribute('href')).toBe(`/documents/1?periodKey=${String(Period)}&focusMonth=${String(Period % 100)}`);
 
     const denied = document.querySelector('tr[data-row-key="2"] [data-no-access]') as HTMLElement;
     expect(denied).not.toBeNull();

@@ -40,6 +40,18 @@ public interface ISourceCascadePendingGate
         => Task.FromResult<PublishHold?>(null);
 
     /// <summary>
+    /// The month waits for a recalculation that could not be queued (after a version migration or an approval of a source sheet), so
+    /// nothing runs now: the refusal says so instead of "is being recalculated". Asked only after
+    /// <see cref="CascadePendingReason.OwnRecalculation"/> or <see cref="CascadePendingReason.SourceCascade"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The failed attempts and the next one; <c>null</c> - a job is waiting or running, or the first attempt is still ahead.</returns>
+    public Task<QueueHold?> GetQueueHoldAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<QueueHold?>(null);
+
+    /// <summary>
     /// The numbers of this month were calculated from source data that has changed since, and nothing is queued that would calculate
     /// them again (the queueing or the job failed, "recalculate dependents" is off). Asked only when nothing is pending.
     /// </summary>
@@ -68,6 +80,13 @@ public interface ISourceCascadePendingGate
 public sealed record PublishHold(
     long IntentId, string Methodology, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes,
     IReadOnlyList<int> PeriodKeys, string? SourceDocument, long? SourceDocumentId = null);
+
+/// <summary>A recalculation of a document that could not be queued yet.</summary>
+/// <param name="IntentId">Stored recalculation, as the service log names it.</param>
+/// <param name="FailedAttempts">How many attempts to queue it failed; at least 1.</param>
+/// <param name="NextAttemptAt">When the system tries again (UTC).</param>
+/// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
+public sealed record QueueHold(long IntentId, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason

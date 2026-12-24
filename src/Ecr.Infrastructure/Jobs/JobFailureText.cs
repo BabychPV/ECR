@@ -86,9 +86,8 @@ internal static class JobFailureText
             && key is string messageKey
             && !string.IsNullOrWhiteSpace(messageKey))
         {
-            var parameters = details
-                .Where(d => d.Key != "messageKey" && d.Value is string)
-                .ToDictionary(d => d.Key, d => (string)d.Value!, StringComparer.Ordinal);
+            var parameters = Ecr.Application.Localization.MessageNames.ForStorage(details);
+            parameters.Remove("messageKey");
 
             return JobProgressMessageCodec.Encode(
                 new JobProgressMessageEnvelope(messageKey, parameters.Count == 0 ? null : parameters));

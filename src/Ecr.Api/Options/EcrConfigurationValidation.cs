@@ -203,7 +203,10 @@ public static partial class EcrConfigurationValidation
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.LogPauseSecondsKey, 0),
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.MaxLogPausesKey, 0),
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.CheckpointEveryBatchesKey, 1),
-        (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.NotDeletingAfterHoursKey, 1),
+        (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.NotDeletingAfterHoursKey, Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours),
+
+        // The card "consistency" has a limit of its own; the upper limit of both (720) is checked below.
+        (Ecr.Infrastructure.Jobs.NightlyOverdueLimit.ConsistencyCheckHoursKey, Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours),
 
         // R2: поріг рядків ext.RawDataPoint у картці db; 0 вимикає перевірку, від'ємне — помилка.
         (RawDataPointHealthKey, 0),
@@ -240,6 +243,7 @@ public static partial class EcrConfigurationValidation
         "Security:Csp:ReportOnly",
         "Security:Csp:Enforce",
         "Health:WarmupOnStart",
+        Ecr.Api.Startup.StartupSequence.SeedOnlyKey, // Seed and exit: no background jobs, no requests (setup-dev-db.ps1 -Upgrade).
         Infrastructure.Jobs.EditPathWarmer.EnabledKey,
         Infrastructure.Jobs.FirstEditWarmer.EnabledKey,
         Infrastructure.Jobs.DocumentOpenWarmer.EnabledKey,
@@ -304,6 +308,9 @@ public static partial class EcrConfigurationValidation
 
     /// <summary>Ключ адреси OTLP-колектора.</summary>
     public const string OtlpEndpointKey = "Telemetry:OtlpEndpoint";
+
+    /// <summary>Naming of month columns that the template does not link.</summary>
+    public const string MonthColumnCodeKey = "Templates:MonthColumnCode";
 
     /// <summary>Ключ адреси приймача звітів CSP.</summary>
     public const string CspReportUriKey = "Security:Csp:ReportUri";
@@ -410,6 +417,15 @@ public static partial class EcrConfigurationValidation
             }
         }
 
+        // ms-bindings-month-metadata: with a broken pattern no month column would be found by its code, and nothing would say so.
+        if (Value(configuration, MonthColumnCodeKey) is { } monthCode
+            && !Ecr.Domain.Services.MonthColumnCodes.TryParse(monthCode, out _))
+        {
+            problems.Add(Describe(
+                MonthColumnCodeKey, monthCode,
+                "expected {code} and {month} or {month:00}, each once, with a letter or an underscore between them, for example {code}_M{month:00}"));
+        }
+
         // S14: значення дописується в заголовок політики — `;`, пробіл чи керівний
         // символ розщепили б його (див. CspSettings.IsValidReportUri).
         if (Value(configuration, CspReportUriKey) is { } reportUri
@@ -451,6 +467,21 @@ public static partial class EcrConfigurationValidation
             && flertPercentValue > 100)
         {
             problems.Add(Describe(flertPercentKey, flertPercent, "очікується ціле число від 0 до 100 (відсотків)"));
+        }
+
+        // A limit above 30 days warns nobody, and one above the range of a time span made /health/ready answer 503.
+        foreach (var overdueKey in Ecr.Infrastructure.Jobs.NightlyOverdueLimit.Keys)
+        {
+            if (Value(configuration, overdueKey) is { } overdue
+                && int.TryParse(overdue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var overdueValue)
+                && overdueValue > Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MaxHours)
+            {
+                problems.Add(Describe(
+                    overdueKey, overdue,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"expected a whole number of hours from {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MinHours} to {Ecr.Infrastructure.Jobs.NightlyOverdueLimit.MaxHours}")));
+            }
         }
 
         // source-test-hang: дедлайн перевірки з'єднання понад 90 с клієнт не дочекається (він перериває запит за 90 + 15 с).

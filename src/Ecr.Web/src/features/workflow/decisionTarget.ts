@@ -27,8 +27,20 @@ export interface DecisionView {
   readonly targets: { readonly Submitted: number | null; readonly Approved: number | null };
 }
 
+/** A month a person has asked for: `seq` tells a repeated request for the same month from the old one. */
+export interface AskedMonth {
+  readonly periodKey: number;
+  readonly seq: number;
+}
+
+/** One count for all sheets and documents: whoever remembers the last request it has seen may outlive a sheet. */
+let requests = 0;
+const nextRequest = (): number => (requests += 1);
+
 interface Entry {
   picks: { decide: number | null; reopen: number | null };
+  /** By the state mark of a column. */
+  marked?: AskedMonth;
   view: DecisionView;
 }
 
@@ -63,6 +75,38 @@ export function pickDecisionMonth(documentId: number, sheetDefId: number, period
 
   entry.picks = { ...entry.picks, [field]: periodKey };
   changed();
+}
+
+/**
+ * The person clicked the state mark of a month column. The month may be the target already while the page shows another one (chosen in the
+ * strip, nothing to decide there): the pick alone would change nothing then.
+ */
+export function chooseMarkedMonth(documentId: number, sheetDefId: number, periodKey: number, kind: DecisionKind): void {
+  pickDecisionMonth(documentId, sheetDefId, periodKey, kind);
+  entryOf(keyOf(documentId, sheetDefId)).marked = { periodKey, seq: nextRequest() };
+  changed();
+}
+
+export function useMarkedMonth(documentId: number, sheetDefId: number): AskedMonth | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => entries.get(keyOf(documentId, sheetDefId))?.marked ?? null,
+    () => null,
+  );
+}
+
+/** The month whose column the grids of the document have to show (a choice in the strip): they scroll, focus and selection stay. */
+let columnShown: (AskedMonth & { readonly documentId: number }) | null = null;
+
+export function showMonthColumn(documentId: number, periodKey: number): void {
+  columnShown = { documentId, periodKey, seq: nextRequest() };
+  changed();
+}
+
+export function useMonthColumnToShow(documentId: number): AskedMonth | null {
+  const asked = useSyncExternalStore(subscribe, () => columnShown, () => null);
+
+  return asked?.documentId === documentId ? asked : null;
 }
 
 /** The person's choice for a sheet: `decide` / `reopen`. */

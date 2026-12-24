@@ -397,7 +397,7 @@ function Step-Upgrade {
     Assert-AppOff; Confirm-WorkerStopped
     Assert-Worktree; $null = Save-Counters 'before-upgrade1'; Invoke-Setup 1; $null = Save-Counters 'after-upgrade1'
     $null = Compare-Counters "$($W.Out)\counters-before-upgrade1.txt" "$($W.Out)\counters-after-upgrade1.txt"
-    Log "queue after setup (a stale Running row of the temporary seed app is normal; the real start recovers it): $(ActiveJobs)"
+    Log "queue after setup (the seed start takes no job, so no Running row of it is expected): $(ActiveJobs)"
     if ($UpgradeTwice -and $W.Target -eq 'Copy') {
         Invoke-Setup 2; $null = Save-Counters 'after-upgrade2'
         $d = @(Compare-Counters "$($W.Out)\counters-after-upgrade1.txt" "$($W.Out)\counters-after-upgrade2.txt")

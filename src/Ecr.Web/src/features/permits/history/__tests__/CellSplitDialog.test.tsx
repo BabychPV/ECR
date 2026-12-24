@@ -60,8 +60,8 @@ describe('CellSplitDialog (j2)', () => {
     expect(dialog.querySelector('[data-split-why]')?.textContent).toContain('"date":"15.02.2026"');
     const [a, b] = parts(dialog);
     expect(a?.getAttribute('aria-describedby')).toBeTruthy();
-    expect(within(dialog).getByLabelText(/KZ29VCZ14622425/)).toBe(a);
-    expect(within(dialog).getByLabelText(/KZ46VCZ14622410/)).toBe(b);
+    expect(within(dialog).getByLabelText(/KZ04TST00000004/)).toBe(a);
+    expect(within(dialog).getByLabelText(/KZ05TST00000005/)).toBe(b);
     expect(dialog.textContent).toContain('"days":"01.02–14.02.2026","count":14');
   });
 

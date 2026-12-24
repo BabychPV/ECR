@@ -146,7 +146,7 @@ public sealed partial class SourceCascadePendingGate(
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
          WHERE o.Kind = @publishKind AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
-        SELECT N'M', waiting.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, @doc, @period / 100, NULL, NULL, NULL
+        SELECT N'M', waiting.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, @doc, @period / 100, waiting.Id, waiting.Attempts, waiting.AvailableAt
           FROM (
         """ + "\n" + ProjectRecalcIntents.WaitingForDocumentSql + "\n" + """
                ) AS waiting
@@ -249,7 +249,7 @@ public sealed partial class SourceCascadePendingGate(
          WHERE d.Id = @doc;
         """
         + "\n" + JobsSql + "\nUNION ALL\n" + WaitingIntentsSql + "\nUNION ALL\n" + ClaimedIntentsSql(withSources: true) + "\nUNION ALL\n"
-        + "SELECT N'S', approvals.TargetKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
+        + "SELECT N'S', approvals.TargetKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, approvals.Id, approvals.Attempts, approvals.AvailableAt\n  FROM (\n"
         + SourceApprovalIntents.WaitingSql + "\n) AS approvals\nUNION ALL\n"
         + SourceChangePart("UX_JobProgress_Target_Queued", "q.[State] = 'Queued' AND q.TargetKey IS NOT NULL")
         + "\nUNION ALL\n"
@@ -266,7 +266,7 @@ public sealed partial class SourceCascadePendingGate(
         + ProjectMonthsJobs.LiveKeysSql + "\n) AS keys WHERE @t IS NOT NULL"
 
         // Kind I: the unclaimed intents of any project, by the key of the index; the payload is read as for K.
-        + "\nUNION ALL\nSELECT N'I', o.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, NULL, NULL"
+        + "\nUNION ALL\nSELECT N'I', o.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, o.Id, o.Attempts, o.AvailableAt"
         + "\n  FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))"
         + $"\n WHERE @t IS NOT NULL AND o.Kind IN ({ProjectRecalcIntents.Kinds}) AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL"
         + "\nUNION ALL\n" + AnyPartSql
@@ -293,6 +293,8 @@ public sealed partial class SourceCascadePendingGate(
         var year = periodKey / 100;
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
         _held = null;
+        _queueHold = null;
+        _asked = (documentId, periodKey);
 
         // Ребра «джерело → споживач» графа (будь-який стан зв'язки) і зв'язки, чиї документні ланки ведуть до каскаду.
         var upstream = await UpstreamAsync(ct).ConfigureAwait(false);
@@ -357,13 +359,20 @@ public sealed partial class SourceCascadePendingGate(
         var consumerKind = (PeriodKind)(self.ConsumerPeriodKind ?? 0);
 
         // Пряма задача впливу джерела до шаблону споживача — її каскад перераховує кожен документ шаблону: рішення без запитів.
+        var changes = new List<GateRow>();
         foreach (var row in rows.Where(r => r.Kind == "S"))
         {
             if (DirectSourceChange(upstream, row, consumer, consumerKind, periodKey, out var project)
                 && (project is not { } p || p == await ConsumerProjectAsync().ConfigureAwait(false)))
             {
-                return CascadePendingReason.SourceCascade;
+                changes.Add(row);
             }
+        }
+
+        if (changes.Count > 0)
+        {
+            RememberQueueHold(documentId, periodKey, changes);
+            return CascadePendingReason.SourceCascade;
         }
 
         // ✎ Огляд b11 №3 (MEDIUM): через предків — лише СПРАВЖНІ документи-джерела споживача (вибір документа року зв'язки,
@@ -382,16 +391,28 @@ public sealed partial class SourceCascadePendingGate(
         }
 
         sources ??= await ActualSourcesAsync(upstream, templates, consumer, year, ConsumerProjectAsync, ct).ConfigureAwait(false);
-        if (candidates.Exists(r => ResolvedPends(upstream, sources, r)))
+        var pending = candidates.Where(r => ResolvedPends(upstream, sources, r)).ToList();
+        if (pending.Count > 0)
         {
+            RememberQueueHold(documentId, periodKey, pending);
             return CascadePendingReason.SourceCascade;
         }
 
         // A source that a job or an intent of its project will queue: the same as a live job of the source document.
-        return (projectJobs.Count > 0 || projectIntents.Count > 0) && sources.Count > 0
-               && await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, projectIntents, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false)
-            ? CascadePendingReason.SourceCascade
-            : CascadePendingReason.None;
+        if ((projectJobs.Count == 0 && projectIntents.Count == 0) || sources.Count == 0
+            || !await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, projectIntents, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false))
+        {
+            return CascadePendingReason.None;
+        }
+
+        // A document reads the sources of its own project: only the jobs and intents of this project tell whether something runs.
+        if (rows.Exists(r => r.Kind == "I" && r.FailedAttempts > 0))
+        {
+            var project = "project" + (await ConsumerProjectAsync().ConfigureAwait(false)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            RememberQueueHold(documentId, periodKey, [.. rows.Where(r => r.Kind is "K" or "I" && r.TargetKey is { } key && IsOfProject(BareTarget(key), project))]);
+        }
+
+        return CascadePendingReason.SourceCascade;
     }
 
     /// <summary>Sends the statement of the gate.</summary>
@@ -442,6 +463,7 @@ public sealed partial class SourceCascadePendingGate(
             return HeldByPart(rows, documentId, periodKey, documentId, year);
         }
 
+        RememberQueueHold(documentId, periodKey, own);
         return own.Exists(r => IsDependentsCascade(r, documentPrefix))
             ? CascadePendingReason.SourceCascade
             : CascadePendingReason.OwnRecalculation;

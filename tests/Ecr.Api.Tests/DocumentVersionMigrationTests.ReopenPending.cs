@@ -217,11 +217,12 @@ public sealed partial class DocumentVersionMigrationTests
             """).ConfigureAwait(false);
     }
 
-    private static async Task AssertPendingAsync(HttpClient client, Scenario s, string action)
+    private static async Task AssertPendingAsync(
+        HttpClient client, Scenario s, string action, string messageKey = SourceCascadePendingCheck.OwnRecalculationMessageKey)
     {
         using var response = await SheetActionAsync(client, s, action).ConfigureAwait(false);
         await AssertProblemAsync(
-            response, HttpStatusCode.UnprocessableEntity, "ECR-SUB-4221", SourceCascadePendingCheck.OwnRecalculationMessageKey)
+            response, HttpStatusCode.UnprocessableEntity, "ECR-SUB-4221", messageKey)
             .ConfigureAwait(false);
     }
 

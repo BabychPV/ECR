@@ -49,7 +49,7 @@ describe('DocumentPage: шапка документа в одному рядку
         if (url.endsWith('/api/v1/documents/1/header')) {
           return jsonResponse({
             version: 'H1',
-            fields: [{ code: 'AREA', dataType: 'String', headerFieldDefId: 1, isRequired: false, label: { values: { en: 'Area' } }, value: 'Island A' }],
+            fields: [{ code: 'AREA', dataType: 'String', headerFieldDefId: 1, isRequired: false, label: { values: { en: 'Area' } }, value: 'Area 015' }],
           });
         }
         if (url.includes('/tables')) {

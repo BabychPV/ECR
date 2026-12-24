@@ -120,6 +120,14 @@ internal static class Program
     /// </remarks>
     private static async Task<int> RunHttpGateAsync(Options options)
     {
+        if (options.BootstrapPassword.Length == 0)
+        {
+            Console.Error.WriteLine(
+                "--http-gate: no bootstrap password. Pass --bootstrap <password> or set ECR_Bootstrap__Password "
+                + "(tools/setup-dev-db.ps1 prints the value it used).");
+            return 1;
+        }
+
         var benchmark = new HttpLoadBenchmark
         {
             BaseAddress = new Uri(options.Url, UriKind.Absolute),
@@ -732,7 +740,7 @@ internal static class Program
                 Url: map.GetValueOrDefault("url") ?? "http://localhost:5099",
                 BootstrapPassword: map.GetValueOrDefault("bootstrap")
                     ?? Environment.GetEnvironmentVariable("ECR_Bootstrap__Password")
-                    ?? "Dev-Bootstrap-2026!",
+                    ?? string.Empty,
                 LoadRps: Read(map, "load-rps", 25),
                 Operators: Read(map, "operators", 3),
                 Workers: Read(map, "workers", 0),

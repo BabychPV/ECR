@@ -67,6 +67,31 @@ describe('DeletedSourcesPanel', () => {
     expect(document.querySelector('[data-deleted-source]')).toBeNull();
   });
 
+  it('AC-4: порожній список — видно ТЕКСТ рядка «Trash is empty…» (ключ sources.trash.empty), без таблиці', async () => {
+    respond([]);
+    show();
+
+    const empty = await waitFor(() => {
+      const node = document.querySelector('[data-deleted-sources-empty]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(empty.textContent).toContain('sources.trash.empty');
+    expect(document.querySelector('[data-deleted-source]')).toBeNull();
+  });
+
+  it('AC-4: лише Restored — той самий видимий текст порожнього кошика', async () => {
+    respond([row({ state: 'Restored', canRestore: false })]);
+    show();
+
+    const empty = await waitFor(() => {
+      const node = document.querySelector('[data-deleted-sources-empty]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(empty.textContent).toContain('sources.trash.empty');
+  });
+
   it('Restore — POST на адресу виду об’єкта; без canRestore кнопки немає', async () => {
     respond([
       row({}),

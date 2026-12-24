@@ -49,6 +49,7 @@ import { DetailDrawer, useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
+import { monthQuery } from '@/shared/documentMonth';
 
 /** Префікс `?panel=` шторки значення: `cell:<номер місяця>:<id виходу>`. */
 const CellPanel = 'cell:';
@@ -270,11 +271,11 @@ export function CalculationResultsPage(): JSX.Element {
   const allRows = [...loaded.values()].flatMap((table) => table.rows);
 
   const periodOf = (m: number): number => year * 100 + m;
-  const backHref = `/documents/${String(documentId)}${pickedMonth === null ? '' : `?periodKey=${String(periodOf(pickedMonth))}`}`;
+  const backHref = `/documents/${String(documentId)}${pickedMonth === null ? '' : `?${monthQuery(periodOf(pickedMonth))}`}`;
 
   const onMonth = (month: CalculationYearMonth): void => {
     if (yearLayout) setPicked(month.month);
-    else void navigate(`/documents/${String(documentId)}?periodKey=${String(month.periodKey)}`);
+    else void navigate(`/documents/${String(documentId)}?${monthQuery(month.periodKey)}`);
   };
 
   const clearFilters = (): void => {

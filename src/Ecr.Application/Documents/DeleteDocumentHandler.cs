@@ -159,9 +159,12 @@ public sealed class DeleteDocumentHandler(
             // зводиться до загальної причини «документ уже проходив погодження» (без sheetDefId/reason).
             var hidden = await DocumentSheetVisibility
                 .HiddenStatesAsync(access, profile, documentId, facts.SheetStates, innerCt).ConfigureAwait(false);
+            var visible = facts.SheetStates.Except(hidden).ToList();
+            var name = DraftDocumentDeletion.Blocking(visible) is { } blocking
+                ? await RefusedSheet.OfAsync(documents, documentId, blocking.SheetDefId, blocking.SheetCopyId, innerCt).ConfigureAwait(false)
+                : null;
             DraftDocumentDeletion.EnsureDraft(
-                [.. facts.SheetStates.Except(hidden)],
-                facts.HasWorkflowHistory || hidden.Any(s => s.Status != DocumentStatus.Draft));
+                visible, facts.HasWorkflowHistory || hidden.Any(s => s.Status != DocumentStatus.Draft), name);
             // ⛔ R1 (3c, людина: «так, з попередженням»): у режимі власника правки ІНШИХ людей не зникають без явного
             // підтвердження. Під винятковим блоком структури: запис, що встиг раніше, тут уже видно.
             if (ownerMode)
