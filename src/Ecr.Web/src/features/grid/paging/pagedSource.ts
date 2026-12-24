@@ -43,8 +43,15 @@ export function composeSlice(frame: SliceFrame, pages: ReadonlyMap<number, Slice
     });
   }
 
-  return withPageMaps(frame, [...pages.values()], rows);
+  const slice = withPageMaps(frame, [...pages.values()], rows);
+  orders.set(slice, frame.rowsetToken);
+
+  return slice;
 }
+
+/** The order (`rowsetToken`) the positions of a slice of `composeSlice` belong to. */
+const orders = new WeakMap<TableSliceDto, string>();
+export const orderOf = (slice: TableSliceDto): string | undefined => orders.get(slice);
 
 /**
  * The view of a server query: rows in ITS order (`rowKey`s), each from any loaded page, `PlaceholderRow` where the row is not loaded.

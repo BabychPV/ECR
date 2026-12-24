@@ -2455,21 +2455,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const applyEditedValueRef = useRef(applyEditedValue);
   applyEditedValueRef.current = applyEditedValue;
 
-  /** ✎ D-461: "Restore formula" of the toolbar (`RestoreFormulaButton`); `table` - rows read for it that the grid has not drawn. */
-  const mayRestore = useRef(false);
-  mayRestore.current = !readOnly;
-  const restoreFormula = useCallback((cells: readonly { rowKey: string; columnCode: string }[], table?: TableSliceDto): boolean => {
-    // Rows were read meanwhile: nothing is written into a table nobody sees or that was closed.
-    if (gridContainer.current === null || !mayRestore.current) return false;
-    for (const cell of cells) {
-      const captured = applyEditedValueRef.current({ rowKey: cell.rowKey, columnCode: cell.columnCode, raw: '' }, table);
-      if (captured !== null) {
-        setOverrides((current) => new Map(current).set(cellKey(cell.rowKey, cell.columnCode), null));
-      }
-    }
-
-    return true;
-  }, []);
   const readForRestore = useCallback(
     (first: number, last: number) =>
       data === undefined
@@ -2523,7 +2508,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ✎ D-461: formula cells that the batch skips (`splitOverrideEdits`), and whether the values grid did NOT draw
       // (`onBeforeRangeEdit` blocked the range) — then the values are laid over the slice here, as for a confirmed one.
       override: { skip: ReadonlySet<string>; blocked: boolean } | null = null,
+      // Rows read for this edit that the grid has not drawn (`paging/loadRange`); not set - the shown ones.
+      table: TableSliceDto | undefined = view,
     ) => {
+      const data = table;
       if (data === undefined) return;
 
       const range = captureRange(data, detail, rowKeyOf);
@@ -2611,8 +2599,28 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       saveThroughStore(captured.map((edit) => edit.pending));
     },
-    [data, saveThroughStore, touchHistory, tableInstanceId, periodKey],
+    [view, saveThroughStore, touchHistory, tableInstanceId, periodKey],
   );
+  const applyRangeEditRef = useRef(applyRangeEdit);
+  applyRangeEditRef.current = applyRangeEdit;
+
+  /**
+   * ✎ D-461: "Restore formula" of the toolbar (`RestoreFormulaButton`): one batch and ONE history step per click, as a paste; `table` - rows
+   * read for it that the grid has not drawn.
+   */
+  const mayRestore = useRef(false);
+  mayRestore.current = !readOnly;
+  const restoreFormula = useCallback((cells: readonly { rowKey: string; columnCode: string }[], table?: TableSliceDto): boolean => {
+    // Rows were read meanwhile: nothing is written into a table nobody sees or that was closed.
+    if (gridContainer.current === null || !mayRestore.current) return false;
+    const detail: RangeEditDetail = {
+      data: Object.fromEntries(cells.map((cell, i) => [i, { [cell.columnCode]: null }])),
+      models: Object.fromEntries(cells.map((cell, i) => [i, { __rowKey: cell.rowKey }])),
+    };
+    applyRangeEditRef.current(detail, false, { skip: new Set(), blocked: true }, table);
+
+    return true;
+  }, []);
 
   /**
    * Keyboard edit.
