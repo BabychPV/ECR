@@ -1,4 +1,4 @@
-\xef\xbb\xbf// src/Ecr.Infrastructure/Jobs/RecalculationJob.ApprovedMarks.cs
+// src/Ecr.Infrastructure/Jobs/RecalculationJob.ApprovedMarks.cs
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
