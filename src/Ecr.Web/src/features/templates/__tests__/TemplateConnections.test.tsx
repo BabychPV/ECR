@@ -80,6 +80,7 @@ describe('TemplateConnections', () => {
     expect(screen.getByText('Stay empty: 8')).toBeTruthy();
     expect(document.querySelector('[data-reason="SeveralResults"]')?.textContent).toContain('Boilers · Emissions: Soot');
     expect(document.querySelector('[data-reason="SeveralResults"]')?.textContent).toContain('Burning of gas, Burning of oil');
+    expect(document.querySelector('[data-reason="NoResult"] strong + p')?.textContent).toContain('No published methodology');
     expect(document.querySelector('[data-reason="NoResult"]')?.textContent).toContain('Losses: A, B, C, D, E, and 2 more');
     expect(document.body.textContent).not.toContain('⟦');
   });

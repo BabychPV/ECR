@@ -127,7 +127,8 @@ function Connections({
           <List size="sm">
             {left.slice(0, LinesShown).map((line, index) => (
               <List.Item key={index} data-reason={line.reason}>
-                <strong>{`${tableName(line)}: ${columnNames(line)}`}</strong> {reasonText(line)}
+                <strong>{`${tableName(line)}: ${columnNames(line)}`}</strong>
+                <Text size="sm">{reasonText(line)}</Text>
               </List.Item>
             ))}
           </List>

@@ -186,9 +186,18 @@ function WholeGroup({
           months: others.map((item) => formatMonthName(item.monthNumber)).join(', '),
         })}
       </Text>
-      <Button size="xs" variant={pressed ? 'light' : 'default'} aria-pressed={pressed} onClick={onPress}>
-        {pressed ? t('columns.result.groupChosen') : t('columns.result.groupSet')}
-      </Button>
+      <Group gap="sm">
+        {pressed && (
+          <Text size="sm" role="status">
+            <span aria-hidden="true">✓ </span>
+            {t('columns.result.groupChosen')}
+          </Text>
+        )}
+        {/* One button in both states: the focus of the keyboard stays on it. */}
+        <Button size="xs" variant="default" onClick={onPress}>
+          {pressed ? t('templates.undo') : t('columns.result.groupSet')}
+        </Button>
+      </Group>
     </Alert>
   );
 }

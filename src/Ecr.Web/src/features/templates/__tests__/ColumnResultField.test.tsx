@@ -129,6 +129,11 @@ describe('ColumnResultField', () => {
     expect(document.querySelector('[data-result-group]')?.getAttribute('data-result-group')).toBe('2');
     fireEvent.click(screen.getByRole('button', { name: 'Set the same result for them' }));
     expect(latest.draft?.result).toEqual({ name: 'DUST', wholeGroup: true });
+    expect(screen.getByRole('status').textContent).toContain('They get the same result when you save');
+    expect(screen.queryByRole('button', { name: /same result/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(latest.draft?.result).toEqual({ name: 'DUST', wholeGroup: false });
+    expect(screen.getByRole('button', { name: 'Set the same result for them' })).toBeTruthy();
     cleanup();
 
     await open('FEB', 2, { ...Results, columns: [column('FEB', 2, null, false, 5), column('FEB_2', 2, null, false, 5)] });
