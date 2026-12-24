@@ -6,9 +6,14 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
+using Ecr.Infrastructure.DocumentDependencies;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -55,25 +60,32 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
     /// <summary>The cheapest of several reads: the first ones also compile the plans and fill the caches.</summary>
     private async Task<Cost> MeasureAsync(int projectId, int page, bool source)
     {
-        var counter = new DbCommandCounter();
-        await using var db = sql.CreateContext(counter);
+        await using var statements = new StatementPages(sql.ConnectionString);
+        await using var db = sql.CreateContext(statements);
         await db.Database.OpenConnectionAsync();
-        var graph = DependencyGraphTestKit.Provider(db);
-        var store = source ? new DocumentStore(db, graph: graph) : new DocumentStore(db);
-        Cost best = new(0, long.MaxValue, long.MaxValue);
+        await statements.WatchAsync(db);
+
+        // The graph as in the product: its revision is not read again for every question.
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var window = TimeSpan.FromMinutes(30);
+        var graph = new DependencyGraphProvider(
+            db, memory, new RealFormulaEngine(), new MethodologyRegistryEdges(db), new CacheLifetimes(window, window, window));
+        var mentions = new FormulaMentionCache();
+        var store = source ? new DocumentStore(db, graph: graph, mentions: mentions) : new DocumentStore(db);
+        Cost best = new(0, long.MaxValue, long.MaxValue, string.Empty);
         for (var run = 0; run < 4; run++)
         {
             var before = await SessionAsync(db);
-            counter.Tally.Reset();
+            statements.Start();
             var items = (await store.ListAsync(
                 projectId, new PeriodKeyFilter(null), new DocumentListFilter(null, null, Year: Year), new CursorRequest(page), [projectId],
                 CancellationToken.None)).Items;
-            var commands = counter.Tally.Snapshot().Total;
+            var (commands, dearest) = statements.Stop();
             var after = await SessionAsync(db);
 
             Assert.Equal(page, items.Count);
             Assert.True(items.Count(i => i.IssuesAtLeast == true) >= (source ? page - 1 : 0), "the runs were not compared");
-            var cost = new Cost(commands, after.Reads - before.Reads, after.Cpu - before.Cpu);
+            var cost = new Cost(commands, after.Reads - before.Reads, after.Cpu - before.Cpu, dearest);
             best = cost.Reads < best.Reads ? cost : best;
         }
 
@@ -130,8 +142,76 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
             => string.Create(CultureInfo.InvariantCulture, $"without sources {Without}; with {With}; added pages {Added}");
     }
 
-    private sealed record Cost(int Commands, long Reads, long Cpu)
+    private sealed record Cost(int Commands, long Reads, long Cpu, string Dearest)
     {
-        public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"commands {Commands}, pages {Reads}, cpu {Cpu} ms");
+        public override string ToString()
+            => string.Create(CultureInfo.InvariantCulture, $"commands {Commands}, pages {Reads}, cpu {Cpu} ms [{Dearest}]");
+    }
+
+    /// <summary>Pages of each command of a session, read from another connection just before the next command starts.</summary>
+    private sealed class StatementPages(string connectionString) : DbCommandInterceptor, IAsyncDisposable
+    {
+        private readonly SqlConnection _observer = new(connectionString);
+        private readonly List<(string Text, long Pages)> _commands = [];
+        private string? _current;
+        private long _pages;
+        private int _session;
+
+        public async Task WatchAsync(EcrDbContext db)
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT CAST(@@SPID AS int)";
+            _session = (int)(await command.ExecuteScalarAsync())!;
+            await _observer.OpenAsync();
+        }
+
+        public void Start()
+        {
+            _commands.Clear();
+            _current = null;
+            _pages = Pages();
+        }
+
+        public (int Commands, string Dearest) Stop()
+        {
+            Close();
+            return (
+                _commands.Count,
+                string.Join("; ", _commands.OrderByDescending(c => c.Pages).Take(6)
+                    .Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Pages}: {c.Text}"))));
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            Close();
+            var text = string.Join(' ', command.CommandText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            _current = text.Length > 130 ? text[..130] : text;
+            return new ValueTask<InterceptionResult<DbDataReader>>(result);
+        }
+
+        public ValueTask DisposeAsync() => _observer.DisposeAsync();
+
+        private void Close()
+        {
+            if (_current is null)
+            {
+                return;
+            }
+
+            var now = Pages();
+            _commands.Add((_current, now - _pages));
+            _pages = now;
+            _current = null;
+        }
+
+        private long Pages()
+        {
+            using var command = _observer.CreateCommand();
+            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @session";
+            command.Parameters.AddWithValue("@session", _session);
+            return (long)command.ExecuteScalar()!;
+        }
     }
 }

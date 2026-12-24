@@ -1,8 +1,11 @@
 // tests/Ecr.Api.Tests/YearLayoutYearModesApiTests.SourceIssues.cs
 using System.Text.Json;
 using Ecr.Application.Validation;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -11,8 +14,6 @@ namespace Ecr.Api.Tests;
 
 public sealed partial class YearLayoutYearModesApiTests
 {
-    private const int Dec = 209912;
-
     private static readonly string[] NothingShown = ["no row, 0", "no number, 0"];
 
     /// <summary>
@@ -55,7 +56,7 @@ public sealed partial class YearLayoutYearModesApiTests
                 await db.SaveChangesAsync().ConfigureAwait(true);
             }
 
-            var everything = await AddUserAsync(s, Jan, Dec).ConfigureAwait(true);
+            var everything = await AddWholeReaderAsync(s).ConfigureAwait(true);
             var january = await AddUserAsync(s, Jan, Jan).ConfigureAwait(true);
             var denied = await AddPerMonthUserAsync(s, s.Doc.TableDefId).ConfigureAwait(true);
 
@@ -85,6 +86,26 @@ public sealed partial class YearLayoutYearModesApiTests
         {
             await CleanupAsync(s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>A reader of the whole project: no months, no denials.</summary>
+    private static async Task<string> AddWholeReaderAsync(Scenario s)
+    {
+        var userName = $"l6w_{Guid.NewGuid():N}"[..20];
+        await using var db = s.Builder.CreateContext();
+        var user = new User(userName, userName, AuthProvider.Local);
+        user.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(user);
+        var role = new Role(
+            EcrCode.Create($"L6W{Guid.NewGuid():N}"[..14]),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "L6 whole reader" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, s.Doc.ProjectId, GrantLevel.Read));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return userName;
     }
 
     /// <summary>The number of the row («+» — at least) and the counter «With issues» of the project.</summary>
