@@ -175,6 +175,10 @@ internal static class StaleFormulaRegistries
     /// The filter of the tables of the month, in the aliases <c>ti</c> (<c>doc.TableInstance</c>) and <c>d</c> (<c>doc.Document</c>); its
     /// parameters are numbered by the caller.
     /// </param>
+    /// <param name="instanceHint">
+    /// A table hint for <c>ti</c>; the job forces the seek of <c>UQ_TableInstance</c> by month and range of documents, so that each of its
+    /// statements reads its own documents only and not the whole month again.
+    /// </param>
     /// <remarks>
     /// <para>
     /// The rule (decision of the coordinator, 24.12): a table instance with a live formula that reads the registry (the edge
@@ -193,7 +197,7 @@ internal static class StaleFormulaRegistries
     /// is not to follow.
     /// </para>
     /// </remarks>
-    public static string EditOnly(string where) => $"""
+    public static string EditOnly(string where, string instanceHint = "") => $"""
         SELECT reads.DocumentId AS DocumentId, reads.PeriodKey AS PeriodKey, reads.TableDefId AS TableDefId, reads.TableInstanceId AS TableInstanceId,
                rd.Id AS RegistryDefId, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
           FROM (SELECT DISTINCT TOP (2147483647)
@@ -204,7 +208,7 @@ internal static class StaleFormulaRegistries
                           JOIN cfg.RegistryUse AS u ON u.RegistryDefId = rg.Id AND u.SourceKind = 0
                           JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
                          WHERE rg.DataChangedAt IS NOT NULL) AS tr0
-                  JOIN doc.TableInstance AS ti ON ti.TableDefId = tr0.TableDefId
+                  JOIN doc.TableInstance AS ti {instanceHint} ON ti.TableDefId = tr0.TableDefId
                   JOIN doc.Document AS d ON d.Id = ti.DocumentId
                   JOIN cfg.FormulaDef AS fc ON fc.Id = tr0.FormulaId
                  WHERE {where}

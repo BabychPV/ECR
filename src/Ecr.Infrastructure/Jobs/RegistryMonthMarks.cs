@@ -32,6 +32,9 @@ public static class RegistryMonthMarks
     /// <summary>Documents (by the range of their ids) in one statement.</summary>
     public const int DocumentIdWindow = 2000;
 
+    /// <summary>Without it each statement read all instances of the month: the price was the number of windows times the month.</summary>
+    private const string SeekByDocuments = "WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))";
+
     /// <summary>Writes the entries for one registry.</summary>
     /// <param name="db">Context.</param>
     /// <param name="clock">Clock of the entry.</param>
@@ -67,7 +70,7 @@ public static class RegistryMonthMarks
                             SELECT {0}, q.DocumentId, q.PeriodKey, q.TableInstanceId, q.TableDefId, 0, N'', 3, 0, {1}, LEFT(q.Code, 64)
                               FROM (SELECT e.DocumentId, e.PeriodKey, e.TableInstanceId, e.TableDefId, e.Code, e.ChangedAt,
                                            ROW_NUMBER() OVER (PARTITION BY e.DocumentId, e.PeriodKey ORDER BY e.TableInstanceId) AS n
-                                      FROM ({{StaleFormulaRegistries.EditOnly("ti.PeriodKey = {3} AND tr0.RegistryDefId = {2} AND ti.DocumentId BETWEEN {4} AND {5}")}}) AS e) AS q
+                                      FROM ({{StaleFormulaRegistries.EditOnly("ti.PeriodKey = {3} AND tr0.RegistryDefId = {2} AND ti.DocumentId BETWEEN {4} AND {5}", SeekByDocuments)}}) AS e) AS q
                              WHERE q.n = 1
                                AND NOT EXISTS (SELECT 1 FROM aud.RowChange AS m
                                                 WHERE m.DocumentId = q.DocumentId AND m.PeriodKey = q.PeriodKey
