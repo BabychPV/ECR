@@ -1,0 +1,283 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/ArchivedYearOwnerMonthTests.cs
+using System.Globalization;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// archived-year-owner-month: a year layout stores one number per cell, in the month that owns the column; the copies in the other months
+/// may be old. After the year has gone to the archive the table must show the same numbers as before, whichever month is opened, and a
+/// returned year holds exactly the cells it had.
+/// </summary>
+/// <remarks>The year 2055 belongs to this class only: the archive procedures work on whole partitions.</remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "archived-year-owner-month")]
+public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql) : IDisposable
+{
+    private const int First = 205501;
+    private const int May = 205505;
+    private const int September = 205509;
+    private const int Last = 205512;
+    private static readonly int[] Opened = [First, May, September];
+
+    private readonly MemoryCache _memory = new(new MemoryCacheOptions());
+
+    public void Dispose() => _memory.Dispose();
+
+    /// <summary>All four ways to read a table, the long report view, and the year brought back.</summary>
+    [Fact]
+    public async Task An_archived_year_shows_the_number_of_the_month_that_owns_the_column()
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var before = await ShownAsync(s);
+            Assert.Equal(s.Expected, before[$"slice {May}"]);
+            var reportBefore = await ReportAsync(s);
+            var storedBefore = await StoredAsync(s, "doc");
+
+            await ArchiveAsync(s);
+            Assert.Equal("", await StoredAsync(s, "doc"));
+            Assert.Equal(storedBefore, await StoredAsync(s, "arc"));
+
+            Assert.Equal(Text(before), Text(await ShownAsync(s)));
+            Assert.Equal(reportBefore, await ReportAsync(s));
+
+            await RestoreAsync(s);
+            Assert.Equal(storedBefore, await StoredAsync(s, "doc"));
+            Assert.Equal(Text(before), Text(await ShownAsync(s)));
+        }
+        finally
+        {
+            await CleanupAsync(s);
+        }
+    }
+
+    /// <summary>
+    /// A return that stopped half way leaves a part of the year among the live tables, and the archive stays the source: the owner
+    /// is then read from the archive too, not from the part.
+    /// </summary>
+    [Fact]
+    public async Task A_half_returned_year_takes_the_owner_from_the_archive()
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var before = await ShownAsync(s);
+            await ArchiveAsync(s);
+
+            await using (var db = sql.CreateContext())
+            {
+                var now = new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
+                foreach (var period in new[] { First, May })
+                {
+                    var (instance, row) = s.Months[period];
+                    db.TableInstances.Add(new TableInstance(new PeriodKey(period), instance, s.Document.DocumentId, s.Document.TableDefId, now));
+                    db.TableRows.Add(new TableRow(new PeriodKey(period), row, instance, RowKey.Create(s.RowKey), 1, now));
+                    db.CellValues.Add(new CellValue(
+                        new CellAddress(new PeriodKey(period), row, s.Shared), s.Document.TableDefId, new CellValueData { ValueNumeric = 777m }));
+                }
+
+                await db.SaveChangesAsync();
+            }
+
+            var half = await ShownAsync(s);
+            Assert.Equal(before[$"slice {May}"], half[$"slice {May}"]);
+            Assert.Equal(before[$"slices {May}"], half[$"slices {May}"]);
+
+            await ExecuteAsync($"""
+                DELETE FROM doc.CellValue WHERE PeriodKey IN ({First}, {May}) AND TableDefId = {s.Document.TableDefId};
+                DELETE r FROM doc.TableRow AS r WHERE r.PeriodKey IN ({First}, {May})
+                   AND r.TableInstanceId IN ({s.Months[First].Instance}, {s.Months[May].Instance});
+                DELETE FROM doc.TableInstance WHERE PeriodKey IN ({First}, {May}) AND DocumentId = {s.Document.DocumentId};
+                """);
+        }
+        finally
+        {
+            await CleanupAsync(s);
+        }
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private sealed record Scene(
+        TestDocument Document, string RowKey, int Shared, IReadOnlyDictionary<int, (long Instance, long Row)> Months, string Expected);
+
+    /// <summary>
+    /// One row in January, May and September. May holds old copies of everything it does not own: an entered and a calculated column
+    /// shared by the year, the entered number of January and the calculated one of September.
+    /// </summary>
+    private async Task<Scene> ArrangeAsync()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, First, Last);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(
+            May, columnCount: 3, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        var months = new Dictionary<int, (long Instance, long Row)> { [May] = (document.TableInstanceId, document.RowIds[0]) };
+        var rowKey = "";
+        foreach (var period in new[] { First, September })
+        {
+            var added = await builder.AddPeriodInstanceAsync(document, new PeriodKey(period));
+            months[period] = (added.TableInstanceId, added.RowIds[0]);
+            rowKey = added.RowKeys[0];
+        }
+
+        var shared = document.ColumnDefIds[1];
+        var sharedCalculated = document.ColumnDefIds[2];
+        var january = document.MonthColumnDefIds[0];
+        var may = document.MonthColumnDefIds[4];
+        var september = document.MonthColumnDefIds[8];
+        await using var db = builder.CreateContext();
+        await db.TemplateVersions.Where(v => v.Id == document.TemplateVersionId)
+            .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        await db.ColumnDefs.Where(c => c.Id == sharedCalculated || c.Id == september)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Calculated));
+
+        Add(First, shared, 11m, false);
+        Add(First, sharedCalculated, 21m, true);
+        Add(First, january, 31m, false);
+        Add(September, september, 51m, true);
+        Add(May, may, 41m, false);
+
+        // The old copies of May.
+        Add(May, shared, 12m, false);
+        Add(May, sharedCalculated, 22m, true);
+        Add(May, january, 32m, false);
+        Add(May, september, 52m, true);
+        await db.SaveChangesAsync();
+
+        var expected = Text([(shared, 11m, false), (sharedCalculated, 21m, true), (january, 31m, false), (may, 41m, false), (september, 51m, true)]);
+        return new Scene(document, rowKey, shared, months, expected);
+
+        void Add(int period, int column, decimal value, bool calculated) => db.CellValues.Add(
+            new CellValue(
+                new CellAddress(new PeriodKey(period), months[period].Row, column),
+                document.TableDefId,
+                new CellValueData { ValueNumeric = value, IsCalculated = calculated }));
+    }
+
+    /// <summary>What the table shows for each opened month, by each of the ways to read it. A new store every time: nothing cached.</summary>
+    private async Task<Dictionary<string, string>> ShownAsync(Scene s)
+    {
+        var shown = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using var db = sql.CreateContext();
+        var store = await StoreAsync(db);
+        foreach (var period in Opened)
+        {
+            var (instance, row) = s.Months[period];
+            var key = new PeriodKey(period);
+            var ct = CancellationToken.None;
+            shown[$"slice {period}"] = Of(period, row, await store.ReadSliceAsync(instance, ct));
+            shown[$"slice of the month {period}"] = Of(period, row, await store.ReadSliceAsync(instance, key, ct));
+            shown[$"page {period}"] = Of(period, row, await store.ReadSliceOfRowsAsync(instance, key, new HashSet<long> { row }, ct));
+            shown[$"slices {period}"] = Of(period, row, (await store.ReadSlicesAsync([instance], key, ct))[instance]);
+        }
+
+        var all = await store.ReadSlicesAsync([.. Opened.Select(p => s.Months[p].Instance)], CancellationToken.None);
+        foreach (var period in Opened)
+        {
+            shown[$"all slices {period}"] = Of(period, s.Months[period].Row, all[s.Months[period].Instance]);
+        }
+
+        return shown;
+
+        static string Of(int period, long row, IReadOnlyList<CellRecord> cells)
+        {
+            Assert.All(cells, c => Assert.Equal((period, row), (c.Address.PeriodKey.Value, c.Address.TableRowId)));
+            return Text(cells.Select(c => (c.Address.ColumnDefId, c.Value.ValueNumeric, c.Value.IsCalculated)));
+        }
+    }
+
+    private static string Text(IEnumerable<(int Column, decimal? Value, bool Calculated)> cells)
+        => string.Join("; ", cells.OrderBy(c => c.Column).Select(c => string.Create(
+            CultureInfo.InvariantCulture, $"{c.Column}={c.Value:0.##}{(c.Calculated ? " calculated" : "")}")));
+
+    private static string Text(Dictionary<string, string> shown)
+        => string.Join("\n", shown.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}: {x.Value}"));
+
+    private async Task<MonthRoutedCellStore> StoreAsync(EcrDbContext db)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => sql.CreateContext());
+        await using var provider = services.BuildServiceProvider();
+        var registry = new TemplateLayoutRegistry(provider.GetRequiredService<IServiceScopeFactory>());
+        await registry.RefreshAsync(CancellationToken.None);
+        return new MonthRoutedCellStore(
+            new NormalizedCellStore(db, new ArchiveAwareCellReader(db)),
+            new MonthColumnRouter(db, new ConfigurationBuilder().Build(), registry),
+            new MetadataCache(_memory, db),
+            db);
+    }
+
+    /// <summary>The numbers of the long report view, a row per stored cell.</summary>
+    private Task<string> ReportAsync(Scene s)
+        => ScalarAsync($"""
+            SELECT STRING_AGG(CAST(CONCAT(PeriodKey, ' ', ColumnCode, '=', CAST(ValueNumeric AS decimal(18, 2))) AS nvarchar(max)), '; ')
+                   WITHIN GROUP (ORDER BY PeriodKey, ColumnCode)
+              FROM rpt.v_DocumentCells WHERE DocumentId = {s.Document.DocumentId}
+            """);
+
+    /// <summary>The stored cells of the document: owners and copies.</summary>
+    private Task<string> StoredAsync(Scene s, string schema)
+        => ScalarAsync($"""
+            SELECT STRING_AGG(CAST(CONCAT(PeriodKey, ' ', TableRowId, ' ', ColumnDefId, '=', CAST(ValueNumeric AS decimal(18, 2)), ' ', IsCalculated)
+                   AS nvarchar(max)), '; ') WITHIN GROUP (ORDER BY PeriodKey, TableRowId, ColumnDefId)
+              FROM {schema}.CellValue WHERE PeriodKey BETWEEN {First} AND {Last} AND TableDefId = {s.Document.TableDefId}
+            """);
+
+    /// <summary>The procedures move whole partitions, so every project with a period of this year is closed first.</summary>
+    private Task ArchiveAsync(Scene s)
+        => ExecuteAsync($"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
+             WHERE Id IN (SELECT ProjectId FROM doc.Period WHERE PeriodKey BETWEEN {First} AND {Last});
+            EXEC arc.usp_ArchiveYear @ProjectId = {s.Document.ProjectId}, @FromPeriodKey = {First}, @ToPeriodKey = {Last};
+            """);
+
+    private Task RestoreAsync(Scene s)
+        => ExecuteAsync(
+            $"EXEC arc.usp_RestoreYear @ProjectId = {s.Document.ProjectId}, @FromPeriodKey = {First}, @ToPeriodKey = {Last};");
+
+    /// <summary>The archive is empty again, and the registry of year layouts of other tests does not see this version.</summary>
+    private async Task CleanupAsync(Scene s)
+    {
+        if ((await StoredAsync(s, "arc")).Length > 0)
+        {
+            await RestoreAsync(s);
+        }
+
+        await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Layout = 0 WHERE Id = {s.Document.TemplateVersionId}");
+    }
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<string> ScalarAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        return await command.ExecuteScalarAsync() as string ?? "";
+    }
+}
