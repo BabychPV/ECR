@@ -71,6 +71,13 @@ describe('a value of the whole year kept by an approved month', () => {
     expect(issueTotals(issues, 'A')).toMatchObject({ sheet: 2, sheetErrors: 0 });
   });
 
+  it('says when a new number comes once every month is returned', () => {
+    const [item] = buildDocumentIssues(sources([held('Z1', '000000000000')])).items;
+
+    expect(item?.why).toContain('first month');
+    expect(item?.why).not.toContain('Approved:');
+  });
+
   it('is not counted as a row without a rule at the table', () => {
     const rule = { ...held('Z1', ''), kind: 'NoMatchingRule' } as CalculationIssue;
 

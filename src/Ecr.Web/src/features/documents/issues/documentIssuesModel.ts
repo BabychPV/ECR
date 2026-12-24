@@ -1079,7 +1079,10 @@ function calcText(
     case 'yearHeld':
       return {
         problem: t('inspector.issues.calc.yearHeld.problem', { columns: params.indicators }),
-        why: t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths }),
+        why:
+          params.heldMonths.length > 0
+            ? t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths })
+            : t('inspector.issues.calc.yearHeld.whyReleased'),
       };
     case 'inactive':
       return { problem: '', why: '' };

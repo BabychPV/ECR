@@ -359,7 +359,8 @@ public sealed partial class RecalculationJob
 
     /// <summary>
     /// Locks the sheets that decide about the results of the year for all months, together with the sheets of the run, in one sorted pass,
-    /// and refuses when a month was approved since the run was planned: its numbers would change behind the approval.
+    /// and refuses when a month was approved since the run was planned: its numbers would change behind the approval. Only the first sheet is
+    /// waited for: a month that is being submitted must not keep the editors of the others waiting; the switch is repeated.
     /// </summary>
     /// <param name="period">Month of the run.</param>
     /// <param name="guards">Sheets of the run.</param>
@@ -369,6 +370,7 @@ public sealed partial class RecalculationJob
     private async Task GuardYearResultsAsync(
         int period, IReadOnlyList<SheetGuard> guards, List<YearResultHold> holds, RecalculationRequest request, CancellationToken ct)
     {
+        var holdsAny = false;
         foreach (var hold in holds.OrderBy(h => h.DocumentId))
         {
             var own = guards
@@ -380,7 +382,8 @@ public sealed partial class RecalculationJob
             ];
             if (sheetGate is not null)
             {
-                await sheetGate.EnterSheetsAsync(hold.DocumentId, locks, ct).ConfigureAwait(false);
+                await sheetGate.EnterSheetsWaitingForFirstAsync(hold.DocumentId, locks, holdsAny, ct).ConfigureAwait(false);
+                holdsAny = true;
             }
 
             // Read under the locks. A month reopened meanwhile only keeps the number until its own recalculation; one approved again has

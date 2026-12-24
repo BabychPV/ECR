@@ -6,6 +6,7 @@ using Ecr.Application.Ports;
 using Ecr.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -113,6 +114,54 @@ public sealed partial class YearResultInApprovedMonthTests
             await ReopenMarchAsync(app, approver, w);
             await RunYearAsync(app, w);
         }
+    }
+
+    /// <summary>
+    /// The switch of the run of the year waits for March, which is being submitted, without holding January: an editor or a submission of
+    /// January goes on at once.
+    /// </summary>
+    [Fact]
+    public async Task The_run_of_the_year_holds_no_month_while_it_waits_for_another()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        var armed = false;
+        var marchTaken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var march = w.Builder.CreateContext();
+        await using var submissionOfMarch = await march.Database.BeginTransactionAsync();
+        using var app = Boot(services => services.AddScoped<ICalculationRunner>(sp => new MeanwhileRunner(
+            sp.GetRequiredService<CalculationOrchestrator>(),
+            async (documentId, period) =>
+            {
+                if (armed && documentId == w.Doc.DocumentId && period == Period(1) && !marchTaken.Task.IsCompleted)
+                {
+                    await new SheetEditGate(march).EnterSubmitAsync(documentId, w.Doc.SheetDefId, new PeriodKey(Period(3)), CancellationToken.None);
+                    marchTaken.SetResult();
+                }
+            })));
+        using var writer = await SignInAsync(app, w.Writer);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+
+        armed = true;
+        var edit = PatchMayAsync(app, writer, w, 30m);
+        await marchTaken.Task.WaitAsync(TimeSpan.FromMinutes(2));
+
+        // Long enough for the switch to reach its locks; it then either waits for March or was refused and comes again.
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Exception? january;
+        await using (var db = w.Builder.CreateContext())
+        {
+            await using var submission = await db.Database.BeginTransactionAsync();
+            january = await Record.ExceptionAsync(() => new SheetEditGate(db, new SheetEditGatePolicy(TimeSpan.FromSeconds(5)))
+                .EnterSubmitAsync(w.Doc.DocumentId, w.Doc.SheetDefId, new PeriodKey(Period(1)), CancellationToken.None));
+            await submission.RollbackAsync();
+        }
+
+        await submissionOfMarch.RollbackAsync();
+        await edit;
+        await RecalculateAsync(app, writer, w);
+        Assert.Null(january);
+        Assert.Equal(60m, await ShownAsync(writer, w, 3));
     }
 
     /// <summary>The calculation of the year as the button queues it, but without the limit of presses per minute.</summary>

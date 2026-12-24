@@ -190,7 +190,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
     /// </remarks>
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
-        => await WithHeldColumnsAsync(await (
+        => await WithHeldColumnsAsync(documentId, periodKey, await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
@@ -250,10 +250,10 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             result[group.Key] = [.. group.Select(r => r.Row)];
         }
 
-        // Only the first month of a year has them, so this is one command for all periods.
+        // Only the first month of a year has them, so these are two commands for all periods.
         foreach (var (period, ofPeriod) in result.Where(r => r.Value.Any(i => i.Kind == ICalculationIssueStore.YearResultHeld)).ToList())
         {
-            result[period] = await WithHeldColumnsAsync(ofPeriod, ct).ConfigureAwait(false);
+            result[period] = await WithHeldColumnsAsync(documentId, period, ofPeriod, ct).ConfigureAwait(false);
         }
 
         return result;
@@ -261,8 +261,11 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
     private static bool IsSummary(string? kind) => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld;
 
-    /// <summary>Names the columns of the held results of the year; no command when there are none.</summary>
-    private async Task<IReadOnlyList<CalculationIssueRow>> WithHeldColumnsAsync(IReadOnlyList<CalculationIssueRow> rows, CancellationToken ct)
+    /// <summary>
+    /// Names the columns of the held results of the year and leaves only the months that are still approved; no command when there are none.
+    /// </summary>
+    private async Task<IReadOnlyList<CalculationIssueRow>> WithHeldColumnsAsync(
+        long documentId, int periodKey, IReadOnlyList<CalculationIssueRow> rows, CancellationToken ct)
     {
         var tables = rows.Where(r => r.Kind == ICalculationIssueStore.YearResultHeld).Select(r => r.TableDefId).Distinct().ToList();
         if (tables.Count == 0)
@@ -273,15 +276,29 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         var columns = (await db.ColumnDefs
                 .AsNoTracking()
                 .Where(c => tables.Contains(c.TableDefId) && !c.IsDeleted)
-                .Select(c => new { c.TableDefId, c.Id, c.Code, c.HeaderL10n })
+                .Join(db.TableDefs, c => c.TableDefId, t => t.Id, (c, t) => new { c.TableDefId, t.SheetDefId, c.Id, c.Code, c.HeaderL10n })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .ToDictionary(c => (c.TableDefId, c.Code.ToUpperInvariant()), c => new CalculationIssueColumn(c.Id, c.Code, c.HeaderL10n));
+            .ToDictionary(
+                c => (c.TableDefId, c.Code.ToUpperInvariant()),
+                c => (c.SheetDefId, Column: new CalculationIssueColumn(c.Id, c.Code, c.HeaderL10n)));
+        var year = periodKey / 100 * 100;
+        var approved = (await SheetMonthApprovals
+                .OfOriginalsAsync(
+                    db, documentId, [.. columns.Values.Select(c => c.SheetDefId).Distinct()], [.. Enumerable.Range(1, 12).Select(m => year + m)], ct)
+                .ConfigureAwait(false))
+            .Select(a => (a.SheetDefId, a.PeriodKey % 100))
+            .ToHashSet();
         return
         [
             .. rows.Select(r => r.Kind == ICalculationIssueStore.YearResultHeld
-                ? r with { HeldColumn = columns.GetValueOrDefault((r.TableDefId, r.StepCode?.ToUpperInvariant() ?? string.Empty)) }
+                                && columns.TryGetValue((r.TableDefId, r.StepCode?.ToUpperInvariant() ?? string.Empty), out var of)
+                ? r with { HeldColumn = of.Column, ErrorCode = StillApproved(r.ErrorCode, of.SheetDefId) }
                 : r),
         ];
+
+        // A month returned since the run holds nothing any more, even when the first month is closed and no run follows.
+        string StillApproved(string? months, int sheetDefId)
+            => string.Concat((months ?? string.Empty).Select((digit, index) => approved.Contains((sheetDefId, index + 1)) ? digit : '0'));
     }
 }
