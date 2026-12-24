@@ -53,6 +53,7 @@ public sealed partial class DocumentStaleResultsStoreTests
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         await using var db = builder.CreateContext();
         await OtherDocumentsAsync(builder, db);
+        var registries = reader == "page" ? await OtherRegistriesAsync(db) : [];
         await StatisticsAsync("WITH FULLSCAN, NORECOMPUTE");
         try
         {
@@ -76,9 +77,21 @@ public sealed partial class DocumentStaleResultsStoreTests
             var withRun = months.Count + await db.Documents.CountAsync(d => projects.Contains(d.ProjectId));
             var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, withRun);
             Assert.True(over.Count == 0, $"{withRun} documents, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
+
+            if (reader == "page")
+            {
+                // The limit still catches a real scan: the same statement, but it goes through all current runs for every document.
+                const string Seek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
+                Assert.Contains(Seek, command.Text, StringComparison.Ordinal);
+                var scan = command.Text.Replace(Seek, "WITH (FORCESCAN, INDEX(UX_CalculationRun_Current))", StringComparison.Ordinal);
+                over = await OverLimitAsync(command with { Text = scan + "\nOPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)" }, withRun);
+                Assert.True(
+                    over.Exists(o => o.Contains("[UX_CalculationRun_Current]", StringComparison.Ordinal)), $"a scan per document passed:\n{_operators}");
+            }
         }
         finally
         {
+            await db.RegistryDefs.Where(r => registries.Contains(r.Id)).ExecuteDeleteAsync();
             await StatisticsAsync(string.Empty);   // without NORECOMPUTE the server refreshes them by itself again
         }
     }
@@ -113,6 +126,25 @@ public sealed partial class DocumentStaleResultsStoreTests
               FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(documents)}) AS j
             """);
         return documents;
+    }
+
+    /// <summary>
+    /// Registries no formula reads, half of them changed after the calculation. A shared database has as many from other tests; here they
+    /// are always there.
+    /// </summary>
+    private static async Task<int[]> OtherRegistriesAsync(EcrDbContext db)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var registries = Enumerable.Range(0, 80)
+            .Select(i => new RegistryDef(EcrCode.Create($"NQ{tag}{i}"), Name("Registry"), isTemporal: false)).ToList();
+        foreach (var changed in registries.Take(40))
+        {
+            changed.MarkDataChanged(Now.AddHours(1));
+        }
+
+        db.RegistryDefs.AddRange(registries);
+        await db.SaveChangesAsync(CancellationToken.None);
+        return [.. registries.Select(r => r.Id)];
     }
 
     /// <summary>Documents of another project with current, old runs in other months only; once for the database, it is shared.</summary>
