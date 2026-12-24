@@ -1,7 +1,9 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -222,18 +224,58 @@ public sealed partial class DocumentStaleResultsStoreTests
         var chain = await builder.BuildAsync(periodKey: period, ct: CancellationToken.None);
         var version = await VersionAsync(db);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        for (var i = 0; i < documents; i++)
+        var added = Enumerable.Range(0, documents)
+            .Select(i => new Document(chain.ProjectId, $"SK{tag}-{i}-{chain.ProjectId}", 1, Now)).ToList();
+        db.Documents.AddRange(added);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.CalculationRuns.AddRange(added.Select(document =>
         {
-            var document = await AddDocumentAsync(db, chain, $"SK{tag}-{i}");
-            var run = await RunAsync(db, chain, version, Now, [], runDocumentId: document);
-            await ResultsAsync(run.Id, version, period, document, rows);
-            for (var edit = 1; edit <= 5; edit++)
-            {
-                await EditAsync(document, period, chain.ColumnDefIds[1], Now.AddMinutes(edit), user: 71);
-            }
-        }
+            var run = new CalculationRun(chain.ProjectId, period, triggeredByUserId: null, Now, document.Id);
+            run.Complete("Succeeded", Now.AddMinutes(1), "{}", errorMessage: null);
+            run.MakeCurrent();
+            return run;
+        }));
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SeekMonthRowsAsync(chain, version, period, rows);
 
         return chain;
+    }
+
+    /// <summary>
+    /// Numbers and edits of every run of the new project, in two statements instead of six for each document: this seed was most of the time
+    /// of the tests that use it. The numbers get their ids document by document, so they lie as if each document had been written alone.
+    /// </summary>
+    private async Task SeekMonthRowsAsync(TestDocument chain, int version, int period, int rows)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 120;
+        command.CommandText = """
+            DECLARE @unit int = (SELECT MIN(Id) FROM uom.Unit);
+            WITH d AS (SELECT v FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) AS x (v)),
+                 n AS (SELECT a.v + 10 * b.v + 100 * c.v + 1 AS n FROM d AS a CROSS JOIN d AS b CROSS JOIN d AS c)
+            INSERT INTO calc.CalculationResult
+                (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
+            SELECT NEXT VALUE FOR calc.CalculationResultSeq OVER (ORDER BY r.Id, n.n), r.Id, @version, @period, r.DocumentId,
+                   CONCAT(N'row-', n.n), N'E_CO2', CAST(1 AS decimal(34,16)), @unit
+              FROM calc.CalculationRun AS r CROSS JOIN n
+             WHERE r.ProjectId = @project AND r.PeriodKey = @period AND n.n <= @rows;
+
+            INSERT INTO aud.CellChange
+                (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            SELECT DATEADD(minute, e.v, @at), @period, r.DocumentId, 1, N'R1', @column, N'1', N'2', 71, N'UserEdit', 0
+              FROM calc.CalculationRun AS r CROSS JOIN (VALUES (1),(2),(3),(4),(5)) AS e (v)
+             WHERE r.ProjectId = @project AND r.PeriodKey = @period
+             ORDER BY r.Id, e.v;
+            """;
+        command.Parameters.AddWithValue("@version", version);
+        command.Parameters.AddWithValue("@period", period);
+        command.Parameters.AddWithValue("@project", chain.ProjectId);
+        command.Parameters.AddWithValue("@rows", rows);
+        command.Parameters.AddWithValue("@at", Now);
+        command.Parameters.AddWithValue("@column", chain.ColumnDefIds[1]);
+        await command.ExecuteNonQueryAsync();
     }
 
     /// <summary>Unchanged registries that methodologies of other documents read; gone with the end of the test.</summary>

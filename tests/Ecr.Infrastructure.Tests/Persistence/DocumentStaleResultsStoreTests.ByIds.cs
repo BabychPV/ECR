@@ -325,7 +325,8 @@ public sealed partial class DocumentStaleResultsStoreTests
             DECLARE @unit int = (SELECT MIN(Id) FROM uom.Unit);
             WITH d AS (SELECT v FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) AS x (v)),
                  n AS (SELECT a.v + 10 * b.v + 100 * c.v + 1000 * e.v + 10000 * f.v + 1 AS n
-                         FROM d AS a CROSS JOIN d AS b CROSS JOIN d AS c CROSS JOIN d AS e CROSS JOIN d AS f)
+                         FROM d AS a CROSS JOIN d AS b CROSS JOIN d AS c CROSS JOIN d AS e CROSS JOIN d AS f
+                        WHERE 10 * b.v < @count AND 100 * c.v < @count AND 1000 * e.v < @count AND 10000 * f.v < @count)
             INSERT INTO calc.CalculationResult
                 (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
             SELECT NEXT VALUE FOR calc.CalculationResultSeq, @run, @version, @period, @document,
