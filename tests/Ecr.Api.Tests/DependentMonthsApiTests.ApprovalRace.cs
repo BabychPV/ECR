@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -48,6 +50,11 @@ public sealed partial class DependentMonthsApiTests
     {
         var s = await ArrangeAsync(readerOnOtherSheet: otherSheet).ConfigureAwait(true);
         var sheet = otherSheet ? s.ReaderSheet!.Value.Id : s.Doc.SheetDefId;
+        if (otherSheet)
+        {
+            await ShowInReaderAsync(s).ConfigureAwait(true);
+        }
+
         var approverName = await AddApproverAsync(s).ConfigureAwait(true);
         await SetStatusAsync(s, month: 3, DocumentStatus.Submitted, sheet).ConfigureAwait(true);
         var before = await StoredAsync(s, alias).ConfigureAwait(true);
@@ -100,6 +107,11 @@ public sealed partial class DependentMonthsApiTests
     {
         var s = await ArrangeAsync(readerOnOtherSheet: otherSheet).ConfigureAwait(true);
         var sheet = otherSheet ? s.ReaderSheet!.Value.Id : s.Doc.SheetDefId;
+        if (otherSheet)
+        {
+            await ShowInReaderAsync(s).ConfigureAwait(true);
+        }
+
         var approverName = await AddApproverAsync(s).ConfigureAwait(true);
         using var app = Boot();
         using var writer = await SignInAsync(app, s.Writer).ConfigureAwait(true);
@@ -110,7 +122,7 @@ public sealed partial class DependentMonthsApiTests
         {
             await ClearMarchAsync(s, sheet).ConfigureAwait(true);
             await SetStatusAsync(s, month: 3, DocumentStatus.Submitted, sheet).ConfigureAwait(true);
-            var before = await StoredAsync(s, Fuel).ConfigureAwait(true);
+            var before = await ShownAsync(s, otherSheet).ConfigureAwait(true);
             var token = await SeenAsync(approver, s, sheet).ConfigureAwait(true);
 
             // Even rounds: the save goes first; odd ones: the approval. The distance changes, so that they meet in different places.
@@ -120,23 +132,73 @@ public sealed partial class DependentMonthsApiTests
             using var saved = await saving.ConfigureAwait(true);
             using var approved = await approving.ConfigureAwait(true);
 
-            var after = await StoredAsync(s, Fuel).ConfigureAwait(true);
+            // The jobs of this round end first: they may still write, and a waiting calculation would refuse the next approval by itself.
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, View).ConfigureAwait(true);
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, March).ConfigureAwait(true);
+            var after = await ShownAsync(s, otherSheet).ConfigureAwait(true);
             var status = await StatusAsync(s, sheet).ConfigureAwait(true);
-            rounds.Add($"{round}: save {(int)saved.StatusCode}, approval {(int)approved.StatusCode}, March {status}");
+            rounds.Add($"{round}: save {(int)saved.StatusCode}, approval {(int)approved.StatusCode}, March {status}, {string.Join(",", before)} -> {string.Join(",", after)}");
             var text = string.Join("\n", rounds)
                        + $"\n{await saved.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{await approved.Content.ReadAsStringAsync().ConfigureAwait(true)}";
             Assert.True(approved.IsSuccessStatusCode == (status == DocumentStatus.Approved), text);
             Assert.True(status != DocumentStatus.Approved || before.SequenceEqual(after), $"Approved over a number nobody saw:\n{text}");
             Assert.True((int)saved.StatusCode < 500 && (int)approved.StatusCode < 500, $"{text}\n{app.ErrorsText}");
-
-            // The jobs of this round end before the next one: a waiting calculation would refuse the approval by itself.
-            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, View).ConfigureAwait(true);
-            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, March).ConfigureAwait(true);
+            Assert.True(
+                !saved.IsSuccessStatusCode || after.Exists(c => c.Value == 100m + round),
+                $"The approved sheet does not show the saved number, so the race proves nothing: {string.Join(",", after)}\n{text}\n{app.ErrorsText}");
         }
 
         Assert.True(
-            rounds.Exists(r => r.EndsWith("Approved", StringComparison.Ordinal)) && rounds.Exists(r => r.EndsWith("Submitted", StringComparison.Ordinal)),
+            rounds.Exists(r => r.Contains("March Approved", StringComparison.Ordinal)) && rounds.Exists(r => r.Contains("March Submitted", StringComparison.Ordinal)),
             $"Only one of the two ever won, so the race proves nothing:\n{string.Join("\n", rounds)}");
+    }
+
+    /// <summary>The numbers the approver sees: the common value itself, or March of the formula that reads it in the other sheet.</summary>
+    private static async Task<List<(int Period, decimal Value)>> ShownAsync(Scenario s, bool otherSheet)
+    {
+        if (!otherSheet)
+        {
+            return await StoredAsync(s, Fuel).ConfigureAwait(false);
+        }
+
+        await using var db = s.Builder.CreateContext();
+        var sheet = s.ReaderSheet!.Value.Id;
+        var cells = await (
+                from table in db.TableDefs.AsNoTracking()
+                where table.SheetDefId == sheet
+                join instance in db.TableInstances.AsNoTracking() on table.Id equals instance.TableDefId
+                where instance.DocumentId == s.Doc.DocumentId && instance.PeriodKeyValue == March
+                join row in db.TableRows.AsNoTracking()
+                    on new { P = instance.PeriodKeyValue, I = instance.Id } equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
+                join cell in db.CellValues.AsNoTracking()
+                    on new { P = row.PeriodKeyValue, R = row.Id } equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
+                where cell.ValueNumeric != null
+                select new { cell.PeriodKeyValue, Value = cell.ValueNumeric!.Value })
+            .ToListAsync().ConfigureAwait(false);
+        return [.. cells.Select(c => (c.PeriodKeyValue, c.Value))];
+    }
+
+    /// <summary>March is opened, and the other sheet has a row there whose formula takes FUEL of the first row.</summary>
+    private async Task ShowInReaderAsync(Scenario s)
+    {
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(March)).ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        var sheet = s.ReaderSheet!.Value.Id;
+        var table = await db.TableDefs.Where(t => t.SheetDefId == sheet).Select(t => t.Id).SingleAsync().ConfigureAwait(false);
+        var source = await db.SheetDefs.Where(d => d.Id == s.Doc.SheetDefId).Select(d => d.Code).SingleAsync().ConfigureAwait(false);
+        var expression = $"[{source}].[{s.TableCode}].[{s.RowKeys[0]}].[{s.ColumnCodes[Fuel]}]";
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.FormulaDef SET Expression = {expression} WHERE TableDefId = {table}").ConfigureAwait(false);
+
+        var key = new PeriodKey(March);
+        var row = RowKey.Create("B1");
+        db.RowDefs.Add(new RowDef(
+            table, row, 1, new LocalizedText(new Dictionary<string, string> { ["en"] = "Reader row" }), RowKind.Item));
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var instance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        var rowId = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        db.TableInstances.Add(new TableInstance(key, instance, s.Doc.DocumentId, table, Now));
+        db.TableRows.Add(new TableRow(key, rowId, instance, row, 1, Now));
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     private static async Task<HttpResponseMessage> AfterAsync(TimeSpan wait, Func<Task<HttpResponseMessage>> call)
