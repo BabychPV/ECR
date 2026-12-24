@@ -174,6 +174,10 @@ public sealed class LayerRulesTests
         // Names of the month columns that were read by key just above: twelve a table and version. A name left out would be offered to a second value.
         ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
 
+        // One row for each column of the edit, read by its key; a column left out would leave the months that read it without their mark.
+        ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
+        ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 

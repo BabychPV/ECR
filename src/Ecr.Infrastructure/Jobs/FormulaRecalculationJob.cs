@@ -204,8 +204,6 @@ public sealed partial class FormulaRecalculationJob(
         await using var documentLock =
             await RecalculationDocumentLock.AcquireAsync(db, documentId, busyWait, ct, [.. work.Keys]).ConfigureAwait(false);
 
-        using var followed = seedPeriods.Count > 0 ? readerMonths?.FollowFormulas(seedPeriods) : null;
-
         int written = 0;
         var writtenPeriods = new SortedSet<int>();
         var changedColumnsByPeriod = new Dictionary<int, HashSet<int>>();
@@ -218,6 +216,9 @@ public sealed partial class FormulaRecalculationJob(
 
         // L2: спільні читання проходу — екземпляри/залежності не перечитуються на кожен період і ланку.
         using var shared = recalculation.NewSharedLoad();
+        using var followed = seedPeriods.Count > 0
+            ? readerMonths?.FollowFormulas(seedPeriods, () => shared.TemplateVersionsOf(documentId, seedPeriods))
+            : null;
 
         // ⛔ Прохід за зростанням періоду: беремо НАЙМЕНШИЙ зачеплений. Читач РАНІШЕ за джерело (абсолютне
         // `[Period:#k]`, k пізніше) дописується в перелік і береться наступним — як і раніше, коли це була окрема
