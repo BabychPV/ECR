@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Microsoft.Data.SqlClient;
@@ -370,7 +371,6 @@ internal sealed partial class SupersededResultsPurger(
     /// <para>
     /// Sheets of the month of the run that have a table there: only on them can a result of the run be shown. The deletes go on in batches
     /// after it: one transaction for all rows of a run would hold thousands of locks on the table that everybody reads.
-    /// ⚠ The nightly pass without the indexes of the runs (<see cref="DeleteNonCurrentAsync"/>) goes by months, not by runs, and doesn't ask.
     /// </para>
     /// </remarks>
     private async Task<bool> NoSubmissionPendingAsync(long runId, CancellationToken ct)
@@ -490,15 +490,7 @@ internal sealed partial class SupersededResultsPurger(
         var total = 0;
         foreach (var group in runs.GroupBy(r => (r.PeriodKey, r.DocumentId)))
         {
-            var runIds = new List<long>();
-            foreach (var runId in group.Select(r => r.RunId).Distinct().Order())
-            {
-                if (await NoSubmissionPendingAsync(runId, ct).ConfigureAwait(false))
-                {
-                    runIds.Add(runId);
-                }
-            }
-
+            var runIds = await WithoutSubmissionPendingAsync(group.Select(r => r.RunId).Distinct().Order(), ct).ConfigureAwait(false);
             if (runIds.Count == 0)
             {
                 continue;
@@ -547,11 +539,34 @@ internal sealed partial class SupersededResultsPurger(
     /// Крок нічного проходу в запасній формі (індексів прогону немає) для однієї таблиці й партиції: рядки прогонів, що
     /// підлягають прибиранню (<see cref="EligibleSql"/>).
     /// </summary>
+    /// <param name="table">Table.</param>
+    /// <param name="periodKey">Partition.</param>
+    /// <param name="runIds">Runs that no submission going on may need (<see cref="WithoutSubmissionPendingAsync"/>); no other one is touched.</param>
+    /// <param name="budget">Budget of batches.</param>
+    /// <param name="betweenBatches">Check between the batches.</param>
+    /// <param name="ct">Cancellation token.</param>
     internal Task<long> DeleteNonCurrentAsync(
-        string table, int periodKey, Budget budget, Func<CancellationToken, Task<bool>>? betweenBatches,
+        string table, int periodKey, IReadOnlyList<long> runIds, Budget budget, Func<CancellationToken, Task<bool>>? betweenBatches,
         CancellationToken ct)
         => DeleteKeysetAsync(
-            table, periodKey, EligibleRowWhere, parameters: [], budget, betweenBatches, ct);
+            table, periodKey, $"t.CalculationRunId IN (SELECT CAST(a.[value] AS bigint) FROM OPENJSON(@runs) AS a) AND {EligibleRowWhere}",
+            [new SqlParameter("@runs", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(runIds) }], budget, betweenBatches, ct);
+
+    /// <summary>Those of the runs that no submission going on may need (<see cref="NoSubmissionPendingAsync"/>).</summary>
+    internal async Task<List<long>> WithoutSubmissionPendingAsync(IEnumerable<long> runIds, CancellationToken ct)
+    {
+        await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
+        var free = new List<long>();
+        foreach (var runId in runIds)
+        {
+            if (await NoSubmissionPendingAsync(runId, ct).ConfigureAwait(false))
+            {
+                free.Add(runId);
+            }
+        }
+
+        return free;
+    }
 
     /// <summary>Умова на рядок таблиці (<c>t</c>): його прогін підлягає прибиранню.</summary>
     internal static string EligibleRowWhere =>
@@ -567,14 +582,6 @@ internal sealed partial class SupersededResultsPurger(
         return Convert.ToInt64(
             await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
     }
-
-    /// <summary>Партиції, де є прогони, що підлягають прибиранню (запасна форма; за таблицею прогонів).</summary>
-    internal async Task<List<int>> ListEligiblePeriodsAsync(CancellationToken ct)
-        => (await ListEligibleRunsAsync(ct).ConfigureAwait(false))
-            .Select(r => r.PeriodKey)
-            .Distinct()
-            .Order()
-            .ToList();
 
     private async Task<long> DeleteKeysetAsync(
         string table, int periodKey, string where, List<SqlParameter> parameters, Budget budget,

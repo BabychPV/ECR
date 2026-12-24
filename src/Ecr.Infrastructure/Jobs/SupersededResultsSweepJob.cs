@@ -284,9 +284,10 @@ public sealed partial class SupersededResultsSweepJob(
         else
         {
             SupersededResultsPurger.LogRunIndexesMissing(logger);
-            var periods = await purger.ListEligiblePeriodsAsync(ct).ConfigureAwait(false);
+            var runs = await purger.ListEligibleRunsAsync(ct).ConfigureAwait(false);
+            var periods = runs.Select(r => r.PeriodKey).Distinct().Order().ToList();
             outcome = options.DeleteEnabled
-                ? await DeleteAsync(purger, options, periods, progress, deleteUntilUtc, ct).ConfigureAwait(false)
+                ? await DeleteAsync(purger, options, periods, runs, progress, deleteUntilUtc, ct).ConfigureAwait(false)
                 : await CountAsync(purger, periods, ct).ConfigureAwait(false);
             outcome = outcome with { RunIndexes = false };
         }
@@ -553,7 +554,8 @@ public sealed partial class SupersededResultsSweepJob(
 
     /// <summary>Видалення запасною формою (індексів прогону немає): keyset за партиціями, лише рядки.</summary>
     private async Task<SupersededSweepOutcome> DeleteAsync(
-        SupersededResultsPurger purger, SupersededPurgeOptions options, List<int> periods, IJobProgress? progress,
+        SupersededResultsPurger purger, SupersededPurgeOptions options, List<int> periods,
+        List<SupersededResultsPurger.EligibleRun> runs, IJobProgress? progress,
         DateTime? deleteUntilUtc, CancellationToken ct)
     {
         var budget = new SupersededResultsPurger.Budget(options.MaxBatchesPerRun);
@@ -568,8 +570,12 @@ public sealed partial class SupersededResultsSweepJob(
             budget.Stopped = true;
         }
 
+        var postponed = false;
         foreach (var period in periods)
         {
+            var ofPeriod = runs.Where(r => r.PeriodKey == period).Select(r => r.RunId).ToList();
+            var free = budget.CanContinue ? await purger.WithoutSubmissionPendingAsync(ofPeriod, ct).ConfigureAwait(false) : [];
+            postponed |= budget.CanContinue && free.Count < ofPeriod.Count;
             foreach (var table in purger.Tables)
             {
                 if (budget.Stopped || budget.Remaining <= 0)
@@ -578,7 +584,7 @@ public sealed partial class SupersededResultsSweepJob(
                     break;
                 }
 
-                var count = await purger.DeleteNonCurrentAsync(table, period, budget, betweenBatches, ct)
+                var count = await purger.DeleteNonCurrentAsync(table, period, free, budget, betweenBatches, ct)
                     .ConfigureAwait(false);
                 if (count > 0)
                 {
@@ -606,13 +612,16 @@ public sealed partial class SupersededResultsSweepJob(
             }
         }
 
+        // Every month was gone through, only runs that a submission going on may need were left.
+        var waited = finishedAll && postponed;
+        finishedAll &= !postponed;
         var outcome = new SupersededSweepOutcome(SupersededSweepOutcome.DeleteMode)
         {
             Deleted = deleted,
             Periods = periods.Count,
             Batches = budget.Done,
             Complete = finishedAll,
-            StopReason = budget.StopReason,
+            StopReason = budget.StopReason ?? (waited ? "submissionGoingOn" : null),
             CheckpointSkipped = guard.CheckpointSkipped,
         };
 
