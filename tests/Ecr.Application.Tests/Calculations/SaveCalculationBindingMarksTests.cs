@@ -45,6 +45,7 @@ public sealed class SaveCalculationBindingMarksTests
     private readonly List<(long DocumentId, int Year, int[] Periods)> _jobs = [];
     private readonly List<string> _operations = [];
     private readonly List<StructureChangeRecord> _records = [];
+    private readonly List<long[]> _marked = [];
     private readonly LogLines _log = new();
 
     public SaveCalculationBindingMarksTests()
@@ -90,6 +91,16 @@ public sealed class SaveCalculationBindingMarksTests
                 _jobs.Add((call.ArgAt<long>(0), call.ArgAt<int>(1), periods));
                 return new SourceCascadeEnqueued("job", periods);
             });
+        _months.MarkAsync(
+            Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == TableDefId),
+            Arg.Do<IReadOnlyList<CalculatedTableMonth>>(m =>
+            {
+                if (m.Count > 0)
+                {
+                    _marked.Add([.. m.Select(x => x.DocumentId)]);
+                }
+            }),
+            Arg.Any<CancellationToken>());
         _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(r =>
         {
             _operations.Add(r.Operation);
@@ -106,7 +117,8 @@ public sealed class SaveCalculationBindingMarksTests
 
         await SaveAsync();
 
-        Assert.Equal(["CreatePublished"], _operations);
+        Assert.Equal(["Create"], _operations);
+        Assert.NotEmpty(Assert.Single(_marked));
         Assert.Equal(2, _jobs.Count);
         Assert.Equal(Enumerable.Range(202701, 12), _jobs.Single(j => j.DocumentId == 100).Periods);
         Assert.Equal([202605], _jobs.Single(j => j.DocumentId == 200).Periods);
@@ -122,7 +134,8 @@ public sealed class SaveCalculationBindingMarksTests
 
         await SaveAsync();
 
-        Assert.Equal(["CreatePublished"], _operations);
+        Assert.Equal(["Create"], _operations);
+        Assert.NotEmpty(Assert.Single(_marked));
         var job = Assert.Single(_jobs);
         Assert.Equal((100L, 202609), (job.DocumentId, Assert.Single(job.Periods)));
     }
@@ -141,7 +154,8 @@ public sealed class SaveCalculationBindingMarksTests
 
         await SaveAsync(match, active);
 
-        Assert.Equal(["UpdatePublished"], _operations);
+        Assert.Equal(["Update"], _operations);
+        Assert.NotEmpty(Assert.Single(_marked));
         Assert.Equal([202609], Assert.Single(_jobs).Periods);
     }
 
@@ -232,6 +246,7 @@ public sealed class SaveCalculationBindingMarksTests
         Months(Month(100, 202512));
         await SaveAsync(active: false);
         Assert.Equal(["Create", "Update"], _operations);
+        Assert.Empty(_marked);
     }
 
     /// <summary>
@@ -239,11 +254,11 @@ public sealed class SaveCalculationBindingMarksTests
     /// the run, and the months are listed again: at the first look there was none.
     /// </summary>
     [Theory]
-    [InlineData(false, "Create")]
-    [InlineData(true, "CreatePublished")]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "fx-binding-change-marks-months")]
-    public async Task Calculation_during_the_save_is_marked_by_a_second_record(bool reachedBefore, string first)
+    public async Task Calculation_during_the_save_is_marked_again(bool reachedBefore)
     {
         var now = new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc);
         _clock.UtcNow.Returns(_ => now = now.AddSeconds(1));
@@ -256,9 +271,9 @@ public sealed class SaveCalculationBindingMarksTests
 
         await SaveAsync();
 
-        Assert.Equal([first, "UpdatePublished"], _operations);
-        Assert.Equal(_records[0].EntityId, _records[1].EntityId);
-        Assert.True(_records[1].ChangedAt > _records[0].ChangedAt);
+        Assert.Equal(["Create"], _operations);
+        Assert.Equal(reachedBefore ? 2 : 1, _marked.Count);
+        Assert.Equal([100L, 200L], _marked[^1]);
         Assert.Equal([100L, 200L], _jobs.Select(j => j.DocumentId).Order());
         await _months.Received(1).RunOverlapsAsync(Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == TableDefId), _records[0].ChangedAt, !reachedBefore, Arg.Any<CancellationToken>());
     }
@@ -276,7 +291,8 @@ public sealed class SaveCalculationBindingMarksTests
             .ThrowsAsync(new InvalidOperationException("queue down"));
 
         Assert.Equal("OUT1", (await SaveAsync()).OutputCode);
-        Assert.Equal(["CreatePublished"], _operations);
+        Assert.Equal(["Create"], _operations);
+        Assert.NotEmpty(Assert.Single(_marked));
     }
 
     private Task<Ecr.Application.Calculations.Dto.CalculationBindingDto> SaveAsync(string match = "{}", bool active = true)

@@ -27,7 +27,7 @@ public sealed class FullCalculationSingleSourceGuardTests
     /// <summary>File → how many lines of its code name the scope, and why that is not a second decision.</summary>
     private static readonly Dictionary<string, (int Lines, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
-        [NamedPlace] = (2, "the named place: the only decision (the key of the profile and the scope of the whole document)"),
+        [NamedPlace] = (1, "the named place: the only decision"),
         ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
             (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (3, "the writer: the run records what it calculated"),

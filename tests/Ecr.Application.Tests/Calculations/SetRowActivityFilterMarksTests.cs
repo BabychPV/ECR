@@ -36,6 +36,7 @@ public sealed class SetRowActivityFilterMarksTests
     private readonly ICalculationTrigger _trigger = Substitute.For<ICalculationTrigger>();
     private readonly List<(long DocumentId, int[] Periods)> _jobs = [];
     private readonly List<StructureChangeRecord> _records = [];
+    private int _marks;
 
     public SetRowActivityFilterMarksTests()
     {
@@ -46,6 +47,8 @@ public sealed class SetRowActivityFilterMarksTests
         _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
         _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(_records.Add), Arg.Any<CancellationToken>());
+        _months.MarkAsync(
+            Arg.Any<IReadOnlyCollection<int>>(), Arg.Do<IReadOnlyList<CalculatedTableMonth>>(m => _marks += m.Count > 0 ? 1 : 0), Arg.Any<CancellationToken>());
         _periods.FindPeriodStatesOfDocumentsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Distinct()
                 .ToDictionary(id => id, id => (PeriodState?)(call.ArgAt<int>(1) == Closed ? PeriodState.Closed : PeriodState.Open)));
@@ -80,7 +83,8 @@ public sealed class SetRowActivityFilterMarksTests
         await SaveAsync(before, after, MethodologyEngine.Formulas);
 
         Assert.Equal(("calc.MethodologyRowFilter", 0), (Assert.Single(_records).EntityType, _records[0].TemplateVersionId));
-        Assert.Equal("UpdatePublished", _records[0].Operation);
+        Assert.Equal("Update", _records[0].Operation);
+        Assert.Equal(1, _marks);
         Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
     }
 
@@ -137,7 +141,7 @@ public sealed class SetRowActivityFilterMarksTests
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
 
         Assert.Equal("Update", Assert.Single(_records).Operation);
-        Assert.False(CalculationBindingChange.MarksMonths(_records[0].EntityType, _records[0].Operation));
+        Assert.Equal(0, _marks);
         Assert.Empty(_jobs);
     }
 
@@ -145,7 +149,7 @@ public sealed class SetRowActivityFilterMarksTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "fx-row-filter-change-marks-months")]
-    public async Task Calculation_during_the_save_is_marked_by_a_second_record()
+    public async Task Calculation_during_the_save_is_marked_again()
     {
         var now = new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc);
         _clock.UtcNow.Returns(_ => now = now.AddSeconds(1));
@@ -153,8 +157,8 @@ public sealed class SetRowActivityFilterMarksTests
 
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
 
-        Assert.Equal(["UpdatePublished", "UpdatePublished"], _records.Select(r => r.Operation));
-        Assert.True(_records[1].ChangedAt > _records[0].ChangedAt);
+        Assert.Single(_records);
+        Assert.Equal(2, _marks);
         Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
     }
 

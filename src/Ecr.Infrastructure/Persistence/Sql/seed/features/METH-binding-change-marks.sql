@@ -2,10 +2,10 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'audit.operationLabel.CreatePublished', N'ru', N'Создание (методика опубликована)'),
-    (N'audit.operationLabel.CreatePublished', N'kz', N'Құру (әдістеме жарияланған)'),
-    (N'audit.operationLabel.UpdatePublished', N'ru', N'Изменение (методика опубликована)'),
-    (N'audit.operationLabel.UpdatePublished', N'kz', N'Өзгерту (әдістеме жарияланған)'),
+    (N'audit.originLabel.CalculationSettings', N'ru', N'Настройки расчёта'),
+    (N'audit.originLabel.CalculationSettings', N'kz', N'Есептеу баптаулары'),
+    (N'inspector.resultsOutOfDateSettingsHint', N'ru', N'Изменилась привязка методологии или фильтр её строк, поэтому числа этого месяца устарели. Открытый месяц система пересчитывает сама. Если отметка остаётся, пересчитайте месяц кнопкой «Пересчитать».'),
+    (N'inspector.resultsOutOfDateSettingsHint', N'kz', N'Әдістеменің байланыстыруы немесе жолдар сүзгісі өзгерді, сондықтан осы айдың сандары ескірген. Ашық айды жүйе өзі қайта есептейді. Белгі қалып қойса, айды «Қайта есептеу» батырмасымен қайта есептеңіз.'),
     (N'audit.entityLabel.calc.MethodologyRowFilter', N'ru', N'Фильтр строк методики'),
     (N'audit.entityLabel.calc.MethodologyRowFilter', N'kz', N'Әдістеме жолдарының сүзгісі'),
     (N'publish.warning.bindingAddedOff', N'ru', N'Выход «{output}» привязан к столбцу {table}.{column}, но привязка выключена: она изменила бы уже утверждённые числа. Утверждённых месяцев: {count}. Например (документ, месяц): {examples}. Чтобы её включить, верните эти листы в работу, затем включите привязку в списке привязок методики. Если у методики нет другой включённой привязки, до этого её следующую версию опубликовать нельзя.'),
@@ -34,8 +34,8 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'audit.operationLabel.CreatePublished', N'en', N'Create (published methodology)', 1),
-    (N'audit.operationLabel.UpdatePublished', N'en', N'Update (published methodology)', 1),
+    (N'audit.originLabel.CalculationSettings', N'en', N'Calculation settings', 1),
+    (N'inspector.resultsOutOfDateSettingsHint', N'en', N'A binding of a methodology or its row filter changed, so the numbers of this month are out of date. The system recalculates an open month by itself. If the mark stays, recalculate the month with the Recalculate button.', 1),
     (N'audit.entityLabel.calc.MethodologyRowFilter', N'en', N'Methodology row filter', 1),
     (N'publish.warning.bindingAddedOff', N'en', N'Output {output} is bound to column {table}.{column}, but the binding is switched off: it would change numbers that are already approved. Approved months: {count}. For example (document, month): {examples}. To switch it on, return these sheets to work, then switch the binding on in the list of bindings of the methodology. If the methodology has no other binding that is switched on, its next version cannot be published until then.', 1),
     (N'methodologies.switchedOffApproved', N'en', N'{output} → {column}: switched off because of approved months ({count})', 1),

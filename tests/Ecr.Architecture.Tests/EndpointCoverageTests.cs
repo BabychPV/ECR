@@ -690,8 +690,6 @@ public sealed partial class EndpointCoverageTests
         new("features/audit/auditLabels.ts", "key", 1, "features/audit/auditLabels.ts",
             ["audit.operationLabel.Create",
              "audit.operationLabel.Update",
-             "audit.operationLabel.CreatePublished",
-             "audit.operationLabel.UpdatePublished",
              "audit.operationLabel.Delete",
              "audit.operationLabel.Import",
              "audit.operationLabel.ImportPackage",

@@ -29,6 +29,15 @@ public interface IBindingMonthStore
     public Task<IReadOnlyList<ApprovedSheetNumbers>> ListApprovedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
 
     /// <summary>
+    /// Says that the results of these months are out of date until the next calculation: an entry at every sheet of the tables, in the
+    /// caller's transaction. An approved sheet gets none. The months are not queued here.
+    /// </summary>
+    /// <param name="tableDefIds">Tables whose settings changed.</param>
+    /// <param name="months">Calculated months of their documents.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
+
+    /// <summary>
     /// A calculation of a document that has one of the tables ran while a change was being saved: it may have read the settings from before the
     /// change, although it looks newer than the moment of the change.
     /// </summary>
@@ -46,7 +55,8 @@ public interface IBindingMonthStore
 /// <param name="Approved">
 /// The original sheets with the tables are all approved in this month: their numbers are not calculated and the change does not mark it.
 /// </param>
-public sealed record CalculatedTableMonth(long DocumentId, int PeriodKey, DateOnly PeriodEnd, bool Approved);
+/// <param name="ProjectId">Project of the document.</param>
+public sealed record CalculatedTableMonth(long DocumentId, int PeriodKey, DateOnly PeriodEnd, bool Approved, int ProjectId = 0);
 
 /// <summary>Whose numbers a change of a binding can alter.</summary>
 /// <param name="TableDefId">Table of the bound column.</param>

@@ -1,16 +1,17 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary><see cref="IBindingMonthStore"/>: one statement per question.</summary>
-/// <remarks>
-/// ⚠ The rule of the month (table in the same year, current run, no saved snapshot, original sheet not approved) is the rule of
-/// <see cref="StaleBindingChanges"/>: a month that is queued or counted here is a month that is marked there.
-/// </remarks>
-public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
+/// <param name="db">Context.</param>
+/// <param name="clock">Clock of the marks; <c>null</c> - the system one.</param>
+public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : IBindingMonthStore
 {
     /// <inheritdoc />
     /// <remarks>⛔ The hash join reads the instances once; joined table by table it was the whole index for each of them.</remarks>
@@ -19,7 +20,7 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
             ? []
             : await db.Database
                 .SqlQuery<CalculatedTableMonth>(FormattableStringFactory.Create($$"""
-                    SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd,
+                    SELECT d.Id AS DocumentId, pe.PeriodKey AS PeriodKey, pe.PeriodEnd AS PeriodEnd, d.ProjectId AS ProjectId,
                            CAST(MIN(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END) AS bit) AS Approved
                       FROM (SELECT DISTINCT ti.DocumentId AS DocumentId, ti.PeriodKey / 100 AS Yr, td.SheetDefId AS SheetDefId,
                                    tv.WorkflowMode AS WorkflowMode
@@ -41,12 +42,36 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
                                       AND r.PeriodKey = pe.PeriodKey
                                       AND r.Status = N'Current'
                                       AND (r.DocumentId = d.Id OR r.DocumentId IS NULL))
-                       AND {{StaleBindingChanges.NoSnapshot("pe.PeriodKey")}}
-                     GROUP BY d.Id, pe.PeriodKey, pe.PeriodEnd
+                       AND {{NoSnapshot("pe.PeriodKey")}}
+                     GROUP BY d.Id, d.ProjectId, pe.PeriodKey, pe.PeriodEnd
                     """, JsonSerializer.Serialize(tableDefIds)))
                 .OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        ArgumentNullException.ThrowIfNull(months);
+        var open = months.Where(m => !m.Approved).ToList();
+        if (open.Count == 0)
+        {
+            return;
+        }
+
+        var sheets = await db.TableDefs.AsNoTracking().Where(t => tableDefIds.Contains(t.Id)).Select(t => t.SheetDefId).Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var project in open.GroupBy(m => m.ProjectId).OrderBy(g => g.Key))
+        {
+            await OutOfDateMarks
+                .MarkAsync(
+                    db, clock ?? new SystemClock(), project.Key,
+                    [.. project.SelectMany(m => sheets.Select(s => new OutOfDateMarks.SheetMonth(m.DocumentId, m.PeriodKey, s)))],
+                    CellChangeOrigins.CalculationSettings, ct)
+                .ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -68,7 +93,7 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
                   FROM {{SheetOfTable}}
                   JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL
                  WHERE td.Id = {0}
-                   AND {{StaleBindingChanges.NoSnapshot("a.PeriodKey")}}
+                   AND {{NoSnapshot("a.PeriodKey")}}
                    AND EXISTS (SELECT 1
                                  FROM {{CurrentResults}}
                                 WHERE {{OfTable("{0}")}}
@@ -120,6 +145,10 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
     }
+
+    /// <summary>The month has no values saved when the year was archived: such a month shows the saved bindings.</summary>
+    private static string NoSnapshot(string period)
+        => $"NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS snap WHERE snap.PeriodKey = {period})";
 
     /// <summary>The table with its sheet, when the version has approval at all: without it an old state locks nothing.</summary>
     private const string SheetOfTable =

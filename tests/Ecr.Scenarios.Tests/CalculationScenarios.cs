@@ -518,8 +518,6 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
 
         var rows = await BindingJournalRowsAsync(bindingId);
 
-        // Nothing is calculated here yet, so the change reaches no month: the marking name "UpdatePublished" is not used. That the
-        // methodology is published stands in the record itself, below.
         Assert.Equal(["Create", "Update"], rows.Select(r => r.Operation).ToList());
 
         // Створення — до публікації.

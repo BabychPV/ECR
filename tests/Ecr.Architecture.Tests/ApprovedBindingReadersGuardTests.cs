@@ -55,7 +55,6 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 10, "The only text that writes the sets."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (Use.Approval, 1, "Which numbers a changed binding alters: an approval that holds its bindings is left out."),
-        ["src/Ecr.Infrastructure/Persistence/StaleBindingChanges.cs"] = (Use.Planning, 3, "Which months a changed binding makes out of date; a change after an approval does not mark it."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 14, "Editor of the bindings, the overview of a methodology and what a methodology change touches."),
         ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 2, "Issues of tables nobody binds; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 4, "Row statuses of bound methodologies; an approved month keeps its own."),
