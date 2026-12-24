@@ -76,9 +76,11 @@ public sealed partial class MaterializeCollectedDataJob
                 return null;
             }
 
-            // The sheet may take the value now: a month was returned to work since then, perhaps in another document that takes part in the cell.
+            // The sheet may take the value now: a period was opened or a month was returned to work since then, perhaps in another document that
+            // takes part in the cell.
             var since = mark!.StartedAt;
-            if (await db.ApprovalStates.AsNoTracking()
+            if (await db.Periods.AsNoTracking().AnyAsync(p => p.ProjectId == task.ProjectId && p.StateChangedAt >= since, ct).ConfigureAwait(false)
+                || await db.ApprovalStates.AsNoTracking()
                     .AnyAsync(a => a.ReopenedAt >= since && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == task.ProjectId), ct)
                     .ConfigureAwait(false))
             {
