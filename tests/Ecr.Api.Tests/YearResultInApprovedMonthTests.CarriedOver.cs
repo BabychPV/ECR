@@ -68,15 +68,7 @@ public sealed partial class YearResultInApprovedMonthTests
 
         if (onlyFirstMonth)
         {
-            await using (var scope = app.Services.CreateAsyncScope())
-            {
-                _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
-                    $"~doc{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}-{Period(1).ToString(CultureInfo.InvariantCulture)}",
-                    new { w.Doc.DocumentId, PeriodKey = Period(1), SheetDefId = (int?)null, RecalculateSubmitted = true },
-                    CancellationToken.None);
-            }
-
-            await DrainAsync(app, w);
+            await RunMonthAsync(app, w, 1);
         }
         else
         {
@@ -86,6 +78,49 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal(
             (0, (decimal?)20m, 0),
             (before, await ShownAsync(writer, w, 4), await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission)));
+    }
+
+    /// <summary>
+    /// April and May are submitted, then the input of May changes. The runs of April work out all results of the row as well, but April shows
+    /// none of them: the result of May is told to the approver of May alone, once.
+    /// </summary>
+    [Fact]
+    public async Task A_result_of_a_month_column_marks_its_own_month_only()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        foreach (var month in new[] { 4, 5 })
+        {
+            await WorkflowAsync(
+                app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(month), acknowledgeWarnings = true });
+        }
+
+        // A submitted month takes no edit of a person.
+        await using (var db = w.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE c SET ValueNumeric = 30 FROM doc.CellValue AS c
+                  JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                 WHERE r.PeriodKey = {Period(5)} AND r.TableInstanceId = {w.Inputs[5]} AND c.ValueNumeric = 10
+                """));
+        }
+
+        foreach (var month in new[] { 4, 5, 4, 5 })
+        {
+            await RunMonthAsync(app, w, month);
+        }
+
+        Assert.Equal(
+            ((decimal?)20m, (decimal?)90m, 0, 0, 1, 1),
+            (await ShownAsync(writer, w, 4), await MonthResultAsync(writer, w),
+             await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission), await NotesOfResultsAsync(w, 4),
+             await JournalAsync(w, 5, RecalculationSkips.AuditRecalculatedAfterSubmission), await NotesOfResultsAsync(w, 5)));
     }
 
     /// <summary>The number changes when March is returned, and that is when the approver of the submitted April is told.</summary>
@@ -181,6 +216,29 @@ public sealed partial class YearResultInApprovedMonthTests
 
         await ChangeBindingAsync(w, BindingChange.OtherMethodology);
         await RecalculateAsync(app, writer, w);
+    }
+
+    /// <summary>The run of one month alone.</summary>
+    private static async Task RunMonthAsync(EcrApiFactory app, World w, int month)
+    {
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
+                $"~doc{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}-{Period(month).ToString(CultureInfo.InvariantCulture)}",
+                new { w.Doc.DocumentId, PeriodKey = Period(month), SheetDefId = (int?)null, RecalculateSubmitted = true },
+                CancellationToken.None);
+        }
+
+        await DrainAsync(app, w);
+    }
+
+    /// <summary>The rows of the history "results changed after the submission".</summary>
+    private static async Task<int> NotesOfResultsAsync(World w, int month)
+    {
+        await using var db = w.Builder.CreateContext();
+        return await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM wf.ApprovalEvent WHERE DocumentId = {w.Doc.DocumentId} AND PeriodKey = {Period(month)} AND Action = 7")
+            .SingleAsync();
     }
 
     private static async Task<int> StepCountAsync(World w, int methodologyId)
