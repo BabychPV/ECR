@@ -121,6 +121,12 @@ public sealed class ImportDiffBuilder
             .Where(f => f.Scope == FormulaScope.Column)
             .Select(f => f.ColumnDefId!.Value)
             .ToHashSet();
+        // The month cells of a calculation row hold methodology numbers (`MonthRowResultOverlay`), although the column takes input:
+        // the file repeats what the system calculated, a newer number there is not a person's edit.
+        var resultColumns = Ecr.Application.Calculations.MonthRowResultOverlay.MonthColumns(table).Values.ToHashSet();
+        var resultRows = MonthColumnCalculatedRows.KeysOf(table);
+        bool HoldsResult(string rowKey, ColumnDef column)
+            => IsCalculated(column) || (resultColumns.Contains(column.Id) && resultRows.Contains(rowKey));
         var systemFormulaCells = systemFormulas
             .Where(f => f.Scope != FormulaScope.Column)
             .Select(f => (RowKey: Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, f), ColumnDefId: f.ColumnDefId!.Value))
@@ -284,7 +290,7 @@ public sealed class ImportDiffBuilder
                 // the last digits. For a calculated column equality is with a
                 // relative tolerance of 1e-12; a real edit (even 1 unit of the
                 // last visible digit) is much larger.
-                if (IsCalculated(definition)
+                if (HoldsResult(row.RowKey, definition)
                     && incoming is decimal inNumber
                     && Current(existing, definition) is decimal calcNumber
                     && Math.Abs(inNumber - calcNumber) <= 1e-12m * Math.Max(1m, Math.Abs(calcNumber)))
@@ -321,9 +327,10 @@ public sealed class ImportDiffBuilder
                 // ✎ P1 12.11 (coordinator decision): the entry in the list stays (the person sees that the workbook value will not
                 // land), but it is a WARNING - `ExcelImporter.EnsureAllOrNothing` and the client (`ImportPanel.isCalculatedSkip`)
                 // do not count it as a refusal, so the rest of the workbook is applied. There are no changes in the plan for this cell.
-                if (IsCalculated(definition) && !replacesFormula)
+                if (HoldsResult(row.RowKey, definition) && !replacesFormula)
                 {
-                    var stale = CalculatedCellFingerprint.Unchanged(row, block.Columns, column, cell);
+                    var stale = CalculatedCellFingerprint.Unchanged(row, block.Columns, column, cell)
+                                || EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell);
 
                     rejected.Add(new ImportRejection(
                         row.RowKey, column.Code, "ECR-CELL-4221",

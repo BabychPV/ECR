@@ -1,0 +1,112 @@
+// src/Ecr.Application/Calculations/ShownResults.cs
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Microsoft.Extensions.Logging;
+
+namespace Ecr.Application.Calculations;
+
+/// <summary>One table instance whose stored cells get the methodology numbers a person sees.</summary>
+/// <param name="Instance">Instance of the viewed month.</param>
+/// <param name="Table">Table of the template version.</param>
+/// <param name="RowIdsByKey">Rows: <c>RowKey</c> to <c>TableRowId</c>.</param>
+/// <param name="Cells">Cells read from the store.</param>
+public sealed record ShownTable(
+    TableInstanceRef Instance, TableDef Table, IReadOnlyDictionary<string, long> RowIdsByKey, IReadOnlyList<CellRecord> Cells);
+
+/// <summary>
+/// The methodology numbers of a table as a person sees them: <c>Calculated</c> columns (one of another month - from the month
+/// that owns it) and the month cells of calculation rows. ONE place for the grid, the exported files and the comparison of an
+/// imported workbook: a file made another way would hold another number than the screen.
+/// </summary>
+/// <remarks>
+/// Rights are not decided here: the caller leaves out what the reader may not see (the grid by <c>MonthOwnerReadScope</c>, a file by
+/// <c>OwnerScopeMask</c> in <c>ExcelExportOptions.HiddenColumnDefIds</c>). The number of commands does not grow with the tables of
+/// a call, only with the months that own their columns.
+/// </remarks>
+/// <param name="methodologies">Bindings.</param>
+/// <param name="results">Results.</param>
+/// <param name="router">Who owns the cells of a column; <c>null</c> - the viewed month owns all.</param>
+/// <param name="snapshot">Results and bindings of archived months.</param>
+/// <param name="log">Log of ambiguous results.</param>
+public sealed class ShownResults(
+    IMethodologyStore methodologies,
+    ICalculationResultStore results,
+    IMonthColumnRouter? router,
+    IArchivedCalculationSnapshot? snapshot = null,
+    ILogger<CalculatedCellOverlay>? log = null)
+{
+    /// <summary>The cells of every table with the numbers on them, by instance.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Viewed month.</param>
+    /// <param name="tables">Tables of that month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ApplyAsync(
+        long documentId, int periodKey, IReadOnlyList<ShownTable> tables, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+
+        var wanted = new List<OverlayTable>(tables.Count);
+        foreach (var t in tables)
+        {
+            var calculated = t.Table.Columns
+                .Where(c => !c.IsDeleted && c.DataType == CellDataType.Calculated).Select(c => c.Id).ToHashSet();
+            var owners = calculated.Count == 0
+                ? null
+                : await CalculatedOwnerRouting
+                    .OwnerPeriodsAsync(router, documentId, t.Instance, t.Table, calculated, ct).ConfigureAwait(false);
+            wanted.Add(new OverlayTable(
+                t.Instance.TableInstanceId, t.Table.Id, t.RowIdsByKey, t.Cells, calculated, owners, t.Instance.SheetCopyId));
+        }
+
+        var cells = await new CalculatedCellOverlay(methodologies, results, log, snapshot)
+            .ApplyAsync(documentId, periodKey, wanted, ct).ConfigureAwait(false);
+
+        return await new MonthRowResultOverlay(methodologies, results, router, snapshot)
+            .ApplyAsync(documentId, periodKey, [.. tables.Select(t => t with { Cells = cells[t.Instance.TableInstanceId] })], ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The same for the tables of a document, for a file.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the file.</param>
+    /// <param name="version">Template version of the month.</param>
+    /// <param name="instances">Table instances of the month.</param>
+    /// <param name="rowIds">Rows by instance.</param>
+    /// <param name="slices">Cells by instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Cells by instance; an instance whose table the version does not have keeps its own.</returns>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ApplyAsync(
+        long documentId,
+        int periodKey,
+        TemplateVersionSnapshot version,
+        IReadOnlyList<TableInstanceRef> instances,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(instances);
+        ArgumentNullException.ThrowIfNull(rowIds);
+        ArgumentNullException.ThrowIfNull(slices);
+
+        var tables = version.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
+        IReadOnlyDictionary<string, long> noRows = new Dictionary<string, long>(StringComparer.Ordinal);
+        var shown = await ApplyAsync(
+            documentId,
+            periodKey,
+            [.. instances
+                .Where(i => tables.ContainsKey(i.TableDefId))
+                .Select(i => new ShownTable(
+                    i, tables[i.TableDefId], rowIds.GetValueOrDefault(i.TableInstanceId) ?? noRows, slices.GetValueOrDefault(i.TableInstanceId) ?? []))],
+            ct).ConfigureAwait(false);
+
+        var all = new Dictionary<long, IReadOnlyList<CellRecord>>(slices);
+        foreach (var (instanceId, cells) in shown)
+        {
+            all[instanceId] = cells;
+        }
+
+        return all;
+    }
+}

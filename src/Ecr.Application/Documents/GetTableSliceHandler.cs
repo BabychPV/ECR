@@ -119,20 +119,6 @@ public sealed class GetTableSliceHandler(
         long documentId, Domain.Entities.Configuration.TableDef table, int viewPeriod, DocumentReadScope anyPeriod, CancellationToken ct)
         => MonthOwnerReadScope.BlockedColumnsAsync(monthRouter, documentId, table, viewPeriod, anyPeriod, ct);
 
-    /// <summary>
-    /// ✎ LAND-YEAR L2b: колонки <c>Calculated</c> з чужим власником (лише версія YearWithMonthColumns — місячна m → період m)
-    /// і їхні періоди-власники для накладення результатів методологій (<see cref="Calculations.OverlayTable.CalculatedOwnerPeriods"/>).
-    /// </summary>
-    /// <remarks>
-    /// Роутер вимкнено, версія іншої розкладки, таблиця поза маршрутизацією або копія аркуша — <c>null</c> БЕЗ звернень до
-    /// бази (як і до L2: числа періоду перегляду). Доступ до періоду-власника тут не вирішується — комірки колонок, власник
-    /// яких поза областю ролі читача, маскує <see cref="OwnerBlockedColumnsAsync"/> далі, після накладення.
-    /// </remarks>
-    private Task<IReadOnlyDictionary<int, int>?> CalculatedOwnerPeriodsAsync(
-        long documentId, TableInstanceRef instance, Domain.Entities.Configuration.TableDef table,
-        HashSet<int> calculated, CancellationToken ct)
-        => Calculations.CalculatedOwnerRouting.OwnerPeriodsAsync(monthRouter, documentId, instance, table, calculated, ct);
-
     private readonly MethodologyRequiredColumnsCache _required = new(memory);
 
     /// <summary>
@@ -386,38 +372,17 @@ public sealed class GetTableSliceHandler(
         // Доти зріз віддавав лише введені колонки, і `EMISSION` була порожньою,
         // хоча панель результатів показувала R1 = 20. Таблиця без такої колонки
         // не робить жодного додаткового запиту.
-        var calculated = table.Columns
-            .Where(c => !c.IsDeleted && c.DataType == Domain.Enums.CellDataType.Calculated)
-            .Select(c => c.Id)
-            .ToHashSet();
-
-        if (results is not null && calculated.Count > 0)
+        // The calculation rows of a "months in columns" table get theirs too. The same place serves the exported files.
+        if (results is not null)
         {
-            var owners = await CalculatedOwnerPeriodsAsync(documentId, instance, table, calculated, ct).ConfigureAwait(false);
-            var overlaid = await new Calculations.CalculatedCellOverlay(methodologies, results, overlayLog, archivedCalculations)
-                .ApplyAsync(
-                    documentId,
-                    instance.PeriodKey,
-                    [new Calculations.OverlayTable(tableInstanceId, table.Id, rowIds, cells, calculated, owners, instance.SheetCopyId)],
-                    ct)
-                .ConfigureAwait(false);
-
-            cells = overlaid[tableInstanceId];
+            cells = (await new Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations, overlayLog)
+                .ApplyAsync(documentId, instance.PeriodKey, [new Calculations.ShownTable(instance, table, rowIds, cells)], ct)
+                .ConfigureAwait(false))[tableInstanceId];
         }
 
-        // ✎ HSE400: розрахункові рядки (роль рядка шаблону CalculationRole) таблиці «місяці в колонках» отримують число місячного модуля в колонці місяця —
-        // тим самим посиланням (`D-69`). Таблиця іншої розкладки або без таких рядків — жодного запиту.
         var monthColumns = Calculations.MonthRowResultOverlay.MonthColumns(table);
         if (monthColumns.Count > 0)
         {
-            if (results is not null)
-            {
-                // B80 N0: на маршрутизованому місячному документі місяць m — з екземпляра періоду-власника m.
-                cells = await new Calculations.MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
-                    .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct, instance.SheetCopyId)
-                    .ConfigureAwait(false);
-            }
-
             // Сітка показує ці комірки розрахунковими (`CalculatedCell`), а не просто заблокованим рядком.
             decisions = Calculations.MonthRowResultOverlay.MarkCalculated(decisions, table, rowIds, monthColumns);
         }

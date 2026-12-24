@@ -269,7 +269,7 @@ public sealed class ExcelImporter(
         var slicesBatch = await cellStore.ReadSlicesAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
 
         // ⛔ P1 (live pass 2026-10-01): export writes into the `Calculated` column the
-        // methodology NUMBER (`CalculatedCellOverlay`, F-02), not a formula, so
+        // methodology NUMBER (`ShownResults`, F-02), not a formula, so
         // the "calculated with a formula" skip does not fire, and `doc.CellValue` has no
         // value for such a column - an unchanged workbook gave ECR-CELL-4221.
         // We compare with the same overlay that export writes: equal - silently
@@ -277,7 +277,7 @@ public sealed class ExcelImporter(
         if (methodologies is not null && results is not null)
         {
             var included = tableInstanceIds.ToHashSet();
-            slicesBatch = await new Ecr.Application.Calculations.CalculatedCellOverlay(methodologies, results)
+            slicesBatch = await new Ecr.Application.Calculations.ShownResults(methodologies, results, monthRouter)
                 .ApplyAsync(
                     documentId,
                     map.PeriodKey,

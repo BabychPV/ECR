@@ -25,7 +25,7 @@ public sealed partial class DenyReadTests
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-6.6")]
-    public async Task Завдання_без_меж_рахує_їх_від_імені_замовника()
+    public async Task A_task_without_limits_is_refused_with_the_way_out()
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
 
@@ -38,21 +38,14 @@ public sealed partial class DenyReadTests
             {"documentId":{{s.Doc.DocumentId}},"options":{"includeFormulas":false,"includeStyles":false,"language":"en","periodKey":{{s.Doc.PeriodKey.Value}}},"exportId":"{{exportId}}","format":"json","requestedByUserId":{{s.ReaderId}}}
             """, s.ReaderId).ConfigureAwait(true);
 
+        // Refused with the way out, not built with limits counted a second time.
         var job = await WaitJobAsync(app, reader, jobId).ConfigureAwait(true);
-        Assert.True(job.GetProperty("state").GetString() == "Succeeded", $"задача: {job.GetRawText()}\n{app.ErrorsText}");
+        Assert.True(job.GetProperty("state").GetString() == "Failed", $"{job.GetRawText()}\n{app.ErrorsText}");
+        Assert.Equal("ECR-EXP-0422", job.GetProperty("errorCode").GetString());
 
-        var (status, text) = await GetAsync(reader, $"/api/v1/documents/{s.Doc.DocumentId}/export/{exportId}").ConfigureAwait(true);
-        Assert.True(status == HttpStatusCode.OK, $"{status}: {text}\n{app.ErrorsText}");
-
-        Assert.Contains(Digits(Visible), text, StringComparison.Ordinal);
-        foreach (var secret in new[]
-                 {
-                     Digits(DeniedColumn), Digits(DeniedTable), Digits(DeniedSheet),
-                     s.ColumnCodes[2], s.DeniedTable.TableCode, s.DeniedSheetTable.TableCode,
-                 })
-        {
-            Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
-        }
+        var (status, body) = await GetAsync(reader, $"/api/v1/documents/{s.Doc.DocumentId}/export/{exportId}").ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.DoesNotContain(Digits(Visible), body, StringComparison.Ordinal);
     }
 
     [Fact]

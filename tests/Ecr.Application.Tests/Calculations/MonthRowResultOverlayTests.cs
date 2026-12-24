@@ -254,6 +254,42 @@ public sealed class MonthRowResultOverlayTests
         Assert.False(MonthRowResultOverlay.IsCalculatedRow(otherLayout, "F_GCV"));
     }
 
+    /// <summary>A file asks for all tables at once: one read of the bindings and one of the results, each table with its own numbers.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Several_tables_cost_one_read_and_keep_their_own_numbers()
+    {
+        Binding(versions: [5]);
+        var store = Substitute.For<ICalculationResultStore, ICurrentResultFilterReader>();
+        CurrentResultFilter? seen = null;
+        ((ICurrentResultFilterReader)store)
+            .ReadCurrentMatchingAsync(DocumentId, PeriodKeyValue, Arg.Do<CurrentResultFilter>(f => seen = f), Arg.Any<CancellationToken>())
+            .Returns([
+                new CalculationResultRow(5, "F_GCV", "M01", 38.5m, 8, null, InstanceId),
+                new CalculationResultRow(5, "F_GCV", "M01", 40m, 8, null, ForeignInstanceId)]);
+        var table = TableOf(("CH4", false), ("F_GCV", true));
+        foreach (var (code, id) in Months)
+        {
+            var column = new ColumnDef(TableDefId, EcrCode.Create(code), new LocalizedText(), id, CellDataType.Decimal);
+            column.SetMonth(true, (byte)(id - AnchorColumnId));
+            typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(column, id);
+            table.AddColumn(column);
+        }
+
+        ShownTable Shown(long instance) => new(
+            new TableInstanceRef(instance, DocumentId, TableDefId, TemplateVersionId: 1, PeriodKeyValue),
+            table, Rows, [Cell(GcvRowId, JanuaryId, 1m)]);
+
+        var cells = await new MonthRowResultOverlay(_methodologies, store).ApplyAsync(
+            DocumentId, PeriodKeyValue, [Shown(InstanceId), Shown(ForeignInstanceId)], CancellationToken.None);
+
+        Assert.Equal(38.5m, Value(cells[InstanceId], GcvRowId, JanuaryId));
+        Assert.Equal(40m, Value(cells[ForeignInstanceId], GcvRowId, JanuaryId));
+        Assert.Single(store.ReceivedCalls());
+        Assert.Single(_methodologies.ReceivedCalls());
+        Assert.Equal(new[] { InstanceId, ForeignInstanceId }, seen!.TableInstanceIds.Order().ToArray());
+    }
+
     /// <remarks>
     /// Мутація: позначати без огляду на причину — відмова «період закрито»/«немає гранта» підміняється
     /// «обчислюваною коміркою», і сітка бреше про причину блокування.

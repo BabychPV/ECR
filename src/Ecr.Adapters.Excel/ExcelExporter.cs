@@ -191,12 +191,12 @@ public sealed class ExcelExporter(
 
         // ⛔ F-02 (fourth UX round): the `Calculated` column is the
         // methodology number, resolved by the same reference resolution as the grid
-        // (`CalculatedCellOverlay`). Before that the workbook gave it out empty.
+        // (`ShownResults`: the month that owns the column, calculation rows too). Before that the workbook gave it out empty.
         // ⚠ The ports are optional only for the sake of tests that construct the exporter
         // by hand; always resolved in the container.
         if (methodologies is not null && results is not null)
         {
-            slicesBatch = await new Ecr.Application.Calculations.CalculatedCellOverlay(methodologies, results, snapshot: archivedCalculations)
+            slicesBatch = await new Ecr.Application.Calculations.ShownResults(methodologies, results, monthRouter, archivedCalculations)
                 .ApplyAsync(documentId, options.PeriodKey, snapshot, instances, rowIdsBatch, slicesBatch, ct)
                 .ConfigureAwait(false);
         }

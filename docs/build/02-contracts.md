@@ -5251,6 +5251,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
 | `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
 | `ECR-CALC-4091` | 409 | project-window (етап 4, §7.7): запуск розрахунку (суб'єкта, потоку) за період неможливий через проєкт-джерело документів року періоду (`calc.CalcSubjectSourceProject`): методології читають документи (`DOCVALUE`), а запису на рік немає (`sourceProjectMissing`), або проєкт року в архіві чи архівується (`sourceProjectArchived`). Прогін стає `Failed` (текст — у стані періоду й журналі задачі), чинні результати періоду лишаються; деталі `code`, `periodKey`, `year`, для архіву — `projectCode`. Константа — `ErrorCodes.CalcSubjectSourceProject` |
+| `ECR-EXP-0422` | 422 | задача експорту, замовлена в попередній версії застосунку, не каже, що замовник може читати: файл не створюється, експорт треба виконати ще раз. Лише код проваленої задачі, не відповідь запиту |
 
 ### 7.1 Суфікси `messageKey` (`err.<код>.<суфікс>`) нових випадків
 
