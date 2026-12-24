@@ -78,12 +78,6 @@ public static class RecalculationSkips
     /// </summary>
     public const string AuditRecalculatedAfterInputClosed = "RecalculatedAfterInputClosed";
 
-    /// <summary>
-    /// fx-approved-month-mark: data of another month that the methodologies of an approved sheet read was changed after the approval; the approved
-    /// numbers stay, the month is shown as out of date.
-    /// </summary>
-    public const string AuditReadDataChanged = "ReadDataChangedAfterApproval";
-
     /// <summary>Кореляція запису журналу: аркуш документа за період — за нею читається позначка.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">Аркуш.</param>

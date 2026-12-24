@@ -199,7 +199,10 @@ public sealed partial class RecalculationJob(
 
     /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <see cref="ScriptFieldReadsAsync"/>.</summary>
     /// <remarks>⚠ <c>init</c> — лише заради тестів (стеля 5 000 у тесті недосяжна).</remarks>
-    internal int ReadFieldsCap { get; init; } = MaxBindings;
+    internal int ReadFieldsCap { get; init; } = DefaultReadFieldsCap;
+
+    /// <summary>Ceiling of versions or imports read for the fields of scripts.</summary>
+    internal const int DefaultReadFieldsCap = MaxBindings;
 
     /// <summary>Налаштування розбору завдання; спільні на всі виклики.</summary>
     /// <remarks>
@@ -1406,9 +1409,6 @@ public sealed partial class RecalculationJob(
 
             await ReadUnwritableMonthsAsync(request, ct).ConfigureAwait(false);
             var unchangedPeriods = new HashSet<int>();
-            // fx-approved-month-mark: numbers that differ from the previous run, collected only where an approved month could be marked.
-            var changedResults = new List<ChangedResult>();
-            var markable = new Dictionary<long, bool>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
                 var guards = completionGuards.GetValueOrDefault(period) ?? [];
@@ -1424,7 +1424,6 @@ public sealed partial class RecalculationJob(
                         // ✎ fx-s1 review MED: the period's run reproduced the previous numbers (S1 mark written) — its readers
                         // need no pass. Reset per attempt: a rolled-back attempt's mark is gone.
                         var periodUnchanged = false;
-                        var attemptResults = new List<ChangedResult>();
 
                         // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
                         FormulaWriteOutputs? formulaOutputs = null;
@@ -1501,8 +1500,6 @@ public sealed partial class RecalculationJob(
                                     await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
-                                    attemptResults.Clear();
-                                    await ChangedForMarksAsync(run.Id, period, guards, markable, attemptResults, token).ConfigureAwait(false);
 
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
@@ -1528,7 +1525,6 @@ public sealed partial class RecalculationJob(
                             .ConfigureAwait(false);
                         _waitingParts = waitingParts;
                         submittedChanges.UnionWith(periodResultChanges);
-                        changedResults.AddRange(attemptResults);
                         if (periodUnchanged)
                         {
                             unchangedPeriods.Add(period);
@@ -1651,9 +1647,6 @@ public sealed partial class RecalculationJob(
                     inProcessChain ? InProcessChainMonths(request, stepPeriod, remaining) : chain ? remaining : null,
                     chainScope?.OutsideReaders)
                 .ConfigureAwait(false);
-
-            // The approved months that read these numbers are not calculated again: they get a mark.
-            await MarkApprovedReadersAsync(request, scopeByDocument.Keys, changedResults, ct).ConfigureAwait(false);
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
             // задачі). Після перемикання: записується лише те, що справді стало актуальним.
@@ -2530,8 +2523,13 @@ public sealed partial class RecalculationJob(
     /// ✎ D-568: поля власної таблиці, які читають методології-скрипти <paramref name="methodologyIds"/>; методології без
     /// опублікованої версії-скрипта (формульні) — не в словнику.
     /// </summary>
-    internal async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+    internal Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => ScriptFieldReadsAsync(db, ReadFieldsCap, methodologyIds, ct);
+
+    /// <summary>The same for a reader outside the job (the mark of an approved month).</summary>
+    internal static async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+        Persistence.EcrDbContext db, int cap, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
         var result = new Dictionary<int, ScriptFieldReads>();
         var versionsOf = new Dictionary<int, List<int>>();
@@ -2540,7 +2538,6 @@ public sealed partial class RecalculationJob(
 
         // ✎ Огляд b9, п. 3: стеля версій чи імпортів обрізала б перелік ДОВІЛЬНО — методологія без зібраних версій виглядала б
         // формульною (не читачем). Стеля досягнута — кожна методологія «читає будь-що» (зайвий прохід, не пропущений).
-        var cap = ReadFieldsCap;
         var capped = false;
         for (var depth = 0; pending.Count > 0; depth++)
         {
@@ -2849,7 +2846,7 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
-    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+    internal sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра

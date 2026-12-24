@@ -20,7 +20,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
-
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -364,7 +364,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Empty(await MarkedAsync(world));
     }
 
-    /// <summary>Changed and changed back, or written again unchanged: the states are equal. The answer follows the journal.</summary>
+    /// <summary>Changed and changed back, or written again unchanged: the states are equal. The kept answer follows the journal.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -373,15 +373,15 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     {
         var world = await ArrangeAsync();
         await ApproveAsync(world, 3);
-        
+        using var cache = new MemoryCache(new MemoryCacheOptions());
 
         await JournalAsync(world, month: 2, "7", "7", minutes: 1);
-        Assert.Empty(await MarkedAsync(world));
+        Assert.Empty(await MarkedAsync(world, cache));
         await JournalAsync(world, month: 2, "10", "11", minutes: 2);
         // The first record after the approval holds 7, so 11 differs.
-        Assert.Equal([Period(3)], await MarkedAsync(world));
+        Assert.Equal([Period(3)], await MarkedAsync(world, cache));
         await JournalAsync(world, month: 2, "11", "7", minutes: 3);
-        Assert.Empty(await MarkedAsync(world));
+        Assert.Empty(await MarkedAsync(world, cache));
     }
 
     /// <summary>After an administrator calculated the approved month again, only later changes count, also after a plain run.</summary>
@@ -453,10 +453,10 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
              """);
     }
 
-    private static async Task<int[]> MarkedAsync(World world, CancellationToken ct = default)
+    private static async Task<int[]> MarkedAsync(World world, IMemoryCache? cache = null)
     {
         await using var db = world.Builder.CreateContext();
-        var marked = await new DocumentCalcStatusStore(db).ApprovedReadsChangedAsync(world.Doc.DocumentId, ct);
+        var marked = await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
         return [.. marked.Select(m => m.PeriodKey).Order()];
     }
 

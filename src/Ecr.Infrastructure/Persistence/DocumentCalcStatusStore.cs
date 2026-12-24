@@ -20,7 +20,10 @@ namespace Ecr.Infrastructure.Persistence;
 ///   <item>провал — <c>IX_JobProgress_State_UpdatedAt</c> діапазоном <c>Failed</c> за добу.</item>
 /// </list>
 /// </remarks>
-public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStatusStore
+public sealed class DocumentCalcStatusStore(
+    EcrDbContext db,
+    Domain.Services.MonthColumnCodes? monthCodes = null,
+    Microsoft.Extensions.Caching.Memory.IMemoryCache? cache = null) : IDocumentCalcStatusStore
 {
     /// <summary>Стеля задач документа у відповіді (живих задач документа — одиниці; стеля — запобіжник).</summary>
     private const int MaxActive = 20;
@@ -57,9 +60,10 @@ public sealed class DocumentCalcStatusStore(EcrDbContext db) : IDocumentCalcStat
     public async Task<IReadOnlyList<StaleMonthFact>> ApprovedReadsChangedAsync(long documentId, CancellationToken ct)
         =>
         [
-            .. (await ApprovedReadsMark.LiveAsync(db, documentId, ct).ConfigureAwait(false))
-                .GroupBy(m => m.PeriodKey)
-                .Select(g => new StaleMonthFact(g.Key, DateTime.SpecifyKind(g.Min(m => m.Since), DateTimeKind.Utc))),
+            .. (await ApprovedReadsMark
+                    .LiveAsync(db, documentId, monthCodes ?? Domain.Services.MonthColumnCodes.Default, cache, ct)
+                    .ConfigureAwait(false))
+                .Select(m => new StaleMonthFact(m.PeriodKey, DateTime.SpecifyKind(m.Since, DateTimeKind.Utc))),
         ];
 
     /// <inheritdoc />
