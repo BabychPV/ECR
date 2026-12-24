@@ -203,6 +203,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
 bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
+bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs|TOP(2147483647)|6|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two

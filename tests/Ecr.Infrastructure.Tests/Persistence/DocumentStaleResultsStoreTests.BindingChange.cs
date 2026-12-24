@@ -4,6 +4,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -177,10 +178,13 @@ public sealed partial class DocumentStaleResultsStoreTests
                  WHERE d.ProjectId = {chain.ProjectId};
                 """);
 
+            var counter = new DbCommandCounter();
+            await using var saving = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
             var time = System.Diagnostics.Stopwatch.StartNew();
-            await using (var transaction = await db.Database.BeginTransactionAsync())
+            await using (var transaction = await saving.Database.BeginTransactionAsync())
             {
-                var store = new BindingMonthStore(db, new TestClock(Now.AddHours(1)));
+                var store = new BindingMonthStore(saving, new TestClock(Now.AddHours(1)));
                 var months = await store.ListCalculatedAsync([chain.TableDefId], CancellationToken.None);
                 var listed = time.ElapsedMilliseconds;
                 await store.MarkAsync([chain.TableDefId], months, CancellationToken.None);
@@ -188,6 +192,11 @@ public sealed partial class DocumentStaleResultsStoreTests
                 Assert.Equal(documents * 12, months.Count);
                 Console.WriteLine($"SETTINGS MARKS {months.Count} months: listed in {listed} ms, all in {time.ElapsedMilliseconds} ms");
             }
+
+            // The months, the sheets and one insert per thousand marks. The second insert is for sheets without a table in their month: with
+            // it for every portion there were twelve commands more.
+            var seen = counter.Tally.Snapshot();
+            Assert.True(seen.Total <= 2 + (documents * 12 / OutOfDateMarks.PortionSize), seen.Format());
 
             Assert.Equal(documents * 12, await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM aud.RowChange WHERE Origin = {CellChangeOrigins.CalculationSettings} AND TableDefId = {chain.TableDefId}
