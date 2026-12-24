@@ -89,6 +89,23 @@ public sealed class RawCellReadValueTypesTests(SqlServerFixture sql)
         Assert.All(s.Values, v => Assert.Equal(v.Value, read[v.Key]));
     }
 
+    /// <summary>The columns a filter, a sort or a totals row asks for.</summary>
+    [Fact]
+    public async Task Read_of_chosen_columns_returns_every_kind_of_value()
+    {
+        var s = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var reader = new TableQueryCellReader(db, archive: null, routing: null!); // the owner overlay is another method
+
+        var read = await reader.ReadColumnsAsync(
+            s.Document.TableInstanceId, s.Document.PeriodKey, [.. s.Values.Keys.Select(k => k.ColumnDefId)], CancellationToken.None);
+
+        Assert.NotNull(read);
+        Assert.Equal(s.Values.Count, read.Count);
+        Assert.All(read, c => Assert.Equal(s.Values[c.Address], c.Value));
+        Assert.All(read, c => Assert.Equal(s.Document.TableDefId, c.TableDefId));
+    }
+
     /// <summary>The check of the value a user saw: the same value is accepted, any other is a conflict that names the stored one.</summary>
     [Fact]
     public async Task Check_of_the_expected_value_reads_every_kind_of_value()
