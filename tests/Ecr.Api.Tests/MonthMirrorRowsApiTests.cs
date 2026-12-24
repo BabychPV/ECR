@@ -8,11 +8,13 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -623,10 +625,15 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         Environment.SetEnvironmentVariable(FlagVariable, flag ? "true" : "false");
         try
         {
-            var app = new EcrApiFactory(sql)
-            {
-                Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = databaseQueue ? "Database" : "Quartz" },
-            };
+            // With the queue in the database nobody works on it: a job stays as it was asked for.
+            var app = databaseQueue
+                ? new EcrApiFactory(sql)
+                {
+                    Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
+                    ExtraServices = services => services.Remove(services.Single(
+                        d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker))),
+                }
+                : new EcrApiFactory(sql);
             app.Server.PreserveExecutionContext = measured;
             var client = app.CreateClient();
             var login = await client.PostAsJsonAsync(

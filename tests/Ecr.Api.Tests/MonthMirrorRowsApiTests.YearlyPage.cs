@@ -7,6 +7,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -139,7 +140,8 @@ public sealed partial class MonthMirrorRowsApiTests
     public Task Month_returned_to_work_with_an_added_row_queues_its_recalculation(bool earlierJobWaits)
         => OnYearlyPageAsync([11], async (s, app, client, page) =>
         {
-            var target = CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, new PeriodKey(202611));
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(
+                CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, new PeriodKey(202611)));
             await ExpectAsync(app, HttpStatusCode.Created, page.PostRowAsync(client, "LATER")).ConfigureAwait(true);
             await using var db = s.Builder.CreateContext();
             if (earlierJobWaits)
@@ -150,9 +152,7 @@ public sealed partial class MonthMirrorRowsApiTests
                         .RequestAfterEditAsync(s.Doc.DocumentId, new PeriodKey(202611), CancellationToken.None).ConfigureAwait(true);
                 }
 
-                // Nobody takes it before the return.
-                Assert.Equal(1, await db.Database.ExecuteSqlAsync(
-                    $"UPDATE itg.JobProgress SET AvailableAt = '9999-12-30' WHERE TargetKey = {target} AND State = 'Queued'").ConfigureAwait(true));
+                Assert.Equal(1, await WaitingAsync(db).ConfigureAwait(true));
             }
 
             var asked = new List<string>();
@@ -179,8 +179,10 @@ public sealed partial class MonthMirrorRowsApiTests
 
             Assert.Equal([Jan, Oct, 202611], (await LiveRowsAsync(s, "LATER").ConfigureAwait(true)).Select(r => r.Period));
             Assert.Contains(asked, a => a.Contains(target, StringComparison.Ordinal));
-            Assert.NotEqual(0, (await db.Database.SqlQuery<int>(
-                $"SELECT COUNT(*) AS Value FROM itg.JobProgress WHERE TargetKey = {target}").ToListAsync().ConfigureAwait(true)).Single());
+            Assert.Equal(1, await WaitingAsync(db).ConfigureAwait(true));
+
+            async Task<int> WaitingAsync(EcrDbContext context) => (await context.Database.SqlQuery<int>(
+                $"SELECT COUNT(*) AS Value FROM itg.JobProgress WHERE TargetKey = {target} AND State = 'Queued'").ToListAsync().ConfigureAwait(false)).Single();
         }, databaseQueue: true);
 
     /// <summary>In documents with a table per month (no routing) the rows of January are January's own.</summary>
