@@ -130,7 +130,7 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermitReportWindow>> ReadReportWindowsAsync(string typeCode, CancellationToken ct)
         => await db.Database.SqlQuery<PermitReportWindow>($"""
-            SELECT w.PermitFlagField AS FlagField, w.PermitId, w.PermitNumber, w.ValidFrom, w.ValidTo
+            SELECT w.PermitFlagField AS FlagField, CAST(w.PermitId AS bigint) AS PermitId, w.PermitNumber, w.ValidFrom, w.ValidTo
               FROM rpt.v_CalcSubjectPermitWindow AS w
              WHERE w.PermitTypeCode = {typeCode}
             """)

@@ -159,7 +159,7 @@ public static class TemplatePackageFieldMap
             }),
 
         [typeof(HeaderFieldDef)] = Make(
-            ["Code", "LabelL10n", "Ordinal", "DataType", "IsRequired", "LookupRegistryDefId"],
+            ["Code", "LabelL10n", "Ordinal", "DataType", "IsRequired", "LookupRegistryDefId", "SystemRole"],
             new()
             {
                 ["Id"] = DbId,

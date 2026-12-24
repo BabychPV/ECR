@@ -142,7 +142,7 @@ public static partial class PermitTypeDefinitionValidator
     /// <summary>A role is known to the application and belongs to one table of the type or one column of the table.</summary>
     private static void ValidateRoles(PermitTypeContent content)
     {
-        RequireRoles(
+        CheckSystemRoles(
             "*", content.Tables.Select(t => (t.Code, t.SystemRole)),
             new HashSet<string>(StringComparer.Ordinal) { AirLimits.AirLimitsSchema.SourcesRole, AirLimits.AirLimitsSchema.SubstancesRole });
 
@@ -150,7 +150,7 @@ public static partial class PermitTypeDefinitionValidator
         var known = AirLimits.AirLimitsSchema.ColumnRoles.Values.Concat(Registries.RegistryFieldRoles.Allowed.Keys).ToHashSet(StringComparer.Ordinal);
         foreach (var table in content.Tables)
         {
-            RequireRoles(table.Code, table.Columns.Select(c => (c.Code, c.SystemRole)), known);
+            CheckSystemRoles(table.Code, table.Columns.Select(c => (c.Code, c.SystemRole)), known);
             foreach (var column in table.Columns)
             {
                 if (column.SystemRole is { } role
@@ -165,7 +165,7 @@ public static partial class PermitTypeDefinitionValidator
         }
     }
 
-    private static void RequireRoles(string where, IEnumerable<(string Code, string? Role)> items, HashSet<string> known)
+    private static void CheckSystemRoles(string where, IEnumerable<(string Code, string? Role)> items, HashSet<string> known)
     {
         var holders = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (code, role) in items)
