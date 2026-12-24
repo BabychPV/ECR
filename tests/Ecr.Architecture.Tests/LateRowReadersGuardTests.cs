@@ -105,7 +105,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] = (Use.Whole, 1, "Converts stored values of a field."),
         ["src/Ecr.Infrastructure/Persistence/FormulaErrorStore.cs"] = (Use.Known, 4, "Formula errors that are stored, as in DocumentIssueCounts, and the number of a row, which a later id never moves."),
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = (Use.Known, 5, "Manual values somebody entered; an approved month takes none."),
-        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Shown, 1, "The rule itself for the rows of instances."),
+        ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = (Use.Shown, 2, "The rule itself for the rows of instances, live or archived."),
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = (Use.Store, 7, "Cells of the month a value is kept in, joined by the key of the row; the caller asks the rule. Two count rows to choose the cheaper read."),
         ["src/Ecr.Infrastructure/Persistence/NormalizedCellStore.cs"] = (Use.Store, 3, "Cells of an instance, and the claim of an edited row; the caller asks the rule."),
         ["src/Ecr.Infrastructure/Persistence/OrphanScanner.cs"] = (Use.Whole, 3, "Marks rows whose registry entry is gone."),
