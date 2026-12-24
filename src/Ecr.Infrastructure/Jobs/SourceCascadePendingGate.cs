@@ -278,12 +278,12 @@ public sealed partial class SourceCascadePendingGate(
         """
         /* ecr:f5-cascade-gate */
         DECLARE @t int = NULL, @kind tinyint = NULL, @project int = NULL, @main int = NULL, @projects nvarchar(max) = NULL;
-        SELECT @t = COALESCE(d.TemplateId, v.TemplateId), @kind = p.PeriodKind, @project = d.ProjectId,
-               @main = (SELECT m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = doc.fn_VersionOf(d.ProjectId, @period))
+        SELECT @t = COALESCE(d.TemplateId, v.TemplateId), @kind = p.PeriodKind, @project = d.ProjectId
           FROM doc.Document AS d
           JOIN doc.Project AS p ON p.Id = d.ProjectId
           LEFT JOIN cfg.TemplateVersion AS v ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, @period) ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @period) END
          WHERE d.Id = @doc;
+        SELECT @main = m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = doc.fn_VersionOf(@project, @period);
         SELECT @projects = CONCAT(N'[', STUFF((
             SELECT CONCAT(N',', x.ProjectId)
               FROM (SELECT @project AS ProjectId UNION SELECT d.ProjectId FROM OPENJSON(@also) AS a JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS x

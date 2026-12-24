@@ -3,6 +3,7 @@ import { Menu, Progress, Text, UnstyledButton } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { formatPeriodKey } from '@/shared/format';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
@@ -102,7 +103,7 @@ export function SourceRefreshLine(props: SourceRefreshProps): JSX.Element | null
   const ran = useRef(false);
   useEffect(() => {
     // The values are written: the tables, the history and the list of issues are read again.
-    if (ran.current && !running) void queryClient.invalidateQueries({ queryKey: ['document', documentId] });
+    if (ran.current && !running) void refreshAfterDataChange(queryClient, documentId, { kind: 'document' });
     ran.current = running;
   }, [running, queryClient, documentId]);
   if (refresh == null) return null;

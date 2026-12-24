@@ -2491,7 +2491,7 @@ What changed in a submitted sheet since its submission (fx-submitted-sheet-sourc
 before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
 and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
 A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
-the records fit, otherwise the screen says «at least». A call from a cursor counts only the cells it returns: the total is of the first page.
+the records fit, otherwise the screen says «at least».
 
 ```csharp
 public interface ISubmittedSheetChangeStore

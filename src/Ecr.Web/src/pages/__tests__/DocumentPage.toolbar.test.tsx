@@ -289,7 +289,7 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
   );
 
   it(
-    'без рідкісних дій у «More» лише History і Compare versions',
+    'без рідкісних дій у «More» лише найновіші значення джерела, History і Compare versions',
     async () => {
       show([]);
       await actionsRow();
@@ -297,7 +297,9 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
       fireEvent.click(screen.getByRole('button', More));
       const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
 
-      expect(items).toEqual(['⟦workflow.history⟧', '⟦document.compare⟧']);
+      // The newest values of the source are asked for by whoever works on the sheet; the server says to whom it is refused and why.
+      expect(items[0]).toContain('⟦workflow.sourceRefresh.action⟧');
+      expect(items.slice(1)).toEqual(['⟦workflow.history⟧', '⟦document.compare⟧']);
     },
     SlowEnvTimeout,
   );
