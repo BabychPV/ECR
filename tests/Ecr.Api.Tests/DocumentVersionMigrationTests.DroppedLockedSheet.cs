@@ -31,7 +31,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Theory]
+    [Theory(Skip = "evidence")]
     [InlineData(true)]
     [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

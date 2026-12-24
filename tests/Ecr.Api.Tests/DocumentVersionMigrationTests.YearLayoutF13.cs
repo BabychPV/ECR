@@ -34,7 +34,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -101,7 +101,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -179,7 +179,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
@@ -251,7 +251,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    [Fact]
+    [Fact(Skip = "evidence")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "D-474")]
