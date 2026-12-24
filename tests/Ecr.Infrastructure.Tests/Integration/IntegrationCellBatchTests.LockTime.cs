@@ -51,6 +51,7 @@ public sealed partial class IntegrationCellBatchTests
             (MaterializeCollectedDataJob.WriteBatchSize, MaterializeCollectedDataJob.MaxCellsPerBatch / MaterializeCollectedDataJob.WriteBatchSize),
             (MaterializeCollectedDataJob.MaxCellsPerBatch / 20, 20));
 
+        Assert.Fail("\n" + string.Join("\n", results));
         Assert.All(results, r => Assert.True(Math.Max(r.Held, Math.Max(r.SameRow, r.Submit)) <= 3_000, r.ToString()));
         Assert.All(results, r => Assert.Contains("other row done, submit lock done", r.Answers, StringComparison.Ordinal));
     }
