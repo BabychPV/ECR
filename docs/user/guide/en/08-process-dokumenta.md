@@ -142,7 +142,7 @@ Note: this is a check of the executor’s work inside the document, not the fina
 
 Who: the owner, or an executor with the level “Fill in and submit”.
 
-1. In the document, choose the sheet and month you need (the “Month: …” button). You can submit a sheet in the state “Draft” or “Rejected”.
+1. In the document, choose the sheet and month you need (in the strip of months). You can submit a sheet in the state “Draft” or “Rejected”.
 
 ![Choosing a month: the state of each month is visible](img/user/month-picker.webp)
 
