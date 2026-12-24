@@ -9,6 +9,8 @@ using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -31,14 +33,7 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
     {
         var s = await ArrangeAsync(zeroWithoutData: true).ConfigureAwait(true);
         await using var db = s.Builder.CreateContext();
-        var roleId = await (
-                from u in db.Users where u.UserName == s.UserName
-                join a in db.RoleAssignments on u.Id equals a.UserId
-                select a.RoleId).SingleAsync().ConfigureAwait(true);
-        db.RolePermissions.Add(new RolePermission(roleId, "Document.Delete"));
-        await db.ResourceGrants.Where(g => g.RoleId == roleId)
-            .ExecuteUpdateAsync(g => g.SetProperty(x => x.Level, GrantLevel.Manage)).ConfigureAwait(true);
-        await db.SaveChangesAsync().ConfigureAwait(true);
+        await AllowDeletionAsync(db, s.UserName).ConfigureAwait(true);
         await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox").ConfigureAwait(true);
 
         using (var app = new EcrApiFactory(sql))
@@ -134,6 +129,74 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
 
             await SettledAsync(db, s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>
+    /// Who reads the source document cannot be found out: nothing is deleted, nothing is queued, and the person gets a text with its key
+    /// and a correlation id instead of a raw exception.
+    /// </summary>
+    [Theory]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable, "err.ECR-SYS-0503.databaseBusy")]
+    [InlineData(false, HttpStatusCode.InternalServerError, "err.ECR-SYS-0500.contactAdmin")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Failed_read_of_the_readers_deletes_nothing_and_answers_with_a_text(bool transient, HttpStatusCode status, string key)
+    {
+        var s = await ArrangeAsync(zeroWithoutData: true).ConfigureAwait(true);
+        await using var db = s.Builder.CreateContext();
+        await AllowDeletionAsync(db, s.UserName).ConfigureAwait(true);
+        await db.Templates.Where(t => t.Id == s.SourceTemplateId)
+            .ExecuteUpdateAsync(t => t.SetProperty(x => x.SourceState, DocumentSourceState.Any)).ConfigureAwait(true);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox").ConfigureAwait(true);
+        var cells = await CellsAsync().ConfigureAwait(true);
+
+        var host = FailFirstEnqueue.StoppedQueueHost(sql, plan: null);
+        var stopped = host.ExtraServices!;
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = host.Settings,
+            ExtraServices = services =>
+            {
+                stopped(services);
+                var graph = Substitute.For<IDependencyGraphProvider>();
+                graph.GetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(
+                    transient ? new Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException("injected: secret detail") : new InvalidOperationException("injected: secret detail"));
+                services.AddSingleton(graph);
+            },
+        };
+        host.Dispose();
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await client.DeleteAsync(
+            new Uri(FormattableString.Invariant($"/api/v1/documents/{s.Source.DocumentId}"), UriKind.Relative)).ConfigureAwait(true);
+
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(response.StatusCode == status, body);
+        Assert.Contains(key, body, StringComparison.Ordinal);
+        Assert.Contains("correlationId", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("injected", body, StringComparison.Ordinal);
+        Assert.True(await db.Documents.AnyAsync(d => d.Id == s.Source.DocumentId).ConfigureAwait(true));
+        Assert.Equal(cells, await CellsAsync().ConfigureAwait(true));
+        Assert.False(await db.RecalcOutbox.AnyAsync().ConfigureAwait(true));
+
+        Task<int> CellsAsync() => (
+            from i in db.TableInstances where i.DocumentId == s.Source.DocumentId
+            join r in db.TableRows on i.Id equals r.TableInstanceId
+            join c in db.CellValues on r.Id equals c.TableRowId
+            select c).CountAsync();
+    }
+
+    private static async Task AllowDeletionAsync(Ecr.Infrastructure.Persistence.EcrDbContext db, string userName)
+    {
+        var roleId = await (
+                from u in db.Users where u.UserName == userName
+                join a in db.RoleAssignments on u.Id equals a.UserId
+                select a.RoleId).SingleAsync().ConfigureAwait(false);
+        db.RolePermissions.Add(new RolePermission(roleId, "Document.Delete"));
+        await db.ResourceGrants.Where(g => g.RoleId == roleId)
+            .ExecuteUpdateAsync(g => g.SetProperty(x => x.Level, GrantLevel.Manage)).ConfigureAwait(false);
+        await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <summary>A new source document of the project, without numbers yet (its creation queues nothing).</summary>
