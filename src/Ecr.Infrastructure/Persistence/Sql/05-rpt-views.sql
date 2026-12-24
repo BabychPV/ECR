@@ -956,7 +956,8 @@ GO
 -- number out of its block, so names, types and values stay. Any narrower view keeps its text byte for byte.
 -- @Cols: one object a column: n slot, w column of doc.CellValue with its value ('' - text made of several), u number, f / c the layers fam / sc,
 -- s its text is in the view too, t typed values apart, r / o results (rv / orv), i given once more as <Code>_Id, fa / pa / ca / ra fragments.
--- Bytes - the row as it is, BlockBytes - with the blocks, OutBytes - the row the view gives. Sizes come from doc.CellValue itself.
+-- Bytes - the row as it is, BlockBytes - with the blocks, OutBytes - the row the view gives (OutLimit: above it a source of one row a year
+-- would have to carry the numbers as text, up to 30 bytes each). Sizes come from doc.CellValue itself.
 CREATE OR ALTER FUNCTION rpt.fn_ViewRowBytes (@Cols nvarchar(max))
 RETURNS TABLE
 AS
@@ -977,7 +978,7 @@ RETURN
             FROM (SELECT B, MAX(CAST(f AS int)) AS f, MAX(CAST(c AS int)) AS c, MAX(CAST(t AS int)) AS t, MAX(CAST(r AS int)) AS r, MAX(CAST(o AS int)) AS o
                     FROM j WHERE u = 1 GROUP BY B) AS g)
     -- 600: keys, codes and service columns of the row and the bitmaps of empty values (a row is refused at run time too, error 511).
-    SELECT 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, 600 + k.OutBytes AS OutBytes, 8060 AS Limit
+    SELECT 600 + k.Bytes AS Bytes, 600 + k.Others + b.Bytes AS BlockBytes, 600 + k.OutBytes AS OutBytes, 8060 AS Limit, 6600 AS OutLimit
       FROM k CROSS JOIN b;
 GO
 
@@ -3103,8 +3104,8 @@ N' AND a.PeriodKey = ti.PeriodKey
         DELETE FROM @no;
         INSERT INTO @no (Seq, N)
         SELECT a.Seq, CAST(JSON_VALUE(a.Info, N'$.n') AS int) FROM @acc AS a WHERE JSON_VALUE(a.Info, N'$.u') = N'true';
-        DECLARE @rowBytes int = 0, @outBytes int = 0, @fit int = 8060;
-        SELECT @rowBytes = w.Bytes, @outBytes = w.OutBytes, @fit = w.Limit FROM rpt.fn_ViewRowBytes(@vc) AS w;
+        DECLARE @rowBytes int = 0, @outBytes int = 0, @fit int = 8060, @outFit int = 6600;
+        SELECT @rowBytes = w.Bytes, @outBytes = w.OutBytes, @fit = w.Limit, @outFit = w.OutLimit FROM rpt.fn_ViewRowBytes(@vc) AS w;
         IF @rowBytes > @fit AND EXISTS (SELECT 1 FROM @no)
         BEGIN
             SELECT @blk = 1, @rowBytes = w.BlockBytes FROM rpt.fn_ViewRowBytes(@vc) AS w;
@@ -3452,10 +3453,10 @@ UNION ALL
         SET @warning = CASE WHEN @conflictCodes = N'' THEN NULL
                             ELSE LEFT(CONCAT(N'type conflict across versions, exposed as nvarchar: ', @conflictCodes), 2000) END;
 
-        -- The row the view gives does not fit either, so a source with one row a year cannot group it: the view beside gives the same rows with
+        -- The row the view gives is too wide too, so a source with one row a year cannot group it: the view beside gives the same rows with
         -- the numbers in blocks, made in each branch, below the UNION. Together in a block: columns of one month and of one kind.
         SET @besideMark = @marker + N', numbers in blocks';
-        IF @blk = 1 AND @outBytes > @fit
+        IF @blk = 1 AND @outBytes > @outFit
         BEGIN
             DECLARE @nl nvarchar(20) = N',
        ';
