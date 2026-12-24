@@ -22,6 +22,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// it doesn't depend on what other tests left in the database. Documents and runs of other months are added on purpose: a reader that
 /// looks each of them up, or scans all runs ever made, is over the limit also in an empty database.
 /// </para>
+/// <para>
+/// A page compares the moment of each of its documents with every registry. That is no equality, so the server can only go through the
+/// registries per document (from the table or from a spool), and seek the formulas of each changed one. The number of documents is bounded by the page and
+/// the registries are few, so the limit of a page is these pairs; it takes only the documents of the page, not those of the month.
+/// </para>
 /// </remarks>
 public sealed partial class DocumentStaleResultsStoreTests
 {
@@ -75,8 +80,10 @@ public sealed partial class DocumentStaleResultsStoreTests
                 .Select(r => new { r.ProjectId, r.DocumentId }).ToListAsync();
             var projects = months.Where(r => r.DocumentId == null).Select(r => r.ProjectId).ToList();
             var withRun = months.Count + await db.Documents.CountAsync(d => projects.Contains(d.ProjectId));
-            var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, withRun);
-            Assert.True(over.Count == 0, $"{withRun} documents, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
+            var read = reader == "page" ? page.Length : withRun;
+            var pairs = reader == "page" ? page.Length * await db.RegistryDefs.CountAsync() : 0;
+            var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs);
+            Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
 
             if (reader == "page")
             {
@@ -84,7 +91,7 @@ public sealed partial class DocumentStaleResultsStoreTests
                 const string Seek = "WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))";
                 Assert.Contains(Seek, command.Text, StringComparison.Ordinal);
                 var scan = command.Text.Replace(Seek, "WITH (FORCESCAN, INDEX(UX_CalculationRun_Current))", StringComparison.Ordinal);
-                over = await OverLimitAsync(command with { Text = scan + "\nOPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)" }, withRun);
+                over = await OverLimitAsync(command with { Text = scan + "\nOPTION (RECOMPILE, LOOP JOIN, NO_PERFORMANCE_SPOOL)" }, read, pairs);
                 Assert.True(
                     over.Exists(o => o.Contains("[UX_CalculationRun_Current]", StringComparison.Ordinal)), $"a scan per document passed:\n{_operators}");
             }
@@ -206,7 +213,10 @@ public sealed partial class DocumentStaleResultsStoreTests
     /// The operators that read more than their index once and a few rows and pages per document. A run itself (its primary key) is only
     /// looked up: that table keeps every run ever made.
     /// </summary>
-    private async Task<List<string>> OverLimitAsync(CapturedCommand command, int documents)
+    /// <param name="command">The statement.</param>
+    /// <param name="documents">Documents it reads.</param>
+    /// <param name="pairs">Pairs "document, registry" it compares: a row and one seek (up to 3 pages) for each.</param>
+    private async Task<List<string>> OverLimitAsync(CapturedCommand command, int documents, int pairs)
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
@@ -229,7 +239,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             var once = name is null || name == "[CalculationRun].[PK_CalculationRun]" ? default : sizes.GetValueOrDefault(name);
             var spool = source is null && name!.EndsWith("Spool", StringComparison.Ordinal);
             var (rows, pages) = (Sum("ActualRowsRead", "ActualRows"), Sum("ActualLogicalReads"));
-            if ((source is not null || spool) && (rows > once.Rows + (5L * documents) || pages > once.Pages + (20L * documents)))
+            if ((source is not null || spool) && (rows > once.Rows + (5L * documents) + pairs || pages > once.Pages + (20L * documents) + (3L * pairs)))
             {
                 over.Add($"{(string?)op.Attribute("NodeId")} {name}: rows {rows} of {once.Rows}, pages {pages} of {once.Pages}");
             }
