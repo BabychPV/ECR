@@ -268,13 +268,15 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         Assert.Equal(Enumerable.Range(Feb, 11), await MarkedAsync(year));
         var again = await CostAsync(year, year.Common, marks: true);
         Assert.Equal(11, (await MarkedAsync(year)).Count);
+        var againOfTwo = await CostAsync(two, two.Common, marks: true);
         var many = await ArrangeAsync(calculated: [.. Enumerable.Range(Jan, 12)]);
         var plainMany = await CostAsync(many, many.MonthColumn, marks: false, cells: 1000);
         var thousand = await CostAsync(many, many.Common, marks: true, cells: 1000);
         Assert.Equal(Enumerable.Range(Feb, 11), await MarkedAsync(many));
-        output.WriteLine(
+        var numbers =
             $"Commands, pages of an edit. 12 months: without marks {plain}, month column {month}, common column {first}, the same again {again}; "
-            + $"1,000 cells without marks {plainMany}, common column {thousand}. 2 months: common column {ofTwo}.");
+            + $"1,000 cells without marks {plainMany}, common column {thousand}. 2 months: common column {ofTwo}, the same again {againOfTwo}.";
+        output.WriteLine(numbers);
 
         Assert.Equal(1, month.Commands - plain.Commands);
         Assert.Equal(ofTwo.Commands, first.Commands);
@@ -283,6 +285,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
         // Every sheet has its mark: the one statement that finds this out is the last one.
         Assert.Equal(first.Commands - 1, again.Commands);
+        Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers); // The waiting jobs are looked for once, not per month and sheet.
     }
 
     /// <summary>A person types into a month again and again: only the first edit asks what kind of column it is.</summary>
