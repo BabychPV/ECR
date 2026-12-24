@@ -40,7 +40,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
             db.Add(new ReportDatasetMap(
                 revision.Id, source, target, ReportDatasetMapKind.Column, $$"""{"column":"{{column}}","join":"r"}"""));
             await db.SaveChangesAsync();
-            revision.Publish(userId: 9, "Test", Now);
+            revision.Publish(userId: 1, "Test", Now);   // FK to sec.User: the seeded administrator
             await db.SaveChangesAsync();
         }
 
