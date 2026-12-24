@@ -399,6 +399,11 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
+        // Values that wait for the return of an approved month: no foreign key either.
+        await db.WaitingCellValues
+            .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
         await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
 

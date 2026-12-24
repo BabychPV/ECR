@@ -699,7 +699,6 @@ public sealed class SetMethodologyRowActivityFilterHandler(
     ICalculationBindingStore bindings,
     IBindingMonthStore bindingMonths,
     ICalculationTrigger recalculation,
-    IPeriodStore periods,
     ILogger<SetMethodologyRowActivityFilterHandler>? logger = null)
 {
     /// <summary>Право на публікацію методологій (`02-contracts.md` §9).</summary>
@@ -797,8 +796,8 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             .Where(m => methodology.VersionOn(m.PeriodEnd)?.Engine == MethodologyEngine.Formulas)];
 
     /// <summary>
-    /// Marks the months of a calculation that ran during the save and queues the open months. Never throws: the filter is already saved, and
-    /// a month that was not queued stays marked.
+    /// Marks the months of a calculation that ran during the save and queues the months that may be recalculated. Never throws: the
+    /// filter is already saved, and a month that was not queued stays marked.
     /// </summary>
     private async Task EnqueueAsync(Methodology methodology, DateTime changedAt, IReadOnlyList<CalculatedTableMonth> months)
     {
@@ -819,7 +818,7 @@ public sealed class SetMethodologyRowActivityFilterHandler(
             {
                 await BindingChangeRecalculation
                     .EnqueueAsync(
-                        recalculation, periods, logger, $"Row filter of methodology {methodology.Id}", working, CancellationToken.None)
+                        recalculation, logger, $"Row filter of methodology {methodology.Id}", working, CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }
@@ -955,7 +954,6 @@ public sealed class SaveCalculationBindingHandler(
     ICalculationRowStatusStore? rowStatuses = null,
     IBindingMonthStore? bindingMonths = null,
     ICalculationTrigger? recalculation = null,
-    IPeriodStore? periods = null,
     ILogger<SaveCalculationBindingHandler>? logger = null,
     IBackgroundJobScheduler? jobs = null,
     IMetadataCache? metadata = null,
@@ -1055,10 +1053,10 @@ public sealed class SaveCalculationBindingHandler(
 
         // ⛔ After the commit: a job started earlier would calculate with the old binding. The change is saved, so a request that is
         // cancelled now must not leave the months without their recalculation.
-        if (recalculation is not null && periods is not null && months.Any(m => !m.Approved))
+        if (recalculation is not null && months.Any(m => !m.Approved))
         {
             await BindingChangeRecalculation
-                .EnqueueAsync(recalculation, periods, logger, $"Binding {saved.Binding.Id}", [.. months.Where(m => !m.Approved)], CancellationToken.None)
+                .EnqueueAsync(recalculation, logger, $"Binding {saved.Binding.Id}", [.. months.Where(m => !m.Approved)], CancellationToken.None)
                 .ConfigureAwait(false);
         }
 
@@ -1476,8 +1474,10 @@ public sealed class SaveCalculationBindingHandler(
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0422.rowMonthBinding",
-                ["table"] = table.Code,
+                ["tableCode"] = table.Code,
+                ["tableName"] = table.NameL10n.Labelled(table.Code),
                 ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
             });
     }
 

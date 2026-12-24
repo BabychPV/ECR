@@ -681,6 +681,7 @@ public sealed class RecalculationService(
             ?? (shared is null
                 ? await rowStore.GetTableInstancesAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false)
                 : await shared.InstancesAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false));
+        monthRouter?.RememberUnrouted(allInstances);
 
         // ⛔ RS: «вид» прогону. Оригінал бачить лише оригінали; копія — свої таблиці зі своїх екземплярів, решту з
         // оригіналів. Далі за текстом `instances` — уже вид, тож ключування за TableDefId однозначне.
@@ -2957,6 +2958,7 @@ public sealed class RecalculationService(
     {
         var all = known?.Instances
                   ?? await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        monthRouter?.RememberUnrouted(all);
 
         // ✎ RPT-STABLE Part B: суміжний період на ІНШІЙ версії шаблону (шкала версій проєкту) - таблиця й колонки
         // розвʼязуються за КОДОМ у версію періоду, що рахується (+ збережена мапа перейменувань як псевдонім); колонка,

@@ -22,7 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// Every version is one short transaction with its uses and the state together: a stopped start goes on from the same place. A version
-/// that failed stays in the state and is tried again by every start; until then a change of a registry it only reaches does not mark its months.
+/// that failed stays in the state and is tried again by the next starts, <see cref="MaxTries"/> times in one build of the application, then
+/// it is given up (<c>RegistryUseCompletionBackfill.GiveUp.cs</c>); until it is read a change of a registry it only reaches does not mark its months.
 /// </para>
 /// <para>
 /// ⛔ It queues nothing and changes no number. The uses of methodologies are written with a mark (<see cref="RegistryReadReasons.Mark"/>),
@@ -85,6 +86,11 @@ public sealed partial class RegistryUseCompletionBackfill(
                 .ReadAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
             if (!HasWork(state, CurrentRevision))
             {
+                if (state is { } known && GivenUpNames(known) is { Count: > 0 } names)
+                {
+                    LogGivenUp(logger, names.Count, MaxTries, Names(names), RegistryUseCompletionState.Key);
+                }
+
                 return false;
             }
 
@@ -100,10 +106,13 @@ public sealed partial class RegistryUseCompletionBackfill(
         }
     }
 
-    /// <summary>Something is left: a new revision, versions not read yet, or versions that failed.</summary>
-    internal static bool HasWork(RegistryUseCompletionState? state, int revision)
+    /// <summary>
+    /// Something is left: a new revision, versions not read yet, versions that failed, or versions another build gave up.
+    /// </summary>
+    internal static bool HasWork(RegistryUseCompletionState? state, int revision, string? build = null)
         => state is not { Done: true } || state.Revision != revision
-           || state.Templates.Failed.Count + state.Methodologies.Failed.Count + state.Libraries.Failed.Count > 0;
+           || state.Templates.Failed.Count + state.Methodologies.Failed.Count + state.Libraries.Failed.Count > 0
+           || (state.Unread > 0 && !string.Equals(state.Build, build ?? CurrentBuild, StringComparison.Ordinal));
 
     /// <summary>Does what is left of the current revision.</summary>
     /// <param name="ct">Cancellation.</param>
@@ -142,6 +151,7 @@ public sealed partial class RegistryUseCompletionBackfill(
             state = new RegistryUseCompletionState { Revision = Revision };
         }
 
+        state.StartBuild(Build);
         var wasDone = state.Done;
         var run = new Progress { Total = Report is null || wasDone ? 0 : await CountAsync(state, ct).ConfigureAwait(false) };
         RegistryUseCompletionPart[] parts = [state.Templates, state.Methodologies, state.Libraries];
@@ -183,7 +193,12 @@ public sealed partial class RegistryUseCompletionBackfill(
 
         if (failed > 0)
         {
-            Log(l => LogFailed(l, Ids(state.Templates), Ids([.. state.Methodologies.Failed, .. state.Libraries.Failed])));
+            Log(l => LogFailed(l, Ids(state.Templates), Ids([.. state.Methodologies.Failed, .. state.Libraries.Failed]), MaxTries));
+        }
+
+        if (GivenUpNames(state) is { Count: > 0 } names)
+        {
+            Log(l => LogGivenUp(l, names.Count, MaxTries, Names(names), StateKey));
         }
 
         return run.Uses;
@@ -249,6 +264,9 @@ public sealed partial class RegistryUseCompletionBackfill(
         run.Versions++;
         part.LastId = keepPlace ? part.LastId : Math.Max(part.LastId, id);
         part.Failed.Remove(id);
+        part.GivenUp.Remove(id);
+        var tries = part.Tries.GetValueOrDefault(id) + 1;
+        part.Tries.Remove(id);
         try
         {
             run.Uses += ReferenceEquals(part, state.Templates)
@@ -260,8 +278,17 @@ public sealed partial class RegistryUseCompletionBackfill(
             Log(l => LogVersionFailed(l, ReferenceEquals(part, state.Templates) ? "template" : "methodology", id, ex.GetType().Name, ex.Message));
             db.ChangeTracker.Clear();
 
-            // To the end: the next start tries the others first if there are more than it may try.
-            part.Failed.Add(id);
+            part.Tries[id] = tries;
+            if (tries >= MaxTries)
+            {
+                part.GivenUp[id] = await DescribeAsync(ReferenceEquals(part, state.Templates), id, ex, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                // To the end: the next start tries the others first if there are more than it may try.
+                part.Failed.Add(id);
+            }
+
             await state.SaveAsync(db, StateKey, ct).ConfigureAwait(false);
         }
     }

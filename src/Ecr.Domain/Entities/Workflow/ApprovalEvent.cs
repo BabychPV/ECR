@@ -30,6 +30,12 @@ public enum ApprovalAction : byte
     /// ⛔ Not a decision: whoever looks for the last decision skips it (<see cref="ApprovalEvent.IsDecision"/>).
     /// </summary>
     SourceRefreshed = 7,
+
+    /// <summary>
+    /// A person has decided about values of a source that wait for the approved sheet: it stays <c>Approved</c>, the reason holds what was
+    /// decided and for how many values. ⛔ Not a decision about the sheet (<see cref="ApprovalEvent.IsDecision"/>).
+    /// </summary>
+    WaitingValuesDecided = 8,
 }
 
 /// <summary>What a <see cref="ApprovalAction.SourceRefreshed"/> row counts; the client shows it as text in the language of the person.</summary>
@@ -49,6 +55,12 @@ public static class SourceRefreshWords
 
     /// <summary>Cells changed by a refresh from a permit.</summary>
     public const string PermitCells = "permitCells";
+
+    /// <summary>A person decided to leave the approved values and not take those of the source; the sheet stays approved.</summary>
+    public const string LeftAsApproved = "leftAsApproved";
+
+    /// <summary>That decision was taken back.</summary>
+    public const string LeftTakenBack = "leftTakenBack";
 
     /// <summary>A person asked for the newest values of the source; what came is a line of its own.</summary>
     public const string Requested = "refreshRequested";
@@ -133,7 +145,13 @@ public sealed class ApprovalEvent : Entity<long>
 
     /// <summary>Whether the action is a decision about the sheet, not a note about its values.</summary>
     /// <param name="action">Action.</param>
-    public static bool IsDecision(ApprovalAction action) => action != ApprovalAction.SourceRefreshed;
+    public static bool IsDecision(ApprovalAction action) => action is not (ApprovalAction.SourceRefreshed or ApprovalAction.WaitingValuesDecided);
+
+    /// <summary>
+    /// The action that changes neither a value nor a state: whoever asks "has anything changed since" (the nightly recalculation, the month
+    /// of a source document) leaves it out.
+    /// </summary>
+    public const ApprovalAction ChangesNothing = ApprovalAction.WaitingValuesDecided;
 
     /// <summary>Values of a source came into a submitted sheet, which stays submitted.</summary>
     /// <param name="documentId">Document.</param>
@@ -149,6 +167,24 @@ public sealed class ApprovalEvent : Entity<long>
         => new(
             documentId, sheetDefId, periodKey, DocumentStatus.Submitted, DocumentStatus.Submitted, ApprovalAction.SourceRefreshed,
             byUserId, at, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{what}={count}"), stepOrdinal: null, sheetCopyId);
+
+    /// <summary>A person decided about values of a source that wait for an approved sheet; the sheet stays approved.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+    /// <param name="left">The approved values are left; <c>false</c> — that decision is taken back.</param>
+    /// <param name="count">How many values.</param>
+    /// <param name="byUserId">Who decided.</param>
+    /// <param name="at">When, UTC.</param>
+    public static ApprovalEvent WaitingValuesDecided(
+        long documentId, int sheetDefId, int periodKey, long? sheetCopyId, bool left, int count, int byUserId, DateTime at)
+        => new(
+            documentId, sheetDefId, periodKey, DocumentStatus.Approved, DocumentStatus.Approved, ApprovalAction.WaitingValuesDecided, byUserId, at,
+            string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{(left ? SourceRefreshWords.LeftAsApproved : SourceRefreshWords.LeftTakenBack)}={count}"),
+            stepOrdinal: null, sheetCopyId);
 
     /// <summary>A person asked for the newest values of the source; the state of the sheet does not change.</summary>
     /// <param name="documentId">Document.</param>

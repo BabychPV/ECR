@@ -271,6 +271,9 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
             await db.CellSourceValues
                 .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
                 .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await db.WaitingCellValues
+                .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }

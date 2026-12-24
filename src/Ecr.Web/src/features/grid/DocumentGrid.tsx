@@ -88,6 +88,7 @@ import {
   type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
+import { useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
@@ -1968,6 +1969,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [serverQuery.failed, tableQuery.sort],
   );
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const waitingCells = useWaitingCells(
+    sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null),
+  );
   const changedSince = useSinceSubmissionCells(tableCode);
   const plainColumns = useMemo(
     () =>
@@ -1997,6 +2001,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             sortDirs,
             groupCounts ?? NoGroupCounts,
             changedSince,
+            waitingCells,
           ),
     [
       data,
@@ -2021,6 +2026,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       piText,
       sortDirs,
       groupCounts,
+      waitingCells,
       changedSince,
     ],
   );
@@ -4528,6 +4534,8 @@ export function gridColumns(
 
   // Cells of a submitted month whose value isn't the submitted one any more (`sinceSubmissionMarks`).
   changedSince?: SinceSubmissionCells,
+  // Cells whose source has another value than the approved one (`waitingMarks`).
+  waitingCells: ReadonlySet<string> = new Set(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4906,6 +4914,9 @@ export function gridColumns(
           calcError === null ? null : calcError.kind === 'Blocked' ? 'ecr-cell-calc-stale' : 'ecr-cell-calc-error';
         const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
 
+        // The source has another value than the approved one: a corner on top of the state, the words in `title`.
+        const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));
+        const sourceWaitsClass = sourceWaits ? 'ecr-cell-source-waits' : null;
         // A frame on top of the state; the submitted value in words, in the format of the column.
         const changed = changedSince?.get(sinceSubmissionCellKey(rowKey, column.code));
         const changedHint = changed?.hint((value) =>
@@ -4972,6 +4983,7 @@ export function gridColumns(
           manualClass === null &&
           piClass === null &&
           calcErrorClass === null &&
+          sourceWaitsClass === null &&
           changed === undefined &&
           appearance === undefined
         ) {
@@ -5010,6 +5022,7 @@ export function gridColumns(
 
         const hint = [
           calcErrorHintText,
+          sourceWaits ? t('issues.waiting.cellHint') : null,
           changedHint,
           orphanedHint,
           manualHint,
@@ -5037,6 +5050,7 @@ export function gridColumns(
             manualClass,
             piClass,
             calcErrorClass,
+            sourceWaitsClass,
             changed === undefined ? null : 'ecr-cell-since-submission',
             numericClass,
             appearanceClass,

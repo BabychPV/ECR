@@ -17,6 +17,8 @@ import { gateOf, isStaleResults, SubmitBlockedRule, type GateKind } from './docu
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
+import { waitingShown } from './waitingIssues';
+import type { WaitingIssue } from './waitingValuesApi';
 
 /**
  * ✎ D-584 (human 28.11: "the system must HELP, not flood with information"): ONE concept of a "document issue" —
@@ -45,7 +47,7 @@ export type IssueSeverity = 'error' | 'warning';
  * List section (group heading): header, submission gate (`gate` — "hidden", unknown), source, required, rules,
  * calculation, references.
  */
-export type IssueKind = 'header' | 'gate' | 'source' | 'required' | 'rule' | 'calc' | 'link';
+export type IssueKind = 'header' | 'gate' | 'source' | 'waiting' | 'required' | 'rule' | 'calc' | 'link';
 
 /** Where "Go to" leads. */
 export type IssueTarget =
@@ -127,10 +129,16 @@ export interface IssueItem {
   /** "!" focus keys (rows of this item). */
   readonly focusKeys: readonly string[];
   readonly order: number;
+  /** Values of a source that wait for an approved month: drawn by `WaitingIssueRow`. */
+  readonly waiting?: WaitingIssue;
 }
 
 export interface DocumentIssues {
   readonly items: readonly IssueItem[];
+  /** Values of sources left as approved: not issues, only to be found again. */
+  readonly left?: readonly WaitingIssue[];
+  /** Names of rows and columns, for the lists that name cells themselves. */
+  readonly names?: IssueNames;
   /** Whether there is a validation result (otherwise sheets outside the mounted ones are not fully checked). */
   readonly checked: boolean;
   /**
@@ -206,6 +214,8 @@ export interface IssueSources {
    * in the document list (`DocumentIssueCounts`). Not set — nothing.
    */
   readonly submittedTables?: ReadonlySet<number>;
+  /** Values of sources that wait for an approved month (`calculation-issues.waitingValues`). */
+  readonly waiting?: readonly WaitingIssue[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -222,7 +232,7 @@ export const MissingInputRule = 'ECR-CALC-0437';
 export const FormulaErrorRule = 'FORMULA-ERROR';
 
 /** Section order: document, then (within a sheet) required, rules, calculation, references. */
-const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, gate: 1, source: 2, required: 3, rule: 4, calc: 5, link: 6 };
+const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, gate: 1, source: 2, waiting: 3, required: 4, rule: 5, calc: 6, link: 7 };
 
 /**
  * Calculation problems that are NOT a person's problem (reference) — ONE rule with the navigator table badge
@@ -883,6 +893,12 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     });
   }
 
+  // ── Values of sources that wait for an approved month ────────────────────────────────────────────
+  const waiting = waitingShown(sources.waiting ?? [], tables);
+  for (const item of waiting.items) {
+    items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
+  }
+
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
   // One place — nothing to expand: the item itself names the row (and column).
@@ -896,7 +912,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   const calcState = recalcPending ? 'pending' : (sources.calcState ?? null);
 
-  return { items: located, checked: sources.messages !== null, calcState };
+  return { items: located, checked: sources.messages !== null, calcState, left: waiting.left, names };
 }
 
 /** "Why" of document gates — keys as literals (catalog guard). */

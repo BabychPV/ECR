@@ -51,7 +51,9 @@ public sealed class ApproveSheetHandler(
     IMonthColumnRouter? monthRouter = null,
     IMetadataCache? metadata = null,
     // R4: what the sheet is approved with (bindings, row mark), stored with the final step; `null` - test factories.
-    IApprovedContentStore? approvedContent = null)
+    IApprovedContentStore? approvedContent = null,
+    // A decision to leave an approved value ends when another value is approved; `null` - test factories.
+    IWaitingValueStore? waitingValues = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -498,6 +500,11 @@ public sealed class ApproveSheetHandler(
             {
                 var content = await approvedContent.CaptureAsync(sheetDefId, ct).ConfigureAwait(false);
                 state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            }
+
+            if (state.Status == DocumentStatus.Approved && waitingValues is not null)
+            {
+                await waitingValues.EndDecisionsAsync(documentId, ct).ConfigureAwait(false);
             }
 
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.
