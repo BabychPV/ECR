@@ -130,6 +130,123 @@ public sealed class SqlServerFixtureTemplateTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// A class with a database for every test, run alone: the first database gives the backup, the next ones of the same name are restored
+    /// from it - whole, without anything the former test left, and although that test still holds a connection.
+    /// </summary>
+    /// <remarks>Mutation: leave the same name out of the restore again - the counter stays 0, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-test-template-same-name")]
+    public async Task The_next_database_of_the_same_name_is_restored_and_clean()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable(TemplateVariable), "0", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var store = new SqlServerFixture.TemplateStore("_same");
+        var first = SqlServerFixture.WithOwnDatabase("_tplsame", store);
+        var second = SqlServerFixture.WithOwnDatabase("_tplsame", store);
+        var third = SqlServerFixture.WithOwnDatabase("_tplsame", store);
+        try
+        {
+            await first.InitializeAsync();
+            var expected = await ReadAsync(first.ConnectionString, Fingerprint);
+            var files = await ReadAsync(first.ConnectionString, Files);
+            Assert.Equal(0, store.Restored);
+            await using var held = await SpoilAsync(first.ConnectionString);
+
+            await second.InitializeAsync();
+            Assert.Equal(1, store.Restored);
+            Assert.Equal(first.DatabaseName, second.DatabaseName);
+            Assert.Equal(expected, await ReadAsync(second.ConnectionString, Fingerprint));
+            Assert.Equal(files, await ReadAsync(second.ConnectionString, Files));
+
+            await using var heldToo = await SpoilAsync(second.ConnectionString);
+            await third.InitializeAsync();
+            Assert.Equal(2, store.Restored);
+            Assert.Equal(expected, await ReadAsync(third.ConnectionString, Fingerprint));
+            Assert.Empty(store.Notes);
+        }
+        finally
+        {
+            await third.DisposeAsync();
+            await second.DisposeAsync();
+            await first.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// The backup is not ours any more (another process of the same build folder wrote its own over it) or is gone: the database is built in
+    /// full, the reason is said, and the next one is restored again.
+    /// </summary>
+    /// <remarks>Mutation: do not compare the mark - the foreign database is taken, red.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-test-template-same-name")]
+    [InlineData(true, "overwritten by another process")]
+    [InlineData(false, ".missing")]
+    public async Task A_backup_that_cannot_be_used_gives_a_full_build_and_says_so(bool foreign, string reason)
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable(TemplateVariable), "0", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var store = new SqlServerFixture.TemplateStore("_fail");
+        var database = SqlServerFixture.WithOwnDatabase("_tplfail", store);
+        try
+        {
+            await database.InitializeAsync();
+            var expected = await ReadAsync(database.ConnectionString, Fingerprint);
+            if (foreign)
+            {
+                // "The other process": a store of its own, the same file.
+                await SqlServerFixture.WithOwnDatabase("_tplfail", new SqlServerFixture.TemplateStore("_fail")).InitializeAsync();
+            }
+            else
+            {
+                store.LoseFile();
+            }
+
+            await using var held = await SpoilAsync(database.ConnectionString);
+            await database.InitializeAsync();
+            Assert.Equal(0, store.Restored);
+            Assert.Contains(reason, Assert.Single(store.Notes), StringComparison.Ordinal);
+            Assert.Equal(expected, await ReadAsync(database.ConnectionString, Fingerprint));
+
+            await database.InitializeAsync();
+            Assert.Equal(1, store.Restored);
+            Assert.Single(store.Notes);
+            Assert.Equal(expected, await ReadAsync(database.ConnectionString, Fingerprint));
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
+    }
+
+    private const string Files = "SELECT name + N'|' + physical_name + N'|' + CAST(growth AS nvarchar(20)) AS Line FROM sys.database_files;";
+
+    /// <summary>What a test leaves: a table, a deleted seed row and an open transaction.</summary>
+    private static async Task<SqlConnection> SpoilAsync(string connectionString)
+    {
+        var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE dbo.LeftByTheFormerTest (Id int NOT NULL);
+            DELETE TOP (1) FROM sys_ecr.UiString;
+            BEGIN TRANSACTION;
+            INSERT dbo.LeftByTheFormerTest VALUES (1);
+            """;
+        await command.ExecuteNonQueryAsync();
+        return connection;
+    }
+
     /// <summary>Імʼя спільної бази процесу: імʼя власної без суфікса.</summary>
     private static string BaseName(string ownDatabase) =>
         ownDatabase[..^"_tplclone".Length];
