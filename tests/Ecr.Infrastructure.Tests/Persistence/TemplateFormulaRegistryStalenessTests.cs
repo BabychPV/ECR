@@ -105,7 +105,57 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         Assert.Empty(await ImpactAsync(registry));
     }
 
-    /// <summary>A month that was never recalculated has no numbers that could be out of date: it is counted elsewhere, not marked.</summary>
+    /// <summary>
+    /// A run of one other sheet did not calculate the formula, so the month stays marked and stays in the list: a mark without an offer to
+    /// recalculate would leave the user alone with it.
+    /// </summary>
+    [Fact]
+    public async Task Run_of_another_sheet_keeps_the_mark_and_the_offer()
+    {
+        var registry = await RegistryAsync();
+        var document = await MonthAsync(registry, MonthKind.Open);
+        await EditAsync(registry);
+
+        await RunAsync(document, wholeProject: false);
+        await using (var db = _builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE calc.CalculationRun SET ModulesProfileJson = {"""{"modules":[],"inputsScope":"sheet:0"}"""}, FullAsOfUtc = DATEADD(HOUR, -1, StartedAt)
+                 WHERE DocumentId = {document.DocumentId} AND Status = {CalculationRun.CurrentStatus}
+                """);
+        }
+
+        Assert.True(await StaleAsync(document));
+        Assert.Equal([document.DocumentId], await ImpactAsync(registry));
+    }
+
+    /// <summary>
+    /// A full run that took over older results of an approved sheet calculated the formula all the same: the month leaves the list, or it
+    /// would be offered for ever.
+    /// </summary>
+    [Fact]
+    public async Task Full_run_that_took_over_older_results_ends_the_offer()
+    {
+        var registry = await RegistryAsync();
+        var document = await MonthAsync(registry, MonthKind.Open);
+        await EditAsync(registry);
+
+        await RunAsync(document, wholeProject: false);
+        await using (var db = _builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE calc.CalculationRun SET InputsAsOfUtc = DATEADD(HOUR, -1, StartedAt), FullAsOfUtc = StartedAt
+                 WHERE DocumentId = {document.DocumentId} AND Status = {CalculationRun.CurrentStatus}
+                """);
+        }
+
+        Assert.False(await StaleAsync(document));
+        Assert.Empty(await ImpactAsync(registry));
+    }
+
+    /// <summary>A month without a run is not marked, but the list offers it: nothing says that its numbers know the change.</summary>
     [Fact]
     public async Task Month_without_a_run_is_not_marked()
     {
@@ -115,7 +165,7 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         await EditAsync(registry);
 
         Assert.False(await StaleAsync(document));
-        Assert.Empty(await ImpactAsync(registry));
+        Assert.Equal([document.DocumentId], await ImpactAsync(registry));
     }
 
     /// <summary>Another registry, a deleted formula, a formula of a table the document does not have: nothing is marked.</summary>
