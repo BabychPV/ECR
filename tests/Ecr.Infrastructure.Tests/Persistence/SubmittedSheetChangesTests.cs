@@ -285,6 +285,56 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             () => Assert.InRange(asked.Lookups - fits.Lookups, 0, take));
     }
 
+    /// <summary>
+    /// The window goes by the index of the document's moments, whatever the statistics say: that the journal is empty, or huge. By the
+    /// index of a cell it costs a seek for every column of the sheet in every month of the journal, and by the journal itself it reads
+    /// the records of all documents.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 202505)]
+    [InlineData(100_000_000, 202506)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_window_costs_the_same_for_one_column_and_for_sixty_whatever_the_statistics_say(int rowsSaid, int period)
+    {
+        const int cells = 60;
+        const int window = 20;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: period, columnCount: 60, rowCount: cells, ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        await WriteAsync(db, doc, [.. Enumerable.Range(0, cells).Select(row => Cell(doc, row, 0, 1 + row, "1", "2"))]);
+        var store = new AuditReader(db);
+        try
+        {
+            await ExecuteAsync($"UPDATE STATISTICS aud.CellChange WITH ROWCOUNT = {rowsSaid}, PAGECOUNT = {rowsSaid / 50};");
+            foreach (var columns in new[] { 1, 2, 60 })
+            {
+                var scope = Scope(doc) with { ColumnDefIds = [.. doc.ColumnDefIds.Take(columns)] };
+                var before = await JournalAccessAsync();
+                var whole = await store.ReadCellsAsync(scope, 1, cells + 1, null, CancellationToken.None);
+                var all = await JournalAccessAsync() - before;
+                before = await JournalAccessAsync();
+                var page = await store.ReadCellsAsync(scope, 1, window, null, CancellationToken.None);
+                var newest = await JournalAccessAsync() - before;
+
+                Assert.Equal((cells, window), (whole.Count, page.Count));
+                Assert.True(all.Months > 12, $"The journal has only {all.Months} months, so the test proves nothing.");
+
+                // Everything is in the window: no seek for a cell. A full one is asked for older records, once per cell; and it stops
+                // at its last record: one lookup for each, and the page.
+                Assert.Equal((columns, 0L, 0L), (columns, all.Seeks, all.Scans));
+                Assert.Equal((columns, 0L), (columns, newest.Scans));
+                Assert.InRange(newest.Seeks, 0, window * 2);
+                Assert.InRange(newest.Lookups, window, (window * 2) + 2);
+            }
+        }
+        finally
+        {
+            await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
+        }
+    }
+
     private async Task<(TestDocument Doc, EcrDbContext Db)> ArrangeAsync(int rows = 3, int period = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -314,7 +364,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         await command.ExecuteNonQueryAsync();
     }
 
-    /// <summary>Seeks into the index of a cell and records looked up by the key, since the server started.</summary>
+    /// <summary>Seeks into the index of a cell, records looked up by the key, and scans of the journal itself, since the server started.</summary>
     private async Task<JournalAccess> JournalAccessAsync()
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -323,6 +373,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             """
             SELECT SUM(CASE WHEN i.name = N'IX_CellChange_Cell' THEN s.range_scan_count ELSE 0 END),
                    SUM(CASE WHEN i.index_id = 1 THEN s.singleton_lookup_count ELSE 0 END),
+                   SUM(CASE WHEN i.index_id = 1 THEN s.range_scan_count ELSE 0 END),
                    (SELECT COUNT(*) FROM sys.partitions WHERE object_id = OBJECT_ID(N'aud.CellChange') AND index_id = 1)
               FROM sys.dm_db_index_operational_stats(DB_ID(), OBJECT_ID(N'aud.CellChange'), NULL, NULL) AS s
               JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id;
@@ -330,11 +381,12 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             connection);
         await using var reader = await command.ExecuteReaderAsync();
         await reader.ReadAsync();
-        return new JournalAccess(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2));
+        return new JournalAccess(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt32(3));
     }
 
-    private readonly record struct JournalAccess(long Seeks, long Lookups, int Months)
+    private readonly record struct JournalAccess(long Seeks, long Lookups, long Scans, int Months)
     {
-        public static JournalAccess operator -(JournalAccess a, JournalAccess b) => new(a.Seeks - b.Seeks, a.Lookups - b.Lookups, a.Months);
+        public static JournalAccess operator -(JournalAccess a, JournalAccess b)
+            => new(a.Seeks - b.Seeks, a.Lookups - b.Lookups, a.Scans - b.Scans, a.Months);
     }
 }
