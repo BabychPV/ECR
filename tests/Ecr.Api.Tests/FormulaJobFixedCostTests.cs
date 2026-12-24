@@ -141,6 +141,12 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
 
             var seen = counter.Tally.Snapshot();
             counter.AssertObserved();
+            var n = 0;
+            foreach (var text in round == 1 ? texts.ToArray() : [])
+            {
+                output.WriteLine($"--- {++n}: " + string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+            }
+
             output.WriteLine($"round {round}: {watch.ElapsedMilliseconds} ms, commands {seen.Total}, {progress.Last}");
 
             // Результат той самий в усіх раундах: 10 комірок ланцюжка формул рядка.
@@ -195,7 +201,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// instance rows come last, by period and id. An edit never updates an instance row, and the holder of one asks for no further
     /// row of the document, so the two cannot wait for each other over it.
     /// </remarks>
-    private const int MaxWarmCommands = 22;
+    private const int MaxWarmCommands = 10;
 
     private async Task ExecuteAsync(string statement)
     {
