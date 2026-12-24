@@ -192,7 +192,11 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>Entered columns; a formula writes into all of them but PLAIN_M09.</summary>
-    private async Task<Version> AddMixedVersionAsync(int templateId)
+    /// <param name="templateId">The template.</param>
+    /// <param name="computed">
+    /// Also calculated columns of September (K_M09) and of the year (Y_TOTAL), an entered one of January (N_M01), and a table T2 on a sheet S2.
+    /// </param>
+    private async Task<Version> AddMixedVersionAsync(int templateId, bool computed = false)
     {
         await using var db = _sql.CreateContext();
         var version = new TemplateVersion(templateId, "1", 1, Now);
@@ -216,9 +220,35 @@ public sealed partial class ReportViewYearComputedTests
 
             return column;
         }).ToList();
+        var otherTableId = 0;
+        if (computed)
+        {
+            var other = new SheetDef(version.Id, EcrCode.Create("S2"), Name("S2"), 2);
+            db.SheetDefs.Add(other);
+            await db.SaveChangesAsync();
+            var otherTable = new TableDef(other.Id, EcrCode.Create("T2"), Name("T2"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+            db.TableDefs.Add(otherTable);
+            await db.SaveChangesAsync();
+            otherTableId = otherTable.Id;
+            foreach (var (tableId, code, month, type) in new[]
+                     {
+                         (table.Id, "K_M09", (byte?)9, CellDataType.Calculated), (table.Id, "Y_TOTAL", null, CellDataType.Calculated),
+                         (table.Id, "N_M01", (byte?)1, CellDataType.Decimal), (otherTable.Id, "O_M09", (byte?)9, CellDataType.Decimal),
+                     })
+            {
+                var column = new ColumnDef(tableId, EcrCode.Create(code), Name(code), columns.Count + 1, type);
+                if (month is { } m)
+                {
+                    column.SetMonth(true, m);
+                }
+
+                columns.Add(column);
+            }
+        }
+
         db.ColumnDefs.AddRange(columns);
         await db.SaveChangesAsync();
-        foreach (var column in columns.Where(c => c.Code != "PLAIN_M09"))
+        foreach (var column in columns.Where(c => MixedColumns.Contains(c.Code) && c.Code != "PLAIN_M09"))
         {
             var formula = new FormulaDef(table.Id, FormulaScope.Column, "1", ExpressionDialect.Template);
             formula.AssignColumn(column.Id);
@@ -228,7 +258,10 @@ public sealed partial class ReportViewYearComputedTests
         await db.SaveChangesAsync();
         version.Publish(1, Now);
         await db.SaveChangesAsync();
-        return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal));
+        return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal))
+        {
+            OtherTableId = otherTableId,
+        };
     }
 
     private async Task<Dictionary<int, (long Instance, long R1, long R2)>> SeedMixedAsync(long documentId, Version table)
