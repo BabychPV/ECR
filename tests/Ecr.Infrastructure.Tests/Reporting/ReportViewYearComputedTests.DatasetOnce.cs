@@ -285,6 +285,7 @@ public sealed partial class ReportViewYearComputedTests
     private async Task ChangeStableViewAsync(string template, Dictionary<string, string> expressions, string added = "")
     {
         var stable = Sanitize($"v_{template}_S_T");
+        expressions.TryAdd("_TemplateVersion", "CAST(N'1' AS nvarchar(20))"); // the view of one version does not name it
         var columns = await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{stable}]') ORDER BY column_id");
         var list = string.Join(", ", columns.Select(c => (string)c[0]!).Select(
             name => expressions.TryGetValue(name, out var expression) ? $"{expression} AS [{name}]" : $"w.[{name}]"));
