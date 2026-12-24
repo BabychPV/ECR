@@ -333,7 +333,7 @@ public sealed class MonthRoutedCellStore(
     /// <c>INNER LOOP JOIN</c> fixes the order instance → rows → cells, each step by an equality on the leading key columns.
     /// </para>
     /// <para>
-    /// The hints name no index on purpose. If an index is renamed or dropped, the statement still runs and still visits one
+    /// The hints of this statement name no index on purpose (that of a large table does, see <see cref="OwnerCellsOfLargeTableSql"/>). If an index is renamed or dropped, the statement still runs and still visits one
     /// instance and one row at a time; it only gets slower (<c>MonthOwnerPrefetchReadsTests</c> fails then). <c>FORCESEEK, INDEX(…)</c> would
     /// fail with an error instead. No <c>ORDER BY</c>: the caller sorts, so <c>TOP</c> has no key order to prefer.
     /// </para>
@@ -410,7 +410,8 @@ public sealed class MonthRoutedCellStore(
     /// <para>
     /// Both answers name their index: the server's own choice follows the average of the whole cell table, not this one, and was the
     /// wrong one in both directions. <c>IsCalculated ^ 1 = 1</c> is <c>IsCalculated = 0</c> written so that the filtered index can't
-    /// answer it; the column is never null.
+    /// answer it; the column is never null. ⚠ Without <c>IX_CellValue_Fill</c> (dropped, disabled or renamed) this statement fails; the
+    /// notes for the DBA in <c>docs/admin/operations-runbook.md</c> (4.2) say so.
     /// </para>
     /// </remarks>
     internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + """
