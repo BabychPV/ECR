@@ -637,14 +637,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                                 FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']' END));
                     IF JSON_VALUE(@payload, '$.confirmRemoval') = N'true'
                         SET @existing = JSON_MODIFY(JSON_MODIFY(@existing,
-                            '$.confirmedRemovals', JSON_QUERY(N'[' + ISNULL(STUFF((
-                                SELECT CONCAT(N',{{"mapId":', c.MapId, N',"candidates":', MIN(c.Candidates), N'}}')
+                            '$.confirmedRemovals', JSON_QUERY(ISNULL((
+                                SELECT c.MapId AS mapId, MIN(c.Candidates) AS candidates
                                 FROM (SELECT p.MapId, p.Candidates FROM OPENJSON(@payload, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates') AS p
                                       UNION ALL
                                       SELECT e.MapId, e.Candidates FROM OPENJSON(@existing, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates') AS e
                                        WHERE JSON_VALUE(@existing, '$.confirmRemoval') = N'true') AS c
                                 GROUP BY c.MapId
-                                FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N''), N'') + N']')),
+                                FOR JSON PATH), N'[]'))),
                             '$.confirmRemoval', CAST(1 AS bit));
                     SET @rewrite = 1;
                 END
