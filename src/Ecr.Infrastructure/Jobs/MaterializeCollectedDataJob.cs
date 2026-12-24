@@ -59,9 +59,19 @@ public sealed partial class MaterializeCollectedDataJob(
     ILogger<MaterializeCollectedDataJob>? logger = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : IMaterializeCollectedDataJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // Values held back by an approved month: this job settles the cells it looked at and has nothing to write to.
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
+
+    // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) — only the journal tells.
+    IBackgroundJobScheduler? jobs = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    // Of ONE run: the job is scoped, a new one for each run.
+    private long? _mark;
+    private bool _conflicts;
 
     [LoggerMessage(
         Level = LogLevel.Information,
@@ -189,6 +199,7 @@ public sealed partial class MaterializeCollectedDataJob(
                         .OrderByDescending(r => r.StartedAt)
                         .Select(r => r.Direction)
                         .FirstOrDefault(),
+                    Waits = db.WaitingCellValues.Any(w => w.SourceEntityId == task.SourceEntityId),
                 })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -210,6 +221,9 @@ public sealed partial class MaterializeCollectedDataJob(
             return;
         }
 
+        // Before any point is read: what another run finds waiting from now on, this run does not remove.
+        _mark = period is { Waits: true } && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
+        _conflicts = false;
         // One job for all documents of the table: which there are is read now, not when the job was enqueued. The first one
         // stands for the table below; the fold is the same for all of them.
         List<BoundInstance>? instances = null;
@@ -231,9 +245,10 @@ public sealed partial class MaterializeCollectedDataJob(
         var bound = period is null
             ? CellBindingRun.None
             : await MaterializeCellBindingsAsync(
-                    task, period.State, period.PeriodStart, period.PeriodEnd, period.TimeZoneId, ct)
+                    task, period.State, period.PeriodStart, period.PeriodEnd, period.TimeZoneId, period.Waits, ct)
                 .ConfigureAwait(false);
 
+        await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
         await progress.ReportKeyAsync(10, "jobs.materializeReadingMappings", ct).ConfigureAwait(false);
 
         // ⚠ Беруться лише МАТЕРІАЛІЗОВАНІ мапінги: `TargetRowKey IS NULL`
@@ -415,6 +430,17 @@ public sealed partial class MaterializeCollectedDataJob(
                 .ConfigureAwait(false);
         }
 
+        if (period.Waits)
+        {
+            await SettleNoDataAsync(
+                    task,
+                    instances ?? [new BoundInstance(task.TableInstanceId, task.DocumentId, task.PeriodKey)],
+                    [.. maps.Where(m => noData.Any(n => n.MapId == m.Id)).Select(m => (m, targets[m.Id]))],
+                    zone,
+                    ct)
+                .ConfigureAwait(false);
+        }
+
         // ⛔ Перевищена стеля — не мовчки: рядок у журнал покриття, як і решта
         // причин «зібрано, але не записано» (`D-118`).
         if (overCeiling.Count > 0)
@@ -438,8 +464,9 @@ public sealed partial class MaterializeCollectedDataJob(
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
         var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);   // named in the journal of changes, in every document
-        shares = [.. shares.Select(s => (s.Instances, s.Folded with { Values = [.. s.Folded.Values.Select(c => c with { Source = source })] }))];
+        shares = [.. shares.Select(s => (s.Instances, s.Folded with { Values = [.. s.Folded.Values.Select(c => c with { Source = source, Waiting = c.Waiting is { } brings ? brings with { Mark = _mark } : null })] }))];
 
+        _conflicts = false;
         if (instances is { Count: > 1 })
         {
             await WriteTableAsync(
@@ -458,6 +485,8 @@ public sealed partial class MaterializeCollectedDataJob(
         {
             throw await NotWrittenAsync(task, [(instances[0], ex)], ct).ConfigureAwait(false);
         }
+        _conflicts = written.WriteConflicts is { Count: > 0 };
+        await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,
         // і інтеграція не має права це стерти — але й приховати факт теж.
@@ -584,6 +613,7 @@ public sealed partial class MaterializeCollectedDataJob(
                     .SelectMany(s => s.Instances.Select(i => new CalculationTarget(i.DocumentId, new PeriodKey(i.PeriodKey))))])
             .ConfigureAwait(false);
 
+        await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
         ThrowIfFailed(failure ?? bindingsFailure, unitFailures);
 
         await progress

@@ -838,7 +838,8 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 
     /// <summary>Контейнер як у проді: застосунок + інфраструктура + обгортка автора задачі.</summary>
     private ServiceProvider BuildProvider(
-        bool databaseQueue = false, bool batchEnqueue = true, Func<Task>? beforeLocks = null, List<string>? calls = null)
+        bool databaseQueue = false, bool batchEnqueue = true, Func<Task>? beforeLocks = null, List<string>? calls = null,
+        Func<Task>? beforeRelease = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -861,6 +862,11 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             var gate = services.Last(s => s.ServiceType == typeof(ISheetEditGate)).ImplementationType!;
             services.AddScoped<ISheetEditGate>(sp => HookedGate.Over(
                 (ISheetEditGate)ActivatorUtilities.CreateInstance(sp, gate), beforeLocks, calls));
+        }
+
+        if (beforeRelease is not null)
+        {
+            services.AddScoped(sp => HookedWaitingStore.Over(new WaitingValueStore(sp.GetRequiredService<EcrDbContext>()), beforeRelease));
         }
 
         // ⚠ Черга перерахунку — підробка (див. IntegrationRowUpsertTests); databaseQueue — справжня черга в БД.

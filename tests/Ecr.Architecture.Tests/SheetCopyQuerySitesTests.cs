@@ -39,8 +39,6 @@ public sealed partial class SheetCopyQuerySitesTests
             "integ-pi-binding-next: not a query — table names from the store's list are only grouped into a refusal kind (projects/documents/…)",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів: лише оригінальні екземпляри таблиць (SheetCopyId == null), відповіді відкидаються",
         // ── копієвідомі (RS 1–4) ──
-        ["src/Ecr.Infrastructure/Persistence/RowMonthFill.cs"] =
-            "a copy of the sheet keeps its months apart, so only originals are asked for a typed value (SheetCopyId == null)",
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = "R4: each approval carries its SheetCopyId, the reader asks for the month of ONE copy (null - the original)",
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] =
             "R4: a set belongs to a SHEET, whatever copy is approved; the count and the version migration take approvals of the original and of copies alike",
@@ -49,6 +47,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "архівні екземпляри несуть SheetCopyId; решта — за Id екземпляра",
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = "R4: approvals of the originals (SheetCopyId == null) - a copy has no mirrors of the first month",
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFill.cs"] =
+            "a copy of the sheet keeps its months apart, so only originals are asked for a typed value (SheetCopyId == null)",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",
@@ -253,6 +253,16 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── склад документа, видалення, перенос версії (RS6) ──
         ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] =
             "додає/перейменовує/видаляє копії; видалення — по періодах за SheetCopyId, потім перенумерація",
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.Waiting.cs"] =
+            "the integration writes to the original only: the owning instance of a value of the year is SheetCopyId == null",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Waiting.cs"] =
+            "the instance of the job by its Id; a job never points at a copy",
+        ["src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs"] =
+            "approved states with SheetCopyId in the key: a copy blocks a waiting value on its own",
+        ["src/Ecr.Infrastructure/Persistence/WaitingValueStore.cs"] =
+            "approved states of the original and of each copy, SheetCopyId is in the answer; instances by their Id",
+        ["src/Ecr.Infrastructure/Persistence/WaitingIssueReader.cs"] =
+            "states with SheetCopyId in the key and the copy of the cell in the answer: each copy has its own numbers and decision",
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] =
             "видалення документа забирає ВСІ екземпляри, стани й склад (копії теж); стани копій входять у «чернетка»",
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] =

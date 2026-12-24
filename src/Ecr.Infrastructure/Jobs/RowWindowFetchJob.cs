@@ -48,9 +48,14 @@ public sealed partial class RowWindowFetchJob(
     IBackgroundJobScheduler? jobs = null,
     ICalculationTrigger? recalculation = null,
     ICoverageJournal? coverage = null,
-    ILogger<RowWindowFetchJob>? logger = null) : IRowWindowFetchJob
+    ILogger<RowWindowFetchJob>? logger = null,
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : IRowWindowFetchJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    // Of ONE run: the job is scoped, a new one for each run.
+    private long? _mark;
+    private bool _conflicts;
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
@@ -87,7 +92,12 @@ public sealed partial class RowWindowFetchJob(
                 from d in db.Documents.AsNoTracking()
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                 where d.Id == instance.DocumentId
-                select new { p.Id, p.TimeZoneId })
+                select new
+                {
+                    p.Id,
+                    p.TimeZoneId,
+                    Waits = db.WaitingCellValues.Any(w => w.PeriodKey == request.PeriodKey && w.TableInstanceId == instance.Id),
+                })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
@@ -145,6 +155,10 @@ public sealed partial class RowWindowFetchJob(
 
         await progress.ReportKeyAsync(20, "jobs.rowWindowReading", ct).ConfigureAwait(false);
 
+        // Before any window is read: what another run finds waiting from now on, this run does not remove.
+        _mark = project.Waits && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
+        _conflicts = false;
+
         var totals = new Totals();
         var budget = MaxRowsPerRun;
         var applied = 0;
@@ -158,6 +172,15 @@ public sealed partial class RowWindowFetchJob(
             applied += done.Applied;
             budget -= done.Fetched;
             truncated |= wasTruncated;
+        }
+
+        // The rows were changed at every attempt: the same windows again, whatever their age (RowWindowFetch.NeedsFetch).
+        if (_conflicts && jobs is not null)
+        {
+            _ = await jobs
+                .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
+                    RowWindowFetchTarget.Of(instance.Id), request, MaterializeCollectedDataJob.ConflictRetryDelay, ct, createdByUserId: null)
+                .ConfigureAwait(false);
         }
 
         // ⛔ Стеля рядків не губить решту: продовження в черзі (злиття з чергою — та сама ціль).
@@ -407,6 +430,7 @@ public sealed partial class RowWindowFetchJob(
             return (new MapRun(0, 0), truncated);
         }
 
+        await SettleWithoutValueAsync(view, instance, items, ct).ConfigureAwait(false);
         var applied = await WriteAsync(view, instance, periodKey, items, ct).ConfigureAwait(false);
         await RecordAsync(view, instance, items, context, now, ct).ConfigureAwait(false);
         await JournalStaleAsync(map, periodKey, items, ct).ConfigureAwait(false);
@@ -528,6 +552,29 @@ public sealed partial class RowWindowFetchJob(
     /// <summary>Codes of the sources of this run, for the journal of changes (as many as the maps name).</summary>
     private readonly Dictionary<int, string> _sourceCodes = [];
 
+    /// <summary>
+    /// The row has no source, no valid window or no data any more: a number that waited for the return of a month will not come. A
+    /// refusal of the source says nothing about it.
+    /// </summary>
+    private async Task SettleWithoutValueAsync(MapView view, TableInstance instance, List<Item> items, CancellationToken ct)
+    {
+        var none = items
+            .Where(i => i.Status is RowWindowValueStatus.NoData or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable)
+            .Select(i => new WaitingCellOutcome(new WaitingCellAddress(i.RowKey, view.Target), WaitingCellResult.Settled))
+            .ToList();
+        if (waiting is null || _mark is null || none.Count == 0)
+        {
+            return;
+        }
+
+        await waiting.ReleaseAsync(
+                [new WaitingValueWrite(
+                    instance.DocumentId, instance.TableDefId, instance.Id, instance.PeriodKeyValue, WaitingValueOrigin.RowWindow, none)],
+                _mark,
+                ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Записує значення в цільову колонку й позначає рядки, де людина була першою.</summary>
     private async Task<int> WriteAsync(
         MapView view, TableInstance instance, PeriodKey periodKey, List<Item> items, CancellationToken ct)
@@ -536,6 +583,7 @@ public sealed partial class RowWindowFetchJob(
             .Where(i => i.Fold is { Status: RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial, ValueTarget: not null })
             .Select(i => new IntegrationCellValue(i.RowKey, view.Target, i.Fold!.ValueTarget!.Value)
             {
+                Waiting = new WaitingValueSource(WaitingValueOrigin.RowWindow, i.SourceEntityId, view.Map.Id, _mark),
                 Source = _sourceCodes.GetValueOrDefault(i.SourceEntityId),
             })
             .ToList();
@@ -609,8 +657,9 @@ public sealed partial class RowWindowFetchJob(
         return applied;
     }
 
-    private static void Distribute(List<Item> items, IntegrationWriteResult written)
+    private void Distribute(List<Item> items, IntegrationWriteResult written)
     {
+        _conflicts |= written.WriteConflicts is { Count: > 0 };
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);

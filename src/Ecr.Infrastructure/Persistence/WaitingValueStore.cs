@@ -1,0 +1,258 @@
+// src/Ecr.Infrastructure/Persistence/WaitingValueStore.cs
+using System.Data;
+using System.Text.Json;
+using Ecr.Application.Documents.Waiting;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary><see cref="IWaitingValueStore"/> over <c>ext.WaitingCellValue</c>.</summary>
+/// <remarks>Nothing is tracked: the jobs that write source values keep changes of their own in the same context.</remarks>
+public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
+{
+    /// <summary>Cells as JSON: <c>k</c> period, <c>i</c> instance, <c>r</c> row, <c>c</c> column, <c>o</c> origin.</summary>
+    private const string CellsFromJson = """
+        OPENJSON(@cells) WITH (PeriodKey int '$.k', TableInstanceId bigint '$.i', RowKey nvarchar(100) '$.r',
+                               ColumnDefId int '$.c', Origin tinyint '$.o')
+        """;
+
+    /// <summary>The waiting values of the asked cells, each by its key.</summary>
+    public const string ReadSql = $"""
+        SELECT w.PeriodKey, w.TableInstanceId, w.RowKey, w.ColumnDefId, w.Origin, w.DocumentId, w.TableDefId, w.Value, w.Reason,
+               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.LeftAt, w.LeftByUserId, w.LeftApproved, w.RowVersion
+          FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
+          JOIN ext.WaitingCellValue AS w
+            ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
+           AND w.ColumnDefId = c.ColumnDefId AND w.Origin = c.Origin
+        """;
+
+    /// <summary>The value of the line and that of the source are the same, letter by letter, two empty ones included.</summary>
+    private const string SameValue = "EXISTS (SELECT t.Value COLLATE Latin1_General_BIN2 INTERSECT SELECT s.Value COLLATE Latin1_General_BIN2)";
+
+    /// <summary>
+    /// Saves the values. The decision of a person to leave the approved value stays only with the value it was about.
+    /// <c>HOLDLOCK</c>: two runs may find the same new cell at once. An instance that is gone or belongs to another table by now takes
+    /// nothing.
+    /// </summary>
+    public const string SaveSql = $"""
+        SET NOCOUNT ON;
+        MERGE ext.WaitingCellValue WITH (HOLDLOCK) AS t
+        USING (SELECT v.PeriodKey, v.TableInstanceId, v.RowKey, v.ColumnDefId, v.Origin, v.DocumentId, v.TableDefId, v.Value, v.Reason,
+                      v.BlockersJson, v.SourceEntityId, v.MapId, v.Since, v.LastSeenAt
+                 FROM OPENJSON(@values)
+                      WITH (PeriodKey int '$.k', TableInstanceId bigint '$.i', RowKey nvarchar(100) '$.r', ColumnDefId int '$.c',
+                            Origin tinyint '$.o', DocumentId bigint '$.d', TableDefId int '$.t', Value nvarchar(max) '$.v',
+                            Reason tinyint '$.w', BlockersJson nvarchar(max) '$.b', SourceEntityId int '$.s', MapId int '$.m',
+                            Since datetime2(3) '$.f', LastSeenAt datetime2(3) '$.l') AS v
+                 JOIN doc.TableInstance AS i
+                   ON i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId AND i.TableDefId = v.TableDefId) AS s
+           ON t.PeriodKey = s.PeriodKey AND t.TableInstanceId = s.TableInstanceId AND t.RowKey = s.RowKey
+          AND t.ColumnDefId = s.ColumnDefId AND t.Origin = s.Origin
+        WHEN MATCHED THEN UPDATE SET
+             LeftAt = CASE WHEN {SameValue} THEN t.LeftAt END, LeftByUserId = CASE WHEN {SameValue} THEN t.LeftByUserId END,
+             LeftApproved = CASE WHEN {SameValue} THEN t.LeftApproved END,
+             Value = s.Value, Reason = s.Reason, BlockersJson = s.BlockersJson,
+             SourceEntityId = s.SourceEntityId, MapId = s.MapId, Since = s.Since, LastSeenAt = s.LastSeenAt
+        WHEN NOT MATCHED BY TARGET THEN
+             INSERT (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason, BlockersJson,
+                     SourceEntityId, MapId, Since, LastSeenAt)
+             VALUES (s.PeriodKey, s.TableInstanceId, s.RowKey, s.ColumnDefId, s.Origin, s.DocumentId, s.TableDefId, s.Value, s.Reason,
+                     s.BlockersJson, s.SourceEntityId, s.MapId, s.Since, s.LastSeenAt);
+        """;
+
+    /// <summary>Notes that values still wait; a narrow update that raises <c>RowVersion</c>.</summary>
+    public const string TouchSql = $"""
+        UPDATE w
+           SET LastSeenAt = @now
+          FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
+          JOIN ext.WaitingCellValue AS w
+            ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
+           AND w.ColumnDefId = c.ColumnDefId AND w.Origin = c.Origin;
+        """;
+
+    /// <summary>
+    /// Lines written from now on have a higher row version, those of transactions still open included
+    /// (<c>MIN_ACTIVE_ROWVERSION</c>, not <c>@@DBTS</c>).
+    /// </summary>
+    private const string MarkSql = "SELECT CAST(MIN_ACTIVE_ROWVERSION() AS bigint) AS Value";
+
+    /// <summary>Removes settled values, except those a later run has found waiting.</summary>
+    public const string ReleaseSql = $"""
+        DELETE w
+          FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
+          JOIN ext.WaitingCellValue AS w
+            ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
+           AND w.ColumnDefId = c.ColumnDefId AND w.Origin = c.Origin
+         WHERE CAST(w.RowVersion AS bigint) < @mark;
+        """;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<WaitingCellValue>> ReadAsync(IReadOnlyCollection<WaitingValueWrite> writes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        return await db.WaitingCellValues
+            .FromSqlRaw(ReadSql, Json("@cells", Cells(writes, _ => true)))
+            .AsNoTracking()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ApprovedBlockerMonth>> ApprovedAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> sheetDefIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => await db.ApprovalStates
+            .AsNoTracking()
+            .ExceptWorkflowNone(db, await db.NoneVersionIdsAsync(ct).ConfigureAwait(false))
+            .Where(a => documentIds.Contains(a.DocumentId) && sheetDefIds.Contains(a.SheetDefId) && periodKeys.Contains(a.PeriodKey)
+                        && a.Status == DocumentStatus.Approved)
+            .Select(a => new ApprovedBlockerMonth(a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task SaveAsync(WaitingValuePlan plan, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        // A removed value is replaced by an added one with the same key (another mapping brings it now), so the MERGE covers it.
+        var values = plan.Added.Concat(plan.Changed)
+            .Select(v => new
+            {
+                k = v.PeriodKey,
+                i = v.TableInstanceId,
+                r = v.RowKey,
+                c = v.ColumnDefId,
+                o = (byte)v.Origin,
+                d = v.DocumentId,
+                t = v.TableDefId,
+                v = v.Value,
+                w = (byte)v.Reason,
+                b = v.BlockersJson,
+                s = v.SourceEntityId,
+                m = v.MapId,
+                f = Iso(v.Since),
+                l = Iso(v.LastSeenAt),
+            })
+            .ToList();
+        if (values.Count > 0)
+        {
+            _ = await db.Database
+                .ExecuteSqlRawAsync(SaveSql, [Json("@values", JsonSerializer.Serialize(values))], ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<int> TouchAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        return await db.Database
+            .ExecuteSqlRawAsync(
+                TouchSql,
+                [
+                    Json("@cells", Cells(writes, o => o.Ending != WaitingCellResult.Settled)),
+                    new SqlParameter("@now", SqlDbType.DateTime2) { Scale = 3, Value = utcNow },
+                ],
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<long> MarkAsync(CancellationToken ct)
+        => (await db.Database.SqlQueryRaw<long>(MarkSql).ToListAsync(ct).ConfigureAwait(false))[0];
+
+    /// <inheritdoc />
+    public async Task<long?> MarkIfWaitingAsync(int sourceEntityId, CancellationToken ct)
+    {
+        var mark = await db.Database
+            .SqlQuery<long>($"""
+                SELECT CAST(MIN_ACTIVE_ROWVERSION() AS bigint) AS Value
+                 WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue AS w WHERE w.SourceEntityId = {sourceEntityId})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return mark.Count == 0 ? null : mark[0];
+    }
+
+    /// <inheritdoc />
+    public async Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, long mark, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        _ = await db.Database
+            .ExecuteSqlRawAsync(
+                ReleaseSql,
+                [
+                    Json("@cells", Cells(writes, o => o.Ending == WaitingCellResult.Settled)),
+                    new SqlParameter("@mark", SqlDbType.BigInt) { Value = mark },
+                ],
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> LeaveAsync(IReadOnlyCollection<WaitingDecidedCell> cells, int userId, DateTime? leftAt, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        var json = JsonSerializer.Serialize(cells.Select(c => new
+        {
+            k = c.Value.PeriodKey,
+            i = c.Value.TableInstanceId,
+            r = c.Value.RowKey,
+            c = c.Value.ColumnDefId,
+            o = (byte)c.Value.Origin,
+            v = c.Value.Value,
+            a = leftAt is null ? null : c.Approved,
+        }));
+        return await db.Database
+            .ExecuteSqlRawAsync(
+                LeaveSql,
+                [
+                    Json("@cells", json),
+                    new SqlParameter("@at", SqlDbType.DateTime2) { Scale = 3, Value = (object?)leftAt ?? DBNull.Value },
+                    new SqlParameter("@user", SqlDbType.Int) { Value = leftAt is null ? DBNull.Value : userId },
+                ],
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The decision of a person about the values he saw; a line whose value is another by now is not touched.</summary>
+    public const string LeaveSql = $"""
+        UPDATE t
+           SET LeftAt = @at, LeftByUserId = @user, LeftApproved = s.Approved
+          FROM OPENJSON(@cells) WITH (PeriodKey int '$.k', TableInstanceId bigint '$.i', RowKey nvarchar(100) '$.r', ColumnDefId int '$.c',
+                                      Origin tinyint '$.o', Value nvarchar(max) '$.v', Approved nvarchar(max) '$.a') AS s
+          JOIN ext.WaitingCellValue AS t
+            ON t.PeriodKey = s.PeriodKey AND t.TableInstanceId = s.TableInstanceId AND t.RowKey = s.RowKey
+           AND t.ColumnDefId = s.ColumnDefId AND t.Origin = s.Origin
+         WHERE {SameValue};
+        """;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<WaitingCellValue>> ListAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+        => await db.WaitingCellValues
+            .AsNoTracking()
+            .Where(w => w.DocumentId == documentId && periodKeys.Contains(w.PeriodKey)
+                        && db.TableInstances.Any(i => i.Id == w.TableInstanceId && i.PeriodKeyValue == w.PeriodKey))
+            .OrderBy(w => w.PeriodKey).ThenBy(w => w.TableDefId).ThenBy(w => w.TableInstanceId).ThenBy(w => w.RowKey).ThenBy(w => w.ColumnDefId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    private static string Cells(IReadOnlyCollection<WaitingValueWrite> writes, Func<WaitingCellOutcome, bool> which)
+        => JsonSerializer.Serialize(writes.SelectMany(w => w.Outcomes.Where(which).Select(o => new
+        {
+            k = w.PeriodKey,
+            i = w.TableInstanceId,
+            r = o.Cell.RowKey,
+            c = o.Cell.ColumnDefId,
+            o = (byte)w.Origin,
+        })));
+
+    private static SqlParameter Json(string name, string json) => new(name, SqlDbType.NVarChar, -1) { Value = json };
+
+    private static string Iso(DateTime utc)
+        => utc.ToString("yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+}

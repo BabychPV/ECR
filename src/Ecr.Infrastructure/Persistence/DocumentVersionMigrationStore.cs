@@ -3420,6 +3420,34 @@ public sealed partial class DocumentVersionMigrationStore(
         WHERE  sv.PeriodKey IN (SELECT PeriodKey FROM @periods)
           AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId);
 
+        -- fx-held-back-values: values that wait for the return of an approved month follow their cells. A cell the target version does
+        -- not have waits for nothing. Sheets in BlockersJson are translated too; one without a counterpart does not block any more, and a
+        -- value left without blockers is queued by the nightly check. When two columns become one, the value seen last stays.
+        DELETE w
+        FROM   ext.WaitingCellValue w
+        JOIN   @instances i      ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+        LEFT JOIN @columnMap m   ON m.o = w.ColumnDefId
+        WHERE  m.o IS NULL
+           OR  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
+           OR  EXISTS (SELECT 1
+                       FROM   ext.WaitingCellValue x
+                       JOIN   @columnMap mx ON mx.o = x.ColumnDefId
+                       WHERE  x.PeriodKey = w.PeriodKey AND x.TableInstanceId = w.TableInstanceId AND x.RowKey = w.RowKey
+                         AND  x.Origin = w.Origin AND x.ColumnDefId <> w.ColumnDefId AND mx.n = m.n
+                         AND  (x.LastSeenAt > w.LastSeenAt OR (x.LastSeenAt = w.LastSeenAt AND x.ColumnDefId > w.ColumnDefId)));
+
+        UPDATE w
+        SET    w.ColumnDefId = m.n,
+               w.TableDefId = m.t,
+               w.BlockersJson = COALESCE((SELECT s.n AS sheetDefId, b.copyId, JSON_QUERY(b.periods) AS periods, b.shared
+                                          FROM   OPENJSON(w.BlockersJson)
+                                                 WITH (sheetDefId int, copyId bigint, periods nvarchar(max) AS JSON, shared bit) b
+                                          JOIN   @sheetMap s ON s.o = b.sheetDefId
+                                          FOR JSON PATH, INCLUDE_NULL_VALUES), N'[]')
+        FROM   ext.WaitingCellValue w
+        JOIN   @instances i  ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId
+        JOIN   @columnMap m  ON m.o = w.ColumnDefId;
+
         DELETE ti
         FROM   doc.TableInstance ti
         JOIN   @instances i ON i.PeriodKey = ti.PeriodKey AND i.Id = ti.Id
