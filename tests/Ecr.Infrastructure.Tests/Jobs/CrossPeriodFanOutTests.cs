@@ -516,7 +516,7 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
 
         var router = Substitute.For<IMonthColumnRouter>();
         router.Enabled.Returns(enabled);
-        router.GetDocumentAsync(document.DocumentId, Arg.Any<CancellationToken>())
+        router.GetDocumentAsync(document.DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new MonthRoutingDocument(document.DocumentId, document.ProjectId, Version));
         router.AppliesToTable(Arg.Any<TableDef>()).Returns(enabled);
 

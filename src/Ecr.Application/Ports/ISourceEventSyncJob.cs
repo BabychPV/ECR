@@ -38,6 +38,17 @@ public sealed record SourceEventSyncRequest(
     IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation>? ConfirmedRemovals = null,
     DateTime? ChangedSinceUtc = null)
 {
+    /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Repeat { get; init; }
+
+    /// <summary>
+    /// The documents and periods whose rows were being changed: this run is repeated for them alone, and whoever waits for another document does
+    /// not wait for it. <c>null</c> - an ordinary run.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SourceEventBusyRows>? Busy { get; init; }
+
     private static readonly System.Text.Json.JsonSerializerOptions Options =
         new(System.Text.Json.JsonSerializerDefaults.Web);
 
@@ -67,6 +78,11 @@ public sealed record SourceEventSyncRequest(
             : throw new InvalidOperationException(
                 "Завдання синхронізації подій не називає сутності джерела: синхронізувати нічого.");
 }
+
+/// <summary>A document and period with a row that was being changed when an event was written.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Period.</param>
+public sealed record SourceEventBusyRows(long DocumentId, int PeriodKey);
 
 /// <summary>Ціль злиття завдань синхронізації подій.</summary>
 public static class SourceEventSyncTarget

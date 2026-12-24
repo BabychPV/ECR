@@ -48,7 +48,7 @@ Example: the HSE400 owner corrected the gas composition for November.
 2. If recalculation is not on (the administrator can turn it off, section A8.1), the consumer’s results simply become out of date until someone selects “Recalculate”.
 3. These are not recalculated:
    - approved months and sheets of the consumer (“approved — will NOT be recalculated”). The approved numbers stay as they were, and the document shows an issue saying that the HSE400 data changed after approval;
-   - closed months (“period closed”);
+   - closed months after the project window has ended, and months of an archived project. While the window is open, months closed for input are recalculated too;
    - months that cannot be written to.
 4. The banner “These results are out of date” appears above the results table. While it is there, you cannot submit a sheet with a methodology.
 

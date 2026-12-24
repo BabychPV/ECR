@@ -274,6 +274,20 @@ public sealed partial class MaterializeCollectedDataJob
             .Select(x => new BoundCell(x.Binding, x.SourceField, x.SourceUnitId, x.TargetUnitId, x.Month, x.Code, x.DataType, x.Scale))
             .ToList();
         var tableDefId = cells[0].Binding.TableDefId;
+
+        // The bound cells of a table are folded for all documents at once. A refresh that only needs the answer of a reading takes its turn and
+        // looks whether somebody has done it for that reading.
+        var key = new SourceFoldMarks.Key(task.SourceEntityId, task.ProjectId, tableDefId, task.PeriodKey);
+        using var turn = marks is not null && task.SettledSince is not null ? await marks.EnterAsync(key, ct).ConfigureAwait(false) : null;
+        if (task.SettledSince is { } readAt)
+        {
+            if (await SettledAsync(task, cells, marks?.Find(key), readAt, ct).ConfigureAwait(false) is { } failures)
+            {
+                return new CellBindingRun(0, failures, false);
+            }
+        }
+
+        var startedAt = clock?.UtcNow;
         var zone = SiteTimeZone.Create(timeZoneId).ToTimeZoneInfo();
         var unitFailures = new List<string>();
 
@@ -377,6 +391,10 @@ public sealed partial class MaterializeCollectedDataJob
         }
 
         var (applied, _, failure) = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, waits, ct).ConfigureAwait(false);
+        if (failure is null && startedAt is { } at)
+        {
+            Remember(key, at, cells, instances, unitFailures);
+        }
 
         if (events.Count > 0)
         {
@@ -824,7 +842,16 @@ public sealed partial class MaterializeCollectedDataJob
                     task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 
                 applied += written.Applied;
-                _conflicts |= written.WriteConflicts is { Count: > 0 };
+                if (written.WriteConflicts is { Count: > 0 })
+                {
+                    _conflicts = true;
+                    _busy.Add(instance.Id);
+                }
+                else if (written.Applied < chunk[i].Cells.Count)
+                {
+                    _refused[instance.Id] = [.. chunk[i].Cells.Select(c => (c.RowKey, c.ColumnDefId))];
+                }
+
                 kept += written.KeptManual.Count;
 
                 // ⛔ HSE301 A4: new numbers are a recalculation of the document for the period; the queue merges repeats.

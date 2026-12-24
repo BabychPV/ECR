@@ -408,9 +408,37 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             portion => db.ColumnDefs.AsNoTracking()
                 .Where(c => portion.Contains(c.TableDefId) && !c.IsDeleted)
                 .OrderBy(c => c.TableDefId).ThenBy(c => c.Ordinal)
-                .Select(c => new { c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null }),
+                .Select(c => new { c.Id, c.TableDefId, c.Code, c.DataType, Month = c.IsMonthColumn ? c.MonthNumber : null }),
             ct).ConfigureAwait(false);
-        var columnsByTable = columnRows.ToLookup(c => c.TableDefId, c => new TemplateTableColumn(c.Code, c.DataType, c.Month));
+        // The names of the month columns of each table over all its versions (rpt.fn_MonthNames), one command for all tables.
+        var months = columnRows.Where(c => c.Month is not null).Select(c => c.TableDefId).ToHashSet();
+        var versionsOfTable = tableRows
+            .GroupBy(t => (Template: versions.First(v => v.Id == t.TemplateVersionId).TemplateCode.ToUpperInvariant(),
+                Sheet: t.SheetCode.ToUpperInvariant(), Table: t.TableCode.ToUpperInvariant()))
+            .Select(g => g.Select(t => t.TableId).ToList())
+            .Where(ids => ids.Exists(months.Contains))
+            .Select((ids, key) => new { Key = key, Ids = ids })
+            .ToList();
+        var names = new Dictionary<(int TableId, string Code), IReadOnlyList<string>>();
+        if (versionsOfTable.Count > 0)
+        {
+            var json = JsonSerializer.Serialize(versionsOfTable);
+            var named = await db.Database.SqlQuery<MonthNameRow>(
+                    $"SELECT t.[Key] AS TableKey, n.Code, n.Name FROM OPENJSON({json}) WITH ([Key] int '$.Key', Ids nvarchar(max) '$.Ids' AS JSON) AS t CROSS APPLY rpt.fn_MonthNames(t.Ids) AS n")
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var column in named.GroupBy(n => (n.TableKey, Code: n.Code.ToUpperInvariant())))
+            {
+                List<string> given = [.. column.Select(n => n.Name)];
+                foreach (var id in versionsOfTable[column.Key.TableKey].Ids)
+                {
+                    names[(id, column.Key.Code)] = given;
+                }
+            }
+        }
+
+        var columnsByTable = columnRows.ToLookup(
+            c => c.TableDefId,
+            c => new TemplateTableColumn(c.Code, c.DataType, c.Month, c.Month is null ? null : names.GetValueOrDefault((c.TableDefId, c.Code.ToUpperInvariant()))));
 
         var result = new List<TemplateTableHistory>(tables.Count);
         foreach (var key in tables)
@@ -576,4 +604,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
 
     private static bool IsUniqueViolation(DbUpdateException ex)
         => ex.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
+
+    /// <summary>A month column and the name of its value in a "month is a row" view.</summary>
+    private sealed record MonthNameRow(int TableKey, string Code, string Name);
 }

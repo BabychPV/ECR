@@ -16,7 +16,8 @@ internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
     /// <param name="JobId">Job.</param>
     /// <param name="State">State.</param>
     /// <param name="StartedAt">When its current state of being worked on began.</param>
-    internal sealed record Seen(string JobId, string State, DateTime StartedAt)
+    /// <param name="Payload">What it was asked for; the queue in memory does not keep it.</param>
+    internal sealed record Seen(string JobId, string State, DateTime StartedAt, string? Payload)
     {
         /// <summary>Whether it waits or runs.</summary>
         public bool IsLive => State is "Queued" or "Running";
@@ -26,33 +27,36 @@ internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
     /// <param name="targetKey">Target as the queue stores it.</param>
     /// <param name="knownJobId">The job this refresh waits for since an earlier look.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<Seen?> FindAsync(string targetKey, string? knownJobId, CancellationToken ct)
+    /// <param name="others">Whether a live job is of no interest: it does the work of somebody else. Never asked about the known job.</param>
+    public async Task<Seen?> FindAsync(string targetKey, string? knownJobId, CancellationToken ct, Func<Seen, bool>? others = null)
     {
         var known = knownJobId ?? string.Empty;
         var query = inDatabase
             ? db.Database.SqlQuery<Seen>($"""
                 /* ecr:source-job-lookup */
-                SELECT r.JobId, r.[State], r.StartedAt
+                SELECT r.JobId, r.[State], r.StartedAt, r.Payload
                   FROM itg.JobProgress AS r WITH (INDEX(UX_JobProgress_Target_Running), FORCESEEK)
                  WHERE r.TargetKey = {targetKey} AND r.TargetKey IS NOT NULL AND r.[State] = 'Running'
                 UNION ALL
-                SELECT q.JobId, q.[State], q.StartedAt
+                SELECT q.JobId, q.[State], q.StartedAt, q.Payload
                   FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
                  WHERE q.TargetKey = {targetKey} AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued'
                 UNION ALL
-                SELECT k.JobId, k.[State], k.StartedAt
+                SELECT k.JobId, k.[State], k.StartedAt, k.Payload
                   FROM itg.JobProgress AS k WITH (INDEX(PK_JobProgress), FORCESEEK)
                  WHERE k.JobId = {known}
                 """)
             // The id is the target, "~" and a guid of hexadecimal digits.
             : db.Database.SqlQuery<Seen>($"""
                 /* ecr:source-job-lookup */
-                SELECT m.JobId, m.[State], m.StartedAt
+                SELECT m.JobId, m.[State], m.StartedAt, m.Payload
                   FROM itg.JobProgress AS m WITH (INDEX(PK_JobProgress), FORCESEEK)
                  WHERE m.JobId >= {targetKey + "~"} AND m.JobId < {targetKey + "~g"}
                 """);
         var jobs = await query.ToListAsync(ct).ConfigureAwait(false);
         return jobs
+            .Select(j => j with { StartedAt = DateTime.SpecifyKind(j.StartedAt, DateTimeKind.Utc) })
+            .Where(j => others is null || !j.IsLive || j.JobId == knownJobId || !others(j))
             .OrderBy(j => j.State == "Running" ? 0 : j.State == "Queued" ? 1 : 2)
             .ThenByDescending(j => j.StartedAt)
             .FirstOrDefault();

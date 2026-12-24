@@ -266,6 +266,7 @@ batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProject
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.GiveUp.cs|Take(MaxRetries)|1|names in one line of the log; "..." says there are more, the health page has the whole number
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(MaxRetries)|3|versions tried again at one start, the next start goes on; the log says "..." when it names a part
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(PageSize)|2|page of the versions; the loop goes on
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|loop<MaxVersions|1|versions of one start; the state is not done, the next start goes on

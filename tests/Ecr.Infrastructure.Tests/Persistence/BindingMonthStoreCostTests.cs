@@ -2,6 +2,8 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -56,7 +58,8 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
 
     /// <summary>
     /// Few documents are looked up, many are read with the whole index: the answer is the same. A later month of a year whose table stands in
-    /// the first month only, two templates at once, and a document that names no template yet.
+    /// the first month only, two templates at once, and a document that names no template yet. The month of the first document is approved; in
+    /// two others the sheet has a copy, and only one of the two is approved: that month is still open. In the last one both are approved.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -66,9 +69,12 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         const int later = 202603;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var named = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
+        var openCopy = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
         await NameTemplatesAsync();
         var unnamed = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
-        foreach (var chain in new[] { named, unnamed })
+        var bothApproved = await builder.BuildAsync(periodKey: 202601, ct: CancellationToken.None);
+        TestDocument[] all = [named, openCopy, unnamed, bothApproved];
+        foreach (var chain in all)
         {
             await builder.AddPeriodAsync(chain, new PeriodKey(later));
             await CurrentRunAsync(builder, chain, later);
@@ -78,20 +84,58 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         {
             await using var db = builder.CreateContext();
             Assert.Null(await db.Documents.Where(d => d.Id == unnamed.DocumentId).Select(d => d.TemplateId).SingleAsync());
-            await db.TableInstances.Where(i => i.PeriodKeyValue == later && (i.DocumentId == named.DocumentId || i.DocumentId == unnamed.DocumentId))
-                .ExecuteDeleteAsync();
+            var ids = all.Select(d => d.DocumentId).ToList();
+            await db.TableInstances.Where(i => i.PeriodKeyValue == later && ids.Contains(i.DocumentId)).ExecuteDeleteAsync();
+            _ = await CopySheetAsync(db, openCopy);
+            db.ApprovalStates.AddRange(
+                Approved(named, later), Approved(openCopy, later), Approved(unnamed, later, await CopySheetAsync(db, unnamed)),
+                Approved(bothApproved, later), Approved(bothApproved, later, await CopySheetAsync(db, bothApproved)));
+            await db.SaveChangesAsync();
 
             var months = await new BindingMonthStore(db)
-                .ListCalculatedAsync([named.TableDefId, unnamed.TableDefId], byDocument, CancellationToken.None);
+                .ListCalculatedAsync([.. all.Select(d => d.TableDefId)], byDocument, CancellationToken.None);
 
             Assert.Equal(
-                new[] { (named.DocumentId, later), (unnamed.DocumentId, later) }.Order(), months.Select(m => (m.DocumentId, m.PeriodKey)));
+                new[]
+                {
+                    (named.DocumentId, later, true), (openCopy.DocumentId, later, false), (unnamed.DocumentId, later, false),
+                    (bothApproved.DocumentId, later, true),
+                }.Order(),
+                months.Select(m => (m.DocumentId, m.PeriodKey, m.Approved)));
         }
         finally
         {
-            await SupersedeAsync(named);
-            await SupersedeAsync(unnamed);
+            foreach (var chain in all)
+            {
+                await SupersedeAsync(chain);
+            }
         }
+    }
+
+    /// <summary>A copy of the sheet with its own table in the first month.</summary>
+    private static async Task<long> CopySheetAsync(EcrDbContext db, TestDocument chain)
+    {
+        if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == chain.DocumentId))
+        {
+            db.DocumentSheets.Add(new DocumentSheet(chain.DocumentId, chain.SheetDefId));
+            await db.SaveChangesAsync();
+        }
+
+        var copy = (await new DocumentSheetCopyStore(db).AddCopyAsync(chain.DocumentId, chain.SheetDefId, CancellationToken.None)).SheetCopyId;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            VALUES (202601, NEXT VALUE FOR doc.TableInstanceSeq, {chain.DocumentId}, {chain.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME(), {copy});
+            """);
+        return copy;
+    }
+
+    private static ApprovalState Approved(TestDocument chain, int period, long? sheetCopyId = null)
+    {
+        var at = new DateTime(2026, 1, 11, 8, 0, 0, DateTimeKind.Utc);
+        var state = new ApprovalState(chain.DocumentId, chain.SheetDefId, period, sheetCopyId);
+        state.Submit(1, at);
+        state.Approve(1, at);
+        return state;
     }
 
     /// <summary>Asks for the months, checks the answer and sends the recorded commands again to see their pages.</summary>

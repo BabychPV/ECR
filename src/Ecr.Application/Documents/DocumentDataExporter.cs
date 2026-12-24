@@ -183,7 +183,7 @@ public sealed class DocumentDataExporter(
         }
 
         slices = (await new Recalculation.ColumnDefaultValues(metadata, registries)
-                .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false))
+                .ForSnapshotAsync(snapshot, ct).ConfigureAwait(false))
             .Complete(slices, instances, rowIds, key);
         var lookups = await LookupsAsync(snapshot, ct).ConfigureAwait(false);
 

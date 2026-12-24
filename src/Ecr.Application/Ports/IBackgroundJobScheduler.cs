@@ -838,7 +838,15 @@ public interface IMigrateDocumentVersionJob : IBackgroundJob;
 /// ⚠ Needed for the same reason as the other markers: the scheduler
 /// accepts a TYPE, and the application layer does not see implementations from infrastructure.
 /// </remarks>
-public interface IMaterializeCollectedDataJob : IBackgroundJob;
+public interface IMaterializeCollectedDataJob : IBackgroundJob
+{
+    /// <summary>The same work for a caller who has to know whether the values are in.</summary>
+    /// <param name="payload">Task of one table instance.</param>
+    /// <param name="progress">Progress.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>true</c> - a row of the table instance was changed at every attempt, and its value is not written.</returns>
+    public Task<bool> WriteAsync(object payload, IJobProgress progress, CancellationToken ct);
+}
 
 /// <summary>Маркер задачі збору із зовнішнього джерела.</summary>
 public interface ICollectionJob : IBackgroundJob;

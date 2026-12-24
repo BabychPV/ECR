@@ -113,6 +113,19 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         }
     }
 
+    /// <summary>The names of month columns come from table functions of several statements: reading the database is enough for them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Names_of_month_columns_are_read_by_the_service()
+    {
+        var doc = await database.ArrangeAsync();
+        await using var db = database.LowPrivContext();
+        var ids = $"[{doc.TableDefId}]";
+
+        Assert.Equal(0, Assert.Single(await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM rpt.fn_MonthNames({ids})").ToListAsync()));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

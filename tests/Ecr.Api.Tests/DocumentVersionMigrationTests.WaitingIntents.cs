@@ -29,13 +29,54 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Recalculation_of_changed_rows_failing_after_commit_is_enqueued_again_within_the_bound()
     {
         var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
         await MigrateAsync(client, s, app).ConfigureAwait(true);
 
         await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The same after the collection "from a month": that test asks for no recalculation, so its two months wait in the outbox for any
+    /// dispatcher, and they are dispatched while this one waits. They are jobs of another document, one for each month.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    [Trait("AC", "AC-1")]
+    public async Task Months_that_another_test_left_waiting_are_not_the_jobs_of_the_changed_rows()
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var before = await db.RecalcOutbox.MaxAsync(i => (long?)i.Id).ConfigureAwait(true) ?? 0;
+        await З_місяця_подія_джерела_до_X_лягає_в_таблицю_старої_версії_а_від_X_нової_без_дублів().ConfigureAwait(true);
+        var left = await db.RecalcOutbox.AsNoTracking().Where(i => i.Id > before && i.DispatchedAt == null)
+            .Select(i => new { i.Id, i.PayloadJson }).ToListAsync().ConfigureAwait(true);
+        Assert.Equal(2, left.Count);
+
+        var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
+        using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await MigrateAsync(client, s, app).ConfigureAwait(true);
+
+        // Their minute is over now, as it is in the order that turned the test above red.
+        var ids = left.Select(i => i.Id).ToList();
+        await db.RecalcOutbox.Where(i => ids.Contains(i.Id))
+            .ExecuteUpdateAsync(i => i.SetProperty(x => x.AvailableAt, DateTime.UtcNow.AddMinutes(-1))).ConfigureAwait(true);
+        var deadline = DateTime.UtcNow.AddMinutes(1);
+        while (await db.RecalcOutbox.AnyAsync(i => ids.Contains(i.Id) && i.DispatchedAt == null).ConfigureAwait(true))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The months of the other test were not dispatched.");
+            await Task.Delay(250).ConfigureAwait(true);
+        }
+
+        await FailFirstEnqueue.AssertHealedAsync(plan, outbox: true).ConfigureAwait(true);
+        Assert.True(
+            plan.Enqueued.All(key => key.StartsWith($"doc{s.Doc.DocumentId}-", StringComparison.Ordinal)),
+            $"Own document {s.Doc.DocumentId}, enqueued {string.Join(", ", plan.Enqueued)}; left waiting {string.Join(", ", left.Select(i => i.PayloadJson))}");
     }
 
     /// <summary>
@@ -85,7 +126,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Recalculation_of_an_opened_month_failing_after_commit_is_enqueued_again_within_the_bound()
     {
         var s = await ArrangeFormulaOnlyMigrationAsync().ConfigureAwait(true);
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
