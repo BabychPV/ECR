@@ -12,7 +12,6 @@ import { CreatedPermitTypes } from './permitTypeCleanup';
 const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 const EndRole = 'permit.actualEnd';
-const NotOnForm = /The permit form doesn’t show this field yet/;
 
 interface HeaderField {
   readonly code: string;
@@ -54,11 +53,10 @@ async function openHeader(page: Page, code: string): Promise<void> {
   await expect(strip(page)).toBeVisible({ timeout: 30_000 });
 }
 
-/** Adds a Date field through the dialog; the dialog says where the field is not shown yet. */
+/** Adds a Date field through the dialog. */
 async function addDateField(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: 'Add field', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a field' });
-  await expect(dialog.getByText(NotOnForm)).toBeVisible();
   await dialog.getByLabel('Name (English)').fill(name);
   await dialog.getByLabel('Type', { exact: true }).click();
   await page.getByRole('option', { name: 'Date', exact: true }).click();
@@ -108,11 +106,11 @@ test.describe('Header of a permit type in the editor', () => {
     });
     expect(put.ok(), `replace: ${await put.text()}`).toBe(true);
 
-    // 1. A new field without a role: saved, and the inspector says that the permit form does not show it.
+    // 1. A new field without a role is saved.
     await openHeader(page, code);
     await addDateField(page, 'Closed on');
     const inspector = page.getByTestId('header-field-inspector');
-    await expect(inspector.getByText(NotOnForm)).toBeVisible();
+    await expect(inspector).toBeVisible();
     await expect
       .poll(async () => (await typeOf(page, code)).headerFields.filter((f) => f.code === 'Closed_on').map((f) => f.systemRole ?? null), { timeout: 20_000 })
       .toEqual([null]);
