@@ -565,7 +565,7 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "fx-held-back-values")]
+    [Trait("Requirement", "fx-source-refresh-button-and-hold")]
     public async Task A_row_changed_at_every_attempt_is_asked_for_again_without_the_start_of_the_pass()
     {
         await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
@@ -595,7 +595,8 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
                 CancellationToken.None);
         }
 
-        Assert.Equal(new RowWindowFetchRequest(stand.InstanceId, 202601), Assert.Single(asked));
+        var again = Assert.IsType<RowWindowFetchRequest>(Assert.Single(asked));
+        Assert.Equal((stand.InstanceId, 202601, (DateTime?)null), (again.TableInstanceId, again.PeriodKey, again.TriedSince));
 
         // The request does read the row again and writes it.
         await RunAsync(stand, new FakeWindowSource(Result(5m)), now: Now.AddMinutes(1));

@@ -202,7 +202,8 @@ public sealed partial class RowWindowFetchJob(
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null }, MaterializeCollectedDataJob.ConflictRetryDelay, ct,
+                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null, Repeat = request.Repeat + 1 },
+                    MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct,
                     createdByUserId: null)
                 .ConfigureAwait(false);
         }

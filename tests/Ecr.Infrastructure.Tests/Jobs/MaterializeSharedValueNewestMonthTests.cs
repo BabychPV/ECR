@@ -9,6 +9,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -313,6 +314,45 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         await store.UpsertRawPointsAsync(
             run, stand.EntityId, [.. values.Select(v => new SourceDataPoint(stand.Field, At(v.Month), v.Value, null, null, "Good"))],
             CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The row of a mapped cell was changed at every attempt of the write: the same job comes again later. Without that a refresh a person asked
+    /// for ended well and the number did not come; an ordinary collection brings only the months of its own window.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-refresh-button-and-hold")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_mapped_cell_changed_at_every_attempt_is_written_by_a_later_job(bool conflict)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: false);
+        await PointsAsync(stand, (1, 10m));
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher
+            .ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(conflict ? new IntegrationWriteResult(0, [], WriteConflicts: ["ROW:C"]) : new IntegrationWriteResult(1, []));
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var services = new ServiceCollection();
+        services.AddSingleton(jobs);
+        await using var provider = services.BuildServiceProvider();
+        var job = ActivatorUtilities.CreateInstance<MaterializeCollectedDataJob>(
+            provider, db, patcher, Substitute.For<ICoverageJournal>(), new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
+            new TestClock(Now));
+        var task = new MaterializeTask(
+            stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Instances[202601], 202601,
+            new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc));
+        await job.ExecuteAsync(task, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        _ = await patcher.Received(1).ApplyIntegrationAsync(
+            Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>());
+        await jobs.Received(conflict ? 1 : 0).EnqueueCoalescedDelayedAsync<IMaterializeCollectedDataJob>(
+            Arg.Any<string>(), Arg.Is<object?>(p => p is MaterializeTask && ((MaterializeTask)p).TableInstanceId == task.TableInstanceId), Arg.Is<TimeSpan>(d => d > TimeSpan.Zero), Arg.Any<CancellationToken>(),
+            Arg.Any<int?>());
     }
 
     /// <summary>Runs the jobs of the months one after another; the last value written into the cell is the one that stays.</summary>
