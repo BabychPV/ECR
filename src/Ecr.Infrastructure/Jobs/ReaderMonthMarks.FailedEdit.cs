@@ -1,5 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.FailedEdit.cs
-using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Services;
 using Microsoft.EntityFrameworkCore;
 
