@@ -66,7 +66,7 @@ internal static partial class BindingChangeRecalculation
                 .ConfigureAwait(false))
             .Where(q => q.JobId is not null).ToList();
 
-        if (log is not null)
+        if (log is not null && log.IsEnabled(LogLevel.Information))
         {
             LogQueued(log, change, months.Count, queued.Sum(q => q.Periods.Count), queued.Count);
         }
