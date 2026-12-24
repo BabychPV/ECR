@@ -7,7 +7,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Permits;
 
 /// <summary>Перевірка складу типу дозволу до збереження чернетки: кожен випадок має свій <c>messageKey</c> (PM-03).</summary>
-public sealed class PermitTypeDefinitionValidatorTests
+public sealed partial class PermitTypeDefinitionValidatorTests
 {
     [Fact]
     public void Коректний_склад_проходить()

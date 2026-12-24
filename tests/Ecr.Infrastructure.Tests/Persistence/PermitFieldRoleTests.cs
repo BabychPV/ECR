@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// look one field up by its former code again (<c>PermitHeaderRoles</c>) - the lifecycle test goes red.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class PermitFieldRoleTests(SqlServerFixture sql)
+public sealed partial class PermitFieldRoleTests(SqlServerFixture sql)
 {
     private static readonly DateOnly From = new(2026, 1, 1);
     private static readonly DateOnly To = new(2027, 1, 1);
@@ -118,7 +118,7 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Value_without_a_field_of_its_role_is_refused_and_publishing_again_gives_the_role_back()
+    public async Task Value_without_a_field_of_its_role_is_refused_until_the_role_is_given_in_the_type()
     {
         await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
         await PermitFixtures.PublishTypeAsync(h, TypeCode);
@@ -144,7 +144,11 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
         Assert.Null((await empty.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "R-2", null, null, From, To, null), default)).Location);
 
         await using var open = await h.NextRequestAsync();
-        var draft = await open.OpenVersion.HandleAsync(TypeCode, default);
+        var opened = await open.OpenVersion.HandleAsync(TypeCode, default);
+        Assert.Null(opened.HeaderRoles.Single(r => r.Code == PermitFieldRoles.Location).PublishedField);
+        var location = opened.HeaderFields.Single(f => f.Order == 2);
+        await using var change = await h.NextRequestAsync();
+        var draft = await change.Replace.HandleAsync(TypeCode, Request(opened, WithRole(opened.HeaderFields, PermitFieldRoles.Location, location.Code)), default);
         await using var publish = await h.NextRequestAsync();
         await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("give the role back to the field", draft.RowVersion), default);
 
