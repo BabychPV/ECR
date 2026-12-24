@@ -4362,6 +4362,8 @@ Q-17 (варіант А): хто володіє введеними комірк�
 `Collection:MonthColumnRouting` (за замовчуванням вимкнено — порт нічого не
 робить і не ходить до бази). Читання логічного зрізу — декоратор
 `MonthRoutedCellStore` над `NormalizedCellStore`; запис — окремим коммітом Q-17.
+Рік, перенесений в архів, читається за тим самим правилом: `ResolveInstancesAsync` знаходить
+його екземпляр в `arc.*` і позначає `Archived`, а значення власників беруться з архіву.
 
 ```csharp
 public interface IMonthColumnRouter
