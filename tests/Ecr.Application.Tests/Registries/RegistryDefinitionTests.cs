@@ -579,6 +579,27 @@ public sealed class RegistryDefinitionTests
 
     private GetRegistryHistoryHandler History() => new(_registries, _auditReader, _access, _user);
 
+    /// <summary>A rule whose field name is computed may read a retired field: it is not saved.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_rule_with_a_computed_field_name_is_refused_while_a_field_is_retired()
+    {
+        AddField(_permits, 45, "Note", CellDataType.String, ordinal: 5);
+        _permits.Fields.Single(f => f.Id == 45).Retire(9, Now);
+        var rules = Request().Rules.ToList();
+        rules.Add(new RegistryRuleSaveDto(
+            null, "Computed", "Expression", "REGFIELD(THIS, REGFIELD(THIS, 'Number')) <> ''", "Error", Text("m"), null, true));
+        var save = new SaveRegistryDefinitionHandler(
+            _registries, _uow, _audit, _access, _user, _clock, _units, _keys,
+            new Ecr.Application.Registries.Keys.RegistryKeyService(_keys, _uow),
+            new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()));
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => save.HandleAsync("PERMIT", Request(rules: rules), default, "\"1\""));
+
+        Assert.Equal("err.ECR-REG-0422.publishMayReadRetired", error.Details?["messageKey"]);
+    }
+
     private SaveRegistryDefinitionHandler Saves()
         => new(_registries, _uow, _audit, _access, _user, _clock, _units, _keys,
             new Ecr.Application.Registries.Keys.RegistryKeyService(_keys, _uow));

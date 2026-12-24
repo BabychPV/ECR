@@ -19,8 +19,10 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     private const string Binary = "Latin1_General_BIN2";
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TemplateReaderText>> ListTemplateReadersAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<TemplateReaderText>> ListTemplateReadersAsync(
+        IReadOnlyDictionary<int, string> versions, CancellationToken ct)
     {
+        var ids = versions.Keys.ToList();
         var formulas = await (
                 from formula in db.FormulaDefs.AsNoTracking()
                 where !formula.IsDeleted
@@ -29,7 +31,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
-                where !table.IsDeleted && !sheet.IsDeleted && version.Status == TemplateVersionStatus.Published
+                where !table.IsDeleted && !sheet.IsDeleted && ids.Contains(version.Id)
                 join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
                 select new
                 {
@@ -46,7 +48,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 join table in db.TableDefs.AsNoTracking() on rule.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
-                where !table.IsDeleted && !sheet.IsDeleted && version.Status == TemplateVersionStatus.Published
+                where !table.IsDeleted && !sheet.IsDeleted && ids.Contains(version.Id)
                 join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
                 select new
                 {
@@ -59,10 +61,10 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         [
             .. formulas.Select(f => new TemplateReaderText(
                 f.VersionId, UsageKinds.TemplateFormula, Text(f.Id), f.Expression, f.Dialect,
-                $"{f.Template} v{f.Version}: {f.Sheet}.{f.Table}")),
+                $"{f.Template} v{f.Version}: {f.Sheet}.{f.Table}" + versions[f.VersionId])),
             .. rules.Select(r => new TemplateReaderText(
                 r.VersionId, UsageKinds.ValidationRule, Text(r.Id), r.Expression, ExpressionDialect.Template,
-                $"{r.Template} v{r.Version}: {r.Sheet}.{r.Table}")),
+                $"{r.Template} v{r.Version}: {r.Sheet}.{r.Table}" + versions[r.VersionId])),
         ];
     }
 
@@ -101,7 +103,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         IReadOnlyCollection<int> registryDefIds, CancellationToken ct)
         => await (
                 from version in db.MethodologyVersions.AsNoTracking()
-                where version.Status == TemplateVersionStatus.Published
+                where version.Status == TemplateVersionStatus.Published || version.Status == TemplateVersionStatus.Deprecated
                 join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
                 select new MethodologyReaderVersion(
                     version.Id,
@@ -115,13 +117,17 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                                                 && u.SourceId == version.Id && registryDefIds.Contains(u.RegistryDefId))
                     && (EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%REGFIELD%")
                         || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%ROW.%")
-                        || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%IMPORT%"))))
+                        || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%IMPORT%")),
+                    version.Status == TemplateVersionStatus.Published))
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(
-        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+        IReadOnlyDictionary<int, string> methodologyVersions, IReadOnlyDictionary<int, string> templateVersions,
+        CancellationToken ct)
     {
+        var methodologyVersionIds = methodologyVersions.Keys.ToList();
+        var templateVersionIds = templateVersions.Keys.ToList();
         var methodology = await (
                 from use in db.RegistryUses.AsNoTracking()
                 where use.SourceKind == RegistryUse.MethodologyVersionSource && use.FieldPath != null
@@ -166,12 +172,12 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
-                where !formula.IsDeleted && !table.IsDeleted && !sheet.IsDeleted && version.Status == TemplateVersionStatus.Published
+                where !formula.IsDeleted && !table.IsDeleted && !sheet.IsDeleted && templateVersionIds.Contains(version.Id)
                 join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
                 select new
                 {
                     RegistryDefId = edge.SourceRegistryDefId!.Value, edge.SourceRegistryField, formula.Id, Template = template.Code,
-                    version.Version, Sheet = sheet.Code, Table = table.Code,
+                    version.Version, VersionId = version.Id, Sheet = sheet.Code, Table = table.Code,
                 })
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -179,13 +185,13 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         [
             .. fromMethodologies.Select(m => new RegistryPathUse(
                 m.RegistryDefId, m.SourceRegistryField!, UsageKinds.MethodologyFormula, Text(m.Id) + ":source",
-                $"{m.Code} v{m.Version}", "/admin/methodologies/" + Text(m.MethodologyId) + "/versions")),
+                $"{m.Code} v{m.Version}" + methodologyVersions[m.Id], "/admin/methodologies/" + Text(m.MethodologyId) + "/versions")),
             .. fromTemplates.Select(f => new RegistryPathUse(
                 f.RegistryDefId, f.SourceRegistryField!, UsageKinds.TemplateFormula, Text(f.Id),
-                $"{f.Template} v{f.Version}: {f.Sheet}.{f.Table}", null)),
+                $"{f.Template} v{f.Version}: {f.Sheet}.{f.Table}" + templateVersions[f.VersionId], null)),
             .. methodology.Select(m => new RegistryPathUse(
                 m.RegistryDefId, m.FieldPath!, UsageKinds.MethodologyFormula, Text(m.Id) + ":" + m.FormulaCode,
-                $"{m.Code} v{m.Version}" + (m.FormulaCode is null ? string.Empty : "." + m.FormulaCode),
+                $"{m.Code} v{m.Version}" + (m.FormulaCode is null ? string.Empty : "." + m.FormulaCode) + methodologyVersions[m.Id],
                 "/admin/methodologies/" + Text(m.MethodologyId) + "/versions")),
             .. rules.Select(r => new RegistryPathUse(
                 r.RegistryDefId, r.FieldPath!, UsageKinds.RegistryRule, Text(r.Id), r.Owner + "." + r.Rule,
@@ -208,25 +214,77 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
-    public async Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct)
+    public async Task<IReadOnlyList<UnapprovedMonth>> ListUnapprovedMonthsAsync(DateTime utcNow, CancellationToken ct)
     {
-        var open = await db.Periods.AsNoTracking()
-            .Where(p => p.State == PeriodState.Open || p.State == PeriodState.Grace
-                        || (p.ReopenedUntil != null && p.ReopenedUntil > utcNow))
-            .MinAsync(p => (DateOnly?)p.PeriodStart, ct).ConfigureAwait(false);
+        // Approved - every included sheet of the document (a copy has a state of its own) is approved for the month. The months
+        // are those a recalculation can still reach: not closed, or of an active project, or reopened.
+        var months = await (
+                from document in db.Documents.AsNoTracking()
+                join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
+                where (period.State != PeriodState.Closed
+                       || period.ReopenedUntil > utcNow
+                       || db.Projects.Any(p => p.Id == period.ProjectId && p.Status == ProjectStatus.Active)
+                       || db.DocumentPeriodReopens.Any(r => r.DocumentId == document.Id && r.PeriodKeyValue == period.PeriodKeyValue
+                                                            && r.ClosedAt == null && r.OpenUntil > utcNow))
+                      && (!db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded)
+                          || db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded
+                              && !db.ApprovalStates.Any(a => a.DocumentId == document.Id && a.SheetDefId == s.SheetDefId
+                                                             && a.PeriodKey == period.PeriodKeyValue
+                                                             && a.Status == DocumentStatus.Approved
+                                                             && a.SheetCopyId == (s.CopyOfId == null ? (long?)null : s.Id))))
+                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
 
-        // One document can be reopened while its month stays closed for the others.
-        var reopened = await (
-                from reopen in db.DocumentPeriodReopens.AsNoTracking()
-                where reopen.ClosedAt == null && reopen.OpenUntil > utcNow
-                join document in db.Documents.AsNoTracking() on reopen.DocumentId equals document.Id
-                join period in db.Periods.AsNoTracking()
-                    on new { document.ProjectId, Key = reopen.PeriodKeyValue }
-                    equals new { period.ProjectId, Key = period.PeriodKeyValue }
-                select (DateOnly?)period.PeriodStart)
-            .MinAsync(ct).ConfigureAwait(false);
+        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart))];
+    }
 
-        return reopened is { } r && (open is null || r < open) ? r : open;
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListCurrentTemplateVersionsAsync(
+        IReadOnlyCollection<UnapprovedMonth> months, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(months);
+
+        var used = await DocumentDependencies.DependencyGraphProvider
+            .VersionsOfMonthsAsync(db, [.. months.Select(m => (m.ProjectId, m.TemplateId, m.PeriodKey)).Distinct()], ct)
+            .ConfigureAwait(false);
+        var result = used.GroupBy(v => v.VersionId).ToDictionary(
+            g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(v => v.PeriodKey).Distinct().Order()]);
+
+        // What a new project or a new step would take: the newest published version of each template.
+        var published = await db.TemplateVersions.AsNoTracking()
+            .Where(v => v.Status == TemplateVersionStatus.Published)
+            .Select(v => new { v.Id, v.TemplateId, v.PublishedAt })
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var template in published.GroupBy(v => v.TemplateId))
+        {
+            result.TryAdd(template.OrderByDescending(v => v.PublishedAt).ThenByDescending(v => v.Id).First().Id, []);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RegistryPathUse>> ListPermitRuleReadersAsync(
+        int registryDefId, string fieldCode, CancellationToken ct)
+    {
+        // A permit rule of a calculation stream names a flag field of the permit header of its permit type.
+        var streams = await (
+                from rule in db.CalcSubjectPermitRules.AsNoTracking()
+                where rule.PermitFlagField == fieldCode
+                join stream in db.CalcSubjects.AsNoTracking() on rule.CalcSubjectId equals stream.Id
+                where stream.IsActive && stream.DeletedAt == null
+                join type in db.PermitTypeDefs.AsNoTracking() on stream.PermitTypeCode equals type.Code
+                where type.HeaderRegistryDefId == registryDefId
+                select new { stream.Id, stream.Code })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return
+        [
+            .. streams.Select(s => new RegistryPathUse(
+                registryDefId, fieldCode, UsageKinds.CalcStreamRule, Text(s.Id), s.Code, null)),
+        ];
     }
 
     /// <inheritdoc />

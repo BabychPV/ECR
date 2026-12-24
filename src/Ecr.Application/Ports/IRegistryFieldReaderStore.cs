@@ -8,16 +8,18 @@ namespace Ecr.Application.Ports;
 /// </summary>
 public interface IRegistryFieldReaderStore
 {
-    /// <summary>Formulas and validation rules of published template versions whose text reads a registry field.</summary>
+    /// <summary>Formulas and validation rules of these template versions whose text reads a registry field.</summary>
+    /// <param name="versions">Versions, each with what is added to the name of its reader (the months).</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyList<TemplateReaderText>> ListTemplateReadersAsync(CancellationToken ct);
+    public Task<IReadOnlyList<TemplateReaderText>> ListTemplateReadersAsync(
+        IReadOnlyDictionary<int, string> versions, CancellationToken ct);
 
     /// <summary>Lookup columns and header fields of template versions; a header field has the resolver's header code.</summary>
     /// <param name="templateVersionIds">Versions.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<ILookup<int, LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
 
-    /// <summary>Every published methodology version, with what tells whether it can read a field of the registries.</summary>
+    /// <summary>Every published or deprecated methodology version, with what tells whether it can read a field of the registries.</summary>
     /// <param name="registryDefIds">The registry of the field and every registry that links to it, at any depth.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<MethodologyReaderVersion>> ListMethodologyVersionsAsync(
@@ -26,26 +28,50 @@ public interface IRegistryFieldReaderStore
     /// <summary>
     /// Recorded field paths (<c>cfg.RegistryUse</c>) of formula methodology versions and of active rules of registries.
     /// </summary>
-    /// <param name="methodologyVersionIds">Versions that are current.</param>
+    /// <param name="methodologyVersions">Versions that are current, each with what is added to its name.</param>
+    /// <param name="templateVersions">The same for template versions (<c>DOCVALUE</c> edges).</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(
-        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+        IReadOnlyDictionary<int, string> methodologyVersions, IReadOnlyDictionary<int, string> templateVersions,
+        CancellationToken ct);
 
     /// <summary>Active rules of active registries whose text calls <c>REGFIELD</c>, with the code of their registry.</summary>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<(string OwnerCode, Domain.Entities.Configuration.RegistryRuleDef Rule)>> ListFieldRulesAsync(
         CancellationToken ct);
 
-    /// <summary>Start of the earliest month that is still open or reopened; <c>null</c> - there is none.</summary>
+    /// <summary>Months of documents that are not approved yet and that a recalculation can still reach.</summary>
     /// <param name="utcNow">Now.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct);
+    public Task<IReadOnlyList<UnapprovedMonth>> ListUnapprovedMonthsAsync(DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
+    /// Template versions that these months are calculated with, whatever their status, and the newest published version of each
+    /// template: version id to the period keys (none for a version that only is the newest).
+    /// </summary>
+    /// <param name="months">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListCurrentTemplateVersionsAsync(
+        IReadOnlyCollection<UnapprovedMonth> months, CancellationToken ct);
+
+    /// <summary>Active calculation streams whose permit rules name the field of their permit header.</summary>
+    /// <param name="registryDefId">Registry of the field.</param>
+    /// <param name="fieldCode">Field.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<RegistryPathUse>> ListPermitRuleReadersAsync(int registryDefId, string fieldCode, CancellationToken ct);
 
     /// <summary>Entries that hold a value of the field.</summary>
     /// <param name="registryFieldDefId">Field.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<int> CountEntriesWithValueAsync(int registryFieldDefId, CancellationToken ct);
 }
+
+/// <summary>One month of documents of a project that is not approved.</summary>
+/// <param name="ProjectId">Project.</param>
+/// <param name="TemplateId">Template of the document; <c>null</c> - the main template of the project.</param>
+/// <param name="PeriodKey">Period key.</param>
+/// <param name="Start">First day of the period.</param>
+public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start);
 
 /// <summary>One recorded read of a field path.</summary>
 /// <param name="RegistryDefId">Registry the path starts at.</param>
@@ -56,7 +82,7 @@ public interface IRegistryFieldReaderStore
 /// <param name="Route">Route of the client to it; <c>null</c> - no screen of its own.</param>
 public sealed record RegistryPathUse(int RegistryDefId, string FieldPath, string Kind, string Id, string Label, string? Route);
 
-/// <summary>A template expression of a published version that reads a registry field.</summary>
+/// <summary>A template expression of a current version that reads a registry field.</summary>
 /// <param name="TemplateVersionId">Version.</param>
 /// <param name="Kind">One of <c>UsageKinds</c>.</param>
 /// <param name="Id">Id of the formula or rule.</param>
@@ -66,7 +92,7 @@ public sealed record RegistryPathUse(int RegistryDefId, string FieldPath, string
 public sealed record TemplateReaderText(
     int TemplateVersionId, string Kind, string Id, string Expression, Domain.Enums.ExpressionDialect Dialect, string Label);
 
-/// <summary>A published methodology version.</summary>
+/// <summary>A methodology version that the run can select.</summary>
 /// <param name="Id">Version.</param>
 /// <param name="MethodologyId">Methodology.</param>
 /// <param name="Code">Code of the methodology.</param>
@@ -74,5 +100,6 @@ public sealed record TemplateReaderText(
 /// <param name="EffectiveFrom">First day it is used for; <c>null</c> - never selected.</param>
 /// <param name="IsScript">Calculated by a script.</param>
 /// <param name="MayReadField">A script that names a recorded registry and whose text can read a field.</param>
+/// <param name="IsPublished">Published, not deprecated.</param>
 public sealed record MethodologyReaderVersion(
-    int Id, int MethodologyId, string Code, string Version, DateOnly? EffectiveFrom, bool IsScript, bool MayReadField);
+    int Id, int MethodologyId, string Code, string Version, DateOnly? EffectiveFrom, bool IsScript, bool MayReadField, bool IsPublished = true);

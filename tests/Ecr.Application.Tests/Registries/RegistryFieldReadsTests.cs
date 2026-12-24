@@ -60,26 +60,29 @@ public sealed class RegistryFieldReadsTests
         Assert.False(RegistryFieldReads.MayReach(Stations, Pumps, Definitions));
     }
 
-    /// <summary>An older version still counts while an open month takes it.</summary>
+    /// <summary>An older version counts only while a month that is not approved takes it; the newest published one always.</summary>
     [Theory]
-    [InlineData(null, "3")]
+    [InlineData("", "3")]
     [InlineData("2026-07-01", "3")]
     [InlineData("2026-03-01", "2,3")]
-    [InlineData("2025-05-01", "1,2,3")]
-    public void Current_versions_are_those_an_open_month_can_take(string? earliestOpen, string expected)
+    [InlineData("2025-05-01", "1,3")]
+    [InlineData("2025-05-01 2026-03-01", "1,2,3")]
+    public void Current_versions_are_those_an_unapproved_month_takes(string months, string expected)
     {
         MethodologyReaderVersion[] versions =
         [
-            new(1, 7, "M", "1", new DateOnly(2025, 1, 1), IsScript: true, MayReadField: true),
+            new(1, 7, "M", "1", new DateOnly(2025, 1, 1), IsScript: true, MayReadField: true, IsPublished: false),
             new(2, 7, "M", "2", new DateOnly(2026, 1, 1), IsScript: true, MayReadField: true),
             new(3, 7, "M", "3", new DateOnly(2026, 6, 1), IsScript: true, MayReadField: true),
             new(4, 7, "M", "4", EffectiveFrom: null, IsScript: true, MayReadField: true),
         ];
 
         var current = CurrentMethodologyVersions.Of(
-            versions, earliestOpen is null ? null : DateOnly.Parse(earliestOpen, System.Globalization.CultureInfo.InvariantCulture));
+            versions,
+            [.. months.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(m => DateOnly.Parse(m, System.Globalization.CultureInfo.InvariantCulture))]);
 
-        Assert.Equal(expected, string.Join(',', current.Select(v => v.Id).Order()));
+        Assert.Equal(expected, string.Join(',', current.Select(v => v.Version.Id).Order()));
     }
 
     private static Dictionary<int, RegistryDef> Build()

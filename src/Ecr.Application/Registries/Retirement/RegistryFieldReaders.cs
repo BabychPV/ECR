@@ -72,30 +72,38 @@ public sealed class RegistryFieldReaders(
             return answer;
         }
 
-        await TemplatesAsync(shapes, Judge, result, ct).ConfigureAwait(false);
+        var months = await store.ListUnapprovedMonthsAsync(clock.UtcNow, ct).ConfigureAwait(false);
+        var templates = (await store.ListCurrentTemplateVersionsAsync(months, ct).ConfigureAwait(false))
+            .ToDictionary(v => v.Key, v => Range([.. v.Value.Select(k => $"{k / 100}-{k % 100:00}")]));
+        await TemplatesAsync(templates, shapes, Judge, result, ct).ConfigureAwait(false);
 
         var all = await store.ListMethodologyVersionsAsync(reaching, ct).ConfigureAwait(false);
-        var open = await store.EarliestOpenMonthAsync(clock.UtcNow, ct).ConfigureAwait(false);
-        var current = CurrentMethodologyVersions.Of(all, open);
+        var current = CurrentMethodologyVersions.Of(all, [.. months.Select(m => m.Start)]);
+        var suffixes = current.ToDictionary(
+            v => v.Version.Id,
+            v => Range([.. v.Months.Select(d => d.ToString("yyyy-MM", CultureInfo.InvariantCulture))]));
 
-        foreach (var version in current.Where(v => v.MayReadField))
+        foreach (var (version, _) in current.Where(v => v.Version.MayReadField))
         {
             var cannotTell = await ScriptAsync(version, shapes, Judge, ct).ConfigureAwait(false);
             if (cannotTell is { } unsure)
             {
                 result.Add(new RegistryFieldReader(
                     new UsageItemDto(
-                        UsageKinds.MethodologyFormula, Text(version.Id), $"{version.Code} v{version.Version}",
+                        UsageKinds.MethodologyFormula, Text(version.Id), $"{version.Code} v{version.Version}" + suffixes[version.Id],
                         "/admin/methodologies/" + Text(version.MethodologyId) + "/versions"),
                     unsure));
             }
         }
 
         var recorded = await store
-            .ListRecordedPathUsesAsync([.. current.Select(v => v.Id)], ct)
+            .ListRecordedPathUsesAsync(suffixes, templates, ct)
             .ConfigureAwait(false);
         result.AddRange(recorded
             .Where(u => RegistryFieldReads.Reads(u.RegistryDefId, u.FieldPath, registry.Id, field.Code, definitions))
+            .Select(u => new RegistryFieldReader(new UsageItemDto(u.Kind, u.Id, u.Label, u.Route), CannotTell: false)));
+
+        result.AddRange((await store.ListPermitRuleReadersAsync(registry.Id, field.Code, ct).ConfigureAwait(false))
             .Select(u => new RegistryFieldReader(new UsageItemDto(u.Kind, u.Id, u.Label, u.Route), CannotTell: false)));
 
         // A literal field name of a rule is in the recorded paths above; a computed one is not recorded anywhere.
@@ -118,13 +126,27 @@ public sealed class RegistryFieldReaders(
         ];
     }
 
+    /// <summary>The months in brackets, first to last; nothing for a version that no month takes.</summary>
+    private static string Range(IReadOnlyList<string> months)
+    {
+        if (months.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var first = months.Min(StringComparer.Ordinal)!;
+        var last = months.Max(StringComparer.Ordinal)!;
+        return first == last ? $" ({first})" : $" ({first} – {last})";
+    }
+
     private async Task TemplatesAsync(
+        IReadOnlyDictionary<int, string> versions,
         RegistryShapeCatalog shapes,
         Func<IReadOnlyList<RegistryFieldRead>, bool?> judge,
         List<RegistryFieldReader> result,
         CancellationToken ct)
     {
-        var texts = await store.ListTemplateReadersAsync(ct).ConfigureAwait(false);
+        var texts = await store.ListTemplateReadersAsync(versions, ct).ConfigureAwait(false);
         if (texts.Count == 0)
         {
             return;

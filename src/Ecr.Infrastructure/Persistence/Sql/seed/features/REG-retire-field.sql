@@ -10,8 +10,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.retireKey', N'kz', N'{fieldCode} өрісі {key} кілтіне кіреді. Алдымен оны «Кілттер» қойындысында кілттен алып тастап, содан кейін қолданыстан шығарыңыз.'),
     (N'err.ECR-REG-0422.retireComposition', N'ru', N'По полю {fieldCode} записи принадлежат родительской записи, поэтому вывести его из употребления нельзя.'),
     (N'err.ECR-REG-0422.retireComposition', N'kz', N'{fieldCode} өрісі арқылы жазбалар аталық жазбаға тиесілі, сондықтан оны қолданыстан шығаруға болмайды.'),
-    (N'err.ECR-REG-0422.retireRead', N'ru', N'Поле {fieldCode} читает {reader} (всего читающих: {count}). Опубликуйте версию без этого поля, затем выведите его из употребления.'),
-    (N'err.ECR-REG-0422.retireRead', N'kz', N'{fieldCode} өрісін {reader} оқиды (оқитындар саны: {count}). Алдымен бұл өрісі жоқ нұсқаны жариялап, содан кейін оны қолданыстан шығарыңыз.'),
+    (N'err.ECR-REG-0422.retireRead', N'ru', N'Поле {fieldCode} читает {reader} (всего читающих: {count}). Месяцы в скобках ещё не согласованы: согласуйте их или опубликуйте версию без этого поля и переведите их на неё (правило разрешения потока расчёта измените), затем выведите поле из употребления.'),
+    (N'err.ECR-REG-0422.retireRead', N'kz', N'{fieldCode} өрісін {reader} оқиды (оқитындар саны: {count}). Жақшадағы айлар әлі келісілмеген: оларды келісіңіз немесе бұл өрісі жоқ нұсқаны жариялап, айларды соған көшіріңіз (есептеу ағынының рұқсат ережесін өзгертіңіз), содан кейін өрісті қолданыстан шығарыңыз.'),
     (N'err.ECR-REG-0422.retireCannotTell', N'ru', N'Нельзя определить, читает ли {reader} поле {fieldCode}: имя поля там вычисляется или текст сейчас не разбирается (всего таких: {count}). Напишите имя поля прямо в тексте или исправьте его, опубликуйте и повторите вывод из употребления.'),
     (N'err.ECR-REG-0422.retireCannotTell', N'kz', N'{reader} {fieldCode} өрісін оқитынын анықтау мүмкін емес: онда өріс атауы есептеледі немесе мәтін қазір талданбайды (мұндайлар саны: {count}). Өріс атауын мәтінге тікелей жазыңыз немесе мәтінді түзетіңіз, жариялап, қолданыстан шығаруды қайталаңыз.'),
     (N'err.ECR-REG-0422.publishReadsRetired', N'ru', N'{reader} читает поле {fieldCode} справочника {registryCode}, выведенное из употребления. Верните поле или читайте другое, затем опубликуйте.'),
@@ -25,6 +25,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REG-0422.retiredFieldMapping', N'ru', N'Поле выведено из употребления: источник не может его заполнять. Верните поле или выберите другое.'),
     (N'err.ECR-REG-0422.retiredFieldMapping', N'kz', N'Өріс қолданыстан шығарылған: дереккөз оны толтыра алмайды. Өрісті қайтарыңыз немесе басқасын таңдаңыз.'),
     (N'err.ECR-REG-0404.fieldCode', N'ru', N'В справочнике {registryCode} нет поля {fieldCode}.'),
+    (N'usageKind.calcStreamRule', N'ru', N'Правило разрешения потока расчёта'),
+    (N'usageKind.calcStreamRule', N'kz', N'Есептеу ағынының рұқсат ережесі'),
     (N'registries.field.retired', N'ru', N'выведено'),
     (N'registries.field.retired', N'kz', N'шығарылған'),
     (N'registries.field.showRetired', N'ru', N'Показать выведенные ({count})'),
@@ -58,6 +60,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'usageKind.calcStreamRule', N'en', N'Permit rule of a calculation stream', 1),
     (N'registries.field.retired', N'en', N'retired', 1),
     (N'registries.field.showRetired', N'en', N'Show retired ({count})', 1),
     (N'registries.fieldPanel.usedBy', N'en', N'Used by', 1),
@@ -75,7 +78,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REG-0422.retireRole', N'en', N'Field {fieldCode} holds the role {role}. Give the role to another field, then retire this one.', 1),
     (N'err.ECR-REG-0422.retireKey', N'en', N'Field {fieldCode} is part of the key {key}. Take it out of the key on the Keys tab, then retire it.', 1),
     (N'err.ECR-REG-0422.retireComposition', N'en', N'Entries belong to their parent through field {fieldCode}, so it can''t be retired.', 1),
-    (N'err.ECR-REG-0422.retireRead', N'en', N'{reader} still reads field {fieldCode} (readers: {count}). Publish a version that doesn''t, then retire it.', 1),
+    (N'err.ECR-REG-0422.retireRead', N'en', N'{reader} still reads field {fieldCode} (readers: {count}). The months in brackets are not approved: approve them, or publish a version without the field and move them to it (for a calculation stream, change its permit rule). Then retire the field.', 1),
     (N'err.ECR-REG-0422.retireCannotTell', N'en', N'We can''t tell whether {reader} still reads field {fieldCode}: it computes the field name, or its text can''t be read now (such readers: {count}). Write the field name as plain text there or fix it, publish, then retire the field again.', 1),
     (N'err.ECR-REG-0422.publishReadsRetired', N'en', N'{reader} reads field {fieldCode} of registry {registryCode}, which is retired. Bring the field back or read another one, then publish.', 1),
     (N'err.ECR-REG-0422.publishMayReadRetired', N'en', N'{reader} computes a field name and may read {fieldCode} of registry {registryCode}, which is retired. Write the field name as plain text or bring the field back, then publish.', 1),

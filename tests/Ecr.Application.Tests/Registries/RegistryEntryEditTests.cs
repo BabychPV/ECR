@@ -166,6 +166,28 @@ public sealed class RegistryEntryEditTests
             () => Get().HandleAsync("PERMITS", EntryId, CancellationToken.None));
     }
 
+    /// <summary>A copy of an old entry still sends the retired field: the new entry is made without it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_new_entry_does_not_get_a_value_of_a_retired_field()
+    {
+        var definition = Definition();
+        definition.AddField(Field(definition.Id, "Area", CellDataType.String, 1, 11));
+        var note = Field(definition.Id, "Note", CellDataType.String, 2, 12);
+        note.Retire(9, _clock.UtcNow);
+        definition.AddField(note);
+        Arrange(definition, Entry(EntryId, definition.Id, "OLD", Names(("en", "Old"))), []);
+
+        await Upsert().HandleAsync(
+            new RegistryEntryUpsertDto(
+                null, definition.Id, "COPY", Names(("en", "Copy")), null,
+                new Dictionary<string, object?> { ["Area"] = "a", ["Note"] = "kept from the original" }),
+            CancellationToken.None);
+
+        _registries.Received(1).AddValue(Arg.Any<RegistryValue>());
+        _registries.Received(1).AddValue(Arg.Is<RegistryValue>(v => v.RegistryFieldDefId == 11));
+    }
+
     private UpsertRegistryEntryHandler Upsert()
         => new(_registries, _access, _user, new RegistryEntryWriter(_registries, _uow, _audit, _user, _clock));
 

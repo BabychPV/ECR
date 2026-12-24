@@ -4,36 +4,36 @@ using Ecr.Domain.Entities.Calculations;
 namespace Ecr.Application.Registries.Retirement;
 
 /// <summary>
-/// Which published methodology versions can still be used for a month that is not closed, by the rule of the run: a month takes
-/// the highest version that starts no later than it (<see cref="MethodologyVersionKey.Currency"/>).
+/// Which methodology versions count: by the rule of the run a month takes the highest published or deprecated version that
+/// starts no later than it (<see cref="MethodologyVersionKey.Currency"/>); the months are those not approved yet. The newest
+/// published version counts in any case.
 /// </summary>
 public static class CurrentMethodologyVersions
 {
-    /// <summary>Versions that can be selected for some day from <paramref name="earliestOpen"/> on; always the newest one.</summary>
-    /// <param name="versions">Published versions.</param>
-    /// <param name="earliestOpen">Start of the earliest open month; <c>null</c> - no month is open.</param>
-    public static IReadOnlyList<MethodologyReaderVersion> Of(
-        IReadOnlyList<MethodologyReaderVersion> versions, DateOnly? earliestOpen)
+    /// <summary>Versions that count, each with the months that take it (none for a version that only is the newest).</summary>
+    /// <param name="versions">Published and deprecated versions.</param>
+    /// <param name="months">First days of the months that are not approved.</param>
+    public static IReadOnlyList<(MethodologyReaderVersion Version, IReadOnlyList<DateOnly> Months)> Of(
+        IReadOnlyList<MethodologyReaderVersion> versions, IReadOnlyCollection<DateOnly> months)
     {
         ArgumentNullException.ThrowIfNull(versions);
+        ArgumentNullException.ThrowIfNull(months);
 
-        var result = new List<MethodologyReaderVersion>();
+        var result = new List<(MethodologyReaderVersion, IReadOnlyList<DateOnly>)>();
+        var ordered = months.Distinct().Order().ToList();
         foreach (var methodology in versions.Where(v => v.EffectiveFrom is not null).GroupBy(v => v.MethodologyId))
         {
-            // From the highest version down: it can be selected from its own start until a higher one starts.
-            DateOnly? higherFrom = null;
-            foreach (var version in methodology.OrderByDescending(
-                         v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency))
-            {
-                var first = version.EffectiveFrom!.Value;
-                var from = earliestOpen is { } open && open > first ? open : first;
-                if (higherFrom is null || (earliestOpen is not null && from < higherFrom))
-                {
-                    result.Add(version);
-                }
-
-                higherFrom = higherFrom is null || first < higherFrom ? first : higherFrom;
-            }
+            var highestFirst = methodology
+                .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
+                .ToList();
+            var taken = ordered
+                .Select(month => (Month: month, Version: highestFirst.Find(v => v.EffectiveFrom <= month)))
+                .Where(m => m.Version is not null)
+                .ToLookup(m => m.Version!.Id, m => m.Month);
+            var newest = highestFirst.Find(v => v.IsPublished);
+            result.AddRange(highestFirst
+                .Where(v => v == newest || taken.Contains(v.Id))
+                .Select(v => (v, (IReadOnlyList<DateOnly>)[.. taken[v.Id]])));
         }
 
         return result;

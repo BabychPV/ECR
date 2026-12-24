@@ -1903,7 +1903,8 @@ public sealed class PublishMethodologyHandler(
                 // залежностей документів; перевірка — після публікації й збереження в цій транзакції (відмова її відкочує).
                 var onCycle = await Templates.DependencyCyclePublishCheck
                     .MethodologiesOnCycleAsync(dependencyGraph, [methodology.Id], token).ConfigureAwait(false);
-                added = (await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false)).Added ?? [];
+                var checkedScript = await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false);
+                added = checkedScript.Added ?? [];
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
 
                 diff = await BuildDiffAsync(methodology, version, previous, testCases, token).ConfigureAwait(false);
@@ -1917,6 +1918,12 @@ public sealed class PublishMethodologyHandler(
                     switchedOff = await PublicationApprovedBindings
                         .GuardAsync(added, bindingMonths, bindings, uow, token).ConfigureAwait(false);
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
+                }
+
+                // The registry rows are locked here, after the golden set, so that entries can be saved while it runs.
+                if (checkedScript?.HoldRetiredFields is { } holdRetiredFields)
+                {
+                    await holdRetiredFields(token).ConfigureAwait(false);
                 }
 
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);

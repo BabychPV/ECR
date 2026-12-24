@@ -101,6 +101,58 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         Assert.True(one.Commands == five.Commands, $"1: {one.Commands}, 5: {five.Commands}\n{one.Detail}\n{five.Detail}");
     }
 
+    /// <summary>A mapping that starts to write holds the registry row: a retirement of the field waits for it.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_retirement_waits_for_a_mapping_that_is_being_started()
+    {
+        var registry = await SeedRegistryAsync(entries: 0);
+        int fieldId;
+        await using (var read = Context())
+        {
+            fieldId = await read.RegistryFieldDefs.Where(f => f.RegistryDefId == registry.Id && !f.IsKey)
+                .Select(f => f.Id).SingleAsync();
+        }
+
+        await using var db = Context();
+        await using var mapping = await db.Database.BeginTransactionAsync();
+        Assert.False(await new CollectionStore(db, Actors().Clock).LockRegistryFieldIsRetiredAsync(fieldId, CancellationToken.None));
+
+        var retirement = Task.Run(async () =>
+        {
+            await using var other = Context();
+            await Retirement(other).RetireAsync(
+                registry.Code, "Area", "no longer collected", $"\"{registry.DefinitionVersion}\"", CancellationToken.None);
+        });
+        var first = await Task.WhenAny(retirement, Task.Delay(RivalWindow));
+        var waited = first != retirement;
+        await mapping.CommitAsync();
+        await retirement;
+
+        Assert.True(waited, "The retirement did not wait for the transaction of the mapping.");
+    }
+
+    /// <summary>DOCVALUE picks rows of another document by a registry field: a publication with a retired one is refused.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_publication_whose_DOCVALUE_reads_a_retired_field_is_refused()
+    {
+        var registry = await SeedRegistryAsync(entries: 1);
+        await using (var db = Context())
+        {
+            await Retirement(db).RetireAsync(
+                registry.Code, "Area", "no longer collected", $"\"{registry.DefinitionVersion}\"", CancellationToken.None);
+        }
+
+        var versionId = await SeedDraftAsync(
+            registry, $"DOCVALUE('SRC', REGFIELD(REGFIND('{registry.Code}', [Pick]), 'Area'), 'R1')");
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => PublishAsync(versionId, Substitute.For<IAuditWriter>()));
+
+        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", refused.Details!["messageKey"]);
+    }
+
     private async Task<(int Readers, int Commands, string Detail)> MeasureUsageAsync(int count)
     {
         var registry = await SeedRegistryAsync(entries: count);
@@ -177,7 +229,7 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
     }
 
     /// <summary>A draft template version whose column formula reads <c>Area</c> through a lookup column.</summary>
-    private async Task<int> SeedDraftAsync(RegistryDef registry)
+    private async Task<int> SeedDraftAsync(RegistryDef registry, string expression = "REGFIELD([Pick], 'Area')")
     {
         await using var db = Context();
         var tag = Guid.NewGuid().ToString("N")[..8];
@@ -200,7 +252,7 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         db.ColumnDefs.AddRange(pick, total);
         db.RowDefs.Add(new RowDef(table.Id, RowKey.Create("R1"), 1, Text("Row"), RowKind.Item));
         await db.SaveChangesAsync();
-        var formula = new FormulaDef(table.Id, FormulaScope.Column, "REGFIELD([Pick], 'Area')", ExpressionDialect.Template);
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, expression, ExpressionDialect.Template);
         formula.AssignColumn(total.Id);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync();

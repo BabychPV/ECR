@@ -8,7 +8,8 @@ namespace Ecr.Application.Registries.Retirement;
 
 /// <summary>
 /// The other side of a retirement: what is published now must not read a retired field. Call inside the transaction of the
-/// publication. The rows of the registries it reads are locked in the order of their ids, the lock a retirement takes, so a
+/// publication: early without the lock (a quick refusal), and with it right before the version is published, so that nobody
+/// waits for the rows through the checks. With the lock, the rows of the registries it reads are locked in the order of their ids, the lock a retirement takes, so a
 /// retirement and a publication take turns: whichever comes second sees the other and is refused.
 /// </summary>
 public static class RetiredFieldGuard
@@ -18,12 +19,14 @@ public static class RetiredFieldGuard
     /// <param name="readers">What each text reads, by the name a person knows it by.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="saved">A definition that this transaction has already locked and changed (a save of its rules).</param>
+    /// <param name="hold">Take the lock of the registry rows until the end of the transaction.</param>
     /// <exception cref="BusinessRuleException">A retired field is read, or the name of the field is computed.</exception>
     public static async Task RefuseAsync(
         IRegistryStore registries,
         Func<RegistryShapeCatalog, IReadOnlyList<(string Reader, IReadOnlyList<RegistryFieldRead> Reads)>> readers,
         CancellationToken ct,
-        RegistryDef? saved = null)
+        RegistryDef? saved = null,
+        bool hold = true)
     {
         ArgumentNullException.ThrowIfNull(registries);
         ArgumentNullException.ThrowIfNull(readers);
@@ -40,7 +43,7 @@ public static class RetiredFieldGuard
         foreach (var id in found.SelectMany(r => r.Reads).SelectMany(r => Walk(r, shapes, definitions)).Select(s => s.Registry.Id)
                      .Distinct().Order().ToList())
         {
-            if (id != saved?.Id
+            if (hold && id != saved?.Id
                 && await registries.LockDefinitionIsStaleAsync(id, definitions[id].DefinitionVersion, ct).ConfigureAwait(false))
             {
                 throw SaveRegistryDefinitionHandler.DefinitionChanged(definitions[id]);
