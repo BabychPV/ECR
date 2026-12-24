@@ -76,5 +76,6 @@ export function countChanges(saved: TypeDraft, current: TypeDraft): number {
   if (saved.category !== current.category) count += 1;
   count += countList<PermitTypeRule>(saved.rules, current.rules);
   count += countTables(saved.tables, current.tables);
+  count += countColumns(saved.headerFields, current.headerFields);
   return count;
 }

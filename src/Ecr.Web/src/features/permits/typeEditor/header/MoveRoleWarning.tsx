@@ -18,9 +18,9 @@ export interface MoveRoleWarningProps {
 
 /** The sentences of the warning: first which field the role moves to, then what changes after publishing. */
 export function moveSentences(role: HeaderRoleDef, from: string, to: string, permitCount: number): string[] {
-  const params = { role: t(role.nameKey), from, to, count: permitCount };
-  const impact = role.impactKeys !== undefined && role.impactKeys.length > 0 ? role.impactKeys : ['permits.editor.header.move.default'];
-  return [t('permits.editor.header.move.one', params), ...impact.map((key) => t(key, params))];
+  const params = { role: role.name, from, to };
+  const impact = role.impact?.(permitCount) ?? [];
+  return [t('permits.editor.header.move.one', params), ...(impact.length > 0 ? impact : [t('permits.editor.header.move.default')])];
 }
 
 /**
@@ -44,7 +44,7 @@ export function MoveRoleWarning({ role, from, to, permitCount, onConfirm, onCanc
     }
   };
   return (
-    <Note tone="warning" role="alert" ariaLabel={t('permits.editor.header.move.aria', { role: t(role.nameKey) })} className="ph-warn" onKeyDown={onKey}>
+    <Note tone="warning" role="alert" ariaLabel={t('permits.editor.header.move.aria', { role: role.name })} className="ph-warn" onKeyDown={onKey}>
       <Stack gap="xs">
         {moveSentences(role, from, to, permitCount).map((line, index) => (
           <Text key={index} size="sm">

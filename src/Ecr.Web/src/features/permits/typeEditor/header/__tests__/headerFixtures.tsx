@@ -24,15 +24,15 @@ export const Texts: Record<string, string> = {
 };
 
 export const Roles: readonly HeaderRoleDef[] = [
-  { code: 'r.alpha', nameKey: 'fx.role.alpha', dataType: 'String', required: true },
-  { code: 'r.beta', nameKey: 'fx.role.beta', dataType: 'Date', required: true, impactKeys: ['fx.impact.beta1', 'fx.impact.beta2'] },
-  { code: 'r.gamma', nameKey: 'fx.role.gamma', dataType: 'Date', required: false },
-  { code: 'r.delta', nameKey: 'fx.role.delta', dataType: 'String', required: false },
-  { code: 'r.col1', nameKey: 'fx.role.col1', dataType: 'Bool', required: false, group: 'cols', impactKeys: ['fx.impact.col'] },
-  { code: 'r.col2', nameKey: 'fx.role.col2', dataType: 'Bool', required: false, group: 'cols', impactKeys: ['fx.impact.col'] },
+  { code: 'r.alpha', name: Texts['fx.role.alpha']!, dataType: 'String', required: true },
+  { code: 'r.beta', name: Texts['fx.role.beta']!, dataType: 'Date', required: true, impact: (count) => [fakeT('fx.impact.beta1', { count }), fakeT('fx.impact.beta2', { count })] },
+  { code: 'r.gamma', name: Texts['fx.role.gamma']!, dataType: 'Date', required: false },
+  { code: 'r.delta', name: Texts['fx.role.delta']!, dataType: 'String', required: false },
+  { code: 'r.col1', name: Texts['fx.role.col1']!, dataType: 'Bool', required: false, group: 'cols', impact: (count) => [fakeT('fx.impact.col', { count })] },
+  { code: 'r.col2', name: Texts['fx.role.col2']!, dataType: 'Bool', required: false, group: 'cols', impact: (count) => [fakeT('fx.impact.col', { count })] },
 ];
 
-export const Groups: readonly HeaderRoleGroup[] = [{ code: 'cols', titleKey: 'fx.group.cols', noteKey: 'fx.group.note' }];
+export const Groups: readonly HeaderRoleGroup[] = [{ code: 'cols', title: (used, total) => fakeT('fx.group.cols', { used, total }), note: Texts['fx.group.note'] }];
 
 export function field(code: string, name: string, dataType: string, over: Partial<PermitTypeColumn> = {}): PermitTypeColumn {
   return {

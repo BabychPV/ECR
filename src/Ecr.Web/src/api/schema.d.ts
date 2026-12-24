@@ -53176,6 +53176,16 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description A published header field and how many permits have a value in it. */
+        PermitHeaderFieldUsageDto: {
+            /** @description Code of the field. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Permits with a value.
+             */
+            valueCount: number;
+        };
         /** @description A role the application or the reports look for in the header of a permit type. */
         PermitHeaderRoleDto: {
             /** @description Role as it stands in `systemRole` of a header field. */
@@ -53825,6 +53835,8 @@ export interface components {
          *     Лише кількості - жодних значень чи ідентифікаторів записів.
          */
         PermitTypeUsageDto: {
+            /** @description Published header fields and how many permits have a value in each; a field only in the draft is not here. */
+            headerFields: components["schemas"]["PermitHeaderFieldUsageDto"][];
             /**
              * Format: int32
              * @description Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).
@@ -53836,7 +53848,6 @@ export interface components {
              * Format: int32
              * @description У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії
              *     дозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).
-             * @default 0
              */
             usedInDocumentCount: number;
         };

@@ -8,8 +8,6 @@ import './typeEditor.css';
 
 export interface StructureTreeProps {
   readonly draft: TypeDraft;
-  /** How many fields in the permit header (fixed by the server). */
-  readonly headerFieldCount: number;
   /** Code of the selected table or `HeadNode`. */
   readonly selected: string;
   readonly editable: boolean;
@@ -22,7 +20,7 @@ export interface StructureTreeProps {
  * Type structure tree (mockup: `.side` with `.pm-node`): "Permit details" and tables with the number of
  * columns. The "Add table" buttons go through `EditorActions` — the dialog belongs to PM-08c.
  */
-export function StructureTree({ draft, headerFieldCount, selected, editable, onSelect, open }: StructureTreeProps): JSX.Element {
+export function StructureTree({ draft, selected, editable, onSelect, open }: StructureTreeProps): JSX.Element {
   const actions = useEditorActions();
   const node = (code: string, label: string, count: number): JSX.Element => (
     <button
@@ -48,7 +46,7 @@ export function StructureTree({ draft, headerFieldCount, selected, editable, onS
         )}
       </div>
       <div className="pt-tree">
-        {node(HeadNode, t('permits.editor.tree.head'), headerFieldCount)}
+        {node(HeadNode, t('permits.editor.tree.head'), draft.headerFields.length)}
         <div className="pt-tree-label">{t('permits.editor.tree.tables')}</div>
         {draft.tables.map((table) => node(table.code, textOf(table.nameL10n) || table.code, table.columns.length))}
         {draft.tables.length === 0 && <div className="pt-empty">{t('permits.editor.tree.empty')}</div>}

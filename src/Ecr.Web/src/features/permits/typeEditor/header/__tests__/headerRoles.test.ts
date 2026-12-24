@@ -43,7 +43,7 @@ describe('headerRoles', () => {
     expect(missingRoles([field('Only', 'Only', 'String')], Roles).map((r) => r.code)).toEqual(['r.alpha', 'r.beta']);
     const sixty = manyFields(60);
     expect(fieldOptions(sixty, Roles, Roles[0]!).offered).toHaveLength(15);
-    const other = [{ code: 'x', nameKey: 'k', dataType: 'Int', required: true }];
+    const other = [{ code: 'x', name: 'k', dataType: 'Int', required: true }];
     expect(fieldOptions(sixty, other, other[0]!).offered).toHaveLength(15);
     expect(canPublishHeader(withRole(sixty, 'x', 'F_4'), other)).toBe(true);
   });

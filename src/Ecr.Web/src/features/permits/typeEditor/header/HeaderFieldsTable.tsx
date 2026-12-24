@@ -10,6 +10,7 @@ export interface HeaderFieldsTableProps {
   readonly selectedCode: string | null;
   /** The inspector is open and the table is narrow: one tag per row, the rest as "+N" with the full list in the tooltip. */
   readonly compact?: boolean | undefined;
+  readonly isNew?: ((code: string) => boolean) | undefined;
   readonly onSelect: (code: string) => void;
   /** A role tag was pressed: the owner opens the strip and moves focus to the selector of that role. */
   readonly onChangeRole: (roleCode: string) => void;
@@ -19,7 +20,7 @@ export interface HeaderFieldsTableProps {
  * The header fields: name with the code under it, type, required, part of key, and the role the field is used as.
  * A long name is cut with an ellipsis and the full text is in the tooltip. A row opens the inspector (Enter/Space).
  */
-export function HeaderFieldsTable({ columns, roles, selectedCode, compact = false, onSelect, onChangeRole }: HeaderFieldsTableProps): JSX.Element {
+export function HeaderFieldsTable({ columns, roles, selectedCode, compact = false, isNew, onSelect, onChangeRole }: HeaderFieldsTableProps): JSX.Element {
   const wrap = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   useLayoutEffect(() => {
@@ -93,14 +94,14 @@ export function HeaderFieldsTable({ columns, roles, selectedCode, compact = fals
                       <button
                         type="button"
                         className="ph-tag ph-tag-role"
-                        title={t('permits.editor.header.table.changeRole', { role: t(role.nameKey) })}
-                        aria-label={t('permits.editor.header.table.changeRole', { role: t(role.nameKey) })}
+                        title={t('permits.editor.header.table.changeRole', { role: role.name })}
+                        aria-label={t('permits.editor.header.table.changeRole', { role: role.name })}
                         onClick={(event) => {
                           event.stopPropagation();
                           onChangeRole(role.code);
                         }}
                       >
-                        {t(role.nameKey)}
+                        {role.name}
                       </button>
                     )}
                     {column.dataType === 'Bool' &&
@@ -111,6 +112,7 @@ export function HeaderFieldsTable({ columns, roles, selectedCode, compact = fals
                       ) : (
                         <span className="ph-tag">{t('permits.editor.header.table.flag')}</span>
                       ))}
+                    {isNew?.(column.code) === true && <span className="ph-tag">{t('permits.editor.header.table.new')}</span>}
                   </span>
                 </td>
               </tr>

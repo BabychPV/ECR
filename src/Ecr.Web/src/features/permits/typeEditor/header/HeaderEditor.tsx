@@ -23,6 +23,12 @@ export interface HeaderEditorProps {
   readonly onSelect: (code: string | null) => void;
   /** The whole new list of fields. */
   readonly onChange: (next: PermitTypeColumn[]) => void;
+  /** Whether the field exists only in this draft (a tag in the list). */
+  readonly isNew?: ((code: string) => boolean) | undefined;
+  /** "Remove field…": the owner removes it or says why it stays. Without it there is no button. */
+  readonly onRemove?: ((code: string) => void) | undefined;
+  /** Another type was chosen. Without it the type is only shown. */
+  readonly onRetype?: ((code: string, dataType: string) => void) | undefined;
 }
 
 const NoGroups: readonly HeaderRoleGroup[] = [];
@@ -73,6 +79,9 @@ export function HeaderEditor({
   readOnly = false,
   onSelect,
   onChange,
+  isNew,
+  onRemove,
+  onRetype,
 }: HeaderEditorProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<readonly string[]>([]);
@@ -155,7 +164,7 @@ export function HeaderEditor({
             onUndo={undo}
           />
         </div>
-        <HeaderFieldsTable columns={columns} roles={roles} selectedCode={selectedCode} compact={selected !== undefined} onSelect={onSelect} onChangeRole={jumpToRole} />
+        <HeaderFieldsTable columns={columns} roles={roles} selectedCode={selectedCode} compact={selected !== undefined} isNew={isNew} onSelect={onSelect} onChangeRole={jumpToRole} />
       </div>
       {selected !== undefined && (
         <HeaderFieldInspector
@@ -165,6 +174,8 @@ export function HeaderEditor({
           onChange={(next) => onChange(columns.map((column) => (column === selected ? next : column)))}
           onClose={() => onSelect(null)}
           onChangeRole={jumpToRole}
+          onRemove={onRemove === undefined ? undefined : () => onRemove(selected.code)}
+          onRetype={onRetype === undefined ? undefined : (dataType) => onRetype(selected.code, dataType)}
         />
       )}
     </div>

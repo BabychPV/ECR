@@ -11,17 +11,16 @@ import { textOf } from '../labels';
 export interface HeaderRoleDef {
   /** Value stored in `PermitTypeColumn.systemRole`. */
   readonly code: string;
-  /** Text key of the role name (shown to people instead of the code). */
-  readonly nameKey: string;
+  /** Name of the role in the language of the person (shown instead of the code). */
+  readonly name: string;
   /** Data type of a field that may hold the role (`String`, `Date`, `Bool`, …). */
   readonly dataType: string;
   /** A type without this role cannot be published. */
   readonly required: boolean;
   /**
-   * Text keys of the sentences that tell what changes after publishing when the role moves to another field.
-   * Parameters: `{role}`, `{from}`, `{to}`, `{count}` (permits of the type). Empty - the general sentence.
+   * The sentences that tell what changes after publishing when the role moves to another field. None - the general sentence.
    */
-  readonly impactKeys?: readonly string[] | undefined;
+  readonly impact?: ((permitCount: number) => readonly string[]) | undefined;
   /** Code of the group in `HeaderRoleGroup` the role is shown in; empty - the main list. */
   readonly group?: string | undefined;
 }
@@ -29,10 +28,10 @@ export interface HeaderRoleDef {
 /** A folded group of roles under the main list. */
 export interface HeaderRoleGroup {
   readonly code: string;
-  /** Text key of the group title; parameters `{used}`, `{total}`. */
-  readonly titleKey: string;
-  /** Text key of the sentence under the title (optional). */
-  readonly noteKey?: string | undefined;
+  /** Title of the group: how many of its roles have a field. */
+  readonly title: (used: number, total: number) => string;
+  /** The sentence under the title (optional). */
+  readonly note?: string | undefined;
 }
 
 /** Role code → code of the field that held it in the published version. */

@@ -1,9 +1,10 @@
 import type { JSX } from 'react';
-import { ActionIcon, Button, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { PermitTypeColumn } from '../../api/types';
 import { dataTypeLabel } from '../labels';
 import { fieldName, roleOf, type HeaderRoleDef } from './headerRoles';
+import { headerTypeOptions } from './headerTypes';
 
 export interface HeaderFieldInspectorProps {
   readonly column: PermitTypeColumn;
@@ -13,13 +14,15 @@ export interface HeaderFieldInspectorProps {
   readonly onClose: () => void;
   /** "Change role": the owner opens the strip and moves focus to the selector of the role. */
   readonly onChangeRole: (roleCode: string) => void;
+  readonly onRemove?: (() => void) | undefined;
+  readonly onRetype?: ((dataType: string) => void) | undefined;
 }
 
 /**
  * Inspector of a header field: name, code, type, required, and the role it is used as. A role is not changed here
  * (a role moves from the strip, where the warning stands): the button leads there.
  */
-export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClose, onChangeRole }: HeaderFieldInspectorProps): JSX.Element {
+export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClose, onChangeRole, onRemove, onRetype }: HeaderFieldInspectorProps): JSX.Element {
   const role = roleOf(roles, column);
   const requiredReason = column.key ? t('permits.editor.header.inspector.requiredKeyReason') : '';
   return (
@@ -53,12 +56,24 @@ export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClos
             {t('permits.editor.header.inspector.codeHint')}
           </Text>
         </div>
-        <div>
-          <Text size="sm" fw={500}>
-            {t('permits.editor.header.inspector.type')}
-          </Text>
-          <Text size="sm">{dataTypeLabel(column.dataType)}</Text>
-        </div>
+        {onRetype === undefined || readOnly ? (
+          <div>
+            <Text size="sm" fw={500}>
+              {t('permits.editor.header.inspector.type')}
+            </Text>
+            <Text size="sm">{dataTypeLabel(column.dataType)}</Text>
+          </div>
+        ) : (
+          <Select
+            label={t('permits.editor.header.inspector.type')}
+            data={headerTypeOptions()}
+            value={column.dataType}
+            allowDeselect={false}
+            onChange={(value) => {
+              if (value !== null && value !== column.dataType) onRetype(value);
+            }}
+          />
+        )}
         <div>
           <Switch
             label={t('permits.editor.header.inspector.required')}
@@ -75,7 +90,7 @@ export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClos
           <Text size="sm" fw={500}>
             {t('permits.editor.header.inspector.usedAs')}
           </Text>
-          <Text size="sm">{role === undefined ? t('permits.editor.header.inspector.noRole') : t(role.nameKey)}</Text>
+          <Text size="sm">{role === undefined ? t('permits.editor.header.inspector.noRole') : role.name}</Text>
           {role === undefined ? (
             <Text size="xs" c="dimmed">
               {t('permits.editor.header.inspector.noRoleHint')}
@@ -86,6 +101,13 @@ export function HeaderFieldInspector({ column, roles, readOnly, onChange, onClos
             </Button>
           )}
         </div>
+        {onRemove !== undefined && !readOnly && (
+          <div>
+            <Button size="xs" variant="default" onClick={onRemove}>
+              {t('permits.editor.header.inspector.remove')}
+            </Button>
+          </div>
+        )}
       </Stack>
     </aside>
   );

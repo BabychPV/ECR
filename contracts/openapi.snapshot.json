@@ -25545,6 +25545,25 @@
         ],
         "type": "object"
       },
+      "PermitHeaderFieldUsageDto": {
+        "description": "A published header field and how many permits have a value in it.",
+        "properties": {
+          "code": {
+            "description": "Code of the field.",
+            "type": "string"
+          },
+          "valueCount": {
+            "description": "Permits with a value.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "valueCount"
+        ],
+        "type": "object"
+      },
       "PermitHeaderRoleDto": {
         "description": "A role the application or the reports look for in the header of a permit type.",
         "properties": {
@@ -27024,6 +27043,13 @@
       "PermitTypeUsageDto": {
         "description": "Використання типу дозволу даними: скільки дозволів (екземплярів) і скільки рядків у кожній опублікованій таблиці.\nЛише кількості - жодних значень чи ідентифікаторів записів.",
         "properties": {
+          "headerFields": {
+            "description": "Published header fields and how many permits have a value in each; a field only in the draft is not here.",
+            "items": {
+              "$ref": "#/components/schemas/PermitHeaderFieldUsageDto"
+            },
+            "type": "array"
+          },
           "instanceCount": {
             "description": "Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).",
             "format": "int32",
@@ -27037,7 +27063,6 @@
             "type": "array"
           },
           "usedInDocumentCount": {
-            "default": 0,
             "description": "У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії\nдозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).",
             "format": "int32",
             "type": "integer"
@@ -27045,7 +27070,9 @@
         },
         "required": [
           "instanceCount",
-          "tables"
+          "tables",
+          "usedInDocumentCount",
+          "headerFields"
         ],
         "type": "object"
       },

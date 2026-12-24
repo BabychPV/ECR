@@ -98,10 +98,10 @@ export function RolesStrip(props: RolesStripProps): JSX.Element {
                   if (event.currentTarget.open !== isOpen) props.onToggleGroup(group.code);
                 }}
               >
-                <summary>{t(group.titleKey, { used, total: members.length })}</summary>
-                {group.noteKey !== undefined && (
+                <summary>{group.title(used, members.length)}</summary>
+                {group.note !== undefined && (
                   <Text size="sm" c="dimmed" my="xs">
-                    {t(group.noteKey)}
+                    {group.note}
                   </Text>
                 )}
                 {isOpen && <div className="ph-slots">{members.map(slot)}</div>}

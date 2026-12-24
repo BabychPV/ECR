@@ -35,7 +35,7 @@ const noField = (): string => t('permits.editor.header.none');
 
 /** One role: its name, the selector of the field, and under it whatever needs attention. */
 export function RoleSlot({ role, roles, columns, published, pending, permitCount, readOnly, selectRef, onChoose, onConfirm, onCancel, onUndo }: RoleSlotProps): JSX.Element {
-  const roleName = t(role.nameKey);
+  const roleName = role.name;
   const holder = holderOf(columns, role.code);
   const mine = pending !== null && sameCode(pending.roleCode, role.code) ? pending : null;
   const shown = mine === null ? (holder?.code ?? '') : (mine.to ?? '');
@@ -70,7 +70,7 @@ export function RoleSlot({ role, roles, columns, published, pending, permitCount
     ...heldByOther.map(({ column, role: other }) => ({
       value: column.code,
       disabled: true,
-      label: t('permits.editor.header.slot.optionHeld', { name: fieldName(column), code: column.code, role: t(other.nameKey) }),
+      label: t('permits.editor.header.slot.optionHeld', { name: fieldName(column), code: column.code, role: other.name }),
     })),
     // The explanation stands inside the opened list as its last line, which cannot be chosen; nothing under the closed selector.
     { value: `${HintValue}${role.code}`, disabled: true, label: hint },

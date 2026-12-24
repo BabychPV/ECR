@@ -100,6 +100,21 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Ecr.Application.Permits.Dto.PermitHeaderFieldUsageDto>> CountHeaderValuesAsync(
+        int headerRegistryDefId, CancellationToken ct)
+        => await db.RegistryFieldDefs.AsNoTracking()
+            .Where(f => f.RegistryDefId == headerRegistryDefId)
+            .OrderBy(f => f.Ordinal)
+            .Select(f => new Ecr.Application.Permits.Dto.PermitHeaderFieldUsageDto(
+                f.Code,
+                db.RegistryValues.Count(v => v.RegistryFieldDefId == f.Id
+                                             && db.RegistryEntries.Any(e => e.Id == v.RegistryEntryId && !e.IsDeleted)
+                                             && (v.ValueString != null || v.ValueNumeric != null || v.ValueDate != null
+                                                 || v.ValueBool != null || v.ValueRefEntryId != null))))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task RemoveDraftTypeAsync(PermitTypeDef type, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(type);

@@ -40,8 +40,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.headerRole.reportTox', N'kz', N'TOx бағаны'),
     (N'permits.headerRole.columnsTitle', N'ru', N'Постоянные столбцы-признаки отчёта по разрешениям (используется {used} из {total})'),
     (N'permits.headerRole.columnsTitle', N'kz', N'Рұқсаттар есебінің тұрақты белгі бағандары ({total} ішінен {used} қолданылады)'),
-    (N'permits.headerRole.columnsNote', N'ru', N'Отчёты с этими столбцами читают выбранные здесь признаки. Любой другой признак читается по своему коду.'),
-    (N'permits.headerRole.columnsNote', N'kz', N'Осы бағандары бар есептер мұнда таңдалған белгілерді оқиды. Кез келген басқа белгі өз коды бойынша оқылады.'),
+    (N'permits.headerRole.columnsNote', N'ru', N'Только для этих существующих столбцов. Правила могут использовать любой признак и без них.'),
+    (N'permits.headerRole.columnsNote', N'kz', N'Тек осы бар бағандар үшін. Ережелер кез келген белгіні оларсыз да қолдана алады.'),
     (N'permits.headerRole.impact.permitNumber', N'ru', N'После публикации страницы разрешений, документы и отчёты показывают номер всех разрешений ({count}) из нового поля.'),
     (N'permits.headerRole.impact.permitNumber', N'kz', N'Жарияланғаннан кейін рұқсат беттері, құжаттар мен есептер барлық рұқсаттың ({count}) нөмірін жаңа өрістен көрсетеді.'),
     (N'permits.headerRole.impact.permitLocation', N'ru', N'После публикации разрешение подбирается к объекту документа по новому полю, для всех разрешений ({count}).'),
@@ -52,24 +52,14 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.headerRole.impact.permitActualEnd', N'kz', N'Жарияланғаннан кейін рұқсат беттері мен есептер барлық рұқсаттың ({count}) нақты аяқталу күнін жаңа өрістен алады.'),
     (N'permits.headerRole.impact.validityStays', N'ru', N'Срок действия разрешений не меняется.'),
     (N'permits.headerRole.impact.validityStays', N'kz', N'Рұқсаттардың қолданылу мерзімі өзгермейді.'),
-    (N'permits.headerRole.impact.reportColumn', N'ru', N'После публикации этот столбец отчёта по разрешениям показывает новое поле для всех разрешений ({count}).'),
-    (N'permits.headerRole.impact.reportColumn', N'kz', N'Жарияланғаннан кейін рұқсаттар есебінің бұл бағаны барлық рұқсат үшін ({count}) жаңа өрісті көрсетеді.'),
-    (N'permits.editor.header.fields', N'ru', N'полей: {count}'),
-    (N'permits.editor.header.fields', N'kz', N'өріс саны: {count}'),
-    (N'permits.editor.header.addField', N'ru', N'Добавить поле'),
-    (N'permits.editor.header.addField', N'kz', N'Өріс қосу'),
-    (N'permits.editor.header.addFlag', N'ru', N'Добавить признак'),
-    (N'permits.editor.header.addFlag', N'kz', N'Белгі қосу'),
-    (N'permits.editor.header.addFieldTitle', N'ru', N'Добавить поле'),
-    (N'permits.editor.header.addFieldTitle', N'kz', N'Өріс қосу'),
-    (N'permits.editor.header.addFlagTitle', N'ru', N'Добавить признак'),
-    (N'permits.editor.header.addFlagTitle', N'kz', N'Белгі қосу'),
-    (N'permits.editor.header.addIntro', N'ru', N'Поле появится в данных разрешения после публикации. В существующих разрешениях оно пустое.'),
-    (N'permits.editor.header.addIntro', N'kz', N'Өріс жарияланғаннан кейін рұқсат деректеріне қосылады. Бар рұқсаттарда ол бос болады.'),
-    (N'permits.editor.header.remove', N'ru', N'Удалить поле'),
-    (N'permits.editor.header.remove', N'kz', N'Өрісті жою'),
-    (N'permits.editor.header.removeReason', N'ru', N'Поле опубликовано: в разрешениях есть его значения, поэтому оно остаётся в типе.'),
-    (N'permits.editor.header.removeReason', N'kz', N'Өріс жарияланған: рұқсаттарда оның мәндері бар, сондықтан ол түрде қалады.')
+    (N'permits.headerRole.impact.reportColumn', N'ru', N'Одноимённый столбец отчёта покажет новое поле после публикации.'),
+    (N'permits.headerRole.impact.reportColumn', N'kz', N'Аттас есеп бағаны жарияланғаннан кейін жаңа өрісті көрсетеді.'),
+    (N'permits.headerRole.fields', N'ru', N'полей: {count}'),
+    (N'permits.headerRole.fields', N'kz', N'өріс саны: {count}'),
+    (N'permits.headerRole.addField', N'ru', N'Добавить поле'),
+    (N'permits.headerRole.addField', N'kz', N'Өріс қосу'),
+    (N'permits.headerRole.addFlag', N'ru', N'Добавить признак'),
+    (N'permits.headerRole.addFlag', N'kz', N'Белгі қосу')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -97,22 +87,28 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.headerRole.reportForm302', N'en', N'Column Form302', 1),
     (N'permits.headerRole.reportTox', N'en', N'Column TOx', 1),
     (N'permits.headerRole.columnsTitle', N'en', N'Fixed flag columns of the permit report ({used} of {total} used)', 1),
-    (N'permits.headerRole.columnsNote', N'en', N'Reports with these columns read the flags chosen here. Any other flag is read by its code.', 1),
+    (N'permits.headerRole.columnsNote', N'en', N'Only for these existing columns. Rules can use any flag without them.', 1),
     (N'permits.headerRole.impact.permitNumber', N'en', N'After publishing, permit pages, documents and reports show the number of all {count} permits from the new field.', 1),
     (N'permits.headerRole.impact.permitLocation', N'en', N'After publishing, a permit is matched to the facility of a document by the new field, for all {count} permits.', 1),
     (N'permits.headerRole.impact.permitIssueDate', N'en', N'After publishing, permit pages and reports take the issue date of all {count} permits from the new field.', 1),
     (N'permits.headerRole.impact.permitActualEnd', N'en', N'After publishing, permit pages and reports take the actual end date of all {count} permits from the new field.', 1),
     (N'permits.headerRole.impact.validityStays', N'en', N'The validity period of the permits doesn''t change.', 1),
-    (N'permits.headerRole.impact.reportColumn', N'en', N'After publishing, this column of the permit report shows the new field for all {count} permits.', 1),
-    (N'permits.editor.header.fields', N'en', N'{count} fields', 1),
-    (N'permits.editor.header.addField', N'en', N'Add field', 1),
-    (N'permits.editor.header.addFlag', N'en', N'Add flag', 1),
-    (N'permits.editor.header.addFieldTitle', N'en', N'Add a field', 1),
-    (N'permits.editor.header.addFlagTitle', N'en', N'Add a flag', 1),
-    (N'permits.editor.header.addIntro', N'en', N'The field is added to the permit details after publishing. It is empty in existing permits.', 1),
-    (N'permits.editor.header.remove', N'en', N'Remove field', 1),
-    (N'permits.editor.header.removeReason', N'en', N'This field is published: permits hold its values, so it stays in the type.', 1)
+    (N'permits.headerRole.impact.reportColumn', N'en', N'The report column of the same name shows the new field after publishing.', 1),
+    (N'permits.headerRole.fields', N'en', N'{count} fields', 1),
+    (N'permits.headerRole.addField', N'en', N'Add field', 1),
+    (N'permits.headerRole.addFlag', N'en', N'Add flag', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 -- PERMITS:header-roles ── end of the section ──
+
+-- PERMITS:header-roles ── removed: the header is no longer the same for every type ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'permits.editor.head.note', N'ru', N'Реквизиты разрешения одинаковы для всех типов и заданы системой, поэтому здесь они показаны только для справки.'),
+    (N'permits.editor.head.note', N'kz', N'Рұқсат деректемелері барлық түрлерге бірдей және жүйемен бекітілген, сондықтан мұнда тек көрсетілім үшін берілген.'),
+    (N'permits.editor.head.note', N'en', N'Permit details are the same for every type and are fixed by the system, so they are shown here for reference only.')
+       ) AS v ([Key], Lang, OldVal)
+OPTION (RECOMPILE);
+GO

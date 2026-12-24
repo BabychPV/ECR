@@ -200,7 +200,7 @@ describe('HeaderEditor: the table and the inspector', () => {
     const one = renderWithMantine(<Harness initial={[nineFields()[0]!]} />);
     expect(screen.getAllByRole('row')).toHaveLength(2);
     one.unmount();
-    const roles = [{ code: 'only', nameKey: 'fx.role.alpha', dataType: 'Int', required: false }];
+    const roles = [{ code: 'only', name: 'Permit number', dataType: 'Int', required: false }];
     renderWithMantine(<Harness initial={manyFields(60)} roles={roles} groups={[]} publishedRoles={{}} />);
     expect(screen.getAllByRole('row')).toHaveLength(61);
     expect(screen.getByText(/0 of 1 set/)).toBeTruthy();
