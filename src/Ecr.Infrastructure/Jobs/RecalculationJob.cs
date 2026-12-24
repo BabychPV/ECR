@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Errors;
@@ -459,6 +460,42 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>
+    /// Whether a sheet other than <paramref name="sheetDefId"/> was marked as out of date (an entry without a row, see
+    /// <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document.
+    /// </summary>
+    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, long documentId, int periodKey, int sheetDefId, CancellationToken ct)
+    {
+        var marked = await db.Database
+            .SqlQuery<DateTime?>($"""
+                SELECT MAX(rc.ChangedAt) AS Value
+                  FROM aud.RowChange AS rc
+                  JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
+                 WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = {periodKey} AND rc.TableRowId = 0 AND rc.[Action] = 3
+                   AND rc.Origin IN ({CellChangeOrigins.SheetReturned}, {CellChangeOrigins.MethodologyPublished}, {CellChangeOrigins.VersionMigration})
+                   AND t.SheetDefId <> {sheetDefId}
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        if (marked is not { } at)
+        {
+            return false;
+        }
+
+        // A run that a newer one replaced served the mark too, therefore not only the current one.
+        var served = await db.Database
+            .SqlQuery<int>(FormattableStringFactory.Create($$"""
+                SELECT COUNT(*) AS Value
+                  FROM calc.CalculationRun AS r
+                 WHERE r.ProjectId = {0} AND r.PeriodKey = {1} AND (r.DocumentId = {2} OR r.DocumentId IS NULL)
+                   AND r.StartedAt > {3} AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
+                   AND {{Persistence.FullCalculation.Since("r")}} IS NOT NULL
+                """, projectId, periodKey, documentId, at))
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return served == 0;
+    }
+
     /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Queued, string Next, DateTime At)>
         ChainCursors = new(StringComparer.Ordinal);
@@ -578,6 +615,14 @@ public sealed partial class RecalculationJob(
 
             await FanOutAsync(jobs, request with { ProjectId = projectId }, progress, ct).ConfigureAwait(false);
             return;
+        }
+
+        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
+        // count as current. So a month with such a mark is calculated whole, whatever sheet was asked for.
+        if (request is { SheetDefId: { } onlySheet, PeriodKey: { } markedPeriod }
+            && await OtherSheetIsMarkedAsync(projectId, request.DocumentId, markedPeriod, onlySheet, ct).ConfigureAwait(false))
+        {
+            request = request with { SheetDefId = null };
         }
 
         // ⛔ Серіалізація ЗА ДОКУМЕНТОМ (P4, борг перед I2). Річна задача
