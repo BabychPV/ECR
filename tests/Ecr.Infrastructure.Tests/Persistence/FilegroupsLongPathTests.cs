@@ -45,6 +45,7 @@ public sealed class FilegroupsLongPathTests(SqlServerFixture sql)
             Assert.Equal(50033, error.Number);
             Assert.Contains("Ecr_audit", error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("Ecr_hot", error.Message, StringComparison.Ordinal);
+            Assert.Matches(@"Folder of the data: \S.*, of the archive: \S", error.Message);
         });
 
     private static string Script()

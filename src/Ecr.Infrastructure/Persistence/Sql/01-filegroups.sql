@@ -189,9 +189,9 @@ DECLARE @missing nvarchar(400) = STUFF((
 IF @missing IS NOT NULL
 BEGIN
     DECLARE @missingMsg nvarchar(2000) =
-        N'Data files were not created: ' + @missing + N'. Folder: ' + @DataPath
-        + N'. The update stops here, no data was changed. Check that the SQL Server service may write to this folder and that '
-        + N'the disk has room, or set another folder in the database property Ecr_DataPath, then run the update again.';
+        CONCAT(N'Data files were not created: ', @missing, N'. Folder of the data: ', @DataPath, N', of the archive: ', @ArchivePath,
+            N'. The update stops here; this step changes no rows. Check that the SQL Server service may write to these folders and ',
+            N'that the disk has room, then run the update again.');
     THROW 50033, @missingMsg, 1;
 END;
 
