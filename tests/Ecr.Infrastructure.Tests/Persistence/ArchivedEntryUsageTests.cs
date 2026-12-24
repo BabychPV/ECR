@@ -24,35 +24,51 @@ public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
     private const int Period = 202706;
     private static readonly string[] Codes = ["A", "B", "C"];
 
-    [Theory]
-    [InlineData("references")]
-    [InlineData("references from outside")]
-    [InlineData("documents of the entry")]
-    [InlineData("documents of the permit")]
-    [InlineData("documents of the type")]
-    [InlineData("places of the permit")]
-    [InlineData("documents by the history of a row")]
-    [InlineData("documents by a part of a month")]
-    [InlineData("values of the column")]
+    private static readonly string[] Questions =
+    [
+        "references", "references from outside", "documents of the entry", "documents of the permit", "documents of the type",
+        "places of the permit", "documents by the history of a row", "documents by a part of a month", "values of the column",
+    ];
+
+    /// <summary>One transfer for all questions: a month that lies in the archive cannot be archived once more.</summary>
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-8.14")]
-    public async Task A_year_in_the_archive_still_uses_its_entries(string question)
+    public async Task A_year_in_the_archive_still_uses_its_entries()
     {
         var used = await ArrangeAsync();
-        Assert.Equal(1, await AskAsync(used, question));
+        var expected = Questions.Select(q => $"{q}: 1").ToList();
+        Assert.Equal(expected, await AnswersAsync(used));
 
-        await using (var db = sql.CreateContext())
+        var project = used.Document.ProjectId;
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
+             WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
+            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
+            """);
+        try
         {
-            await db.Database.ExecuteSqlAsync($"""
-                UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
-                 WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
-                EXEC arc.usp_ArchiveYear @ProjectId = {used.Document.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
-                """);
             Assert.False(await db.TableInstances.AnyAsync(i => i.DocumentId == used.Document.DocumentId), "the month is still live");
+            Assert.Equal(expected, await AnswersAsync(used));
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+        }
+    }
+
+    private async Task<List<string>> AnswersAsync(Used used)
+    {
+        var answers = new List<string>();
+        foreach (var question in Questions)
+        {
+            answers.Add($"{question}: {await AskAsync(used, question)}");
         }
 
-        Assert.Equal(1, await AskAsync(used, question));
+        return answers;
     }
 
     private async Task<int> AskAsync(Used used, string question)
