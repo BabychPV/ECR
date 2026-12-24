@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -65,7 +66,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             }
         }
 
-        Assert.Equal(1, locks);
+        // One wait asks several times for a moment each; a second wait would ask as often again.
+        Assert.InRange(
+            locks, 1, CellChangeWatermarks.DefaultLockTimeoutMs / (CellChangeWatermarks.AttemptMs + CellChangeWatermarks.PauseMs));
         Assert.All(await BoundariesAsync(document.DocumentId, before), Assert.Null);
     }
 
