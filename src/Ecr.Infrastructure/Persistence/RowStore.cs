@@ -1121,7 +1121,7 @@ public sealed class RowStore(
         // ⛔ PM-10b: рядки й ліміти з дозволу вже закомічені - формули, що від них залежать, перераховуються (одна
         // coalesced-задача на відкриття; нічого не створено - нічого не ставиться). Збій постановки відкриття не ламає.
         await PermitMaterializationRecalculation
-            .EnqueueAsync(jobs, log, documentId, periodKey, materialized, ct)
+            .EnqueueAsync(jobs, log, documentId, periodKey, materialized, permits, ct)
             .ConfigureAwait(false);
 
         return created;

@@ -46,7 +46,7 @@ public sealed class RunConsistencyCheckHandlerTests
                 Arg.Do<SecurityEventRecord>(e => _recorded = e), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        _jobs.EnqueueAsync<IConsistencyCheckJob>(
+        _jobs.EnqueueCoalescedAsync<IConsistencyCheckJob>(Arg.Any<string>(),
                 Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
             .Returns("IConsistencyCheckJob-new");
 
@@ -60,7 +60,8 @@ public sealed class RunConsistencyCheckHandlerTests
                 var state = ((JobListFilter)call[0]).State;
 
                 return (IReadOnlyList<JobSummary>)_queue
-                    .Where(job => string.Equals(job.State, state, StringComparison.Ordinal))
+                    .Where(job => string.Equals(job.State, state, StringComparison.Ordinal)
+                                  && job.JobCode.EndsWith(((JobListFilter)call[0]).JobCodeSuffix!, StringComparison.Ordinal))
                     .ToList();
             });
     }
@@ -115,7 +116,7 @@ public sealed class RunConsistencyCheckHandlerTests
         Assert.Contains(RunConsistencyCheckHandler.Permission, denied.Message, StringComparison.Ordinal);
 
         await _jobs.DidNotReceiveWithAnyArgs()
-            .EnqueueAsync<IConsistencyCheckJob>(default, default, default);
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(default!, default, default, default);
     }
 
     [Fact]
@@ -129,7 +130,7 @@ public sealed class RunConsistencyCheckHandlerTests
 
         // ⚠ Автор передається в чергу: без нього той, хто натиснув кнопку, не
         // прочитав би стан ВЛАСНОЇ задачі без `System.ViewHealth` (Q-156).
-        await _jobs.Received(1).EnqueueAsync<IConsistencyCheckJob>(
+        await _jobs.Received(1).EnqueueCoalescedAsync<IConsistencyCheckJob>(Arg.Any<string>(),
             Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
 
         // ⛔ Головне твердження: у журналі є і ДІЯ, і ПРИЧИНА. Подія без
@@ -165,7 +166,7 @@ public sealed class RunConsistencyCheckHandlerTests
         Assert.Equal(ErrorCodes.RequestInvalid, refused.ErrorCode);
 
         await _jobs.DidNotReceiveWithAnyArgs()
-            .EnqueueAsync<IConsistencyCheckJob>(default, default, default);
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(default!, default, default, default);
         await _audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
     }
 
@@ -208,7 +209,7 @@ public sealed class RunConsistencyCheckHandlerTests
         Assert.Equal(state, refused.Details?["state"]);
 
         await _jobs.DidNotReceiveWithAnyArgs()
-            .EnqueueAsync<IConsistencyCheckJob>(default, default, default);
+            .EnqueueCoalescedAsync<IConsistencyCheckJob>(default!, default, default, default);
     }
 
     [Fact]

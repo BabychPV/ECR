@@ -403,6 +403,10 @@ public interface IBackgroundJobScheduler
 /// з лічильниками, а не 92 рядками документів.
 /// </param>
 /// <param name="Kind">Job kind (<see cref="JobListKinds"/>); <c>null</c> — any.</param>
+/// <param name="JobCodeSuffix">
+/// Only jobs whose code ends with this text: a job has two codes, the marker interface and the class of the schedule. A
+/// question "is one running" must ask the queue, not look for it among the newest jobs of every kind.
+/// </param>
 public sealed record JobListFilter(
     string? State = null,
     string? JobCode = null,
@@ -411,7 +415,8 @@ public sealed record JobListFilter(
     int? ProjectId = null,
     string? ParentJobId = null,
     bool HideChildren = false,
-    string? Kind = null)
+    string? Kind = null,
+    string? JobCodeSuffix = null)
 {
     /// <summary>Empty narrowing: all jobs of all authors.</summary>
     public static readonly JobListFilter None = new();

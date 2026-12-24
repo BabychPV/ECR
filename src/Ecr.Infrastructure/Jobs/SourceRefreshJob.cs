@@ -20,7 +20,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// this document only, in this job; each write queues its recalculation before this job ends, so submit and approval never see a gap.
 /// </para>
 /// <para>
-/// The common write after a collection stops at 200 tables (<see cref="CollectionJob"/>), so it is not relied on for this document.
+/// The common write after a collection (<see cref="CollectionJob"/>) is a job of its own that this one could not wait for by name, so this
+/// document is written here.
 /// </para>
 /// <para>
 /// What came is written even when another source did not answer; the job then ends as failed and names that source.

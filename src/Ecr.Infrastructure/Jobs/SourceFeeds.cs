@@ -25,7 +25,7 @@ internal sealed record SourceFeeds(
     public static async Task<SourceFeeds> OfAsync(EcrDbContext db, int projectId, long documentId, int periodKey, CancellationToken ct)
     {
         var targets = await MaterializationTargets
-            .FindAsync(db, sourceEntityId: null, projectId, [periodKey], null, null, int.MaxValue, ct, documentId).ConfigureAwait(false);
+            .FindAsync(db, sourceEntityId: null, projectId, [periodKey], null, null, ct, documentId).ConfigureAwait(false);
         var events = await db.SourceEventMaps.AsNoTracking()
             .Where(m => m.DocumentId == documentId && m.IsActive && db.SourceEntities.Any(e => e.Id == m.SourceEntityId && e.IsActive))
             .Select(m => m.SourceEntityId)
