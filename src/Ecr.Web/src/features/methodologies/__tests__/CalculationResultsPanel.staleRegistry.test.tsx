@@ -21,8 +21,8 @@ function registry(code: string, en: string): unknown {
   return { id: code.length, code, fields: [], isHierarchical: false, isTemporal: false, nameL10n: { values: { en } }, sourceKind: 'Local' };
 }
 
-/** `registries` — the catalogue response; `'forbidden'` — 403 (no `Registry.View`). */
-function mockServer(results: unknown[], registries: unknown[] | 'forbidden' = []): void {
+/** `registries` — the catalogue response; `'forbidden'` — 403 (no `Registry.View`); `ofFormulas` — the changed registries of a month without numbers. */
+function mockServer(results: unknown[], registries: unknown[] | 'forbidden' = [], ofFormulas: string[] = []): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -30,6 +30,7 @@ function mockServer(results: unknown[], registries: unknown[] | 'forbidden' = []
 
       if (path.endsWith('/api/v1/units')) return json([{ id: 8, code: 't', nameL10n: { values: {} } }]);
       if (path.endsWith('/calculation-results')) return json(results);
+      if (path.endsWith('/calculation-results/changed-registries')) return json(ofFormulas);
       if (path.endsWith('/api/v1/registries')) {
         return registries === 'forbidden'
           ? new Response(JSON.stringify({ status: 403, errorCode: 'ECR-AUTH-0403' }), {
@@ -136,6 +137,28 @@ describe('CalculationResultsPanel: довідник змінено після р
       ),
     );
     expect(document.querySelector('[data-results-stale]')).not.toBeNull();
+  });
+
+  /** Mutation: the note is drawn only next to numbers — a document calculated by template formulas is marked with no reason given. */
+  it('no methodology numbers: the registry read by the template formulas is named above the empty state', async () => {
+    mockServer([], [registry('COMPONENT', 'Component')], ['COMPONENT']);
+    show();
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-results-stale-registry="COMPONENT"]')?.textContent).toContain('name=Component'),
+    );
+    expect(document.body.textContent).toContain('documents.noCalculationResults');
+  });
+
+  /** Mutation: ask always — a second reading of the staleness for every opened panel. */
+  it('with numbers the registries come with them: no second request', async () => {
+    mockServer([row('CO2', ['COMPONENT'])], [], ['OTHER']);
+    show();
+
+    await waitFor(() => expect(document.querySelector('[data-results-stale-registry="COMPONENT"]')).not.toBeNull());
+    const calls = (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(calls.some(([input]) => String(input).includes('changed-registries'))).toBe(false);
+    expect(document.querySelector('[data-results-stale-registry="OTHER"]')).toBeNull();
   });
 
   it('назва: каталог → назва; немає в каталозі чи порожня назва → код', () => {

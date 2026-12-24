@@ -271,18 +271,21 @@ public sealed class RegistryDeletionHandler(
             result.Add(new RegistryDeletionBlocker(SystemKind, "sourceKind:" + facts.SourceKind, 1));
         }
 
-        result.AddRange(facts.References);
-
         var word = WordPattern(facts.Code);
         var json = JsonIdPattern(facts.RegistryDefId);
+        var named = new List<RegistryDeletionBlocker>();
         foreach (var text in facts.Texts.Where(t => t.Blocks))
         {
             if (Names(text, facts.Code, word, json) is { } kind)
             {
-                result.Add(new RegistryDeletionBlocker(kind, text.Location, 1));
+                named.Add(new RegistryDeletionBlocker(kind, text.Location, 1));
             }
         }
 
+        // fx-registry-use-complete: a formula that names the registry in its text also has a recorded use - one reason, not two.
+        var locations = named.Select(b => b.Location).ToHashSet(StringComparer.Ordinal);
+        result.AddRange(facts.References.Where(r => !locations.Contains(r.Location)));
+        result.AddRange(named);
         return result;
     }
 

@@ -38,14 +38,15 @@ public interface IUnlockedMonthRecalculation
     /// <remarks>
     /// Until the recalculation ends the month is also held by <see cref="ISourceCascadePendingGate"/> (submit and approve are refused
     /// while a job of the document is alive). Therefore a queue that takes part in the transaction (<see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>) gets the work here:
-    /// the job of one document, or for the documents of a project one <see cref="IProjectMonthsRecalculationJob"/>.
+    /// the job of one document, or for the documents of a project one <see cref="IProjectMonthsRecalculationJob"/>. With another queue
+    /// the months are stored here as an intent (<see cref="IRecalcOutbox"/>): a failure to queue them after the commit is retried.
     /// </remarks>
     /// <param name="scope">Which months were opened.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// Months to enqueue after the commit; empty - nothing to calculate again, or the jobs are already queued.
+    /// The stored intent to dispatch after the commit; <c>null</c> - nothing to calculate again, or the jobs are already queued.
     /// </returns>
-    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+    public Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 
     /// <summary>
     /// Inside the transaction that switches the version: the same mark, by the same statement, for the months the migration is about
@@ -56,10 +57,12 @@ public interface IUnlockedMonthRecalculation
     /// <param name="ct">Cancellation token.</param>
     public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
 
-    /// <summary>After the commit: one job per document and set of months. Never throws (a failure is logged).</summary>
-    /// <param name="targets">Result of <see cref="MarkAsync"/>.</param>
+    /// <summary>
+    /// After the commit: queues the months of the stored intent now. Does not throw when the queue fails: the outbox tries again.
+    /// </summary>
+    /// <param name="stored">Result of <see cref="MarkAsync"/>; <c>null</c> - nothing to do.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+    public Task EnqueueAsync(RecalcIntentRef? stored, CancellationToken ct);
 }
 
 /// <summary>Months that were opened for recalculation.</summary>

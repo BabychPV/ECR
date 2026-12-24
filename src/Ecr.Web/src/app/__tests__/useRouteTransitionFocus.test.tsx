@@ -243,7 +243,7 @@ describe('useRouteTransitionFocus: document.title документа — наз�
     vi.unstubAllGlobals();
   });
 
-  it('реальний document.title на /documents/:id містить «Назва · Ключ» і не містить назви аркуша', async () => {
+  it('реальний document.title на /documents/:id: назва документа першою, далі місяць, без ключа й без «Documents», і суфікс ECR', async () => {
     stubFetch({ 'doc.label': 'Document' });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(['document', 5, 202609], {
@@ -286,9 +286,94 @@ describe('useRouteTransitionFocus: document.title документа — наз�
     );
     await screen.findByTestId('plain-page');
 
-    expect(document.title).toContain('LAND-TEST-ALL-METHODOLOGIES · P1-V9-0001');
+    expect(document.title.startsWith('LAND-TEST-ALL-METHODOLOGIES · ')).toBe(true);
+    // ?periodKey= у адресі — місяць названо; ?sheet= немає — аркуш не названо; ключ документа в заголовок вкладки не йде.
+    expect(document.title).toContain('2026');
     expect(document.title).not.toContain('Stationary Equipment');
+    expect(document.title).not.toContain('P1-V9-0001');
     expect(document.title.endsWith(' · ECR')).toBe(true);
+  });
+
+  const sheetsOf = (name: string) => [
+    {
+      allowsDynamicRows: false, copyOrdinal: 1, isCopyable: false, maxDynamicRows: null, sheetCode: 'A', sheetDefId: 1,
+      sheetNameL10n: { values: { en: name } }, sheetOrdinal: 1, tableCode: 'TA', tableDefId: 1, tableInstanceId: 101,
+      tableNameL10n: { values: { en: 'T' } }, tableOrdinal: 1,
+    },
+  ];
+
+  function mountDocument(client: QueryClient, url: string, route: 'detail' | 'results'): void {
+    const doc = route === 'detail' ? routes.documentDetail : routes.documentResults;
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          element: <AppLayout />,
+          children: [
+            { path: 'documents/:id', element: <PlainPage />, handle: routes.documentDetail.handle },
+            { path: 'documents/:id/results', element: <PlainPage />, handle: doc.handle },
+          ],
+        },
+      ],
+      { initialEntries: [url] },
+    );
+    render(
+      <MantineProvider theme={theme}>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+  }
+
+  it('fx-tab-title: вибраний аркуш іде після назви документа, потім місяць, потім ECR', async () => {
+    stubFetch({ 'doc.label': 'Document' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 5, 202609], { businessKey: 'K-5', periodKind: 'Monthly', nameL10n: { values: { en: 'Air' } } });
+    client.setQueryData(['document-tables', 5, 202609], sheetsOf('Stationary'));
+    mountDocument(client, '/documents/5?periodKey=202609&sheet=A', 'detail');
+    await screen.findByTestId('plain-page');
+
+    expect(document.title).toMatch(/^Air · Stationary · .*2026 · ECR$/);
+  });
+
+  it('fx-tab-title: назва ще не дочитана — ключ документа в заголовок не блимає, а потім з\'являється назва', async () => {
+    stubFetch({ 'doc.label': 'Document' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mountDocument(client, '/documents/5?periodKey=202609', 'detail');
+    await screen.findByTestId('plain-page');
+    expect(document.title).not.toContain('K-5');
+
+    await act(async () => {
+      client.setQueryData(['document', 5, 202609], { businessKey: 'K-5', periodKind: 'Monthly', nameL10n: { values: { en: 'Air' } } });
+    });
+    expect(document.title.startsWith('Air')).toBe(true);
+    expect(document.title).not.toContain('K-5');
+  });
+
+  it('fx-tab-title: перейменований документ і зміна аркуша в адресі — без перезавантаження', async () => {
+    stubFetch({ 'doc.label': 'Document' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 5, 202609], { businessKey: 'K-5', periodKind: 'Monthly', nameL10n: { values: { en: 'Air' } } });
+    client.setQueryData(['document-tables', 5, 202609], sheetsOf('Stationary'));
+    mountDocument(client, '/documents/5?periodKey=202609&sheet=A', 'detail');
+    await screen.findByTestId('plain-page');
+    expect(document.title.startsWith('Air · Stationary')).toBe(true);
+
+    await act(async () => {
+      client.setQueryData(['document', 5, 202609], { businessKey: 'K-5', periodKind: 'Monthly', nameL10n: { values: { en: 'Water' } } });
+    });
+    expect(document.title.startsWith('Water · Stationary')).toBe(true);
+  });
+
+  it('fx-tab-title: сторінка результатів документа — «Назва · Results · ECR»', async () => {
+    stubFetch({ 'calcResults.title': 'Results' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 5, 202609], { businessKey: 'K-5', periodKind: 'Monthly', nameL10n: { values: { en: 'Air' } } });
+    mountDocument(client, '/documents/5/results?periodKey=202609', 'results');
+    await screen.findByTestId('plain-page');
+
+    expect(document.title).toBe('Air · Results · ECR');
   });
 });
 

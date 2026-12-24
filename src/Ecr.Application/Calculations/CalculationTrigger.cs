@@ -582,6 +582,9 @@ public sealed class CalculationTrigger(
         };
 
     /// <inheritdoc />
+    public bool RequestsCascadesInBatch => CoalescesCascadePeriods && jobs.EnqueuesInBatch;
+
+    /// <inheritdoc />
     /// <remarks>
     /// The rule is the one of <see cref="RequestSourceCascadeAsync"/>: which months may be written (<see cref="FilterRecalculableAsync"/>,
     /// the same rule over batched reads), and a month that already waits in a job «with approved ones» goes as a seed. Compared with it by
@@ -596,7 +599,7 @@ public sealed class CalculationTrigger(
             .. targets.Distinct().GroupBy(t => (t.DocumentId, t.PeriodKey.Year)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year),
         ];
         var answers = new List<SourceCascadeEnqueued>(byYear.Count);
-        if (!CoalescesCascadePeriods || !jobs.EnqueuesInBatch)
+        if (!RequestsCascadesInBatch)
         {
             foreach (var months in byYear)
             {

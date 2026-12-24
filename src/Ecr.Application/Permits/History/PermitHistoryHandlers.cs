@@ -585,10 +585,12 @@ public sealed class GetPermitHistoryHandler(
                 .Where(i => rowGroups.Any(g => g.Key.Item1 == i.TableDefId && g.Key.SheetCopyId == i.SheetCopyId))
                 .ToList();
         var ids = instances.ConvertAll(i => i.TableInstanceId);
-        var slices = ids.Count == 0 ? new Dictionary<long, IReadOnlyList<CellRecord>>() : await cells.ReadSlicesAsync(ids, period, ct).ConfigureAwait(false);
-        var keys = ids.Count == 0
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices = ids.Count == 0 ? new Dictionary<long, IReadOnlyList<CellRecord>>() : await cells.ReadSlicesAsync(ids, period, ct).ConfigureAwait(false);
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> keys = ids.Count == 0
             ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
             : await rows.GetRowIdsBatchAsync(ids, period, ct).ConfigureAwait(false);
+        (keys, slices) = await Security.LateRows
+            .LeaveOutAsync(rows, Security.LateRowsOf.Page, period, keys, slices, ct).ConfigureAwait(false);
 
         var rowTargets = new List<PermitHistoryReader.RowTarget>();
         foreach (var group in rowGroups)
@@ -632,12 +634,14 @@ public sealed class GetPermitHistoryHandler(
                     .Where(i => relying.ContainsKey(i.TableDefId))
                     .ToList();
                 var headerIds = headerInstances.ConvertAll(i => i.TableInstanceId);
-                var headerSlices = headerIds.Count == 0
+                IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> headerSlices = headerIds.Count == 0
                     ? new Dictionary<long, IReadOnlyList<CellRecord>>()
                     : await cells.ReadSlicesAsync(headerIds, period, ct).ConfigureAwait(false);
-                var headerKeys = headerIds.Count == 0
+                IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> headerKeys = headerIds.Count == 0
                     ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
                     : await rows.GetRowIdsBatchAsync(headerIds, period, ct).ConfigureAwait(false);
+                (headerKeys, headerSlices) = await Security.LateRows
+                    .LeaveOutAsync(rows, Security.LateRowsOf.Page, period, headerKeys, headerSlices, ct).ConfigureAwait(false);
                 var segmentsOfHeader = headerItem.Segments.Select(s => s.Segment).ToList();
                 var addedBy = headerItem.Segments.ToDictionary(s => s.Segment.Id, s => s.AddedBy);
                 foreach (var instance in headerInstances)

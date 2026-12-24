@@ -455,6 +455,42 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A collected value whose row does not exist yet, in a month that is approved: the refusal says "approved" in the detail
+    /// <c>MaterializeCollectedDataJob</c> goes by (<c>IsSheetLocked</c>). Without it the job fails and no other value is written.
+    /// </summary>
+    /// <param name="monthColumn">The value of the approved month itself, or of the whole year.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "R4-approved-rows")]
+    public async Task Collected_new_row_of_an_approved_month_is_refused_as_approved(bool monthColumn)
+    {
+        var arranged = await ArrangeAsync([Case.Routed]);
+        try
+        {
+            var chain = arranged.Stands[0].Chain;
+            await ExecuteAsync(
+                "INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedRowMark) "
+                + $"VALUES ({chain.DocumentId}, {chain.SheetDefId}, {chain.PeriodKey.Value}, 2, NEXT VALUE FOR doc.TableRowSeq)");
+            await ExecuteAsync($"UPDATE cfg.TableDef SET RowMode = {(byte)Ecr.Domain.Enums.TableRowMode.Mixed} WHERE Id = {chain.TableDefId}");
+            var column = monthColumn ? chain.MonthColumnDefIds[(chain.PeriodKey.Value % 100) - 1] : chain.ColumnDefIds[1];
+
+            await using var provider = BuildProvider();
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+            var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.AccessDeniedException>(
+                () => scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                    chain.DocumentId, chain.TableInstanceId, chain.PeriodKey, [new("COLLECTED", column, 11m)], CancellationToken.None));
+
+            Assert.Equal("DocumentApproved", refused.Details!.GetValueOrDefault("reason"));
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>
     /// The locks of a shared value: one call, and only the months that could get an approval. The calendar of the document has
     /// three open months, so the other nine have nothing to protect.
     /// </summary>

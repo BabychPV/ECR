@@ -2111,7 +2111,7 @@ GO
 -- (rpt.fn_CalcSubjectMonthScope; під старими й у довідкового потоку — NULL, як доти); рядок «без проєкту» під новими
 -- правилами у вʼюху не йде. Наявні rpt.cs_* перегенеровуються наприкінці цього скрипта.
 -- ✎ sync-months-outside-project (AC-D): _OutdatedReason - the LAST column, after the configured ones: why the calculated numbers of
--- the row's month are out of date (rpt.fn_CalcSubjectMonthState: OutsideProjects, LastRunFailed); NULL - they are not, or there are
+-- the row's month are out of date (rpt.fn_CalcSubjectMonthState: OutsideProjects, LastRunFailed, ChangeNotCalculated); NULL - they are not, or there are
 -- none. The input columns are always the current source rows, so without it a new input would stand next to an old output unmarked.
 --   Kind 1 Input   — значення колонки рядка (ключ ValuesJson без регістру); Kind 2 Output — вихід методології (OutputCode,
 --   без речовини) поточного прогону періоду рядка; Kind 3 Permit — поле зіставлення з rpt.v_CalcSubjectRow (PermitNumber,

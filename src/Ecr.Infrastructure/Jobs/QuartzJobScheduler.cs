@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
 using Quartz.Impl.Matchers;
@@ -43,9 +44,15 @@ public sealed partial class QuartzJobScheduler(
 {
     private const string UnavailableCode = "ECR-SYS-0503";
 
+    /// <summary>Fallback text of the refusal (the key <c>err.ECR-SYS-0503.schedulerNotConfigured</c> carries the sentence of the reader).</summary>
     private const string UnavailableMessage =
-        "Фонові задачі ще не налаштовані: планувальник не піднято (D-09). " +
-        "Операція потребує черги і тому недоступна.";
+        "Background jobs are not configured yet: the scheduler is not started (D-09). The operation needs the queue and is unavailable.";
+
+    /// <summary>
+    /// Message of the job status while there is no scheduler: an envelope of a catalogue key, read in the language of the reader.
+    /// </summary>
+    private static readonly string UnavailableStatusMessage =
+        Ecr.Application.Errors.StoredMessage.Encode("jobs.schedulerUnavailable");
 
     /// <summary>Ключ, під яким payload лежить у <c>JobDataMap</c>.</summary>
     /// <remarks>
@@ -375,8 +382,9 @@ public sealed partial class QuartzJobScheduler(
     /// ⛔ Злиття з ВИКОНУВАНОЮ задачею позначає її «брудною»
     /// (<see cref="CoalescedRequeueListener"/>): вона могла прочитати дані ДО нової
     /// зміни, тож коли завершиться будь-як (успіх, провал, скасування), задача на
-    /// ціль ставиться ще раз — один раз на скільки завгодно злиттів, з payload
-    /// ОСТАННЬОЇ постановки. Без цього свіжі дані матеріалізації лишалися б
+    /// ціль ставиться ще раз — один раз на скільки завгодно злиттів. Перерахунок — зі злитим
+    /// payload цих постановок (<see cref="QuartzRecalculationMerge"/>, автор — перша з них, як
+    /// у черзі в базі), решта типів — з payload ОСТАННЬОЇ. Без цього свіжі дані матеріалізації лишалися б
     /// непорахованими до випадкової наступної постановки, а Quartz — типовий режим.
     /// Перед ретраєм позначка лишається: вона діє на завершення ретраю.
     /// </para>
@@ -516,7 +524,6 @@ public sealed partial class QuartzJobScheduler(
     internal static string? TargetPrefixOfJobId(string? jobId)
     {
         // Хвіст ідентифікатора задачі з ціллю — Guid "N" (EnqueueExclusiveAsync, CoalesceAsync, MergeAsync).
-        const int GuidLength = 32;
         if (jobId is not { Length: > GuidLength + 2 } || jobId[^(GuidLength + 1)] != TargetSeparator)
         {
             return null;
@@ -535,9 +542,8 @@ public sealed partial class QuartzJobScheduler(
     {
         // ✎ PERF-06b (D-572, live Quartz): перерахунок документа зливає місяці правки джерела (sourceMonths) об'єднанням —
         // спершу в задачу цілі, що чекає й зареєстрована (QuartzPayloadMerges, межа — взяття адаптером), як черга в базі.
-        var months = typeof(TJob) == typeof(IRecalculationJob);
         // A source change carries the confirmation of approved months too: a later one goes into the job that waits.
-        var merges = months || typeof(TJob) == typeof(IRegistryImpactRecalculationJob);
+        var merges = typeof(TJob) == typeof(IRecalculationJob) || typeof(TJob) == typeof(IRegistryImpactRecalculationJob);
         var json = merges ? JsonSerializer.Serialize(payload, PayloadOptions) : null;
         // ✎ Огляд M4/M5: і решта полів злиття (ланка джерел, звільнення погоджувача, «пропустити, якщо актуально») — як у базі.
         if (merges && QuartzPayloadMerges.MergeOpen(
@@ -604,44 +610,20 @@ public sealed partial class QuartzJobScheduler(
             }
         }
 
-        // ✎ PERF-06b: злиття з ВИКОНУВАНОЮ — місяці накопичуються для перепостановки (не payload останнього злиття).
-        var dirtyKey = $"{instance.SchedulerName}|{running}";
-        var accumulated = months ? QuartzSourceMonths.AccumulateDirty(dirtyKey, json!) : null;
+        // The body is passed in, not held here: the listener keeps the merged one together with the mark, so both go away at once.
+        async Task<string> Requeue(string finished, string? body, int? author, CancellationToken token)
+            => await CoalesceAsync<TJob>(instance, prefix, BodyOf(body, payload), author, finished, token).ConfigureAwait(false);
 
-        (object? Payload, string? Used) Effective()
-            => months && QuartzSourceMonths.PeekDirty(dirtyKey) is { } acc
-                ? (JsonDocument.Parse(acc).RootElement.Clone(), acc)
-                : (payload, null);
-
-        async Task<string> Requeue(string finished, CancellationToken token)
+        // ⛔ N-5: замикання, що тримає this, пережило б scope запиту (див. <paramref name="scopes"/>).
+        async Task<string> RequeueInOwnScope(string finished, string? body, int? author, CancellationToken token)
         {
-            var (body, used) = Effective();
-            var id = await CoalesceAsync<TJob>(instance, prefix, body, createdByUserId, finished, token).ConfigureAwait(false);
-            if (used is not null)
-            {
-                QuartzSourceMonths.ForgetDirty(dirtyKey, used);
-            }
-
-            return id;
-        }
-
-        // ⛔ N-5: замикання, що тримає 	his, пережило б scope запиту (див. <paramref name="scopes"/>).
-        async Task<string> RequeueInOwnScope(string finished, CancellationToken token)
-        {
-            var (body, used) = Effective();
             using var scope = scopes!.CreateScope();
-            var id = await scope.ServiceProvider.GetRequiredService<QuartzJobScheduler>()
-                .CoalesceAsync<TJob>(instance, prefix, body, createdByUserId, finished, token)
+            return await scope.ServiceProvider.GetRequiredService<QuartzJobScheduler>()
+                .CoalesceAsync<TJob>(instance, prefix, BodyOf(body, payload), author, finished, token)
                 .ConfigureAwait(false);
-            if (used is not null)
-            {
-                QuartzSourceMonths.ForgetDirty(dirtyKey, used);
-            }
-
-            return id;
         }
 
-        Func<string, CancellationToken, Task<string>> requeue = scopes is null ? Requeue : RequeueInOwnScope;
+        var requeue = new PendingRequeue(scopes is null ? Requeue : RequeueInOwnScope, json, createdByUserId);
 
         // ⚠ Слухач бачить лише задачі, що стартували ПІСЛЯ його реєстрації (а реєструється
         // він на кожній постановці). «Не жива» при виконуваній — стартувала раніше: беремо
@@ -660,14 +642,12 @@ public sealed partial class QuartzJobScheduler(
             return running;
         }
 
-        // Виконувана вже завершилась — накопичене для неї не знадобиться; постановка йде новою.
-        if (accumulated is not null)
-        {
-            QuartzSourceMonths.ForgetDirty(dirtyKey, accumulated);
-        }
-
+        // Виконувана вже завершилась — постановка йде новою.
         return await CoalesceAsync<TJob>(instance, prefix, payload, createdByUserId, running, ct).ConfigureAwait(false);
     }
+
+    private static object? BodyOf(string? merged, object? payload)
+        => merged is null ? payload : JsonSerializer.Deserialize<JsonElement>(merged);
 
     /// <summary>
     /// ✎ D-582: злиття в задачу, що чекає вікна, — у її довговічний слід: нове тіло (номер злиття не дає старішому затерти
@@ -743,6 +723,8 @@ public sealed partial class QuartzJobScheduler(
             await instance.DeleteJob(key, ct).ConfigureAwait(false);
             QuartzDocumentFifo.Forget(instance.SchedulerName, key.Name);
             QuartzPayloadMerges.Forget(key.Name);
+            // The job that covers this target covers what arrived during an earlier attempt too.
+            CoalescedRequeueListener.Of(instance, logger).TakeDirty(key.Name);
             if (delayed is not null)
             {
                 await delayed.DeleteAsync(key.Name, ct).ConfigureAwait(false);
@@ -781,9 +763,11 @@ public sealed partial class QuartzJobScheduler(
         /// <summary>Задачі, що виконуються зараз (від старту до завершення прогону).</summary>
         private readonly HashSet<string> live = new(StringComparer.Ordinal);
 
-        /// <summary>«Брудні» виконувані: перепостановка з payload останнього злиття.</summary>
-        private readonly Dictionary<string, Func<string, CancellationToken, Task<string>>> dirty =
-            new(StringComparer.Ordinal);
+        /// <summary>
+        /// «Брудні» виконувані: перепостановка зі злитим тілом. At most one per job; it leaves when it is queued, when queueing it
+        /// failed for good, and when the job is taken out of the queue (<see cref="TakeDirty"/>).
+        /// </summary>
+        private readonly Dictionary<string, PendingRequeue> dirty = new(StringComparer.Ordinal);
 
         /// <summary>Журнал служби (L2-10); <c>null</c> — поки жодна постановка з логером не прийшла.</summary>
         private Microsoft.Extensions.Logging.ILogger? log;
@@ -812,7 +796,7 @@ public sealed partial class QuartzJobScheduler(
         }
 
         /// <summary>✎ Огляд b11-2 (H): перепостановка, що чекає завершення задачі; <c>null</c> — задача не брудна.</summary>
-        public Func<string, CancellationToken, Task<string>>? PeekDirty(string jobId)
+        public PendingRequeue? PeekDirty(string jobId)
         {
             lock (gate)
             {
@@ -821,7 +805,7 @@ public sealed partial class QuartzJobScheduler(
         }
 
         /// <summary>Знімає позначку, якщо це та сама перепостановка (нове злиття за цей час лишається).</summary>
-        public void ClearDirty(string jobId, Func<string, CancellationToken, Task<string>> requeue)
+        public void ClearDirty(string jobId, PendingRequeue requeue)
         {
             lock (gate)
             {
@@ -832,11 +816,32 @@ public sealed partial class QuartzJobScheduler(
             }
         }
 
+        /// <summary>Takes the requeue of a job that will not end by itself any more; <c>null</c> - it has none.</summary>
+        public PendingRequeue? TakeDirty(string jobId)
+        {
+            lock (gate)
+            {
+                return dirty.Remove(jobId, out var pending) ? pending : null;
+            }
+        }
+
+        /// <summary>How many requeues are held now.</summary>
+        public int DirtyCount
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return dirty.Count;
+                }
+            }
+        }
+
         /// <summary>Журнал слухача.</summary>
         public Microsoft.Extensions.Logging.ILogger? Log => log;
 
         /// <summary>Позначає виконувану задачу брудною; <c>false</c> — слухач її не бачить живою.</summary>
-        public bool MarkDirty(string jobId, Func<string, CancellationToken, Task<string>> requeue, bool adoptRunning)
+        public bool MarkDirty(string jobId, PendingRequeue requeue, bool adoptRunning)
         {
             lock (gate)
             {
@@ -850,8 +855,8 @@ public sealed partial class QuartzJobScheduler(
                     live.Add(jobId);
                 }
 
-                // Кілька злиттів за прогін — одна перепостановка, з останнім payload.
-                dirty[jobId] = requeue;
+                // Кілька злиттів за прогін — одна перепостановка.
+                dirty[jobId] = dirty.TryGetValue(jobId, out var earlier) ? requeue.After(earlier) : requeue;
                 return true;
             }
         }
@@ -883,7 +888,7 @@ public sealed partial class QuartzJobScheduler(
                         .ConfigureAwait(false))
                     .Any(t => !t.Key.Equals(context.Trigger.Key));
 
-                Func<string, CancellationToken, Task<string>>? requeue = null;
+                PendingRequeue? requeue = null;
 
                 lock (gate)
                 {
@@ -937,7 +942,7 @@ public sealed partial class QuartzJobScheduler(
 
         try
         {
-            await requeue(jobId, CancellationToken.None).ConfigureAwait(false);
+            await requeue.RunAsync(jobId, CancellationToken.None).ConfigureAwait(false);
             listener.ClearDirty(jobId, requeue);
         }
 #pragma warning disable CA1031 // Слухач повторить перепостановку після прогону (RequeueWithRetryAsync).
@@ -947,6 +952,55 @@ public sealed partial class QuartzJobScheduler(
             if (listener.Log is { } log)
             {
                 LogCoalescedRequeueRetry(log, jobId, 0, ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a finished run leaves to do: the merged body of the requests that arrived while it ran and how to queue it.
+    /// </summary>
+    /// <param name="Enqueue">Queues it: the finished job, the body, the person.</param>
+    /// <param name="Body">Merged body; <c>null</c> - the type has no merge rules, the last payload is queued.</param>
+    /// <param name="Author">Who asked first: the body starts from that request.</param>
+    private sealed record PendingRequeue(
+        Func<string, string?, int?, CancellationToken, Task<string>> Enqueue, string? Body, int? Author)
+    {
+        public Task<string> RunAsync(string finishedJobId, CancellationToken ct) => Enqueue(finishedJobId, Body, Author, ct);
+
+        /// <summary>This request after <paramref name="earlier"/>, by the rules of a job that waits.</summary>
+        public PendingRequeue After(PendingRequeue earlier)
+            => Body is null || earlier.Body is null
+                ? this
+                : this with { Body = QuartzRecalculationMerge.Merge(earlier.Body, Body), Author = earlier.Author };
+    }
+
+    /// <summary>How many merged bodies this scheduler holds for the jobs that run or wait for their next attempt.</summary>
+    /// <param name="instance">The scheduler.</param>
+    internal static int HeldRequeues(IScheduler instance) => CoalescedRequeueListener.Of(instance, null).DirtyCount;
+
+    /// <summary>
+    /// The job was taken out of the queue between two attempts, so no end of a run will queue what arrived during the first one:
+    /// queue it here, as for a job cancelled while it runs. A failure goes to the log.
+    /// </summary>
+    private async Task RequeueOfRemovedAsync(IScheduler instance, string jobId)
+    {
+        var listener = CoalescedRequeueListener.Of(instance, logger);
+        if (listener.TakeDirty(jobId) is not { } requeue)
+        {
+            return;
+        }
+
+        try
+        {
+            await RequeueWithRetryAsync(jobId, requeue, listener.Log, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The cancellation itself is done; the log says that the change was not queued.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            if (listener.Log is { } log)
+            {
+                LogCoalescedRequeueFailed(log, jobId, ex);
             }
         }
     }
@@ -965,14 +1019,14 @@ public sealed partial class QuartzJobScheduler(
     /// Пауза коротка: слухач тримає потік Quartz, 100 мс + 200 мс у найгіршому разі.
     /// </remarks>
     private static async Task RequeueWithRetryAsync(
-        string jobId, Func<string, CancellationToken, Task<string>> requeue,
+        string jobId, PendingRequeue requeue,
         Microsoft.Extensions.Logging.ILogger? log, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                await requeue(jobId, CancellationToken.None).ConfigureAwait(false);
+                await requeue.RunAsync(jobId, CancellationToken.None).ConfigureAwait(false);
                 return;
             }
 #pragma warning disable CA1031 // Повторюємо будь-який збій постановки, остання спроба кидає далі.
@@ -1005,7 +1059,32 @@ public sealed partial class QuartzJobScheduler(
     /// </summary>
     private static string TargetPrefixOf<TJob>(string targetKey)
         where TJob : IBackgroundJob
-        => $"{typeof(TJob).Name}{TargetSeparator}{Sanitize(targetKey)}{TargetSeparator}";
+        => TargetPrefixOf(typeof(TJob).Name, targetKey);
+
+    /// <summary>The same by the name of the job type.</summary>
+    /// <remarks>
+    /// The id has a column of its own (<see cref="JobProgress.MaxJobIdLength"/>), shorter than the target's: a target that does
+    /// not fit keeps its beginning, for a person, and the rest is a hash of the whole. The same target always gives the same
+    /// prefix, two targets different ones; without this the row of the job is refused and the work is lost.
+    /// </remarks>
+    /// <param name="jobType">Name of the job type.</param>
+    /// <param name="targetKey">The target.</param>
+    internal static string TargetPrefixOf(string jobType, string targetKey)
+    {
+        const int HashLength = 16;
+        var target = Sanitize(targetKey);
+        var room = JobProgress.MaxJobIdLength - GuidLength - jobType.Length - 2;
+        if (target.Length > room)
+        {
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(target)));
+            target = $"{target[..(room - HashLength - 1)]}-{hash[..HashLength]}";
+        }
+
+        return $"{jobType}{TargetSeparator}{target}{TargetSeparator}";
+    }
+
+    /// <summary>The tail of an id with a target: a <c>Guid</c> in the format N.</summary>
+    private const int GuidLength = 32;
 
     /// <summary>Роздільник між типом задачі, ціллю і хвостом ідентифікатора.</summary>
     /// <remarks>
@@ -1145,7 +1224,7 @@ public sealed partial class QuartzJobScheduler(
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
-            error = "вираз порожній";
+            error = "the expression is empty";
             return false;
         }
 
@@ -1242,6 +1321,12 @@ public sealed partial class QuartzJobScheduler(
             if (delayed is not null)
             {
                 await delayed.DeleteAsync(jobId, ct).ConfigureAwait(false);
+            }
+
+            // Before the row becomes Cancelled, so the document is never without a live job (as RequeueDirtyBeforeFinishAsync).
+            if (!executingHere)
+            {
+                await RequeueOfRemovedAsync(instance, jobId).ConfigureAwait(false);
             }
         }
 
@@ -1424,7 +1509,7 @@ public sealed partial class QuartzJobScheduler(
 
         if (progress is null)
         {
-            return new JobStatus(jobId, "Unavailable", 0, UnavailableMessage, UnavailableCode);
+            return new JobStatus(jobId, "Unavailable", 0, UnavailableStatusMessage, UnavailableCode);
         }
 
         return await progress.FindAsync(jobId, ct).ConfigureAwait(false)

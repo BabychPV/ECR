@@ -213,6 +213,9 @@ public sealed class CompiledScript
     /// <summary>Довідники з <c>REG*</c> і <c>entry()</c>.</summary>
     public IReadOnlyList<string> RegistryCodes { get; internal init; } = [];
 
+    /// <summary>Imported libraries by the name used in a call (<c>LIB.f()</c>); a library carries its own.</summary>
+    public IReadOnlyDictionary<string, CompiledScript> Libraries { get; internal init; } = new Dictionary<string, CompiledScript>();
+
     /// <summary>Потрібен знімок довідників.</summary>
     public bool NeedsRegistries { get; internal init; }
 
@@ -254,9 +257,11 @@ public sealed class CompiledScript
     /// <summary>Коди таблиць усіх <c>table</c> (для перерахунку й застарілості).</summary>
     public IReadOnlyList<string> ReadTables { get; internal init; } = [];
 
-    /// <summary>Псевдонім → колонки, які читаються з таблиці.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> TableColumns { get; internal init; }
-        = new Dictionary<string, IReadOnlyList<string>>();
+    /// <summary>
+    /// Alias → the columns read from the table. <c>T.X</c> and <c>T.X[m]</c> are two entries: a value of a month is another value.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<RowFieldInfo>> TableColumns { get; internal init; }
+        = new Dictionary<string, IReadOnlyList<RowFieldInfo>>();
 
     /// <summary>Описи агрегатів; <c>$agg(i)</c> посилається на <c>Aggregates[i]</c>.</summary>
     public IReadOnlyList<AggregateInfo> Aggregates { get; internal init; } = [];
