@@ -132,6 +132,8 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.MONTHS_IN_ROWS_ARCHIVED', params);
     case 'consistency.finding.MONTHS_IN_ROWS_DIFFERS':
       return t('consistency.finding.MONTHS_IN_ROWS_DIFFERS', params);
+    case 'consistency.finding.MONTHS_IN_ROWS_NOT_COMPARED':
+      return t('consistency.finding.MONTHS_IN_ROWS_NOT_COMPARED', params);
     case 'consistency.finding.MONTHS_IN_ROWS_NOT_PROVEN':
       return t('consistency.finding.MONTHS_IN_ROWS_NOT_PROVEN', params);
     case 'consistency.finding.MONTHS_IN_ROWS_NOT_SHOWN':

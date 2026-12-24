@@ -12,7 +12,10 @@ calculate with the approved number.
 of the same size, each named by a month. A table stays a separate copy in every month where the change could lose or alter something: a value was
 typed into another month than the first one, any month, open or approved, shows other numbers than the first one, a month is in the archive, a
 methodology gives results in the table, a formula of a cell in a column people type into allows a manual number, or its documents are in use. The log of the application names every such table and the reason, and the
-next update tries again. An update spends at most 20 seconds on it; the tables it does not come to stay as they were until the next update. The
+next update tries again. An update compares one table for at most 15 seconds and
+spends at most 5 seconds more on all of them; the tables it does not come to stay as they were until the next update. With many documents (about
+half a second each when a table has 80,000 cells in all months of one) raise `Jobs:RowMonths:CompareSeconds` for that update: the application
+answers only afterwards. The
 nightly consistency check names every table that is left, with the reason and what to do.
 
 **In the template editor** a row has the field *Month*, for tables of the layout *Separate instance per period*. A published version is not changed;

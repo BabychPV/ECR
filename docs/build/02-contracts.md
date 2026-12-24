@@ -7691,7 +7691,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
   `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Rule **`MONTHS_IN_ROWS`** (weight 2) names a year table whose rows are the
   months of the year while every month keeps a copy (`table`, `sheet`, `versionId`; what stands against one table of the year is in the key:
-  `…MONTHS_IN_ROWS_TYPED`, `_ARCHIVED`, `_DIFFERS` with `periods`, `_PERIOD_FORMULA`, `_METHODOLOGY`, `_MANUAL`, `_NOT_PROVEN` with `rows` and
+  `…MONTHS_IN_ROWS_TYPED`, `_ARCHIVED`, `_DIFFERS` with `periods`, `_PERIOD_FORMULA`, `_METHODOLOGY`, `_MANUAL`, `_NOT_COMPARED` with `setting`, `_NOT_PROVEN` with `rows` and
   `months`, `_NOT_RECORDED` when nothing does) and a typed value in a copy
   that is not read (`…MONTHS_IN_ROWS_NOT_SHOWN`: `documentId`, `period`, `table`). A part of a publish (`MethodologyDocument`) that
   cannot be read holds its own document the same way. Stored recalculations that can be read have no limit (see below). Каскад залежних

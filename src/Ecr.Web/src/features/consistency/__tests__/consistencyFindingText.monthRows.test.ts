@@ -11,6 +11,7 @@ describe('consistencyFindingText: MONTHS_IN_ROWS', () => {
     'MANUAL',
     'ARCHIVED',
     'DIFFERS',
+    'NOT_COMPARED',
     'NOT_PROVEN',
     'NOT_SHOWN',
   ])('%s is translated', (reason) => {
