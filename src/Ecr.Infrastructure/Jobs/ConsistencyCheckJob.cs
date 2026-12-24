@@ -956,15 +956,7 @@ public sealed class ConsistencyCheckJob(
     {
         var failedBefore = cutoff - Persistence.SupersededPurgeOptions.FailedRunGrace;
         return from run in db.CalculationRuns.AsNoTracking()
-               // The run of a submission that waits for its decision is kept on purpose (SupersededResultsPurger.OfSubmissionSql).
-               where ((run.Status == CalculationRun.SupersededStatus
-                       && !db.ApprovalStates.Any(state =>
-                           state.DocumentId == run.DocumentId && state.PeriodKey == run.PeriodKey
-                           && state.Status == Domain.Enums.DocumentStatus.Submitted && run.FinishedAt <= state.SubmittedAt
-                           && !db.CalculationRuns.Any(next =>
-                               next.ProjectId == run.ProjectId && next.DocumentId == run.DocumentId && next.PeriodKey == run.PeriodKey
-                               && next.Id > run.Id && next.FinishedAt <= state.SubmittedAt
-                               && (next.Status == CalculationRun.CurrentStatus || next.Status == CalculationRun.SupersededStatus))))
+               where (run.Status == CalculationRun.SupersededStatus
                       || (run.Status == "Failed"
                           && run.StartedAt < failedBefore
                           && db.CalculationRuns.Any(current =>
