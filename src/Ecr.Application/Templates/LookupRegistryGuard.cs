@@ -31,7 +31,7 @@ internal static class LookupRegistryGuard
     /// <param name="currentRegistryDefId">Довідник наявної колонки (<c>null</c> - колонка нова чи без довідника).</param>
     /// <param name="columnCode">Код колонки - для тексту відмови.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="columnName">Заголовок колонки: відмова називає колонку ним.</param>
+    /// <param name="columnName">Header of the column: the refusal names the column by it.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-TMPL-0422</c>, ключ <c>lookupRegistryUnknown</c>.</exception>
     internal static async Task RequireForColumnAsync(
         IRegistryStore? registries, IAccessDecisionService access, int userId, int? registryDefId,
@@ -131,7 +131,7 @@ internal static class LookupRegistryGuard
     /// <param name="code">Код колонки чи поля шапки — для тексту відмови.</param>
     /// <param name="headerField"><c>true</c> — поле шапки (свій ключ відмови).</param>
     /// <param name="ct">Скасування.</param>
-    /// <param name="name">Заголовок колонки: відмова називає колонку ним.</param>
+    /// <param name="name">Header of the column: the refusal names the column by it.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-TMPL-0422</c>, ключ <c>lookupRegistryUnknown</c> /
     /// <c>headerFieldLookupRegistryUnknown</c> — та сама відповідь, що й без гонки.</exception>
     internal static async Task RequireActiveUnderLockAsync(
