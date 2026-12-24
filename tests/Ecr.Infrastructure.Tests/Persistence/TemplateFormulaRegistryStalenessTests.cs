@@ -26,6 +26,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait("Requirement", "fx-registry-use-complete")]
 public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixture sql)
 {
+    private const string OtherSheetOnly = """{"modules":[],"inputsScope":"sheet:0"}""";
+
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
 
     /// <summary>State of the month when the registry changes.</summary>
@@ -121,7 +123,7 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         {
             await db.Database.ExecuteSqlAsync(
                 $"""
-                UPDATE calc.CalculationRun SET ModulesProfileJson = {"""{"modules":[],"inputsScope":"sheet:0"}"""}, FullAsOfUtc = DATEADD(HOUR, -1, StartedAt)
+                UPDATE calc.CalculationRun SET ModulesProfileJson = {OtherSheetOnly}, FullAsOfUtc = DATEADD(HOUR, -1, StartedAt)
                  WHERE DocumentId = {document.DocumentId} AND Status = {CalculationRun.CurrentStatus}
                 """);
         }
