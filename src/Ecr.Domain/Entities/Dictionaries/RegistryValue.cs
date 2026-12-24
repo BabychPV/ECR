@@ -212,7 +212,9 @@ public sealed class RegistryValue : Entity<long>
         => Math.Abs(number) < IntegerLimit
             ? number
             : throw new DomainException(
-                "ECR-REG-0422", "The number has too many digits before the decimal point.", NumberTooLongDetails(number.ToString(CultureInfo.InvariantCulture)));
+                "ECR-REG-0422",
+                "The number has too many digits before the decimal point.",
+                new Dictionary<string, object?>(NumberTooLongDetails(number.ToString(CultureInfo.InvariantCulture))) { ["messageKey"] = NumberTooLongKey });
 
     /// <summary>Округлення до 1 мс, як це робить <c>datetime2(3)</c> при записі (L4-04).</summary>
     private static DateTime ToMillisecond(DateTime value)
