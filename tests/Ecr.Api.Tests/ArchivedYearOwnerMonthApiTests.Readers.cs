@@ -42,6 +42,22 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             Assert.Equal(approved, await read().ConfigureAwait(true));
         });
 
+    /// <summary>
+    /// The same with month routing off, where the values are read by a command of their own. No row is late there: both rows are compared.
+    /// </summary>
+    [Fact]
+    public Task Without_month_routing_the_comparison_reads_the_same_values_from_the_archive()
+        => WithApprovedJanuaryAsync((_, _) => Task.CompletedTask, async january =>
+        {
+            await january.AddLateRowAsync().ConfigureAwait(true);
+            var live = await CurrentValuesAsync(january, allVersions: false).ConfigureAwait(true);
+            Assert.Contains("1111.25", live, StringComparison.Ordinal);
+            Assert.Contains("3333.25", live, StringComparison.Ordinal);
+
+            await january.ArchiveAsync().ConfigureAwait(true);
+            Assert.Equal(live, await CurrentValuesAsync(january, allVersions: false).ConfigureAwait(true));
+        });
+
     /// <summary>The third column has to be filled in for the methodology bound to the first one; nobody fills it in.</summary>
     private static async Task RequireThirdColumnAsync(TestDocumentBuilder builder, TestDocument doc)
     {
@@ -87,16 +103,19 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
         return string.Join('\n', counts.Select(c => $"rows {c.RowCount}, filled {c.FilledCells}"));
     }
 
-    private async Task<string> CurrentValuesAsync(ApprovedJanuary january)
+    private async Task<string> CurrentValuesAsync(ApprovedJanuary january, bool allVersions = true)
     {
-        using var app = MonthRoutedApp();
+        using var app = MonthRoutedApp(allVersions);
         using var scope = app.Services.CreateScope();
-        var cells = await scope.ServiceProvider.GetRequiredService<IDocumentVersionStore>()
+        var versions = scope.ServiceProvider.GetRequiredService<IDocumentVersionStore>();
+        var cells = await versions
             .ReadCurrentAsync(january.Doc.DocumentId, new PeriodKey(January), CancellationToken.None).ConfigureAwait(false);
-        return string.Join('\n', cells.Select(c => $"row {c.Row}, column {c.Column}: {c.Value}"));
+        var rows = await versions
+            .DescribeRowsAsync(new PeriodKey(January), [.. cells.Select(c => c.Row)], CancellationToken.None).ConfigureAwait(false);
+        return string.Join('\n', cells.OrderBy(c => c.Row).ThenBy(c => c.Column).Select(c => $"{rows.GetValueOrDefault(c.Row)}, column {c.Column}: {c.Value}"));
     }
 
-    /// <summary>An application that has just started: nothing cached. A table per month, month routing on for all versions.</summary>
-    private EcrApiFactory MonthRoutedApp()
-        => new(sql) { Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = "true" } };
+    /// <summary>An application that has just started: nothing cached. A table per month; month routing for all versions or off.</summary>
+    private EcrApiFactory MonthRoutedApp(bool allVersions = true)
+        => new(sql) { Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = allVersions ? "true" : "false" } };
 }
