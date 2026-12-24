@@ -20,6 +20,7 @@ public sealed partial class UnlockedMonthRecalculation(
     EcrDbContext db,
     ICalculationTrigger trigger,
     IBackgroundJobScheduler jobs,
+    IRecalcOutbox outbox,
     IClock clock,
     ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
 {
@@ -28,7 +29,7 @@ public sealed partial class UnlockedMonthRecalculation(
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct)
+    public async Task<RecalcIntentRef?> MarkAsync(UnlockedMonths scope, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
@@ -63,18 +64,23 @@ public sealed partial class UnlockedMonthRecalculation(
 
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
         // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
-        // after the commit: asking takes about half a second per document, and here the project is locked. The in-memory queue is
-        // asked after the commit (EnqueueAsync).
-        if (targets.Count > 0 && jobs.EnlistsInCallerTransaction)
+        // after the commit: asking takes about half a second per document, and here the project is locked. Another queue is asked
+        // after the commit (EnqueueAsync), so the months are stored as an intent and a failure there is not the end of them.
+        if (targets.Count == 0)
+        {
+            return null;
+        }
+
+        if (jobs.EnlistsInCallerTransaction)
         {
             var queued = scope.DocumentId is null
                 ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct).ConfigureAwait(false)
                 : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
             LogQueued(_logger, targets.Count, queued);
-            return [];
+            return null;
         }
 
-        return targets;
+        return await outbox.TryAddAsync(RecalcIntents.ForDocumentPeriods(scope.ProjectId, targets), ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -553,24 +559,8 @@ public sealed partial class UnlockedMonthRecalculation(
     }
 
     /// <inheritdoc />
-    public async Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(targets);
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
-        try
-        {
-            var queued = await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
-            LogQueued(_logger, targets.Count, queued);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-        {
-            LogFailed(_logger, ex, targets.Count);
-        }
-    }
+    public Task EnqueueAsync(RecalcIntentRef? stored, CancellationToken ct)
+        => stored is { } intent ? outbox.DispatchNowAsync(intent, ct) : Task.CompletedTask;
 
     /// <summary>A migrated month.</summary>
     /// <param name="DocumentId">Document.</param>
@@ -590,7 +580,4 @@ public sealed partial class UnlockedMonthRecalculation(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Months opened: {Targets}; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int targets, int queued);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened: {Targets}; the recalculation was not enqueued. Months with a newer template version stay marked as out of date.")]
-    private static partial void LogFailed(ILogger logger, Exception ex, int targets);
 }

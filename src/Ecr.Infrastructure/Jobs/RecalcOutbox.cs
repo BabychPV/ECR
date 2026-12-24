@@ -70,6 +70,8 @@ public sealed partial class RecalcOutbox(
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
 
+    // The waiting row takes over the new payload: its own may be unreadable, and then the new change would never be done.
+    // `changedAt`: another change relies on the row now, so it differs from what whoever stored it first has seen.
     private const string AddSql = """
         DECLARE @id bigint = (SELECT TOP (1) Id FROM itg.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
                               WHERE Kind = @kind AND DedupKey = @key AND DispatchedAt IS NULL AND ClaimedUntil IS NULL);
@@ -79,6 +81,10 @@ public sealed partial class RecalcOutbox(
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
+        ELSE
+            UPDATE itg.RecalcOutbox
+               SET PayloadJson = CASE WHEN ISJSON(@payload) = 1 THEN JSON_MODIFY(@payload, '$.changedAt', CONVERT(varchar(33), SYSUTCDATETIME(), 126)) ELSE @payload END
+             WHERE Id = @id;
         SELECT @id AS Value;
         """;
 

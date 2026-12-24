@@ -204,6 +204,16 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(item?.why).toContain('inspector.issues.why.blocksSubmit');
   });
 
+  it('a recalculation that is not queued yet is a state; one that waits too long is a warning that does not block', () => {
+    const waiting = buildDocumentIssues(sources({ messages: [gate(GateKeys.notQueued)] }));
+    expect(waiting.items).toHaveLength(0);
+    expect(waiting.calcState).toBe('pending');
+
+    const [item] = buildDocumentIssues(sources({ messages: [gate(GateKeys.overdue, { severity: 'Warning' })] })).items;
+    expect(item).toMatchObject({ kind: 'gate', severity: 'warning' });
+    expect(item?.why).toContain('inspector.issues.why.gateOverdue');
+  });
+
   it('«іде перерахунок» — не пункт, а стан pending', () => {
     const issues = buildDocumentIssues(sources({ messages: [gate(GateKeys.ownRecalculation), gate(GateKeys.cascadePending)] }));
 
