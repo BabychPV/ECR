@@ -22,8 +22,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// RED test of the card (no repair in this lane). The registry read of the formula is the edge <c>cfg.RegistryUse</c> of the template
-/// formula (<see cref="RegistryUse.ForTemplateFormula"/>), written here directly, as the structure; the value is typed through the real
-/// <c>PATCH …/cells</c>, and the mark is read through the real <c>GET …/calc-status</c> and the single freshness source.
+/// formula (<see cref="RegistryUse.ForTemplateFormula"/>), written here directly after the real save and publish of the formula; the
+/// value is typed through the real <c>PATCH …/cells</c>, and the mark is read through the real <c>GET …/calc-status</c> and the single freshness source.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
@@ -33,6 +33,8 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
     private static readonly TimeZoneInfo SiteZone = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
 
     private static readonly TimeSpan RecalcDeadline = TimeSpan.FromSeconds(60);
+
+    private static readonly string[] Permissions = ["Document.View", "Template.View", "Template.Edit", "Template.Publish"];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -44,6 +46,38 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
 
         using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+
+        // The author saves FX = [C2] * 2 and publishes the version (the publish writes the formula graph the edit recalculates by);
+        // the formula reads the registry (its edge in cfg.RegistryUse).
+        _ = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.PutAsJsonAsync(
+                    new Uri(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"/api/v1/template-versions/{s.Document.TemplateVersionId}/tables/{s.Document.TableDefId}/formulas/column/{s.FormulaColumnId}"),
+                        UriKind.Relative),
+                    new { dialect = "Template", expression = $"[{s.InputCode}] * 2" }))
+            .ConfigureAwait(true);
+        _ = await ExpectAsync(
+                app, HttpStatusCode.NoContent,
+                client.PostAsJsonAsync(
+                    new Uri(
+                        string.Create(CultureInfo.InvariantCulture, $"/api/v1/template-versions/{s.Document.TemplateVersionId}/publish"),
+                        UriKind.Relative),
+                    new { reason = "formula that reads a registry" }))
+            .ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var formulaId = await db.FormulaDefs.AsNoTracking()
+                .Where(f => f.ColumnDefId == s.FormulaColumnId)
+                .OrderByDescending(f => f.Id)
+                .Select(f => f.Id)
+                .FirstAsync()
+                .ConfigureAwait(true);
+            db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formulaId, s.RegistryId, null));
+            _ = await db.SaveChangesAsync().ConfigureAwait(true);
+        }
 
         // The person types C2 = 21; the edit calculates FX = [C2] * 2.
         await PatchAsync(app, client, s, 21m).ConfigureAwait(true);
@@ -89,8 +123,8 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
     private sealed record CalculationFreshnessText(bool Stale, DateTime? CalculatedAt, DateTime? InputsChangedAt, string Registries);
 
     private sealed record Scenario(
-        TestDocumentBuilder Builder, TestDocument Document, int PeriodKey, string InputCode, string FormulaCode, int RegistryId,
-        string RegistryCode, string UserName);
+        TestDocumentBuilder Builder, TestDocument Document, int PeriodKey, string InputCode, string FormulaCode, int FormulaColumnId,
+        int RegistryId, string RegistryCode, string UserName);
 
     /// <summary>The short cache of the calc status (four seconds) is outlived, so that the second answer is not the first one.</summary>
     private static TimeSpan GetCacheDelay()
@@ -222,8 +256,8 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// A table of 2 rows: C1, C2 input, FX - the column formula <c>[C2] * 2</c> that reads a registry (its edge in
-    /// <c>cfg.RegistryUse</c>); the month is open, the project active; the user may view and write.
+    /// A table of 2 rows: C1, C2 input, FX - a formula column (its formula is saved and published by the test) and a registry; the
+    /// month is open, the project active; the user may view, write and author the template.
     /// </summary>
     private async Task<Scenario> ArrangeAsync()
     {
@@ -243,12 +277,6 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
         db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
-        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, $"[{input.Code}] * 2", ExpressionDialect.Template);
-        formula.AssignColumn(fx.Id);
-        db.FormulaDefs.Add(formula);
-        await db.SaveChangesAsync().ConfigureAwait(false);
-        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, null));
-
         var name = $"rgeo_{Guid.NewGuid():N}"[..20];
         var user = new User(name, name, AuthProvider.Local);
         user.SetPassword(new PasswordHasher().Hash(Password));
@@ -258,7 +286,11 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
             new LocalizedText(new Dictionary<string, string> { ["en"] = "Registry edit only" }));
         db.Roles.Add(role);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+        foreach (var permission in Permissions)
+        {
+            db.RolePermissions.Add(new RolePermission(role.Id, permission));
+        }
+
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Write));
 
@@ -271,7 +303,7 @@ public sealed class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql)
         period.AdvanceTo(PeriodState.Open, now);
         await db.SaveChangesAsync().ConfigureAwait(false);
 
-        return new Scenario(builder, document, periodKey, input.Code, fx.Code, registry.Id, registry.Code, name);
+        return new Scenario(builder, document, periodKey, input.Code, fx.Code, fx.Id, registry.Id, registry.Code, name);
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
