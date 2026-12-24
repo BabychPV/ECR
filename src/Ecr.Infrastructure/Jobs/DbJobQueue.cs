@@ -800,7 +800,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
     /// <summary>
     /// Finds the waiting row of <c>@target</c> without a lock and locks it (<see cref="LockFirstSql"/>). The one order of locks for everybody
-    /// who needs more than one row of a target: the waiting row, its entry in the index of targets, the running row.
+    /// who needs more than one row of a target: the waiting row, the running row, and only then the entries in the indexes of targets.
     /// </summary>
     private const string LockWaitingOfTargetSql = """
             DECLARE @first nvarchar(100) = NULL;
@@ -810,6 +810,22 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Queued';
             IF @first IS NOT NULL
         """ + "\n" + LockFirstSql;
+
+    /// <summary>
+    /// The second step of that order for a request that supersedes the running job: its owner holds the row before any entry of the target,
+    /// whether the job completes, is retried or goes on to its next step.
+    /// </summary>
+    private const string LockSupersededSql = """
+            DECLARE @superseded nvarchar(100) = NULL;
+            IF @supersede = 1 AND @target IS NOT NULL
+                SELECT @superseded = p.JobId
+                FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Running), FORCESEEK)
+                WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Running';
+            IF @superseded IS NOT NULL
+                SELECT @superseded = f.JobId
+                FROM itg.JobProgress AS f WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK)
+                WHERE f.JobId = @superseded AND f.[State] = 'Running';
+        """;
 
     /// <summary>
     /// The same for the owner of a running job that gives it back: its own row is read here without a lock and locked only after the waiting
@@ -841,7 +857,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         DECLARE @jobId nvarchar(100) = NULL, @outcome int = 0;
         DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0;
         """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + """
-        """ + "\n" + LockWaitingOfTargetSql + "\n" + """
+        """ + "\n" + LockWaitingOfTargetSql + "\n" + LockSupersededSql + "\n" + """
         IF @target IS NOT NULL
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
