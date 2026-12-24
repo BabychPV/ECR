@@ -189,6 +189,13 @@ public sealed partial class DependentMonthsApiTests
         var expression = $"[{source}].[{s.TableCode}].[{s.RowKeys[0]}].[{s.ColumnCodes[Fuel]}]";
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.FormulaDef SET Expression = {expression} WHERE TableDefId = {table}").ConfigureAwait(false);
 
+        // A formula may name one row only in a table of fixed rows, and its edge names that row, as the publication writes it.
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TableDef SET RowMode = {(byte)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.FormulaDependency SET RowKey = {s.RowKeys[0]} WHERE FormulaDefId IN (SELECT Id FROM cfg.FormulaDef WHERE TableDefId = {table})")
+            .ConfigureAwait(false);
+
         var key = new PeriodKey(March);
         var row = RowKey.Create("B1");
         db.RowDefs.Add(new RowDef(
