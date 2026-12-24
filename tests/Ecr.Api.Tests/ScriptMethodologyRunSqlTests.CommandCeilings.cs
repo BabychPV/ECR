@@ -84,7 +84,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
         }
 
         var (_, first) = await MeasureJobAsync(f);
-        var (_, second) = await MeasureJobAsync(f);
+        var (texts, second) = await MeasureJobAsync(f);
 
         var shape = await ShapeAsync(f);
         Assert.Equal(methodologies * 2, shape.Count);
@@ -93,8 +93,16 @@ public sealed partial class ScriptMethodologyRunSqlTests
         Assert.True(
             second <= SmallRunCommandCeiling,
             $"SQL-команд на прогін малого документа: {second} (перший прогін {first}), стеля {SmallRunCommandCeiling} "
-            + "(заміряне +10 %). Зросло — знайдіть нове звернення; зменшилось — опустіть стелю.");
+            + "(заміряне +10 %). Зросло — знайдіть нове звернення; зменшилось — опустіть стелю.\n" + Listed(texts));
     }
+
+    /// <summary>The counted statements, equal ones together: a red run names what was asked, not only how often.</summary>
+    private static string Listed(IReadOnlyList<string> texts)
+        => string.Join('\n', texts
+            .Select(t => string.Join(' ', t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .GroupBy(t => t.Length > 160 ? t[..160] : t, StringComparer.Ordinal)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Count()} x {g.Key}"));
 
     /// <summary>Стеля храповика: заміряне значення другого прогону +10 % (CALC-1000.md).</summary>
     private const int SmallRunCommandCeiling = 159;

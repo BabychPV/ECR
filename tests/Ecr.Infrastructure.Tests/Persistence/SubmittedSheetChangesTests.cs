@@ -269,7 +269,8 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Equal(take, later.Cells.Count);
 
         // The first page says how many cells differ, so it asks about each. The same records with a window that holds one more need
-        // no seek at all: the difference is what the seeks cost. A cell without an older record costs no record of the journal.
+        // no seek for a cell: the difference is what the seeks cost. A cell without an older record costs no record of the journal.
+        // The window itself may be read by the same index (the server chooses), then with one seek in each month, whatever the cells.
         before = await JournalAccessAsync();
         var whole = await store.ReadCellsAsync(scope, take, cells + 1, null, CancellationToken.None);
         var fits = await JournalAccessAsync() - before;
@@ -278,9 +279,9 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         var asked = await JournalAccessAsync() - before;
         Assert.Equal((cells, cells), (whole.Count, full.Count));
         Assert.Multiple(
-            () => Assert.Equal(0, fits.Seeks),
+            () => Assert.InRange(fits.Seeks, 0, fits.Months),
             () => Assert.InRange(page.Seeks, take, 2 * take * (page.Months + 1)),
-            () => Assert.InRange(asked.Seeks, 1, cells),
+            () => Assert.InRange(asked.Seeks - fits.Seeks, 1, cells),
             () => Assert.InRange(asked.Lookups - fits.Lookups, 0, take));
     }
 
