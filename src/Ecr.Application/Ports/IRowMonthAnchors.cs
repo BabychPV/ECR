@@ -1,6 +1,4 @@
 // src/Ecr.Application/Ports/IRowMonthAnchors.cs
-using Ecr.Domain.ValueObjects;
-
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -19,11 +17,4 @@ public interface IRowMonthAnchors
     /// <remarks>The number of commands does not depend on the documents, tables, rows or months.</remarks>
     public Task<IReadOnlySet<CalculationTarget>> WithOpenRowsAsync(
         IReadOnlyCollection<CalculationTarget> approved, int? sheetDefId, CancellationToken ct);
-
-    /// <summary>The month in which the rows of this month are kept; <c>null</c> - the sheet has no rows of this month, or it is that month.</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="month">Month of the rows.</param>
-    /// <param name="ct">Cancellation token.</param>
-    public Task<PeriodKey?> KeeperOfRowsAsync(int projectId, int sheetDefId, PeriodKey month, CancellationToken ct);
 }

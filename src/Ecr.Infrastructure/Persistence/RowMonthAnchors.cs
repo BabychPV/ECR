@@ -87,24 +87,4 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
             .Select(k => new CalculationTarget(k.DocumentId, new PeriodKey(k.PeriodKeyValue))));
         return open;
     }
-
-    /// <inheritdoc />
-    public async Task<PeriodKey?> KeeperOfRowsAsync(int projectId, int sheetDefId, PeriodKey month, CancellationToken ct)
-    {
-        if (!router.Enabled)
-        {
-            return null;
-        }
-
-        var ofYear = month.Sequence;
-        var keeper = await PeriodCalendar.YearPeriods(db, projectId, month.Year)
-            .Where(_ => db.TableDefs.Any(t =>
-                t.SheetDefId == sheetDefId && !t.IsDeleted && t.LayoutKind == TableLayoutKind.PerPeriodInstance
-                && db.SheetDefs.Any(s => s.Id == t.SheetDefId && db.TemplateVersions.Any(v =>
-                    v.Id == s.TemplateVersionId && v.Layout == TemplateLayout.YearWithMonthColumns))
-                && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber == ofYear)))
-            .MinAsync(p => (int?)p.PeriodKeyValue, ct)
-            .ConfigureAwait(false);
-        return keeper is { } key && key != month.Value ? new PeriodKey(key) : null;
-    }
 }
