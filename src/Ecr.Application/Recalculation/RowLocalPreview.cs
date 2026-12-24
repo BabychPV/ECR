@@ -59,7 +59,7 @@ public sealed class RowLocalPreview(
     IFormulaOverrideStore? formulaOverrides = null,
     IMonthColumnRouter? monthRouter = null) : IRowLocalPreview
 {
-    private static readonly IReadOnlyDictionary<int, int> NoOwners = new Dictionary<int, int>();
+    private static readonly IReadOnlyDictionary<int, ForeignColumn> NoOwners = new Dictionary<int, ForeignColumn>();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ComputedCellDto>?> PreviewAsync(
@@ -220,12 +220,12 @@ public sealed class RowLocalPreview(
         return result;
     }
 
-    /// <summary>Column → the month its cells are kept in, for the columns the opened month does not own.</summary>
+    /// <summary>Column → the month that owns it, for the columns the opened month does not own.</summary>
     /// <remarks>
     /// The table is of the template version of the opened month: an older month may be on another version than the project is
     /// now. No command after a save: the calendar has been read by its routing.
     /// </remarks>
-    private async Task<IReadOnlyDictionary<int, int>> OwnersAsync(
+    private async Task<IReadOnlyDictionary<int, ForeignColumn>> OwnersAsync(
         TableInstanceRef instance, TableDef table, PeriodKey period, CancellationToken ct)
     {
         if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null)
@@ -241,13 +241,13 @@ public sealed class RowLocalPreview(
         }
 
         var foreign = await monthRouter.ForeignColumnsOfTableAsync(projectId.Value, table, period, ct).ConfigureAwait(false);
-        return foreign.ToDictionary(f => f.Column.Id, f => f.OwnerPeriod.Value);
+        return foreign.ToDictionary(f => f.Column.Id);
     }
 
     /// <summary>The cells of the edited rows that hold a manual value; one command, or none when no formula allows it.</summary>
     private async Task<HashSet<(string RowKey, int ColumnDefId)>> ManualAsync(
         TableInstanceRef instance, PeriodKey period, IReadOnlyDictionary<string, long> editedRows, HashSet<int> columnIds,
-        IReadOnlyDictionary<int, int> owners, CancellationToken ct)
+        IReadOnlyDictionary<int, ForeignColumn> owners, CancellationToken ct)
     {
         if (columnIds.Count == 0 || formulaOverrides is null)
         {
@@ -257,7 +257,8 @@ public sealed class RowLocalPreview(
         if (columnIds.Any(owners.ContainsKey))
         {
             var marks = await formulaOverrides
-                .ReadRoutedInstanceAsync(instance.TableInstanceId, instance.DocumentId, instance.TableDefId, period, owners, ct)
+                .ReadRoutedInstanceAsync(instance.TableInstanceId, instance.DocumentId, instance.TableDefId, period,
+                    owners.ToDictionary(o => o.Key, o => o.Value.OwnerPeriod.Value), ct)
                 .ConfigureAwait(false);
             return [.. marks.Select(m => (m.RowKey, m.Mark.ColumnDefId))];
         }
@@ -270,7 +271,7 @@ public sealed class RowLocalPreview(
 
     /// <summary>Формули колонок таблиці, які безпечно порахувати за одним рядком, у порядку обчислення.</summary>
     private List<(FormulaDef Formula, Ecr.Expressions.Parsing.ParsedExpression Parsed, ColumnDef Column)> Previewable(
-        TableDef table, RecalculationPlanBuilder.SnapshotIndex index, IReadOnlyDictionary<int, int> owners)
+        TableDef table, RecalculationPlanBuilder.SnapshotIndex index, IReadOnlyDictionary<int, ForeignColumn> owners)
     {
         var own = index.Formulas.Values.Where(f => f.Table.Id == table.Id).Select(f => f.Formula).ToList();
 
@@ -290,6 +291,8 @@ public sealed class RowLocalPreview(
         {
             var column = table.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId && !c.IsDeleted);
             if (column is null
+                // fx-one-cell-two-numbers: a column of another month is computed by that month - it may be approved, or closed.
+                || (owners.TryGetValue(column.Id, out var owner) && owner.OwnerComputes)
                 || formula.IsSnapshot
                 || (formula.AllowManualOverride && formulaOverrides is null))
             {

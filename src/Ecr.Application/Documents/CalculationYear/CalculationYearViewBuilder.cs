@@ -32,7 +32,8 @@ public sealed class CalculationYearViewBuilder(
     IPeriodStore periods,
     IUnitCatalog units,
     IAccessDecisionService access,
-    IArchivedCalculationSnapshot? snapshot = null)
+    IArchivedCalculationSnapshot? snapshot = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Розмірності, для яких сума за рік має сенс. Решта (і невідоме) — не сумується.</summary>
     public static readonly IReadOnlySet<string> AdditiveDimensions =
@@ -154,9 +155,12 @@ public sealed class CalculationYearViewBuilder(
                 .ToHashSet();
         }
 
-        var formulaCells = facts.FormulaCells.Where(c => monthScopes[c.PeriodKey].CanReadColumn(c.ColumnDefId)).ToList();
+        var copies = await CopiesOfOtherMonthsAsync(projectId, read, facts, tableDefs, ct).ConfigureAwait(false);
+        var formulaCells = facts.FormulaCells
+            .Where(c => monthScopes[c.PeriodKey].CanReadColumn(c.ColumnDefId) && !copies.Contains((c.PeriodKey, c.ColumnDefId)))
+            .ToList();
         var formulaMonths = facts.FormulaCellMonths
-            .Select(c => c with { Months = Narrow(c.Months, keys, p => monthScopes[p].CanReadColumn(c.ColumnDefId)) })
+            .Select(c => c with { Months = Narrow(c.Months, keys, p => monthScopes[p].CanReadColumn(c.ColumnDefId) && !copies.Contains((p, c.ColumnDefId))) })
             .Where(c => c.Months != 0)
             .ToList();
         var months = await MonthsAsync(documentId, keys, states, facts.Runs, visibleRunMonths, ct).ConfigureAwait(false);
@@ -166,6 +170,38 @@ public sealed class CalculationYearViewBuilder(
             documentId, year, keys, months, instances, readableInstances, snapshots, tableDefs, columns, labels, facts,
             hostRows ?? facts.Rows, catalog);
         return context.Build(results, resultMonths, formulaCells, formulaMonths, narrowed);
+    }
+
+    /// <summary>
+    /// fx-one-cell-two-numbers: (month, column) pairs whose stored cells no month shows: in a year sheet a computed column belongs to one
+    /// month (<see cref="ForeignColumn.OwnerComputes"/>). No command per table: the router keeps the calendar of the year.
+    /// </summary>
+    private async Task<HashSet<(int PeriodKey, int ColumnDefId)>> CopiesOfOtherMonthsAsync(
+        int projectId,
+        IReadOnlyList<TableInstanceRef> read,
+        CalculationYearFacts facts,
+        Dictionary<int, (SheetDef Sheet, TableDef Table)> tableDefs,
+        CancellationToken ct)
+    {
+        var copies = new HashSet<(int PeriodKey, int ColumnDefId)>();
+        if (monthRouter is not { Enabled: true } || (facts.FormulaCells.Count == 0 && facts.FormulaCellMonths.Count == 0))
+        {
+            return copies;
+        }
+
+        // A copy of a sheet keeps every cell in its own month; its table is the table of the original.
+        var copied = read.Where(i => i.SheetCopyId is not null).Select(i => i.TableDefId).ToHashSet();
+        foreach (var (tableDefId, periodKey) in read.Where(i => !copied.Contains(i.TableDefId)).Select(i => (i.TableDefId, i.PeriodKey)).Distinct())
+        {
+            if (tableDefs.TryGetValue(tableDefId, out var def))
+            {
+                var foreign = await monthRouter
+                    .ForeignColumnsOfTableAsync(projectId, def.Table, new PeriodKey(periodKey), ct).ConfigureAwait(false);
+                copies.UnionWith(foreign.Where(f => f.OwnerComputes).Select(f => (periodKey, f.Column.Id)));
+            }
+        }
+
+        return copies;
     }
 
     /// <summary>Маска місяців лише з тих місяців, де <paramref name="keep"/> (за ключем періоду) дозволяє.</summary>
