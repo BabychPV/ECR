@@ -139,20 +139,34 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     /// A write asks only for its own rows and cells, however large it is: an edit of another document in the same month (a row held, a
     /// cell held) does not stop it. A plan that reads the month's rows or cells as a whole would, and it would lock them in its own order.
     /// </summary>
-    [Fact]
+    /// <param name="newMonth">
+    /// The statistics are older than the month: they say that it is empty, as they do before the first calculation of a new month.
+    /// </param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_large_calculated_write_does_not_wait_for_a_row_or_a_cell_of_another_document()
+    public async Task A_large_calculated_write_does_not_wait_for_a_row_or_a_cell_of_another_document(bool newMonth)
     {
         const int columns = 9;
-        var stranger = await BuildAsync();
-        await using (var db = stranger.Builder.CreateContext())
+        var month = newMonth ? 202611 : 202601;
+        await StatisticsAsync(newMonth ? "WITH FULLSCAN, NORECOMPUTE" : "WITH FULLSCAN");
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var stranger = await builder.BuildAsync(periodKey: month, columnCount: 1, rowCount: 4, ct: CancellationToken.None);
+        await using (var db = builder.CreateContext())
         {
-            await new NormalizedCellStore(db).ApplyBatchAsync([stranger.Edited(stranger.P1, 0, 1m)], CancellationToken.None);
+            await new NormalizedCellStore(db).ApplyAsync(
+                new CellChangeSet(
+                    stranger.TableInstanceId,
+                    [new CellRecord(
+                        new CellAddress(stranger.PeriodKey, stranger.RowIds[0], stranger.ColumnDefIds[0]), stranger.TableDefId,
+                        new CellValueData { ValueNumeric = 1m })],
+                    [], [], 1, false),
+                CancellationToken.None);
         }
 
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var doc = await builder.BuildAsync(columnCount: columns, rowCount: 3000, ct: CancellationToken.None);
+        var doc = await builder.BuildAsync(periodKey: month, columnCount: columns, rowCount: 3000, ct: CancellationToken.None);
         CellRecord Cell(long row, int column) => new(
             new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
             new CellValueData { ValueNumeric = row + column, IsCalculated = column > 0 });
@@ -162,10 +176,9 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
                 new CellChangeSet(doc.TableInstanceId, [.. doc.RowIds.Select(r => Cell(r, 0))], [], [], 1, false), CancellationToken.None);
         }
 
-        await using var other = await HoldRowAsync(stranger.P1, stranger.P1.RowIds[0]);
+        await using var other = await HoldRowAsync(new TestPeriodInstance(stranger.PeriodKey, stranger.TableInstanceId, stranger.RowIds, []), stranger.RowIds[0]);
         await ExecuteAsync(
-            other,
-            $"UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE PeriodKey = {Text(stranger.P1.PeriodKey.Value)} AND TableRowId = {Text(stranger.P1.RowIds[0])}");
+            other, $"UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE PeriodKey = {Text(month)} AND TableRowId = {Text(stranger.RowIds[0])}");
 
         await using var context = builder.CreateContext();
         await context.Database.OpenConnectionAsync();
@@ -179,8 +192,21 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
             CancellationToken.None));
         var plans = await PlansOfTheCellWriteAsync(other);
         await ExecuteAsync(other, "ROLLBACK");
+        await StatisticsAsync("WITH FULLSCAN");
 
         Assert.True(error is null, $"{error?.Message}\nPlans: {plans}");
+        Assert.Contains("Seek", plans, StringComparison.Ordinal);
+        Assert.DoesNotContain("Scan", plans, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hash Match", plans, StringComparison.Ordinal);
+    }
+
+    /// <summary>Statistics of the rows and the cells; the plans made before are dropped.</summary>
+    private async Task StatisticsAsync(string options)
+    {
+        await using var connection = await OpenAsync();
+        await ExecuteAsync(
+            connection,
+            $"UPDATE STATISTICS doc.TableRow {options}; UPDATE STATISTICS doc.CellValue {options}; ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
     }
 
     /// <summary>How the plans of the cell write reach the rows and the cells, for the message of a failure.</summary>

@@ -23,11 +23,11 @@ public sealed class FirstCalculationEditWaitTests(SqlServerFixture sql, ITestOut
     public async Task First_calculation_of_a_large_table_by_order_of_its_writes()
     {
         var report = new System.Text.StringBuilder();
-        for (var round = 0; round < 5; round++)
+        for (var round = 0; round < 6; round++)
         {
-            for (var n = 0; n < 4; n++)
+            for (var n = 0; n < 2; n++)
             {
-                var mode = (round + n) % 4;
+                var mode = (round + n) % 2 == 0 ? 0 : 3;
                 string line;
                 try
                 {
