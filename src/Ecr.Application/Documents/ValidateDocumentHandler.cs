@@ -392,7 +392,7 @@ public sealed class ValidateDocumentHandler(
             JsonSerializer.Serialize(messages))
         {
             // For the document list: it counts by sheet and does not read the findings.
-            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable) with { Source = source },
+            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable, source),
         };
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).
