@@ -255,7 +255,8 @@ internal sealed partial class SupersededResultsPurger(
                     budget.Done++;
                     LogBatch(logger, table, runId, deleted);
 
-                    if (!await AfterBatchAsync(budget, betweenBatches, ct).ConfigureAwait(false))
+                    // A portion that is not full was the last one of the table: there is nothing to let others in between.
+                    if (!await AfterBatchAsync(budget, betweenBatches, ct, pause: deleted >= options.BatchSize).ConfigureAwait(false))
                     {
                         return purge;
                     }
@@ -513,7 +514,7 @@ internal sealed partial class SupersededResultsPurger(
 
     /// <summary>Після пакета: перевірка викликача (журнал, CHECKPOINT) і пауза. <c>false</c> — зупинитися.</summary>
     private async Task<bool> AfterBatchAsync(
-        Budget budget, Func<CancellationToken, Task<bool>>? betweenBatches, CancellationToken ct)
+        Budget budget, Func<CancellationToken, Task<bool>>? betweenBatches, CancellationToken ct, bool pause = true)
     {
         if (betweenBatches is not null && !await betweenBatches(ct).ConfigureAwait(false))
         {
@@ -521,7 +522,7 @@ internal sealed partial class SupersededResultsPurger(
             return false;
         }
 
-        if (options.PauseBetweenBatches > TimeSpan.Zero)
+        if (pause && options.PauseBetweenBatches > TimeSpan.Zero)
         {
             await Task.Delay(options.PauseBetweenBatches, ct).ConfigureAwait(false);
         }
