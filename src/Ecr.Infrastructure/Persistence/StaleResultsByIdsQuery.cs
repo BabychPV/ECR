@@ -162,7 +162,7 @@ internal static class StaleResultsByIdsQuery
                     ON rd.Id = u.RegistryDefId
                    AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
                 UNION ALL
-                {{StaleBindingChanges.Branch(documents, "{0}")}}
+                {{StaleBindingChanges.Branch(documents, "{0}", known: documents != PeriodSource)}}
                ) AS t
          GROUP BY t.DocumentId
         """;

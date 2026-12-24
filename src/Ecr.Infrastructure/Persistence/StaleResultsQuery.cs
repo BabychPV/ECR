@@ -120,7 +120,7 @@ internal static class StaleResultsQuery
                            AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
                          WHERE {1} = 0
                         UNION ALL
-                        {{StaleBindingChanges.Branch("doc.Document AS dd", "{0}")}}
+                        {{StaleBindingChanges.Branch("doc.Document AS dd", "{0}", known: false)}}
                            AND {1} = 0
                        ) AS t
                  GROUP BY t.DocumentId

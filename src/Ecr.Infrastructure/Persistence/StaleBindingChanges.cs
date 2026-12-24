@@ -150,12 +150,36 @@ internal static class StaleBindingChanges
         """;
 
     /// <summary>
+    /// <c>ti</c>: which documents have the changed tables in the year of the month.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ No index of the instances starts with the table, so from the changes alone the server reads the instances of ALL documents of the
+    /// year. For the list and the map that is one reading for all answers. A question about a known document must not pay it: the instances
+    /// of the document are read by its key, once, whatever number of tables changed.
+    /// </remarks>
+    private static string Instances(string documents, string period, bool known) => known
+        ? $"""
+          INNER HASH JOIN (SELECT DISTINCT i.DocumentId AS DocumentId, i.TableDefId AS TableDefId
+                             FROM {documents}
+                            CROSS JOIN (VALUES {string.Join(", ", Enumerable.Range(1, 12).Select(m => $"({m})"))}) AS mo (N)
+                            INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK(UQ_TableInstance (PeriodKey, DocumentId)))
+                               ON i.PeriodKey = {period} / 100 * 100 + mo.N AND i.DocumentId = dd.Id) AS ti
+                    ON ti.TableDefId = ch.TableDefId
+          """
+        : $"""
+          JOIN doc.TableInstance AS ti
+            ON ti.TableDefId = ch.TableDefId
+           AND ti.PeriodKey IN ({string.Join(", ", Enumerable.Range(1, 12).Select(m => $"{period} / 100 * 100 + {m}"))})
+          """;
+
+    /// <summary>
     /// The sheets with a changed binding or filter after the moment since when their numbers hold: <c>TableId</c> (0 for a filter, as in
     /// <see cref="AllChanges"/>), <c>LastAt</c> - the last change, <c>SinceAt</c>, <c>HiddenFrom</c> - the approval that hides a later change.
     /// </summary>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
-    private static string Sheets(string documents, string period) => $"""
+    /// <param name="known">The source is one document or a short list, see <see cref="Instances"/>.</param>
+    private static string Sheets(string documents, string period, bool known) => $"""
         (SELECT d.DocumentId AS DocumentId, CASE WHEN d.ByFilter = 1 THEN 0 ELSE d.TableDefId END AS TableId, d.MethodologyId AS MethodologyId,
                 d.ByFilter AS ByFilter, d.LastAt AS LastAt, d.SinceAt AS SinceAt, d.HiddenFrom AS HiddenFrom
           FROM (
@@ -172,9 +196,7 @@ internal static class StaleBindingChanges
                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
                  WHERE {NoSnapshot(period)}) AS ch
-          JOIN doc.TableInstance AS ti
-            ON ti.TableDefId = ch.TableDefId
-           AND ti.PeriodKey IN ({string.Join(", ", Enumerable.Range(1, 12).Select(m => $"{period} / 100 * 100 + {m}"))})
+          {Instances(documents, period, known)}
           JOIN (SELECT fr.DocumentId AS DocumentId, MAX(fr.RunId) AS RunId
                   FROM (SELECT dd.Id AS DocumentId, r1.Id AS RunId
                           FROM {documents}
@@ -220,14 +242,15 @@ internal static class StaleBindingChanges
     /// </remarks>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
-    public static string Branch(string documents, string period) => $"""
+    /// <param name="known">The source is one document or a short list: their instances are read by key, not those of the whole year.</param>
+    public static string Branch(string documents, string period, bool known) => $"""
         SELECT w.DocumentId AS DocumentId, w.ChangedAt AS At
           FROM (SELECT u.DocumentId AS DocumentId, u.HiddenFrom AS HiddenFrom,
                        MIN(u.ChangedAt) OVER (PARTITION BY u.TableId, u.MethodologyId, u.ByFilter
                                               ORDER BY u.At DESC, u.IsChange ASC ROWS UNBOUNDED PRECEDING) AS ChangedAt
                   FROM (SELECT s.DocumentId AS DocumentId, s.TableId AS TableId, s.MethodologyId AS MethodologyId, s.ByFilter AS ByFilter,
                                s.HiddenFrom AS HiddenFrom, s.SinceAt AS At, 0 AS IsChange, CAST(NULL AS datetime2(3)) AS ChangedAt
-                          FROM {Sheets(documents, period)} AS s
+                          FROM {Sheets(documents, period, known)} AS s
                         UNION ALL
                         SELECT NULL, m.TableId, m.MethodologyId, m.ByFilter, NULL, m.ChangedAt, 1, m.ChangedAt
                           FROM {AllChanges} AS m) AS u) AS w
@@ -250,7 +273,7 @@ internal static class StaleBindingChanges
                                      AND (r0.DocumentId IS NULL OR r0.DocumentId = d1.Id)
                                    WHERE d1.Id = {document})
                      THEN (SELECT MAX(CASE WHEN s.HiddenFrom <= s.LastAt THEN m.ChangedAt ELSE s.LastAt END)
-                             FROM {Sheets($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)} AS s
+                             FROM {Sheets($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period, known: true)} AS s
                              LEFT HASH JOIN {AllChanges} AS m
                                ON m.TableId = s.TableId AND m.MethodologyId = s.MethodologyId AND m.ByFilter = s.ByFilter
                               AND s.HiddenFrom <= s.LastAt AND m.ChangedAt > s.SinceAt AND m.ChangedAt < s.HiddenFrom)
