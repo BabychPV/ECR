@@ -36,6 +36,12 @@ public sealed partial class RowKeyTextGuardTests
         "rowId", "TableRowId", // числові Id рядка в базі (діагностика узгодженості, мапа колонок)
     };
 
+    /// <summary>
+    /// A parameter whose row key is removed while its own text is made: the source of a formula error, by
+    /// <c>ValidationMessageTemplates</c> (proved by <c>ValidationNamesTests</c>). Only in this file: elsewhere the name means other things.
+    /// </summary>
+    private static readonly HashSet<(string File, string Name)> CleanedByItsText = [("FormulaErrorIssues.cs", "source")];
+
     private static string SrcDirectory()
         => Path.GetFullPath(Path.Combine(SeedSql.SeedDirectory(), "..", "..", "..", ".."));
 
@@ -61,7 +67,8 @@ public sealed partial class RowKeyTextGuardTests
                 foreach (Match m in DictionaryEntry().Matches(lines[i]))
                 {
                     var name = m.Groups["name"].Value;
-                    if (!RowKeyValue().IsMatch(m.Groups["value"].Value) || known.Contains(name) || KnownNonHumanFacing.Contains(name))
+                    if (!RowKeyValue().IsMatch(m.Groups["value"].Value) || known.Contains(name) || KnownNonHumanFacing.Contains(name)
+                        || CleanedByItsText.Contains((Path.GetFileName(file), name)))
                     {
                         continue;
                     }
