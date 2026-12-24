@@ -50,7 +50,10 @@ public sealed partial class PermitBindingService(
     ILogger<PermitBindingService>? log = null,
 
     // The intent to recalculate, in the caller's transaction; `null` - a direct constructor in tests.
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+
+    // Which tables are kept once a year; `null` - a direct constructor in tests: only the month itself is locked.
+    IMonthColumnRouter? monthRouter = null)
     : IPermitBindingService
 {
     /// <summary>Системний користувач як автор змін від дозволу (як у перерахунку).</summary>

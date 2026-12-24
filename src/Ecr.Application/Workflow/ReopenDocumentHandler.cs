@@ -72,7 +72,7 @@ public sealed class ReopenDocumentHandler(
                    && PermissionCheck.IsGrantedIn(profile, Permission, documentProject));
     }
 
-    private static AccessDeniedException PermissionDenied()
+    internal static AccessDeniedException PermissionDenied()
         => new(
             "ECR-ACCS-0403", $"Permission {Permission} required.",
             new Dictionary<string, object?>
@@ -209,7 +209,7 @@ public sealed class ReopenDocumentHandler(
                 }
             }
 
-            throw await ReopenDeniedAsync(documentId, sheetDefId, sheetCopyId, reopenDecision, ct).ConfigureAwait(false);
+            throw await ReopenDeniedAsync(documents, documentId, sheetDefId, sheetCopyId, reopenDecision, ct).ConfigureAwait(false);
         }
 
         // ⛔ Блокування періоду, перевірка стану і запис — В ОДНІЙ транзакції
@@ -267,7 +267,7 @@ public sealed class ReopenDocumentHandler(
                     throw WrongState(state.Status);
                 }
 
-                throw await ReopenDeniedAsync(documentId, sheetDefId, sheetCopyId, inner, innerCt).ConfigureAwait(false);
+                throw await ReopenDeniedAsync(documents, documentId, sheetDefId, sheetCopyId, inner, innerCt).ConfigureAwait(false);
             }
 
             var fromStatus = state.Status;
@@ -394,8 +394,8 @@ public sealed class ReopenDocumentHandler(
             });
 
     /// <summary>Відмова рішення про повернення — та сама до транзакції й у ній (C-8).</summary>
-    private async Task<AccessDeniedException> ReopenDeniedAsync(
-        long documentId, int sheetDefId, long? sheetCopyId, EditDecision decision, CancellationToken ct)
+    internal static async Task<AccessDeniedException> ReopenDeniedAsync(
+        IDocumentStore documents, long documentId, int sheetDefId, long? sheetCopyId, EditDecision decision, CancellationToken ct)
         => new AccessDeniedException(
             "ECR-ACCS-0403",
             $"Повернення аркуша {sheetDefId} у роботу відхилено: {decision.Reason}.",

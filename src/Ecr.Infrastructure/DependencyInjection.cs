@@ -465,6 +465,10 @@ public static class DependencyInjection
         // лежить у спільному IMemoryCache під ключем із версією (ФВ-14.9c).
         services.AddScoped<IUiStringCatalog, Localization.UiStringCatalogStore>();
         services.AddScoped<Application.Ports.INotificationOutbox, Integration.NotificationOutboxStore>();
+        services.AddScoped<IWaitingValueStore, WaitingValueStore>();
+        services.AddScoped<IWaitingIssueReader, WaitingIssueReader>();
+        services.AddScoped<Jobs.WaitingValueSweep>();
+        services.AddScoped<Application.Documents.Waiting.WaitingValueRecorder>();
         services.AddScoped<Application.Ports.ICellPatcher, Integration.IntegrationCellPatcher>();
         services.AddScoped<Application.Ports.ICoverageJournal, Integration.CoverageJournal>();
         services.AddScoped<Application.Ports.IMaterializeCollectedDataJob, Jobs.MaterializeCollectedDataJob>();
