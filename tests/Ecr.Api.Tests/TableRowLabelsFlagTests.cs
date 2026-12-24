@@ -43,10 +43,11 @@ public sealed class TableRowLabelsFlagTests(PagingDatabase database) : IClassFix
                         $"UPDATE doc.TableRow SET IsDeleted = 1 WHERE TableInstanceId = {doc.TableInstanceId} AND RowKey = {keys[^1]};").ConfigureAwait(true);
                     break;
                 case "dynamic rows without a template row":
-                    // The label stays in the template, but no live row is made from it: such rows have no label at all.
+                    // A dynamic table has no rows in the template, so its live rows have no label at all.
                     await db.Database.ExecuteSqlInterpolatedAsync($"""
                         UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Dynamic} WHERE Id = {doc.TableDefId};
-                        UPDATE doc.TableRow SET RowKey = CONCAT(N'DYN', Id) WHERE TableInstanceId = {doc.TableInstanceId};
+                        UPDATE doc.TableRow SET RowKey = CONCAT(N'DYN', Id), RowDefId = NULL WHERE TableInstanceId = {doc.TableInstanceId};
+                        DELETE cfg.RowDef WHERE TableDefId = {doc.TableDefId};
                         """).ConfigureAwait(true);
                     break;
             }

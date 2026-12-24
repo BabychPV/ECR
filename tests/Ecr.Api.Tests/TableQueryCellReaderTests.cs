@@ -95,8 +95,8 @@ public sealed class TableQueryCellReaderTests(PagingDatabase database) : IClassF
     }
 
     /// <summary>
-    /// The column filter of the owner overlay is off for every other caller: a whole slice sends exactly the text of the
-    /// public owner queries (which this change does not touch), a filtered read sends another one.
+    /// The column filter of the owner overlay is off for every other caller: a whole slice sends exactly the two statements for
+    /// the owner cells of a document (which this change does not touch), a filtered read sends another one for the entered cells.
     /// </summary>
     [Fact]
     public async Task Owner_overlay_without_a_column_filter_sends_the_same_sql_as_before()
@@ -104,15 +104,6 @@ public sealed class TableQueryCellReaderTests(PagingDatabase database) : IClassF
         var doc = await TableQueryYearLayoutTests.ArrangeAsync(sql).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
-
-        // The March view: plain columns and M1 belong to January (the anchor), M2, M4..M12 to their months, F11 and C11 to November.
-        int[] months = [202601, 202602, 202604, 202605, 202606, 202607, 202608, 202609, 202610, 202611, 202612];
-        using var inputs = MonthRoutedCellStore.OwnerCellsQuery(db, doc.DocumentId, months.ToList(), new List<int> { doc.TableDefId }, new List<int> { 202601 })
-            .CreateDbCommand();
-        using var computed = MonthRoutedCellStore
-            .OwnerComputedCellsQuery(db, doc.DocumentId, new List<int> { 202611 }, new List<int> { doc.TableDefId }, new List<int>())
-            .CreateDbCommand();
 
         var sent = new ConcurrentQueue<string>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
@@ -122,15 +113,19 @@ public sealed class TableQueryCellReaderTests(PagingDatabase database) : IClassF
         });
         await scope.ServiceProvider.GetRequiredService<ICellStore>()
             .ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None).ConfigureAwait(true);
-        Assert.Contains(inputs.CommandText, sent);
-        Assert.Contains(computed.CommandText, sent);
+        Assert.Contains(MonthRoutedCellStore.OwnerCellsSql, sent);
+        Assert.Contains(MonthRoutedCellStore.OwnerComputedCellsSql, sent);
+        Assert.DoesNotContain(sent, FiltersOwnersByColumn);
 
         sent.Clear();
         await scope.ServiceProvider.GetRequiredService<ITableQueryCellReader>()
             .OverlayOwnersAsync(doc.TableInstanceId, doc.PeriodKey, [], [doc.MonthColumnDefIds[10]], CancellationToken.None).ConfigureAwait(true);
-        Assert.DoesNotContain(inputs.CommandText, sent);
-        Assert.Contains(sent, text => text.Contains("[OwnerPeriodKey]", StringComparison.Ordinal) && text.Contains("ColumnDefId] =", StringComparison.Ordinal));
+        Assert.DoesNotContain(MonthRoutedCellStore.OwnerCellsSql, sent);
+        Assert.Contains(sent, FiltersOwnersByColumn);
     }
+
+    private static bool FiltersOwnersByColumn(string text)
+        => text.Contains("[OwnerPeriodKey]", StringComparison.Ordinal) && text.Contains("ColumnDefId] =", StringComparison.Ordinal);
 
     private static List<string> Texts(IEnumerable<CellRecord> cells)
         => [.. cells.Select(c => $"{c.Address} {c.Value}").Order(StringComparer.Ordinal)];
