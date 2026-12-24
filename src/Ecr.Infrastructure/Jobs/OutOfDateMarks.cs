@@ -68,7 +68,7 @@ public static class OutOfDateMarks
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
-            marked += await db.Database
+            var own = await db.Database
                 .ExecuteSqlAsync(
                     $"""
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
@@ -91,6 +91,12 @@ public static class OutOfDateMarks
                     """,
                     ct)
                 .ConfigureAwait(false);
+
+            marked += own;
+            if (own == portion.Length)
+            {
+                continue; // At most one entry per sheet: every sheet has its mark and nothing is left for the second read.
+            }
 
             // The sheets that found no table in their month (a year template may have none there): ONE more read for what is left, by the
             // first table of the sheet in the twelve months of the year: one forced seek of
