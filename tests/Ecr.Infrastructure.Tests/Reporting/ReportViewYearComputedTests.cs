@@ -39,7 +39,10 @@ public sealed partial class ReportViewYearComputedTests : IAsyncLifetime
     private readonly List<long> _documents = [];
     private readonly List<int> _versions = [];
 
-    private sealed record Version(int VersionId, int TableId, Dictionary<string, int> Cols);
+    private sealed record Version(int VersionId, int TableId, Dictionary<string, int> Cols)
+    {
+        public int OtherTableId { get; init; }
+    }
 
     private sealed record Row(int Period, string RowKey, decimal? CM03, decimal? CM09, string? CM09Text, decimal? CY, decimal? KM09);
 

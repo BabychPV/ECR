@@ -355,14 +355,15 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <summary>Instances from the first month to December; 11 shared (kept in the first month, if that is January) and 5 in September.</summary>
-    private async Task<(string Template, Version Version, long Document)> YearSheetAsync(int layout, int firstMonth)
+    /// <summary>Instances from the first month to the last; 11 shared (kept in the first month, if that is January) and 5 in September.</summary>
+    private async Task<(string Template, Version Version, long Document)> YearSheetAsync(
+        int layout, int firstMonth, int lastMonth = 12, bool computed = false)
     {
         var (templateId, tpl) = await NewTemplateAsync();
-        var v = await AddMixedVersionAsync(templateId);
+        var v = await AddMixedVersionAsync(templateId, computed);
         await SetLayoutAsync(v.VersionId, layout);
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
-        for (var month = firstMonth; month <= 12; month++)
+        for (var month = firstMonth; month <= lastMonth; month++)
         {
             var row = (await InstanceAsync(doc, 209900 + month, v.TableId)).R1;
             if (month is 1 or 9)
@@ -379,9 +380,16 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>Approval states of the document, instead of those it had.</summary>
-    private async Task StatesAsync(long documentId, int tableId, params (int Period, int Status)[] states)
+    private Task StatesAsync(long documentId, int tableId, params (int Period, int Status)[] states)
+        => StatesAsync(documentId, tableId, keep: false, states);
+
+    private async Task StatesAsync(long documentId, int tableId, bool keep, params (int Period, int Status)[] states)
     {
-        await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {documentId}");
+        if (!keep)
+        {
+            await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {documentId}");
+        }
+
         await using var db = _sql.CreateContext();
         var sheetId = states.Length == 0 ? 0 : await db.TableDefs.Where(t => t.Id == tableId).Select(t => t.SheetDefId).FirstAsync();
         foreach (var (period, _) in states)
@@ -392,20 +400,23 @@ public sealed partial class ReportViewYearComputedTests
         await db.SaveChangesAsync();
         foreach (var (period, status) in states)
         {
-            await ExecuteAsync($"UPDATE wf.ApprovalState SET [Status] = {status} WHERE DocumentId = {documentId} AND PeriodKey = {period}");
+            await ExecuteAsync($"UPDATE wf.ApprovalState SET [Status] = {status} WHERE DocumentId = {documentId} AND SheetDefId = {sheetId} AND PeriodKey = {period}");
         }
     }
 
-    private async Task<string> PublishDatasetAsync(string template, ReportDatasetSourceShape shape, string september)
+    private async Task<string> PublishDatasetAsync(
+        string template, ReportDatasetSourceShape shape, string september, string shared = "SHARED", int? from = null, int? to = null,
+        DatasetJoinSpec? join = null)
     {
         var code = "Once" + Guid.NewGuid().ToString("N")[..10];
         var source = new DatasetSourceSpec(
-            null, template, "S", "T", shape, null, null, null, null, null,
+            null, template, "S", "T", shape, from, to, null, null, null,
             new Dictionary<string, DatasetMapSpec>
             {
-                ["Shared"] = new(ReportDatasetMapKind.Column, Column: "SHARED"),
-                ["September"] = new(ReportDatasetMapKind.Column, Column: september),
-            });
+                ["Shared"] = new(ReportDatasetMapKind.Column, Column: shared),
+                ["September"] = new(ReportDatasetMapKind.Column, Column: september, Join: join?.Alias),
+            },
+            join is null ? null : [join]);
         var spec = new ReportDatasetSpec(
             ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null,
             [new DatasetColumnSpec("Shared", ReportDatasetColumnKind.Number), new DatasetColumnSpec("September", ReportDatasetColumnKind.Number)],
