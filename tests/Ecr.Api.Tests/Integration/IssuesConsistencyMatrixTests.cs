@@ -178,6 +178,16 @@ public sealed class IssuesConsistencyMatrixTests(SqlServerFixture sql)
                 Assert.Empty(months);
             }
 
+            // (3b) perf-doc-card: the card has the same answer as the chip, also where the answer is «not determined».
+            using var card = JsonDocument.Parse(await client.GetStringAsync(new Uri(
+                $"/api/v1/documents/{Num(s.Document.DocumentId)}?periodKey={Num(Anchor)}", UriKind.Relative)).ConfigureAwait(true));
+            foreach (var name in new[] { "resultsStale", "resultsStaleSince", "resultsStaleUndetermined" })
+            {
+                Assert.True(
+                    status.GetProperty(name).GetRawText() == card.RootElement.GetProperty(name).GetRawText(),
+                    $"card, {name}: {because} {card.RootElement.GetProperty(name)} / {status.GetProperty(name)}");
+            }
+
             // (4) Збережена перевірка (Issues) — кеш: жива свіжість перемагає знімок, застарілий знімок позначений.
             var stored = await StoredAsync(client, s).ConfigureAwait(true);
             Assert.True(truth == HasStale(stored), "Issues: " + because + " " + string.Join(" | ", stored.Select(f => f.GetRawText())));

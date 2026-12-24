@@ -882,9 +882,14 @@ public sealed class GetDocumentHandler(
             .ProfileAsync(access, currentUser, ListDocumentsHandler.Permission, ct)
             .ConfigureAwait(false);
 
-        var document = await documents
-            .FindAsync(documentId, new PeriodKeyFilter(periodKey), ct)
-            .ConfigureAwait(false);
+        // perf-doc-card: the staleness is worked out once, by SheetMonthState below. The store worked it out as well, with a query of
+        // twelve months, and its answer was replaced. Until then «stale» stands for «not known yet»: a reader from whom something is
+        // hidden gets «not determined» in its place (DocumentSheetVisibility), and nothing is worked out for him.
+        var document = staleMonths is null
+            ? await documents.FindAsync(documentId, new PeriodKeyFilter(periodKey), ct).ConfigureAwait(false)
+            : await documents.FindWithoutStalenessAsync(documentId, new PeriodKeyFilter(periodKey), ct).ConfigureAwait(false) is { } found
+                ? found with { ResultsStale = periodKey is null ? null : true }
+                : null;
 
         // ⚠ Документ без гранта віддається як «не знайдено», а не «заборонено».
         // Різниця між 403 і 404 тут сама по собі є відомістю: за нею видно,
@@ -991,7 +996,7 @@ public sealed class GetDocumentHandler(
 
         // ✎ D-577 (Q3, рішення людини 26.11; BUG-2 UX-огляду): «застаріло» — лише місяці, які перерахунок перерахує. Закритий,
         // ще не відкритий, затверджений місяць чи архівований проєкт — довідка в `GET …/calc-status`, а не банер: інакше
-        // після успішного «Перерахувати» річного документа банер лишався назавжди. Запити — лише коли картка застаріла.
+        // після успішного «Перерахувати» річного документа банер лишався назавжди.
         if (staleMonths is not null && result.ResultsStale == true && periodKey is { } stalePeriod)
         {
             var recalculable = (await staleMonths

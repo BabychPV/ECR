@@ -557,6 +557,15 @@ public interface IDocumentStore
     public Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct);
 
     /// <summary>
+    /// The same without the staleness of the results (<see cref="DocumentSummary.ResultsStale"/> is <c>null</c>): for the card, which
+    /// takes it from the state of the months.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Period of the sheet states.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<DocumentSummary?> FindWithoutStalenessAsync(long documentId, PeriodKeyFilter period, CancellationToken ct);
+
+    /// <summary>
     /// Чи є в документі пізня правка (<c>D-70</c>) поза тим, чого читач не бачить: колонки схованих
     /// аркушів, таблиць і колонок не враховуються (R-7).
     /// </summary>
