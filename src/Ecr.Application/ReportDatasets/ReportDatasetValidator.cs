@@ -266,6 +266,15 @@ public static class ReportDatasetValidator
                 schema = null;
             }
 
+            if (schema is { OneRowAYear: true } && DatasetSourceSchema.CutsYear(source.FromYearMonth, source.ToYearMonth))
+            {
+                result.Add(Error(
+                    schema.MonthRowsSplit ? "rds.check.yearRowBounds" : "rds.check.yearRowBoundsWhole",
+                    $"Source {ordinal}: this table keeps a whole year in one row, so its months cannot be bounds. "
+                    + (schema.MonthRowsSplit ? "Choose \"Rows by month\", or bounds from January to December." : "Choose bounds from January to December."),
+                    ordinal));
+            }
+
             var sourceColumns = schema?.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
             CheckFilter(source, ordinal, sourceColumns, result);
             var joins = CheckJoins(source, ordinal, sourceColumns, joinSchemas, result);
