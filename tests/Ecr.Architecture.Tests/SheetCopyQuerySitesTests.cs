@@ -47,6 +47,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "архівні екземпляри несуть SheetCopyId; решта — за Id екземпляра",
         ["src/Ecr.Infrastructure/Persistence/SheetMonthApprovals.cs"] = "R4: approvals of the originals (SheetCopyId == null) - a copy has no mirrors of the first month",
+        ["src/Ecr.Infrastructure/Persistence/RowMonthAnchors.cs"] =
+            "rows of open months kept in an approved first month: tables and approvals of the originals (SheetCopyId == null) - a copy of the sheet keeps its months apart",
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] =
             "a copy of the sheet keeps its months apart after the change too: only originals are compared (SheetCopyId IS NULL)",
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
@@ -117,6 +119,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovableMonths.cs"] =
+            "months with anything submitted, the original or a copy: they are only locked, so a submitted copy adds a month and never hides one",
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = "OriginalOnly: рядки з дозволу — лише оригіналу",
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] =
             "rule (h): місяці з даними документа для дозволу шапки — лише оригінали (OriginalOnly), як «Перевірити»",
@@ -181,8 +185,6 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] =
             "формули — усі «види» (RecalculationService); методології, стани подання й гейти — лише оригінал",
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = "a copy of the sheet keeps its months apart: only originals are asked (SheetCopyId IS NULL)",
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.MonthRows.cs"] =
-            "rows of open months kept in an approved first month: originals only (SheetCopyId == null) - a copy of the sheet keeps its months apart",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.InProcessChain.cs"] =
             "is this document a source - instances of the ORIGINAL only (SheetCopyId == null), the same rule as the hook's own query "
             + "(SourceDocumentChangeHook) and the composition reader: consumers read the original, a sheet copy is not a source",
@@ -201,6 +203,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =
+            "an approval holds the results of the ORIGINAL sheet (SheetCopyId == null in every query), an approved copy holds none",
         ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =
             "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
@@ -234,6 +238,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── контракт (RS8): відповідь API знає копію ──
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] =
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
+            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =
@@ -259,6 +265,16 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── склад документа, видалення, перенос версії (RS6) ──
         ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] =
             "додає/перейменовує/видаляє копії; видалення — по періодах за SheetCopyId, потім перенумерація",
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.Waiting.cs"] =
+            "the integration writes to the original only: the owning instance of a value of the year is SheetCopyId == null",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Waiting.cs"] =
+            "the instance of the job by its Id; a job never points at a copy",
+        ["src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs"] =
+            "approved states with SheetCopyId in the key: a copy blocks a waiting value on its own",
+        ["src/Ecr.Infrastructure/Persistence/WaitingValueStore.cs"] =
+            "approved states of the original and of each copy, SheetCopyId is in the answer; instances by their Id",
+        ["src/Ecr.Infrastructure/Persistence/WaitingIssueReader.cs"] =
+            "states with SheetCopyId in the key and the copy of the cell in the answer: each copy has its own numbers and decision",
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] =
             "видалення документа забирає ВСІ екземпляри, стани й склад (копії теж); стани копій входять у «чернетка»",
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] =

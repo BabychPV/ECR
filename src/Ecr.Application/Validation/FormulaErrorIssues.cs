@@ -26,7 +26,8 @@ public static class FormulaErrorIssues
         ArgumentNullException.ThrowIfNull(tables);
 
         var messages = new List<ValidationMessage>();
-        foreach (var cell in cells ?? [])
+        // The mark of an approved month is no error: after the return the month is calculated, and the mark goes.
+        foreach (var cell in (cells ?? []).Where(c => c.ErrorCode != FormulaError.ApprovedCode))
         {
             if (!tables.TryGetValue(cell.TableDefId, out var table)
                 || table.Columns.FirstOrDefault(c => c.Id == cell.ColumnDefId) is not { } column)

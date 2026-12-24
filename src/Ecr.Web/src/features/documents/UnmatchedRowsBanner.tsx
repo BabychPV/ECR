@@ -123,7 +123,7 @@ export function UnmatchedRowsBanner({
 
   const body = (
     <>
-      {groups.some((group) => !group.rejected && !group.stepError && !group.inactive) && (
+      {groups.some((group) => !group.rejected && !group.stepError && !group.inactive && group.held.length === 0) && (
         <Text size="sm" mt="xs" data-testid="document-unmatched-rows-hint">
           {t(narrow ? 'document.unmatchedRows.hintNarrow' : 'document.unmatchedRows.hint')}
         </Text>
@@ -162,7 +162,9 @@ export function UnmatchedRowsBanner({
           return (
             <div role="listitem" key={group.key} data-testid="document-unmatched-rows-group">
               <Text size="sm" span fw={500}>
-                {groupTitle(group.inactive, group.stepError, group.missingInputs, group.rejected, table, groupRowCount(group))}
+                {group.held.length > 0
+                  ? `${table} · ${t('inspector.issues.calc.yearHeld.problem', { columns: group.held.map((column) => column.name).join(', ') })}`
+                  : groupTitle(group.inactive, group.stepError, group.missingInputs, group.rejected, table, groupRowCount(group))}
               </Text>
               {group.hint === null && group.methodologyCode !== null && (
                 <Text size="xs" span>

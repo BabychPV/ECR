@@ -128,6 +128,7 @@ public sealed class ModuleProfile
     private readonly List<InactiveRowsSummary> _inactive = [];
     private readonly List<RowStatusInput> _rowStatuses = [];
     private readonly SortedSet<int> _foreignOwnerReads = [];
+    private readonly List<HeldYearColumn> _heldYearColumns = [];
     private readonly SortedSet<int> _stepsRecorded = [];
     private readonly SortedSet<int> _stepsNotRecorded = [];
     private bool _traceFactKnown;
@@ -198,6 +199,7 @@ public sealed class ModuleProfile
         _missingInputs.AddRange(other._missingInputs);
         _stepErrors.AddRange(other._stepErrors);
         _inactive.AddRange(other._inactive);
+        _heldYearColumns.AddRange(other._heldYearColumns);
         _rowStatuses.AddRange(other._rowStatuses);
         foreach (var (row, arguments) in other._missingArguments)
         {
@@ -299,6 +301,18 @@ public sealed class ModuleProfile
         ArgumentNullException.ThrowIfNull(ownerPeriods);
 
         _foreignOwnerReads.UnionWith(ownerPeriods);
+    }
+
+    /// <summary>Columns of the whole year whose new numbers were not written, because an approved month shows them. Not in the JSON.</summary>
+    public IReadOnlyList<HeldYearColumn> HeldYearColumns => _heldYearColumns;
+
+    /// <summary>Records held columns (<see cref="HeldYearResults"/>).</summary>
+    /// <param name="columns">Columns where a number would be another one.</param>
+    public void RecordHeldYearColumns(IEnumerable<HeldYearColumn> columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+
+        _heldYearColumns.AddRange(columns.OrderBy(c => c.TableInstanceId).ThenBy(c => c.ColumnCode, StringComparer.Ordinal));
     }
 
     /// <summary>

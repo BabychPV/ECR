@@ -111,6 +111,13 @@ public sealed partial class DependentMonthsApiTests
         await SettledAsync(app, s).ConfigureAwait(true);
 
         Assert.Equal(expected, string.Join(", ", (await FreeOfRowsAsync(client, s).ConfigureAwait(true)).Select(n => $"{n:0}")));
+
+        // November would have another number today, and only it: December took over what November shows. A month that is written gets no mark.
+        string[] marked = approved == 11 ? [s.RowKeys[1]] : [];
+        Assert.Equal(marked, (await MarksAsync(s).ConfigureAwait(true)).Select(m => m.RowKey));
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Empty(await MarksAsync(s).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -157,6 +164,9 @@ public sealed partial class DependentMonthsApiTests
 
         await SettledAsync(app, s).ConfigureAwait(true);
         Assert.Equal([5m, 9m, 9m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+
+        // The table is kept in January, but only January's own row is approved: the open row that was written has no mark.
+        Assert.Equal([s.RowKeys[1]], (await MarksAsync(s).ConfigureAwait(true)).Select(m => m.RowKey));
     }
 
     /// <summary>
@@ -706,6 +716,53 @@ public sealed partial class DependentMonthsApiTests
         }
 
         return numbers;
+    }
+
+    /// <summary>
+    /// The return of an approved month, and nothing else, calculates its row again and takes the mark away: the row is kept in the first month of
+    /// the year, so that month is calculated too - also when all of the first month is approved, and its own row stays.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task The_return_of_a_month_calculates_its_row(bool monthColumns, bool firstMonthApproved)
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [10, 11, 12]).ConfigureAwait(true);
+        await TakeOverAsync(s, monthColumns).ConfigureAwait(true);
+        await AllowAsync(s, "Document.Reopen").ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            await db.ResourceGrants.Where(g => g.RoleId == roleId)
+                .ExecuteUpdateAsync(set => set.SetProperty(g => g.Level, GrantLevel.Manage)).ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        if (firstMonthApproved)
+        {
+            await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
+        }
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Single(await MarksAsync(s).ConfigureAwait(true));
+
+        await ExpectAsync(app, HttpStatusCode.NoContent, client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/reopen", UriKind.Relative),
+            new { sheetDefId = s.Doc.SheetDefId, periodKey = (Year * 100) + 11, reason = "correction" })).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        var numbers = string.Join(", ", (await FreeOfRowsAsync(client, s).ConfigureAwait(true)).Select(n => $"{n:0}"));
+        var marks = string.Join(", ", (await MarksAsync(s).ConfigureAwait(true)).Select(m => $"{m.RowKey}@{m.PeriodKey}"));
+        Assert.True(numbers == "7, 7, 7" && marks.Length == 0, $"numbers {numbers}; marks [{marks}]");
     }
 
     /// <summary>

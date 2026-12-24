@@ -69,11 +69,17 @@ function lockedNote(reason: LockedReason, months: string): string {
   }
 }
 
-function notesOf(view: CalcStatusView): string[] {
+interface LockedNote {
+  readonly text: string;
+  /** What to do about it; the row of the status is one line, so the words are in the hint. */
+  readonly hint: string | undefined;
+}
+
+function notesOf(view: CalcStatusView): LockedNote[] {
   const reasons: LockedReason[] = ['closed', 'notOpen', 'approved', 'archived'];
   return reasons.flatMap((reason) => {
     const months = view.lockedMonths.filter((month) => month.reason === reason).map((month) => short(month.periodKey));
-    return months.length === 0 ? [] : [lockedNote(reason, months.join(', '))];
+    return months.length === 0 ? [] : [{ text: lockedNote(reason, months.join(', ')), hint: reason === 'approved' ? t('calcStatus.approvedMonthsHint') : undefined }];
   });
 }
 
@@ -139,7 +145,7 @@ export function CalcStatusChip({
   const previousState = shown !== null;
 
   const notes = recalculatedAfterInputClosed
-    ? [...notesOf(view), t('calcStatus.recalculatedAfterInputClosed')]
+    ? [...notesOf(view), { text: t('calcStatus.recalculatedAfterInputClosed'), hint: undefined }]
     : notesOf(view);
   if (status.kind === 'unknown' && notes.length === 0 && !previousState) return null;
   if (status.kind === 'upToDate' && issuesPending && !previousState && notes.length === 0) return null;
@@ -279,8 +285,9 @@ export function CalcStatusChip({
         </DisabledReason>
       )}
       {notes.map((note) => (
-        <Text key={note} size="xs" c="dimmed" data-testid="calc-status-locked">
-          {`ⓘ ${note}`}
+        <Text key={note.text} size="xs" c="dimmed" title={note.hint} data-testid="calc-status-locked">
+          {`ⓘ ${note.text}`}
+          {note.hint !== undefined && <VisuallyHidden>{` ${note.hint}`}</VisuallyHidden>}
         </Text>
       ))}
     </Group>

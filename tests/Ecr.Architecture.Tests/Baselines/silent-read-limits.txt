@@ -49,6 +49,7 @@ told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in 
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
+told|src/Ecr.Application/Documents/Waiting/WaitingIssues.cs|Take(ShownValues)|1|the answer has the total; the screen says "The first 100 of 250" and that a decision is about all of them
 told|src/Ecr.Application/Templates/TemplateConnectionPlan.cs|Take(MaxNames)|1|columns named in a line; the line has their full number and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
@@ -207,6 +208,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs|Take(MaxPeriods 
 bounded|src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs|Take(NewestRuns)|1|a good run that is older is only read again
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.Max(1, documentIds.Count))|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|ScriptFieldReadsAsync(ReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
@@ -258,10 +260,12 @@ batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxWarmSlices)|1|wa
 batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|Take(MaxInstances)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs|Take(DocumentsPerQuery)|1|page of the documents; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Persistence/ArchiveRestoreQueue.cs|Take(MaxPending)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxBounds)|1|projects, boundaries and batches of the archive transfer
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProjects)|1|projects, boundaries and batches of the archive transfer
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
+bounded|src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs|ScriptFieldReadsAsync(RecalculationJob.DefaultReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.GiveUp.cs|Take(MaxRetries)|1|names in one line of the log; "..." says there are more, the health page has the whole number

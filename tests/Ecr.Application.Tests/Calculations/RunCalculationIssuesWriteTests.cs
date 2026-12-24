@@ -159,6 +159,28 @@ public sealed class RunCalculationIssuesWriteTests
         await issues.DidNotReceiveWithAnyArgs().ReplaceAsync(default, default!, default!, default);
     }
 
+    [Fact]
+    public async Task A_held_result_of_the_year_becomes_one_entry_per_column_with_its_months()
+    {
+        var (handler, issues) = Arrange(supersededSelf: false);
+        var profile = new ModuleProfile();
+        profile.RecordEvaluatedTables([10]);
+        profile.RecordHeldYearColumns([new HeldYearColumn(10, 7, "Z2", string.Empty, 1, [12]), new HeldYearColumn(10, 7, "Z1", "R1", 4, [1, 3])]);
+
+        await handler.CompleteAsync(RunId, profile, CancellationToken.None);
+
+        CalculationIssueInput[] expected =
+        [
+            new(10, 0, "R1", 7, ICalculationIssueStore.YearResultHeld, "Z1", "101000000000", 4),
+            new(10, 0, "Z2", 7, ICalculationIssueStore.YearResultHeld, "Z2", "000000000001", 1),
+        ];
+        await issues.Received(1).ReplaceAsync(
+            RunId,
+            Arg.Any<IReadOnlyCollection<long>>(),
+            Arg.Is<IReadOnlyCollection<CalculationIssueInput>>(i => i.SequenceEqual(expected)),
+            Arg.Any<CancellationToken>());
+    }
+
     private static (RunCalculationHandler Handler, ICalculationIssueStore Issues) Arrange(bool supersededSelf)
     {
         var results = Substitute.For<ICalculationResultStore>();

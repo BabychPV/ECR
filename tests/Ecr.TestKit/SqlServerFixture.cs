@@ -404,13 +404,7 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
 
             // SINGLE_USER WITH ROLLBACK IMMEDIATE: інакше DROP не пройде,
             // якщо хтось (наприклад, попередній прогін) лишив з'єднання.
-            await ExecuteAsync(connection, $"""
-                IF DB_ID(N'{DatabaseName}') IS NOT NULL
-                BEGIN
-                    ALTER DATABASE [{DatabaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-                    DROP DATABASE [{DatabaseName}];
-                END
-                """).ConfigureAwait(false);
+            await ExecuteAsync(connection, DropIfExists()).ConfigureAwait(false);
 
             // COLLATE задається ЯВНО (02a §1.0, Q-061). Без цього тестова база
             // успадковує зіставлення інстансу розробника, і поведінка

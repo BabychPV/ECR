@@ -100,6 +100,7 @@ export function MonthStrip({
   waiting,
   next = null,
   reasons,
+  sourceValues,
 }: {
   readonly months: readonly StripMonth[];
   readonly selected: number | null;
@@ -114,6 +115,8 @@ export function MonthStrip({
   readonly next?: number | null;
   /** Why a returned month was returned (`periodKey` → reason): in the hint of its button. */
   readonly reasons?: ReadonlyMap<number, string>;
+  /** How many values of sources wait for an approved month. */
+  readonly sourceValues?: ReadonlyMap<number, number>;
 }): JSX.Element | null {
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
@@ -129,7 +132,9 @@ export function MonthStrip({
         const base = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
         const reason = month.status === 'Rejected' ? shortReason(reasons?.get(month.periodKey) ?? '') : '';
         const named = reason === '' ? base : `${base}: «${reason}»`;
-        const label = wait === undefined ? named : `${named} · ${t(wait === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit')}`;
+        const asked = wait === undefined ? named : `${named} · ${t(wait === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit')}`;
+        const values = sourceValues?.get(month.periodKey) ?? 0;
+        const label = values === 0 ? asked : `${asked} · ${t('issues.waiting.badge', { count: values })}`;
         const glyph = stripGlyphOf(cell);
         return (
           <UnstyledButton
@@ -149,6 +154,11 @@ export function MonthStrip({
             {glyph !== '' && (
               <span className="ecr-month-strip-glyph" aria-hidden="true">
                 {glyph}
+              </span>
+            )}
+            {values > 0 && (
+              <span className="ecr-month-strip-values" aria-hidden="true" data-month-source-values={values}>
+                {values > 99 ? '99+' : values}
               </span>
             )}
             {wait !== undefined && <span className="ecr-month-strip-wait" aria-hidden="true" />}

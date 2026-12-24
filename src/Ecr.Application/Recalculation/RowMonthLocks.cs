@@ -13,10 +13,12 @@ namespace Ecr.Application.Recalculation;
 /// </summary>
 /// <param name="PeriodOfRow">Rows with a month of the project's year; the others are shared by the year.</param>
 /// <param name="Kept">Rows this pass must not write.</param>
+/// <param name="Approved">Those of <paramref name="Kept"/> whose month is approved: they get a mark when today they would have another number.</param>
 /// <param name="LatePeriods">Months a value is written to late (<see cref="PeriodState.Grace"/>).</param>
 internal sealed record RowMonthLocks(
     IReadOnlyDictionary<(int TableDefId, string RowKey), int> PeriodOfRow,
     IReadOnlySet<(int TableDefId, string RowKey)> Kept,
+    IReadOnlySet<(int TableDefId, string RowKey)> Approved,
     IReadOnlySet<int> LatePeriods)
 {
     /// <summary>The locks of the pass; <c>null</c> - no table of it holds months in rows, and nothing was read.</summary>
@@ -58,13 +60,15 @@ internal sealed record RowMonthLocks(
             ? new Dictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>()
             : await workflow.GetSheetsForPeriodsAsync(documentId, months, ct).ConfigureAwait(false);
         var kept = sheets
-            .SelectMany(m => m.Value.Where(s => s.SheetCopyId is null && !writable(s.Status, s.SheetDefId)).Select(s => (s.SheetDefId, Period: m.Key)))
-            .ToHashSet();
+            .SelectMany(m => m.Value.Where(s => s.SheetCopyId is null && !writable(s.Status, s.SheetDefId)).Select(s => (Key: (s.SheetDefId, Period: m.Key), s.Status)))
+            .ToDictionary(s => s.Key, s => s.Status);
         var states = await periods.FindPeriodStatesAsync(documentId, months, ct).ConfigureAwait(false);
 
         return new RowMonthLocks(
             periodOfRow,
-            periodOfRow.Where(r => kept.Contains((sheetOf[r.Key.Item1], r.Value))).Select(r => r.Key).ToHashSet(),
+            periodOfRow.Where(r => kept.ContainsKey((sheetOf[r.Key.Item1], r.Value))).Select(r => r.Key).ToHashSet(),
+            periodOfRow.Where(r => kept.TryGetValue((sheetOf[r.Key.Item1], r.Value), out var status) && status == DocumentStatus.Approved)
+                .Select(r => r.Key).ToHashSet(),
             states.Where(s => s.Value == PeriodState.Grace).Select(s => s.Key).ToHashSet());
     }
 }
