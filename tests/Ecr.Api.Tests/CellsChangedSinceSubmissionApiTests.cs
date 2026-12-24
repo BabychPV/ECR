@@ -226,11 +226,6 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
                 period.AdvanceTo(PeriodState.Open, Now);
             }
 
-            var january = new ApprovalState(doc.DocumentId, doc.SheetDefId, Jan);
-            january.Submit(1, JanSubmitted);
-            var november = new ApprovalState(doc.DocumentId, doc.SheetDefId, Nov);
-            november.Submit(1, NovSubmitted);
-            db.ApprovalStates.AddRange(january, november);
             await db.SaveChangesAsync();
             versionId = version.Id;
 
@@ -245,11 +240,23 @@ public sealed class CellsChangedSinceSubmissionApiTests(SqlServerFixture sql)
         var nov = await builder.AddPeriodInstanceAsync(doc, new PeriodKey(Nov));
         var rows = await RowKeysAsync(builder, doc.RowIds);
         var (m1, m5, m11) = (doc.MonthColumnDefIds[0], doc.MonthColumnDefIds[4], doc.MonthColumnDefIds[10]);
+
+        // Part of what November submits. Written first: the writer stamps nothing on a submitted sheet earlier than its submission.
+        await JournalAsync(builder, doc.DocumentId, Change(Nov, nov.RowIds[0], rows[0], m11, JanSubmitted.AddDays(2), "1", "2"));
+        await using (var db = builder.CreateContext())
+        {
+            var january = new ApprovalState(doc.DocumentId, doc.SheetDefId, Jan);
+            january.Submit(1, JanSubmitted);
+            var november = new ApprovalState(doc.DocumentId, doc.SheetDefId, Nov);
+            november.Submit(1, NovSubmitted);
+            db.ApprovalStates.AddRange(january, november);
+            await db.SaveChangesAsync();
+        }
+
         await JournalAsync(
             builder, doc.DocumentId,
             Change(Jan, doc.RowIds[0], rows[0], m1, JanSubmitted.AddDays(1), "10", "11"),
             Change(May, may.RowIds[0], rows[0], m5, JanSubmitted.AddDays(1), "1", "2"),
-            Change(Nov, nov.RowIds[0], rows[0], m11, JanSubmitted.AddDays(2), "1", "2"), // part of what November submitted
             Change(Nov, nov.RowIds[0], rows[0], m11, NovSubmitted.AddHours(1), "2", "9"),
             Change(Nov, nov.RowIds[0], rows[0], m11, NovSubmitted.AddHours(2), "9", "2"), // the submitted number again
             Change(Nov, nov.RowIds[1], rows[1], m11, NovSubmitted.AddHours(1), "5", "6"));
