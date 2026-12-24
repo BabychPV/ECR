@@ -142,7 +142,8 @@ public static class CalcJobKinds
     {
         if (targetKey is not null)
         {
-            if (targetKey.Contains("-auto", StringComparison.Ordinal))
+            // The formulas of an edit (FormulaRecalculationTarget) are nobody's press of the button either.
+            if (targetKey.Contains("-auto", StringComparison.Ordinal) || targetKey.Contains("-formula", StringComparison.Ordinal))
             {
                 return Auto;
             }

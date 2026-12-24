@@ -87,6 +87,48 @@ public static class SheetNameRecalculation
             createdByUserId: userId);
     }
 
+    /// <summary>
+    /// Creates the tables of a month nobody opened, as opening it on the screen does, for a caller that must see what the screen shows
+    /// (submission, "Check"). An empty list of tables means "never opened", not "nothing wrong": the values of a document of the year
+    /// lie under the first month, and only the tables of the asked month make them visible there.
+    /// </summary>
+    /// <param name="rowStore">Tables of the document.</param>
+    /// <param name="metadata">Structure of the versions.</param>
+    /// <param name="jobs">Queue; <c>null</c> - tests.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Month.</param>
+    /// <param name="userId">Who caused it; <c>null</c> - the system.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>Outside a transaction of the caller: losing the race with another opening rolls back the one it happens in.</remarks>
+    internal static async Task OpenMonthAsync(
+        IRowStore rowStore, IMetadataCache metadata, IBackgroundJobScheduler? jobs, long documentId, PeriodKey period, int? userId,
+        CancellationToken ct)
+    {
+        if (await rowStore.EnsureTableInstancesAsync(documentId, period, ct).ConfigureAwait(false) == 0 || jobs is null)
+        {
+            return;
+        }
+
+        var instances = await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false);
+        if (instances.Count > 0)
+        {
+            var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
+            await EnqueueForOpenedAsync(jobs, snapshot, instances, documentId, period, userId, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Queues the sheets with <c>SHEETNAME</c> of a month whose tables have just been created; nothing else would compute them.</summary>
+    internal static async Task EnqueueForOpenedAsync(
+        IBackgroundJobScheduler jobs, TemplateVersionSnapshot snapshot, IReadOnlyList<TableInstanceRef> instances, long documentId,
+        PeriodKey period, int? userId, CancellationToken ct)
+    {
+        var sheets = SheetsUsing(snapshot).Where(s => s.Tables.Any(t => instances.Any(i => i.TableDefId == t.Id))).ToList();
+        if (sheets.Count > 0)
+        {
+            await EnqueueAsync(jobs, documentId, period, sheets.Count == 1 ? sheets[0].Id : null, userId, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Ставить перерахунок документа за період, звужений до аркуша (<c>null</c> — увесь документ).</summary>
     /// <param name="jobs">Черга задач.</param>
     /// <param name="documentId">Документ.</param>

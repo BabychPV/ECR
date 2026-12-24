@@ -73,7 +73,10 @@ public sealed partial class SourceEventSyncJob(
     Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
 
     // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) - only the journal tells.
-    IBackgroundJobScheduler? jobs = null) : ISourceEventSyncJob
+    IBackgroundJobScheduler? jobs = null,
+
+    // fx-common-column-freshness: a removed row of a year took values that other months read; without it they are not marked.
+    ReaderMonthMarks? readerMonths = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -1438,6 +1441,7 @@ public sealed partial class SourceEventSyncJob(
                 }
 
                 var locked = new Dictionary<int, bool>();
+                var emptied = new HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)>();
 
                 foreach (var item in physical)
                 {
@@ -1478,8 +1482,15 @@ public sealed partial class SourceEventSyncJob(
                         continue;
                     }
 
-                    await JournalAndDeleteAsync(connection, tx, map, item, innerCt).ConfigureAwait(false);
+                    var columns = await JournalAndDeleteAsync(connection, tx, map, item, innerCt).ConfigureAwait(false);
+                    emptied.UnionWith(columns.Select(column => (map.DocumentId, periodKey, column)));
                     deleted.Add(item);
+                }
+
+                // The journal of a removed row is of its month only. Its common columns belonged to the whole year.
+                if (readerMonths is not null)
+                {
+                    await readerMonths.OnInputsWrittenAsync(emptied, innerCt).ConfigureAwait(false);
                 }
 
                 // ⛔ F2-04: постановка перерахунку — останнім оператором транзакції, за кожен зачеплений період
@@ -1822,7 +1833,8 @@ public sealed partial class SourceEventSyncJob(
     /// Жорстке видалення рядка, комірок і зв'язку (ключ <c>UQ_TableRow_Key</c> не знає IsDeleted: м'яке видалення
     /// блокувало б повернення події) з записом складу видаленого в <c>aud.StructureChange</c> ДО видалення.
     /// </summary>
-    private async Task JournalAndDeleteAsync(
+    /// <returns>Columns that had a value in the row.</returns>
+    private async Task<List<int>> JournalAndDeleteAsync(
         Microsoft.Data.SqlClient.SqlConnection connection,
         Microsoft.Data.SqlClient.SqlTransaction tx,
         SourceEventMap map,
@@ -1836,6 +1848,7 @@ public sealed partial class SourceEventSyncJob(
 
         long? rowId = null;
         var cells = new List<object>();
+        var columnIds = new List<int>();
 
         await using (var read = connection.CreateCommand())
         {
@@ -1861,6 +1874,7 @@ public sealed partial class SourceEventSyncJob(
                     continue;
                 }
 
+                columnIds.Add(reader.GetInt32(1));
                 cells.Add(new
                 {
                     column = reader.GetInt32(1),
@@ -1975,6 +1989,8 @@ public sealed partial class SourceEventSyncJob(
         delete.Parameters.Add("@origin", System.Data.SqlDbType.NVarChar, 32).Value = CellChangeOrigins.Integration;
         delete.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
         await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        return columnIds;
     }
 
     [LoggerMessage(

@@ -24,6 +24,20 @@ public static class SubmitBlockChecks
     /// <summary>Ключ каталогу відмови «результати методологій застаріли».</summary>
     public const string StaleMethodologyMessageKey = "err.ECR-SUB-4221.staleMethodologyResults";
 
+    /// <summary>Refusal "the month was never calculated"; the person may recalculate the sheet.</summary>
+    public const string NeverCalculatedMessageKey = "err.ECR-SUB-4221.neverCalculated";
+
+    /// <summary>The same for a person who may not recalculate: the text says whom to ask.</summary>
+    public const string NeverCalculatedNoRightMessageKey = "err.ECR-SUB-4221.neverCalculatedNoRight";
+
+    /// <summary>
+    /// Whether the message says that the numbers of a sheet don't hold its inputs (out of date, or never calculated). A recalculation
+    /// clears both, so a stored one is always replaced by what is true now.
+    /// </summary>
+    /// <param name="messageKey">Key of the message.</param>
+    public static bool IsAboutFreshness(string? messageKey)
+        => messageKey is StaleMethodologyMessageKey or NeverCalculatedMessageKey or NeverCalculatedNoRightMessageKey;
+
     /// <summary>Осиротілі рядки (ФВ-8.13), відмова подання; <c>null</c> — немає.</summary>
     /// <remarks>
     /// ⛔ S6 (ФВ-6.6): блокують УСІ сироти документа, але відмова називає лише рядки таблиць, які читач бачить; коли видимих
@@ -127,7 +141,9 @@ public static class SubmitBlockChecks
             .ConfigureAwait(false);
         if (!freshness.IsStale)
         {
-            return null;
+            return freshness.NeverCalculated
+                ? await NeverCalculatedAsync(access, profile, documentId, ct).ConfigureAwait(false)
+                : null;
         }
 
         // ⛔ S6 (ФВ-6.6): `inputsChangedAt` — час правки, яка могла лежати в прихованій таблиці замикання. Читач, що не бачить
@@ -146,6 +162,24 @@ public static class SubmitBlockChecks
                 ["messageKey"] = StaleMethodologyMessageKey,
                 ["calculatedAt"] = freshness.CalculatedAt,
                 ["inputsChangedAt"] = seesAllInputs ? freshness.InputsChangedAt : null,
+            });
+    }
+
+    /// <summary>
+    /// fx-submit-never-calculated: without a run nothing is "changed after it", so a month nobody calculated went through with empty
+    /// numbers whenever no recalculation was queued by itself.
+    /// </summary>
+    private static async Task<BusinessRuleException> NeverCalculatedAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, CancellationToken ct)
+    {
+        var mayRecalculate = await Documents.RecalculateDocumentHandler
+            .MayRecalculateSheetAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            "The sheet cannot be submitted: this month was never calculated.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = mayRecalculate ? NeverCalculatedMessageKey : NeverCalculatedNoRightMessageKey,
             });
     }
 

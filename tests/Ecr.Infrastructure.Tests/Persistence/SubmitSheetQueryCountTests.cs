@@ -104,6 +104,10 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     /// </summary>
     private static readonly string[] CommandsBeforeLocks =
     [
+        // Is there a table of the document this month doesn't have yet (SheetNameRecalculation.OpenMonthAsync): sheets, tables, the month.
+        "SELECT [s].[Id], [s].[Code], [s].[TemplateVersionId]",
+        "SELECT [t].[Id], [t].[SheetDefId]",
+        "SELECT [t].[TableDefId], [t].[SheetCopyId]",
         "SourceStateChangedAt",
         "SELECT [a].[Id], [a].[PeriodKey], [a].[Status], [a].[ApprovedAt]",
         "SELECT [d].[Id] AS [Consumer]",
@@ -318,6 +322,16 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
 
         await using (var db = builder.CreateContext())
         {
+            db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
+            if (bindLastTable)
+            {
+                // A sheet with a methodology is submitted after a calculation.
+                var run = new Ecr.Domain.Entities.Calculations.CalculationRun(doc.ProjectId, doc.PeriodKey.Value, triggeredByUserId: null, now, doc.DocumentId);
+                run.Complete("Succeeded", now, "{}", errorMessage: null);
+                run.MakeCurrent();
+                db.CalculationRuns.Add(run);
+            }
+
             for (var t = 1; t < tableCount; t++)
             {
                 var tag = $"{Interlocked.Increment(ref _counter)}X{Guid.NewGuid():N}"[..12].ToUpperInvariant();
