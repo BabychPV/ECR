@@ -155,7 +155,7 @@ public sealed class SetRowActivityFilterMarksTests
 
         Assert.Single(_records);
         Assert.Equal(2, _marks);
-        Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
+        Assert.Equal([Closed, 202609, 202610], Assert.Single(_jobs).Periods);
     }
 
     private async Task SaveAsync(string? before, string? after, MethodologyEngine engine, CancellationToken ct = default)
