@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SupersededResultsSweepJobTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Persistence;
@@ -292,6 +293,70 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         await RunAsync(PurgeKit.On());
         await using var after = data.Stand.Builder.CreateContext();
         Assert.False(await PurgeKit.RunExistsAsync(after, data.Superseded));
+    }
+
+    /// <summary>
+    /// A submission that isn't committed yet keeps its run whole, and the other runs go. In both forms of the pass: a database upgraded
+    /// without its script has no indexes of the runs, and the pass goes by months.
+    /// </summary>
+    [Theory]
+    [InlineData(202705, false)]
+    [InlineData(202707, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_submission_going_on_keeps_its_run_whole_and_the_other_runs_go(int period, bool byRun)
+    {
+        var data = await ArrangeAsync(period);
+        var document = data.Stand.Document;
+        await using var db = data.Stand.Builder.CreateContext();
+        if (!byRun)
+        {
+            await ExecuteAsync("DROP INDEX IX_CalculationStep_Run ON calc.CalculationStep;");
+        }
+
+        try
+        {
+            await using (var submission = data.Stand.Builder.CreateContext())
+            {
+                await using var transaction = await submission.Database.BeginTransactionAsync();
+                var resource = SheetEditGate.ResourceOf(document.DocumentId, document.SheetDefId, data.Stand.Period);
+                await submission.Database.ExecuteSqlInterpolatedAsync(
+                    $"EXEC sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0");
+                var state = new ApprovalState(document.DocumentId, document.SheetDefId, data.Stand.Period);
+                state.Submit(1, T0.AddMinutes(90));
+                submission.ApprovalStates.Add(state);
+                await submission.SaveChangesAsync();
+
+                var during = await RunAsync(PurgeKit.On(batch: 1));
+                Assert.Equal((byRun, false, SupersededSweepOutcome.SubmissionGoingOn), (during.RunIndexes, during.Complete, during.StopReason));
+                Assert.Equal((3, 2, 2), await PurgeKit.CountsAsync(db, data.Superseded));
+                Assert.Equal((0, 0, 0), await PurgeKit.CountsAsync(db, data.FailedOld));
+
+                await transaction.CommitAsync();
+            }
+
+            var after = await RunAsync(PurgeKit.On(batch: 1));
+            Assert.True(after.Complete);
+            Assert.Equal((3, 2, 2), await PurgeKit.CountsAsync(db, data.Superseded));
+
+            // Given up: the run goes, and nothing is left for the other tests of this database.
+            var returned = await db.ApprovalStates.SingleAsync(a => a.DocumentId == document.DocumentId);
+            returned.Reject(1, "again", T0.AddHours(5));
+            await db.SaveChangesAsync();
+            await RunAsync(PurgeKit.On());
+            Assert.Equal((0, 0, 0), await PurgeKit.CountsAsync(db, data.Superseded));
+        }
+        finally
+        {
+            if (!byRun)
+            {
+                await ExecuteAsync("""
+                    CREATE NONCLUSTERED INDEX IX_CalculationStep_Run ON calc.CalculationStep (CalculationRunId)
+                        WITH (DATA_COMPRESSION = PAGE) ON ps_ByPeriodKey (PeriodKey);
+                    """);
+            }
+        }
     }
 
     [Fact]
@@ -912,6 +977,39 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         await using (var db = stand.Builder.CreateContext())
         {
             await PurgeKit.AddSubjectRunAsync(db, stand, subjectA, "Current", T0.AddMinutes(30), results: 1, issues: 0);
+        }
+
+        Assert.True(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
+    }
+
+    /// <summary>The run of a submission that waits for its decision is kept on purpose: no finding until the sheet is returned.</summary>
+    [Theory]
+    [InlineData(202707, true)]
+    [InlineData(202806, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task The_kept_run_of_a_submission_is_not_a_finding(int period, bool ofDocument)
+    {
+        var stand = await PurgeKit.ArrangeAsync(database.ConnectionString, period);
+        await using (var db = stand.Builder.CreateContext())
+        {
+            var kept = await PurgeKit.AddRunAsync(db, stand, "Superseded", T0, documentScoped: ofDocument);
+            await PurgeKit.InsertRowsAsync(db, stand, kept, results: 2, steps: 1, inputs: 1, "KEPT");
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(stand.Document.DocumentId, stand.Document.SheetDefId, stand.Period);
+            state.Submit(1, T0.AddMinutes(10));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+            await PurgeKit.AddRunAsync(db, stand, "Current", T0.AddMinutes(30));
+        }
+
+        await AddCompletedSweepAsync(stand, T0.AddDays(20));
+        Assert.False(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));
+
+        await using (var db = stand.Builder.CreateContext())
+        {
+            (await db.ApprovalStates.SingleAsync(a => a.DocumentId == stand.Document.DocumentId)).Reject(1, "again", T0.AddDays(1));
+            await db.SaveChangesAsync();
         }
 
         Assert.True(await HasNonCurrentIssueAsync(stand, purgeEnabled: true));

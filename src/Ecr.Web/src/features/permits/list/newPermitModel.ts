@@ -1,4 +1,5 @@
 import type { CreatePermitRequest, PermitTypeListItem } from '../api/types';
+import { furtherBody, type FurtherField, type FurtherValues } from '../permit/furtherModel';
 
 /**
  * Pure model of the «New permit» wizard (PM-07; mockup `new-permit`): step data, initial dates, «Details» step
@@ -16,6 +17,8 @@ export interface NewPermitData {
   readonly validFrom: string;
   /** `YYYY-MM-DD`: first NOT valid day. */
   readonly validTo: string;
+  /** Values of the required header fields without a role, by code. */
+  readonly fields: FurtherValues;
 }
 
 export type NewPermitProblem = 'typeRequired' | 'numberRequired' | 'datesRequired' | 'validityOrder';
@@ -54,7 +57,7 @@ export function lastValidDay(validTo: string): string {
  * stops the first step (`checkType` → `typeRequired`) until the person chooses explicitly.
  */
 export function initialData(today: Date): NewPermitData {
-  return { type: '', number: '', location: '', ...defaultValidity(today) };
+  return { type: '', number: '', location: '', ...defaultValidity(today), fields: {} };
 }
 
 /** Types for which permits can be created: only published (`status === 'Published'`). */
@@ -76,8 +79,8 @@ export function checkDetails(data: NewPermitData): NewPermitProblem | null {
   return null;
 }
 
-/** Body of `POST /api/v1/permits`: empty location — `null`, not an empty string. */
-export function toRequest(data: NewPermitData): CreatePermitRequest {
+/** Body of `POST /api/v1/permits`: empty location — `null`, not an empty string; `asked` — the further fields the wizard shows. */
+export function toRequest(data: NewPermitData, asked: readonly FurtherField[] = []): CreatePermitRequest {
   const location = data.location.trim();
 
   return {
@@ -88,5 +91,6 @@ export function toRequest(data: NewPermitData): CreatePermitRequest {
     validFrom: data.validFrom,
     validTo: data.validTo,
     reportingFlags: null,
+    ...(asked.length > 0 ? { fields: furtherBody(asked, data.fields) } : {}),
   };
 }

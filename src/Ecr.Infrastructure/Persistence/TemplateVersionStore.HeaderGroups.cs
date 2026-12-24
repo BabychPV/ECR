@@ -20,7 +20,7 @@ public sealed partial class TemplateVersionStore
         var table = await (from t in db.TableDefs.AsNoTracking()
                            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                            where t.Id == tableDefId && s.TemplateVersionId == templateVersionId && !t.IsDeleted
-                           select new { t.Id, t.Code }).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+                           select new { t.Id, t.Code, t.NameL10n }).FirstOrDefaultAsync(ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 "ECR-TMPL-0404",
                 $"TableDef {tableDefId} не належить версії {templateVersionId}.",
@@ -46,7 +46,7 @@ public sealed partial class TemplateVersionStore
                 c.Code, c.Ordinal,
                 c.HeaderGroupId is { } gid && codeById.TryGetValue(gid, out var gc) && wanted.Contains(gc) ? gc : null))
             .ToList();
-        Throw(table.Code, ColumnHeaderGroupRules.Validate(
+        Throw(table.Code, table.NameL10n, ColumnHeaderGroupRules.Validate(
             table.Code, [.. groups.Select(g => new HeaderGroupNode(g.Code, g.ParentCode))], placements));
 
         var removed = existing.Where(g => !wanted.Contains(g.Code)).ToList();
@@ -132,7 +132,7 @@ public sealed partial class TemplateVersionStore
                             join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                             where s.TemplateVersionId == templateVersionId && !t.IsDeleted
                                   && db.ColumnDefs.Any(c => c.TableDefId == t.Id && touchedColumnIds.Contains(c.Id))
-                            select new { t.Id, t.Code }).ToListAsync(ct).ConfigureAwait(false);
+                            select new { t.Id, t.Code, t.NameL10n }).ToListAsync(ct).ConfigureAwait(false);
         var tableIds = tables.Select(t => t.Id).ToList();
 
         var groups = await db.ColumnHeaderGroupDefs.AsNoTracking()
@@ -155,11 +155,11 @@ public sealed partial class TemplateVersionStore
                     c.HeaderGroupId is { } gid ? (codeById.TryGetValue(gid, out var gc) ? gc : $"#{gid}") : null))
                 .ToList();
 
-            Throw(table.Code, ColumnHeaderGroupRules.Validate(table.Code, nodes, placements));
+            Throw(table.Code, table.NameL10n, ColumnHeaderGroupRules.Validate(table.Code, nodes, placements));
         }
     }
 
-    private static void Throw(string tableCode, IReadOnlyList<HeaderGroupViolation> violations)
+    private static void Throw(string tableCode, LocalizedText tableName, IReadOnlyList<HeaderGroupViolation> violations)
     {
         if (violations.Count == 0)
         {
@@ -171,6 +171,7 @@ public sealed partial class TemplateVersionStore
         {
             ["messageKey"] = first.MessageKey,
             ["tableCode"] = tableCode,
+            ["tableName"] = tableName.Labelled(tableCode),
             ["violationCount"] = violations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         throw new BusinessRuleException(ErrorCodes.HeaderGroupInvalid, first.Message, details);

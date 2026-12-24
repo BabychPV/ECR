@@ -66,7 +66,7 @@ public sealed partial class DocumentStaleResultsStoreTests
             var limit = (4L * once) + (20L * NewProjectDocuments);
             var command = Assert.Single(capture.Commands);
             var read = await FormulaBranchRowsAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" });
-            Assert.True(read.Values.All(r => r <= limit), $"limit {limit}: {string.Join(", ", read.Select(r => $"{r.Key} {r.Value}"))}");
+            Assert.True(read.Values.All(r => r <= limit), $"limit {limit}: {string.Join(", ", read.Select(r => $"{r.Key} {r.Value}"))}\n{_operators}");
         }
         finally
         {
@@ -114,11 +114,38 @@ public sealed partial class DocumentStaleResultsStoreTests
         await db.Database.ExecuteSqlRawAsync(string.Join(Environment.NewLine, statements));
     }
 
+    /// <summary>The reads of the last plan, one line per operator, for the message of a failure: which operator, how often, on what.</summary>
+    private string _operators = string.Empty;
+
+    /// <summary>The operators of a plan that read a table: rows and pages read, executions, rows expected.</summary>
+    private static string OperatorsText(IEnumerable<XElement> operators)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var lines = new List<string>();
+        foreach (var op in operators)
+        {
+            var source = op.Elements().Elements(ns + "Object").FirstOrDefault();
+            if (source is null)
+            {
+                continue;
+            }
+
+            long Sum(string name) => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread")
+                .Sum(t => long.Parse((string?)t.Attribute(name) ?? "0", CultureInfo.InvariantCulture));
+            lines.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{(string?)op.Attribute("NodeId")} {(string?)op.Attribute("PhysicalOp")} {(string?)source.Attribute("Table")}.{(string?)source.Attribute("Index")} {(string?)source.Attribute("Alias")}: rows {Sum("ActualRowsRead")}, pages {Sum("ActualLogicalReads")}, executions {Sum("ActualExecutions")}, expected {(string?)op.Attribute("EstimateRows")}"));
+        }
+
+        return string.Join('\n', lines);
+    }
+
     /// <summary>Rows read from each table of the branch, and rows that came out of all spools.</summary>
     private async Task<Dictionary<string, long>> FormulaBranchRowsAsync(CapturedCommand command)
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
+        _operators = OperatorsText(operators);
         long Rows(XElement op) => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread")
             .Sum(t => long.Parse((string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture));
 

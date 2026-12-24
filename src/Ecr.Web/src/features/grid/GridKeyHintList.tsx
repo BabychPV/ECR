@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { t } from '@/shared/i18n';
+import './gridKeyHintList.css';
 
 /*
  * ⛔ Grid chunk budget (`check-bundle-budget.mjs`, ✎ D-603 step 7): the key list is a LAZY module, loaded

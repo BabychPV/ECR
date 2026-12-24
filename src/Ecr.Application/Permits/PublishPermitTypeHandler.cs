@@ -231,8 +231,49 @@ public sealed class PublishPermitTypeHandler(
         await apply.ApplyAsync(header, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
             .ConfigureAwait(false);
 
-        await MoveRolesAsync(header.Fields, columns, ct).ConfigureAwait(false);
+        await MoveHeaderRolesAsync(type, header, columns, ct).ConfigureAwait(false);
         UpsertMetas(type, header, columns, metas, listIds: new Dictionary<string, int>(), siblingDefs: null);
+    }
+
+    /// <summary>
+    /// The reports read the number and the two dates of a permit through the role at the moment they are opened: they decide which permit
+    /// a day belongs to. What the reports read is compared before and after the move; if an approved month would change, nothing is published.
+    /// The months are locked only when a window differs, and read after the lock: a month approved while this ran is seen, a later approval
+    /// waits. The windows don't depend on the months, so nothing else has to be read again. A usual publication locks no month.
+    /// </summary>
+    /// <exception cref="BusinessRuleException"><c>ECR-PRM-0422 headerRoleApprovedMonths</c>.</exception>
+    private async Task MoveHeaderRolesAsync(
+        PermitTypeDef type, RegistryDef header, IReadOnlyList<PermitTypeColumnDto> columns, CancellationToken ct)
+    {
+        var moved = PermitFieldRoles.ReadByReportPeriods
+            .Where(role => !string.Equals(
+                header.Fields.FirstOrDefault(f => f.SystemRole == role)?.Code,
+                columns.FirstOrDefault(c => c.SystemRole == role)?.Code,
+                StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (moved.Count == 0 || type.Status != PermitTypeStatus.Published)
+        {
+            await MoveRolesAsync(header.Fields, columns, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var before = await permits.ReadReportWindowsAsync(type.Code, ct).ConfigureAwait(false);
+        await MoveRolesAsync(header.Fields, columns, ct).ConfigureAwait(false);
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        var after = await permits.ReadReportWindowsAsync(type.Code, ct).ConfigureAwait(false);
+
+        var windows = PermitReportMonths.ChangedWindows(before, after);
+        if (windows.Count == 0)
+        {
+            return;
+        }
+
+        var months = await permits.LockApprovedReportMonthsAsync(type.Code, ct).ConfigureAwait(false);
+        var changed = PermitReportMonths.Touched(months, windows);
+        if (changed.Count > 0)
+        {
+            throw PermitTypeErrors.RoleInApprovedMonths(moved, changed);
+        }
     }
 
     private async Task ApplyTableAsync(

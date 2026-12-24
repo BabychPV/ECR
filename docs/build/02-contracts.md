@@ -2488,6 +2488,23 @@ public interface IAuditWriter
 }
 ```
 
+#### `IChangedCellMarkStore`
+
+The cells of a submitted sheet that aren't the submitted ones any more, for the frame in the table (fx-source-changed-cells-in-grid):
+stored cells from the journal, results of methodologies against the run of the submission, which the cleaning of runs keeps until the
+decision. Every submitted month of a year sheet at once, each against its own submission. Two commands: a cheap mark, and the read itself
+only when something has come since anybody asked. A binding with a rule adds the read of its rows as the grid sees them,
+one per month for all tables. Of several who ask at the same moment one reads for all. A submitted number that isn't known for certain
+(no results of that run, or a binding or a value its rule asks for changed since) is counted as not compared, never stated.
+
+```csharp
+public interface IChangedCellMarkStore
+{
+    Task<ChangedCells> ReadChangedCellsAsync(
+        long documentId, long? sheetCopyId, IReadOnlyList<SubmittedMonthColumns> months, int window, CancellationToken ct);
+}
+```
+
 #### `ISubmittedSheetChangeStore`
 
 What changed in a submitted sheet since its submission (fx-submitted-sheet-source-data): the numbers the person who approves reads
@@ -3014,6 +3031,28 @@ public interface IMethodologyVersionDeletionStore
 {
     public Task<(MethodologyVersion Version, bool UsedInCalculations)?> LockAsync(int methodologyVersionId, CancellationToken ct);
     public Task<int> DeleteAsync(int methodologyVersionId, CancellationToken ct);
+}
+```
+
+#### `ITemplateConnectionStore`
+
+What the publication of a template version needs to connect its result columns to the published methodologies: the columns nobody fills,
+their tables, the methodology versions, the bindings of earlier versions of the template, and the years of documents with a month that runs
+on the version (by the version of the period, not by the one the project uses now). `TemplateOutputConnector` decides; every read costs the
+same number of commands for one and for many columns or documents.
+
+#### `IPublicationOrder`
+
+A template version and a methodology published at the same moment: one common lock of the transaction (`ecr.publication-order`), so that the
+second one reads what the first one has committed. A template publication takes the row of its version first and this lock right before it
+reads the methodologies; a methodology publication takes only this lock, after its golden set, and then reads the live tables again. After
+15 s of waiting - `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.publicationBusy`, nothing is saved.
+
+```csharp
+public interface IPublicationOrder
+{
+    public Task EnterTemplateAsync(CancellationToken ct);
+    public Task EnterMethodologyAsync(CancellationToken ct);
 }
 ```
 
@@ -4228,6 +4267,7 @@ public interface IConditionalFormatStore
 public interface ICellStyleStore
 {
     public Task<IReadOnlyList<CellStyle>> ReadInstanceAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+    public Task<IReadOnlyList<CellStyle>> ReadRowsAsync(PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellStyle>>> ReadInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
     public Task<IReadOnlyList<CellStyle>> LoadForUpdateAsync(
@@ -4299,6 +4339,50 @@ public interface ICellSourceCatalog
     public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(long tableInstanceId, int periodKey, CancellationToken ct);
     public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
     public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
+}
+```
+
+#### `ITableTotalsReader`
+
+doc-server-paging §4: what `GET …/totals` reads besides the slice. Order of use: `MarkAsync`, then the values, then
+`StateAsync`; the mark is a true watermark only when no row (deleted ones too) has a version above it and the live row count
+is the one that was summed. `GroupsAsync` sums a plain table in one statement; `null` - the period is in the archive.
+
+```csharp
+public interface ITableTotalsReader
+{
+    public Task<ulong> MarkAsync(CancellationToken ct);
+    public Task<TableVersionState> StateAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+    public Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+}
+```
+
+#### `ITableQueryCellReader`
+
+doc-server-paging (PR 4): cells of the few columns a server filter / sort / distinct needs, one command - the slice's join
+(instance → live rows → cells) on the clustered key `(PeriodKey, TableRowId, ColumnDefId)` with `ColumnDefId IN (…)`.
+Empty = nobody has filled these columns; `null` = the year is archived (V8-02): only then the caller reads through
+`ICellStore`. `OverlayOwnersAsync` (Q-17), only when an asked column belongs to another period: its values come from the
+owner's instance by the slice's own overlay, restricted to the asked columns.
+
+```csharp
+public interface ITableQueryCellReader
+{
+    public Task<IReadOnlyList<CellRecord>?> ReadColumnsAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<CellRecord>> OverlayOwnersAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyList<CellRecord> stored, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+}
+```
+
+#### `ITableRowStateReader`
+
+doc-server-paging (PR 1): version and orphan flag of the rows of ONE page by id, one command, a seek on the clustered key
+`(PeriodKey, Id)`. The page order itself comes from `IRowStore.GetRowIdsAsync` (index-only, `IX_TableRow_Live`); an
+archived period has no hot rows, and the slice then falls back to `IRowStore.GetRowsAsync`.
+
+```csharp
+public interface ITableRowStateReader
+{
+    public Task<IReadOnlyList<RowState>> ReadAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
 }
 ```
 
@@ -5312,6 +5396,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-RDS-0409` | 409 | конфлікт стану звітного набору: код зайнятий (`codeTaken`), чернетку змінив інший користувач (`draftChanged`), опублікована редакція незмінна (`revisionFrozen`, його ж несе тригер бази, помилка 50433) |
 | `ECR-RDS-0422` | 422 | опис звітного набору не проходить перевірку або не збирається у вʼюху `rpt.ds_<Код>`; `details.diagnostics[]` — `{level, messageKey, message, sourceOrdinal, columnCode, messageParams}` з ключами `rds.check.*`; перегляд даних без проєкту — суфікс `projectRequired` |
 | `ECR-CALC-4091` | 409 | project-window (етап 4, §7.7): запуск розрахунку (суб'єкта, потоку) за період неможливий через проєкт-джерело документів року періоду (`calc.CalcSubjectSourceProject`): методології читають документи (`DOCVALUE`), а запису на рік немає (`sourceProjectMissing`), або проєкт року в архіві чи архівується (`sourceProjectArchived`). Прогін стає `Failed` (текст — у стані періоду й журналі задачі), чинні результати періоду лишаються; деталі `code`, `periodKey`, `year`, для архіву — `projectCode`. Константа — `ErrorCodes.CalcSubjectSourceProject` |
+| `ECR-EXP-0422` | 422 | задача експорту, замовлена в попередній версії застосунку, не каже, що замовник може читати: файл не створюється, експорт треба виконати ще раз. Лише код проваленої задачі, не відповідь запиту |
 
 ### 7.1 Суфікси `messageKey` (`err.<код>.<суфікс>`) нових випадків
 
@@ -5473,6 +5558,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed` | 409 | project-window (рішення власника 14.12): у році запису хоч один місяць має проєкта-власника під суворими правилами поза вікном — запис «рік → проєкт-джерело» не додається, не заміняється й не видаляється; деталі `code`, `year`, `projectCode` (коди через кому), `count`, `periods` (закриті місяці). Після продовження вікна проєкту — дозволено |
 | `err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived` | 409 | project-window (рішення власника 14.12): те саме блокування, що `calcSubjectSourceYearWindowClosed`, коли всі проєкти-власники закритих місяців року в архіві; без обіцянки продовжити вікно; ті самі деталі `code`, `year`, `projectCode`, `count`, `periods`. Не плутати з `calcSubjectSourceYearProjectArchived` (обраний проєкт-джерело в архіві) |
 | `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
+| `err.ECR-DOC-4091.publicationBusy` | 409 | publish-both-at-once: публікація версії шаблону чи методології 15 с чекала на іншу публікацію, що саме зберігається; нічого не збережено, дію можна повторити |
 
 ---
 
@@ -5614,6 +5700,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/templates/versions` | `Template.View` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/clone` | `Template.Edit` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/publish` | `Template.Publish` | 1 |
+| `GET` | `/api/v1/template-versions/{id}/publish-connections` | `Template.Publish` | 7 |
+| `GET` | `/api/v1/template-versions/{id}/tables/{tableId}/results` | `Template.Edit` | 7 |
+| `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result` | `Template.Edit` (a draft; a whole-table binding of the column to another result is removed with the choice, a binding with a row condition or a switched off one refuses it: `422 resultBoundByPerson`) | 7 |
 | `POST` | `/api/v1/template-versions/{id}/deprecate` | `Template.Publish` | 1 |
 | `DELETE` | `/api/v1/template-versions/{id}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/diff/{otherId}` | `Template.View` | 1 |
@@ -5752,7 +5841,15 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/header` | `Document.View` | 8 |
 | `PATCH` | `/api/v1/documents/{id}/header` | — (через грант Write на проєкт) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}` | `Document.View` | 1 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (1..1000) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (0..2000; doc-server-paging: 0 = frame without rows, every `rows` answer adds `rowsetToken`, `hasRowLabels` (any live row of the table has a label) and `paging { cellBudget, minRows, maxRows, pageRows }`) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows` | `Document.View` (doc-server-paging PR 1: `from` (0..) + `count` (1..`Documents:Paging:MaxRows`, else 422) rows in grid order, `rowset` = the client's token; → `CompactRowsPageDto { from, totalRows, rowsetToken, rowsetChanged, page }` - `page` is the compact slice of these rows (same rights, masking and maps, columns in the frame `compact?rows=0`); hidden - the same 404 as the slice) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/totals` | `Document.View` (doc-server-paging §4: totals row of the whole table with the read rights and masking of the slice; → `TableTotalsDto { columns: { code: { sum, count } }, watermark, totalRows, rowsetToken }`; summed types Decimal/Int/Formula/Calculated, value = cell → row default → column default, empty or non-numeric is not an addend; `watermark`: every edit with a row version at or below it is in the sums, none above it is; `null` - NOT settled (the table kept changing or another transaction was open during the read): do not add own deltas, do not replace settled totals, ask again; hidden - the same 404 as the slice) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/by-keys` | `Document.View` (doc-server-paging PR 1: `{ rowKeys (1..MaxRows), rowset }` → the same `CompactRowsPageDto` for those rows in grid order, unknown keys skipped, `from` - only for ONE key: the place of its row in grid order, for a jump to a row that is not loaded) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/lost-references` | `Document.View` (doc-server-paging: rows of the whole table whose reference is lost → `{ total, positions, page }`: `total` counts all, `page` has the first MaxRows of them in grid order as `CompactRowsPageDto`, `positions` their places) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/query` | `Document.View` (doc-server-paging PR 4: one «Apply» on a table larger than one page - `{ filters: [{ col, op, v, v2, vs }], sort: [{ col, dir }], manualOnly? }` with the #1415 semantics (C# port `TableQueryEngine`, golden fixture `tests/fixtures/table-query-matrix.json` gated in vitest and xUnit) → `TableQueryResultDto { viewToken, matched, total, rowKeys, groups[{ rowKey, shown, total }], totals{ code: { sum, count } }, watermark, manualToken }`; `manualOnly` - only rows with a manual value the reader sees, `total` counts those rows, `manualToken` - the set they were taken from (as in `GET …/manual-cells`), + 1 command; `totals` - over the matching data rows only, `watermark` - as in `GET …/totals`, for the rows and the sums alike (`null` - not settled); 13 commands whatever the size (15 for a year layout); same rights and per-cell mask as the page (Q-17 owner-masked cells are absent); a column outside the reader's view, existing or not - one 422 `err.ECR-REQ-0422.tableQueryColumn`; an empty item, an operator the column's kind does not have or an unknown `dir` - 422 `…tableQueryInvalid`; more than `Documents:Paging:MaxFilters` / `MaxSortLevels` / `MaxFilterValues` (at least `DistinctCap`) - 422 `…tableQueryTooLarge`; hidden table - the slice's 404) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/manual-cells?step=&rowKey=&columnCode=&index=` | `Document.View` (manual values of a table larger than one page: counter and ‹ › steps → `ManualCellsDto { count, token, cell: { rowKey, columnCode, position, index } }`; `step` 1 / -1 - the next / previous manual cell from the place given, round the end, 0 - `cell` is `null`; a place that is no longer manual or a row that is gone gives the nearest cell; `position` - grid row, so the page need not be loaded; `token` - changes with the set; the size does not depend on the number of cells; same mask as the slice's `manualCells`) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4, owner decision 21.12: set filter list - the first N values by count, N = `Documents:Paging:DistinctCap` → `ColumnDistinctDto { values[{ value, label, count }], truncated, totalDistinct, cap }`; note `grid.query.valuesShown` «showing N of M, refine by search»; same mask and 422 as `query`) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4: the same list searched over ALL values - `{ search }`, contains, any case, by the label of a lookup, in the UI language; `totalDistinct` and `truncated` are those of the matches; in the body, because the text may be document data; longer than `Documents:Paging:MaxSearchLength` - 422 `…tableQuerySearchTooLong`) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/points` | `Document.View` (D-463: те саме + `mapId` мапінгу комірки (чужий — та сама 404); точки лише вікна періоду комірки; `limit` 1..500) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/series` | `Document.View` (D-463: те саме + `mapId`; ≤ `buckets` (1..2000) кошиків за період комірки) | 5 |
@@ -5773,6 +5870,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/documents/{id}/sheets/{sheetDefId}/name` | `Document.Create` + запис у проєкті (перейменовує групу «<Назва> N» для всіх копій; тіло `{ nameL10n }`; → 204) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/sheet-copies/{sheetCopyId}` | `Document.Create` + запис у проєкті (видаляє копію в усіх періодах і перенумеровує решту; оригінал — 409 `ECR-DOC-0409` `sheetCopyIsOriginal`; копія з поданням/затвердженням/зрізом у будь-якому періоді — 409 `sheetCopyHasWorkflow`; → 204) | 8 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/activity` | `Document.View` | 3 |
+| `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes` | `Document.View` (живе оновлення сітки: `periodKey`, `since` — маркер попереднього опитування; → `SheetChangesDto { marker, changed, lastChangedByUserId, lastChangedBy, lastChangedAt, changedTables: [{ tableCode, tableInstanceId }] }`; власні записи викликача лише пересувають маркер; схована таблиця не потрапляє в `changedTables`; невидимий документ і схований аркуш — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
@@ -8148,7 +8246,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     ще не перевірявся. `404` — набору немає.
   - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
     `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
-    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
+    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` не змінює — попередження читається
     окремим запитом, а не каналом у відповіді публікації.
   - **Приєднання джерела** (`sources[].joins[]`, PLAN.md розд. 14) — довідкові вʼюхи, з яких гілка бере додаткові
     колонки: `{ alias, kind, target: { permitType, table, registry }, keys: [{ source, target, from }] }`. `kind`:

@@ -63,6 +63,7 @@ In “My tasks” (section 6), all sheets returned to you are collected in one l
 - “Compare versions” shows what changed between two submissions or between a submission and the current state (“From version”, “To version”, “Compare”). Only versions of the same period are compared.
 - “Check” and the “Issues” tab work the same way as for the executor.
 - Before approving, check that the banner “These results are out of date” is not shown. The server does not let through a submission with out-of-date numbers, but if the data changed after the submission, approval does not check this by itself. If the banner is there, return the sheet to the executor with the reason “recalculate the results”.
+- On a submitted sheet the table frames the cells whose value is not the submitted one any more: new data from a source or a calculation. The hint of the cell says what was submitted. If the submitted number is not known for certain, for example because a methodology binding or a value its rule uses was changed after the submission, the cell has no frame and is counted above the table as not compared. One case is not recognised: a rule that was changed without a record, by publishing a script or importing a template. After such a change return the sheet and have it submitted again.
 
 ## 5.8. Approve
 

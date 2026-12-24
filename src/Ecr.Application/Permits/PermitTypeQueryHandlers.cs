@@ -41,7 +41,8 @@ internal static class PermitTypeAssembler
             content.Rules,
             type.PublishedAt,
             type.UpdatedAt,
-            PermitHeaderFields.Roles(header));
+            PermitHeaderFields.Roles(header),
+            header is null ? [] : PermitFurtherFields.Dtos(header, new Dictionary<int, RegistryRowValue>()));
     }
 
     /// <summary>

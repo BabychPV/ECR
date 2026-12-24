@@ -38,7 +38,9 @@ public sealed class PermitFieldCodeLiteralsTests
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Registry_and_document_header_field_codes_are_not_written_in_the_application()
     {
-        var found = Find(SourceTree.Production().Where(f => !f.Path.EndsWith("/Nae/NaeTreeSchema.cs", StringComparison.Ordinal)),
+        // A template package from before the roles has nothing but codes: its reader is the counterpart of the one-time migration fill.
+        var found = Find(SourceTree.Production().Where(f => !f.Path.EndsWith("/Nae/NaeTreeSchema.cs", StringComparison.Ordinal)
+                                                            && !f.Path.EndsWith("/Import/TemplatePackageFormerRoles.cs", StringComparison.Ordinal)),
             ["SUBSTANCE_CODE", "NaeCode", "Facility"]);
         Assert.True(found.Count == 0, "Find the field by its role (RegistryFieldRoles, DocumentHeaderRoles), not by its code:\n" + string.Join('\n', found));
     }

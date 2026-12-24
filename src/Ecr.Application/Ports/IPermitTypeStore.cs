@@ -82,9 +82,36 @@ public interface IPermitTypeStore
     public Task<IReadOnlyList<Permits.Dto.PermitHeaderFieldUsageDto>> CountHeaderValuesAsync(int headerRegistryDefId, CancellationToken ct);
 
     /// <summary>
+    /// Approved months of the streams whose permits are of this type, once per flag their rules use. The months stay locked until the end
+    /// of the transaction, so none is approved in between.
+    /// </summary>
+    /// <param name="typeCode">Code of the permit type.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<PermitReportMonth>> LockApprovedReportMonthsAsync(string typeCode, CancellationToken ct);
+
+    /// <summary>Windows of the permits of this type as the stream reports read them now (<c>rpt.v_CalcSubjectPermitWindow</c>).</summary>
+    /// <param name="typeCode">Code of the permit type.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<PermitReportWindow>> ReadReportWindowsAsync(string typeCode, CancellationToken ct);
+
+    /// <summary>
     /// Прибирає ніколи не опублікований тип разом із реєстром шапки й порожніми реєстрами таблиць і списків.
     /// </summary>
     /// <param name="type">Тип у стані чернетки.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task RemoveDraftTypeAsync(PermitTypeDef type, CancellationToken ct);
 }
+
+/// <summary>An approved month of a calculation stream.</summary>
+/// <param name="StreamCode">Code of the stream.</param>
+/// <param name="PeriodKey">Month (YYYYMM).</param>
+/// <param name="FlagField">Flag of the permits a rule of the stream uses.</param>
+public sealed record PermitReportMonth(string StreamCode, int PeriodKey, string FlagField);
+
+/// <summary>Days a permit is responsible for in the reports of the streams that use the flag.</summary>
+/// <param name="FlagField">Flag of the permits.</param>
+/// <param name="PermitId">Permit.</param>
+/// <param name="PermitNumber">Number the report shows.</param>
+/// <param name="ValidFrom">First day.</param>
+/// <param name="ValidTo">First day after the window.</param>
+public sealed record PermitReportWindow(string FlagField, long PermitId, string? PermitNumber, DateOnly ValidFrom, DateOnly ValidTo);

@@ -9622,6 +9622,160 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/columns/{code}/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Values of one column for the set filter list: the first N by count (N = `Documents:Paging:DistinctCap`),
+         *     `truncated` and `totalDistinct` (M) for the note «showing N of M, refine by search».
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                    /** @description Column code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/plain": components["schemas"]["ColumnDistinctDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * The same list with a search over ALL values: `totalDistinct` and `truncated` are those of the matches. POST,
+         *     because the text may be document data: an address ends up in logs and in the browser history.
+         * @description 422 `err.ECR-REQ-0422.tableQuerySearchTooLong` - longer than `Documents:Paging:MaxSearchLength`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                    /** @description Column code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ColumnDistinctRequest"];
+                    "application/json": components["schemas"]["ColumnDistinctRequest"];
+                    "text/json": components["schemas"]["ColumnDistinctRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/plain": components["schemas"]["ColumnDistinctDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
         parameters: {
             query?: never;
@@ -9685,6 +9839,380 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/manual-cells": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual values of the whole table: how many the reader sees and one step of ‹ ›. The answer has the same size for one manual
+         *     cell and for tens of thousands.
+         * @description The step goes from the place of the cell the reader stands on, so a manual value taken back or a deleted row meanwhile gives the
+         *     nearest manual cell, with the new count.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 - the next manual cell, -1 - the previous one, 0 - only the count. */
+                    step?: number;
+                    /** @description Row of the cell the reader stands on; without it the step starts at the first (the last) one. */
+                    rowKey?: string;
+                    /** @description Its column. */
+                    columnCode?: string;
+                    /** @description Its number among the manual cells, from the earlier answer. */
+                    index?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualCellsDto"];
+                        "text/json": components["schemas"]["ManualCellsDto"];
+                        "text/plain": components["schemas"]["ManualCellsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One «Apply»: the whole table filtered and sorted with the #1415 semantics; the client keeps the order until
+         *     «Refresh». POST keeps the filter values out of URLs.
+         * @description 422 `err.ECR-REQ-0422.`: `tableQueryColumn` - a condition names a column the reader does not see;
+         *     `tableQueryInvalid` - an empty item, an operator the column does not have, an unknown direction;
+         *     `tableQueryTooLarge` - more filters, sort levels or values than `Documents:Paging` allows.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["TableViewQuery"];
+                    "application/json": components["schemas"]["TableViewQuery"];
+                    "text/json": components["schemas"]["TableViewQuery"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableQueryResultDto"];
+                        "text/json": components["schemas"]["TableQueryResultDto"];
+                        "text/plain": components["schemas"]["TableQueryResultDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging (PR 1): rows of the table at grid position from.
+         * @description Same rights, masking and maps as the slice, only for these rows. Columns come from the frame
+         *     (`/compact?rows=0`). rowset is the token the client's other pages were fetched with: if
+         *     the row order changed since, the page is of the CURRENT order and `rowsetChanged` is `true`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Grid position of the first row, 0 or more. */
+                    from?: number;
+                    /** @description Rows, 1..`Documents:Paging:MaxRows`. */
+                    count?: number;
+                    /** @description Token of the client's pages; absent - none. */
+                    rowset?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/plain": components["schemas"]["CompactRowsPageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/by-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** doc-server-paging (PR 1): rows of the table by row key, in grid order; unknown keys are skipped. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RowsByKeysRequest"];
+                    "application/json": components["schemas"]["RowsByKeysRequest"];
+                    "text/json": components["schemas"]["RowsByKeysRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/plain": components["schemas"]["CompactRowsPageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/lost-references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging: rows of the whole table whose reference is lost, for the list of document problems.
+         * @description Same rights, masking and maps as the slice. At most `Documents:Paging:MaxRows` rows, the first in grid order; `total` counts all.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LostReferenceRowsDto"];
+                        "text/json": components["schemas"]["LostReferenceRowsDto"];
+                        "text/plain": components["schemas"]["LostReferenceRowsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -9778,6 +10306,63 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).
+         * @description Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableTotalsDto"];
+                        "text/json": components["schemas"]["TableTotalsDto"];
+                        "text/plain": components["schemas"]["TableTotalsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11983,6 +12568,68 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/cells-changed-since-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cells of the opened sheet whose value isn't the submitted one any more, stored values and results of methodologies, each with the
+         *     submitted value. A cell is compared with the submission of its own month; months that aren't submitted give nothing.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; without it — the original. */
+                    sheetCopyId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                    /** @description Sheet. */
+                    sheetDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangedCellsDto"];
+                        "text/json": components["schemas"]["ChangedCellsDto"];
+                        "text/plain": components["schemas"]["ChangedCellsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -36606,12 +37253,16 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description No Content */
-                204: {
+                /** @description OK */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
                 };
                 /** @description Unprocessable Entity */
                 422: {
@@ -36626,6 +37277,50 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/publish-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the publication would connect to the methodologies. Permission `Template.Publish`.
+         * @description Changes nothing. The publication answers with the same list, about what it has done.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -37980,6 +38675,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Chooses which result a month column of a draft shows. Permission `Template.Edit`.
+         * @description A name no methodology has yet is accepted: the column stays empty until a methodology with such a result is published. An empty name
+         *     removes the choice, then the code of the column decides.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Draft. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                    /** @description Column. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetColumnResultRequest"];
+                    "application/json": components["schemas"]["SetColumnResultRequest"];
+                    "text/json": components["schemas"]["SetColumnResultRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/tables/{tableId}/header-groups": {
         parameters: {
             query?: never;
@@ -38048,6 +38828,60 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/tables/{tableId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Results of methodologies that the month columns of a table show, and the ones that can be chosen. Permission `Template.Edit`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableResultsDto"];
+                        "text/json": components["schemas"]["TableResultsDto"];
+                        "text/plain": components["schemas"]["TableResultsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -42100,6 +42934,15 @@ export interface components {
          * @enum {unknown}
          */
         AuthProvider: "Windows" | "Local";
+        /** @description A result of a published methodology. */
+        AvailableResultDto: {
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Name of the result in the script. */
+            result: string;
+            /** @description Unit. */
+            unitCode: string;
+        };
         /** @description Тіло прив'язки. */
         BindRegistryExternalKeyCommand: {
             /**
@@ -44647,6 +45490,44 @@ export interface components {
             /** @description Причина; обов'язкова. */
             reason: null | string;
         };
+        /** @description A cell of a submitted sheet that isn't the submitted one any more. */
+        ChangedCellDto: {
+            /**
+             * Format: date-time
+             * @description When the present value came, UTC.
+             */
+            changedAt: string;
+            /** @description Column. */
+            columnCode: string;
+            /** @description A result of a methodology. */
+            isResult: boolean;
+            /**
+             * Format: int32
+             * @description Month the cell belongs to.
+             */
+            periodKey: number;
+            /** @description Row. */
+            rowKey: string;
+            /** @description Code of the source the present value came from; `null` — it was calculated. */
+            source: null | string;
+            /** @description The submitted value in the storage format; `null` — the cell was empty. */
+            submittedValue: null | string;
+            /** @description Table. */
+            tableCode: string;
+        };
+        /** @description The cells of a sheet to frame in the table. */
+        ChangedCellsDto: {
+            /** @description In the order of the sheet: table, row, column. */
+            cells: components["schemas"]["ChangedCellDto"][];
+            /** @description Only the newest changes have been looked at: older ones have no frame. */
+            moreCells: boolean;
+            /**
+             * Format: int32
+             * @description Results of methodologies whose submitted number isn't known for certain, so whether they differ isn't known either: the run of the
+             *     submission isn't kept, or the binding or a value its rule asks for was changed since. They have no frame and no submitted value.
+             */
+            resultsNotCompared: number;
+        };
         /** @description A page of what changed in a sheet since it was submitted. */
         ChangesSinceSubmissionPage: {
             /** @description Cells, the submitted value against the present one; newest first. */
@@ -45042,6 +45923,32 @@ export interface components {
              */
             templateVersionId: number;
         };
+        /**
+         * @description Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first
+         *     int ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»
+         *     (`grid.query.valuesShown`).
+         */
+        ColumnDistinctDto: {
+            /**
+             * Format: int32
+             * @description The cap (N), from `Documents:Paging:DistinctCap`.
+             */
+            cap: number;
+            /**
+             * Format: int32
+             * @description Distinct values in all (M); with a search - all that match it.
+             */
+            totalDistinct: number;
+            /** @description There are more distinct values than int ColumnDistinctDto.Cap. */
+            truncated: boolean;
+            /** @description Values, most frequent first. */
+            values: components["schemas"]["DistinctValueDto"][];
+        };
+        /** @description Search in the set filter list (`POST …/columns/{code}/distinct`): in the body, because it may be document data. */
+        ColumnDistinctRequest: {
+            /** @description Part of a value, or of the label of a lookup value, in any case; `null` or blank - no search. */
+            search: null | string;
+        };
         /** @description Опис колонки для клієнта. */
         ColumnDto: {
             calculatedBy?: null | components["schemas"]["ColumnMethodologyDto"][];
@@ -45113,6 +46020,41 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description The result a month column shows. */
+        ColumnShownResultDto: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description Column name. */
+            columnNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Group of the column header.
+             */
+            headerGroupId: null | number;
+            headerGroupNameL10n: null | components["schemas"]["LocalizedText"];
+            /** @description `true` - chosen by the author; `false` - the code of the column gives it. */
+            isChosen: boolean;
+            /**
+             * Format: int32
+             * @description Month 1..12.
+             */
+            monthNumber: number;
+            /** @description Name of the result; `null` - none. */
+            result: null | string;
+        };
+        /** @description Total of one column. */
+        ColumnTotalDto: {
+            /**
+             * Format: int32
+             * @description How many cells took part.
+             */
+            count: number;
+            /**
+             * Format: decimal
+             * @description Sum of the addends.
+             */
+            sum: string;
+        };
         /** @description Група комірок однієї колонки з однаковим значенням. */
         CompactCellGroupDto: {
             /**
@@ -45176,6 +46118,28 @@ export interface components {
             x: null | boolean;
         };
         /**
+         * @description doc-server-paging (PR 1): rows of one page of a table (`GET …/rows?from&amp;count&amp;rowset`,
+         *     `POST …/rows/by-keys`).
+         */
+        CompactRowsPageDto: {
+            /**
+             * Format: int32
+             * @description Grid position of the first row; for `by-keys` - only with ONE key (a jump to a row that is not loaded), otherwise `null`.
+             */
+            from: null | number;
+            /** @description The rows and their maps. */
+            page: components["schemas"]["CompactTableSliceDto"];
+            /** @description The request's `rowset` was given and is not the current one. */
+            rowsetChanged: boolean;
+            /** @description Token of the current row order. */
+            rowsetToken: string;
+            /**
+             * Format: int32
+             * @description Rows in the table.
+             */
+            totalRows: number;
+        };
+        /**
          * @description ✎ perf-doc93: SubmissionTargetDto без повторів (`GET …/submission-targets/compact`): замість
          *     IReadOnlyList&lt;MonthColumnStatusDto&gt; SubmissionTargetDto.MonthColumns (колонка × стан) — стани місяців і таблиці «місяці в колонках»; колонки
          *     місяців — IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes. SubmissionTargetDto CompactSubmissionTargetDto.Expand() відновлює повну форму без втрат.
@@ -45229,13 +46193,21 @@ export interface components {
             cellColumns: string[];
             formats?: null | components["schemas"]["CompactFormatMapDto"];
             /**
+             * @description doc-server-paging: page response only - whether ANY live row of the table has a label, also one that is not loaded: the
+             *     client lays the label column out from the first screen and the other columns never shift.
+             */
+            hasRowLabels?: null | boolean;
+            /**
              * @description ✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної
              *     сторінки; немає — сторінка остання.
              */
             nextCursor?: null | string;
+            paging?: null | components["schemas"]["TablePagingDto"];
             permissions?: null | components["schemas"]["CompactPermissionMapDto"];
             /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
             rows: components["schemas"]["CompactRowDto"][];
+            /** @description doc-server-paging (PR 1): page response only (`?rows=`, `rows=0` = frame) - token of the row order. */
+            rowsetToken?: null | string;
             /** @description Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо. */
             slice: components["schemas"]["TableSliceDto"];
             /**
@@ -45296,6 +46268,20 @@ export interface components {
              * @default false
              */
             recalculateApproved: boolean;
+        };
+        /** @description Columns of one table connected to one methodology. */
+        ConnectedColumnsDto: {
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
         };
         /** @description Одне правило прогону. */
         ConsistencyCheckTally: {
@@ -45809,6 +46795,10 @@ export interface components {
         };
         /** @description Запит на заведення дозволу (чернеткою). */
         CreatePermitRequest: {
+            /** @description Values of the header fields without a role by code, written as in the answer. */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Дата видачі.
@@ -46807,6 +47797,18 @@ export interface components {
              * @description Зсув у тексті виразу.
              */
             position: number;
+        };
+        /** @description One value of the set filter list. */
+        DistinctValueDto: {
+            /**
+             * Format: int32
+             * @description Data rows holding it.
+             */
+            count: number;
+            /** @description Lookup entry label in the reader's language; `null` for other columns and for blank. */
+            label: null | string;
+            /** @description Value as the filter sends it back (`''` - blank; lookup - entry id). */
+            value: string;
         };
         /**
          * @description ✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).
@@ -49225,6 +50227,21 @@ export interface components {
             /** @description SID AD-групи. */
             sid: string;
         };
+        /** @description «k of n» of one group row. */
+        GroupCountDto: {
+            /** @description Group row. */
+            rowKey: string;
+            /**
+             * Format: int32
+             * @description Data rows of its subtree that match.
+             */
+            shown: number;
+            /**
+             * Format: int32
+             * @description Data rows of its subtree.
+             */
+            total: number;
+        };
         /** @description Наслідок призначення ролі групі. */
         GroupRoleAssignedResult: {
             /**
@@ -50532,6 +51549,24 @@ export interface components {
             /** @description The stamp of the issue the person has seen. */
             stamp: string;
         };
+        /** @description Columns of one table that stay empty for one reason. */
+        LeftColumnsDto: {
+            /** @description Names of the first columns. */
+            columnNamesL10n: components["schemas"]["LocalizedText"][];
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Names of the methodologies the reason is about; empty when there are none. */
+            methodologies: components["schemas"]["LocalizedText"][];
+            /** @description Reason. */
+            reason: components["schemas"]["UnconnectedReason"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
+        };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
             password: string;
@@ -50612,6 +51647,18 @@ export interface components {
              */
             unmappedValues: number;
         };
+        /** @description doc-server-paging: the rows of the WHOLE table whose reference is lost (`GET …/rows/lost-references`), whatever pages the reader has loaded. */
+        LostReferenceRowsDto: {
+            /** @description The first of them in grid order, with the rights, masking and maps of any other page. */
+            page: components["schemas"]["CompactRowsPageDto"];
+            /** @description Grid positions of the listed rows, in the order of the page. */
+            positions: number[];
+            /**
+             * Format: int32
+             * @description How many there are, listed here or not.
+             */
+            total: number;
+        };
         /** @description Вікно обслуговування для банера. */
         MaintenanceWindowNotice: {
             /**
@@ -50640,6 +51687,37 @@ export interface components {
         /** @description ✎ project-window етап 7, порція 2 (P7b): чинне вікно обслуговування нічного перенесення для банера всім користувачам. */
         MaintenanceWindowView: {
             window: null | components["schemas"]["MaintenanceWindowNotice"];
+        };
+        /** @description One manual cell. */
+        ManualCellDto: {
+            /** @description Column. */
+            columnCode: string;
+            /**
+             * Format: int32
+             * @description 0-based number among the manual cells.
+             */
+            index: number;
+            /**
+             * Format: int32
+             * @description 0-based place of the row in the grid's own order: the row need not be loaded to be shown.
+             */
+            position: number;
+            /** @description Row. */
+            rowKey: string;
+        };
+        /**
+         * @description Manual cells of a table longer than one page (`GET …/tables/{id}/manual-cells`): the counter and one ‹ › step. The size does
+         *     not depend on how many there are, so the cells themselves are never sent as a list.
+         */
+        ManualCellsDto: {
+            cell: null | components["schemas"]["ManualCellDto"];
+            /**
+             * Format: int32
+             * @description Manual cells the reader sees.
+             */
+            count: number;
+            /** @description Opaque id of the set; it changes when a manual value is set or taken away. */
+            token: string;
         };
         /** @description A field matched to a column. */
         MappedColumn: {
@@ -53179,6 +54257,8 @@ export interface components {
              * @description Днів до закінчення; лише для `Active`.
              */
             endsInDays: null | number;
+            /** @description Header fields without a header role, in the order of the type, with their values. */
+            fields: components["schemas"]["PermitHeaderFieldDto"][];
             /**
              * Format: int64
              * @description Ідентифікатор дозволу (запис шапки).
@@ -53283,6 +54363,24 @@ export interface components {
             nameL10n: {
                 [key: string]: string;
             };
+        };
+        /**
+         * @description A header field of a permit that has none of the header roles: the application knows only what its type says about it, so it is
+         *     shown and filled by its own name (integ-permit-header-further-fields).
+         */
+        PermitHeaderFieldDto: {
+            /** @description Code of the field in the type. */
+            code: string;
+            /** @description `String`, `Int`, `Decimal`, `Date` or `Bool`. */
+            dataType: string;
+            /** @description Name in the languages of the catalogue. */
+            nameL10n: {
+                [key: string]: string;
+            };
+            /** @description The permit isn't saved while the field is empty. */
+            required: boolean;
+            /** @description The value as text: a number invariant and without loss, a date `yyyy-MM-dd`, a flag `true` / `false`; `null` - empty. */
+            value: null | string;
         };
         /** @description A published header field and how many permits have a value in it. */
         PermitHeaderFieldUsageDto: {
@@ -53801,6 +54899,8 @@ export interface components {
              * @description Версія, під якою вийде чернетка; `null`, якщо чернетки немає.
              */
             draftVersion: null | number;
+            /** @description Header fields without a role in the published version, which a new permit is filled with; none has a value. */
+            furtherFields: components["schemas"]["PermitHeaderFieldDto"][];
             /** @description Чи показане визначення — чернетка. */
             hasUnpublishedChanges: boolean;
             /** @description Fields of the permit header with their roles. */
@@ -55503,6 +56603,30 @@ export interface components {
             /** @description Причина (обов'язкова; іде в журнал безпеки). */
             reason: null | string;
         };
+        /**
+         * @description One filter condition of the table view (doc-server-paging §2). Same shape and meaning as the client engine's
+         *     `QueryFilter` (`features/grid/tableQuery.ts`, #1415): the golden fixture
+         *     `tests/fixtures/table-query-matrix.json` holds both engines to one result.
+         */
+        QueryFilter: {
+            /** @description Column code. */
+            col: string;
+            /** @description Operator: `eq ne lt le gt ge between contains equals startsWith in inPeriod empty notEmpty`. */
+            op: string;
+            /** @description First operand. */
+            v?: null | string;
+            /** @description Second operand (`between`). */
+            v2?: null | string;
+            /** @description Values of `in` (lookup id / `true` / `false` / `''` for blank). */
+            vs?: null | string[];
+        };
+        /** @description One sort level of the table view. */
+        QuerySort: {
+            /** @description Column code. */
+            col: string;
+            /** @description `asc` or `desc`. */
+            dir: string;
+        };
         /** @description Стан збору сутності. */
         RawCollectionStatus: {
             /**
@@ -57147,6 +58271,13 @@ export interface components {
         /** @description Необовʼязкові параметри поновлення дозволу. */
         RenewPermitRequest: {
             /**
+             * @description Values of the header fields without a role by code, over the ones of the renewed permit: a field that became required after that
+             *     permit was made is filled here, because an ended permit can't be changed.
+             */
+            fields?: null | {
+                [key: string]: string;
+            };
+            /**
              * Format: date
              * @description Кінець нового дозволу; `null` - рівно на рік після його початку.
              */
@@ -58192,6 +59323,13 @@ export interface components {
          * @enum {unknown}
          */
         RowWindowSummaryKind: "Total" | "Average" | "Minimum" | "Maximum" | "Count";
+        /** @description doc-server-paging (PR 1): body of `POST …/rows/by-keys`. */
+        RowsByKeysRequest: {
+            /** @description Row keys (at most `Documents:Paging:MaxRows`). */
+            rowKeys: string[];
+            /** @description Token the client holds; `null` - none. */
+            rowset?: null | string;
+        };
         /** @description Запит на прогін перевірки узгодженості. */
         RunConsistencyCheckRequest: {
             /** @description Причина; обов'язкова, потрапляє в журнал безпеки (`aud.SecurityEvent`). */
@@ -59239,6 +60377,11 @@ export interface components {
             /** @description Місячна колонка. */
             isMonthColumn: boolean;
             /**
+             * @description Name under which a script reads the column by month (`Name[m]`) without a month link; `null` — the column has no such name
+             *     (a linked column is offered by its alias). Answered by MonthColumnNames, never by the end of the code on the client.
+             */
+            monthName: null | string;
+            /**
              * Format: uint8
              * @description Номер місяця (1…12); `null` — не місячна.
              */
@@ -59417,6 +60560,16 @@ export interface components {
             projectId: null | number;
             /** @description Причина зміни; обов'язкова, іде в журнал. */
             reason: null | string;
+        };
+        /** @description Which result a month column shows. */
+        SetColumnResultRequest: {
+            /** @description Name of the result; empty - no choice. */
+            result: null | string;
+            /**
+             * @description The same for the other month columns of its header group, each in its own month.
+             * @default false
+             */
+            wholeGroup: boolean;
         };
         /** @description Запит на зміну поточного періоду. */
         SetCurrentPeriodRequest: {
@@ -61817,6 +62970,65 @@ export interface components {
          * @enum {unknown}
          */
         TableLayoutKind: "MonthsInColumns" | "MonthsInRows" | "Static" | "PerPeriodInstance";
+        /** @description doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table. */
+        TablePagingDto: {
+            /**
+             * Format: int32
+             * @description Cells per page.
+             */
+            cellBudget: number;
+            /**
+             * Format: int32
+             * @description Largest page, and the most rows one request may ask for.
+             */
+            maxRows: number;
+            /**
+             * Format: int32
+             * @description Smallest page.
+             */
+            minRows: number;
+            /**
+             * Format: int32
+             * @description `clamp(floor(CellBudget / visible columns), MinRows, MaxRows)`.
+             */
+            pageRows: number;
+        };
+        /**
+         * @description Result of one «Apply» on the server (`POST …/tables/{id}/query`, doc-server-paging §2): the view's row keys in
+         *     display order. The client keeps them fixed until «Refresh» and loads the rows by key.
+         */
+        TableQueryResultDto: {
+            /** @description «k of n» of every group row. */
+            groups: components["schemas"]["GroupCountDto"][];
+            /** @description With `manualOnly`: the set of manual cells the view was made of (string ManualCellsDto.Token); otherwise `null`. */
+            manualToken?: null | string;
+            /**
+             * Format: int32
+             * @description Shown data rows.
+             */
+            matched: number;
+            /** @description Row keys in display order (data rows that match, their groups and structural rows). */
+            rowKeys: string[];
+            /**
+             * Format: int32
+             * @description All data rows.
+             */
+            total: number;
+            /**
+             * @description Sum and addend count per summed visible column over the MATCHING data rows; a column without addends is absent, a column
+             *     the reader does not see never appears.
+             */
+            totals: {
+                [key: string]: components["schemas"]["ColumnTotalDto"];
+            };
+            /** @description Opaque id of this result (cache key of the view's pages); the same order, the same token. */
+            viewToken: string;
+            /**
+             * @description As in `GET …/totals`, for the rows and the totals alike: every edit with a row version at or below it is in them, none
+             *     above it is; `null` - not settled.
+             */
+            watermark: null | string;
+        };
         /**
          * @description Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,
          *     `ФВ-2.13`).
@@ -61868,6 +63080,15 @@ export interface components {
             isEditable: boolean;
             /** @description Зв'язки в порядку коду; порожньо — таблиці незалежні. */
             relations: components["schemas"]["TableRelationDto"][];
+        };
+        /** @description Which results of methodologies the month columns of a table show, and which ones can be chosen. */
+        TableResultsDto: {
+            /** @description Results of the published methodologies that calculate the table. */
+            available: components["schemas"]["AvailableResultDto"][];
+            /** @description The version and the table have their months in columns: only there a column can be given a result. */
+            canChoose: boolean;
+            /** @description Calculated month columns of the table. */
+            columns: components["schemas"]["ColumnShownResultDto"][];
         };
         /** @description ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону. */
         TableRowExclusionDto: {
@@ -62048,6 +63269,39 @@ export interface components {
              */
             warningCount: null | number;
         };
+        /** @description doc-server-paging (§4): totals row of a table (`GET …/tables/{id}/totals`). */
+        TableTotalsDto: {
+            /** @description Summed visible columns with at least one addend: column code to total. */
+            columns: {
+                [key: string]: components["schemas"]["ColumnTotalDto"];
+            };
+            /** @description Token of the row order the totals were read in. */
+            rowsetToken: string;
+            /**
+             * Format: int32
+             * @description Rows in the table.
+             */
+            totalRows: number;
+            /**
+             * @description Every edit with a row version (base64, like `RowDto.RowVersion`) at or below it is in the sums, none above it is.
+             *     `null` - NOT settled: the table kept changing, or another transaction was open, while the totals were read. Such sums
+             *     are approximate: do not add own deltas to them, do not replace settled totals by them, ask again.
+             */
+            watermark: null | string;
+        };
+        /** @description Filters and sort levels of one «Apply». */
+        TableViewQuery: {
+            /** @description Conditions, all must hold. */
+            filters: components["schemas"]["QueryFilter"][];
+            /**
+             * @description Only rows with a manual value the reader sees (ManualCellIndex): the other conditions, the sort and the counts are over
+             *     those rows, as in a table of one page.
+             * @default false
+             */
+            manualOnly: boolean;
+            /** @description Sort levels, first one first. */
+            sort: components["schemas"]["QuerySort"][];
+        };
         /** @description Картка шаблону. */
         TemplateCard: {
             /** @description Код — бізнес-ключ; <b>незмінний</b>. */
@@ -62192,6 +63446,23 @@ export interface components {
              * @description Типова ширина колонки, px (D-234); `null` — типова за типом; презентаційне поле.
              */
             widthPx?: null | number;
+        };
+        /** @description What the publication of a template version connects by itself, before the press and after it. */
+        TemplateConnectionsDto: {
+            /** @description The connected columns by table and methodology. */
+            connected: components["schemas"]["ConnectedColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Columns connected to a methodology.
+             */
+            connectedColumns: number;
+            /** @description The columns that stay empty by table and reason. */
+            left: components["schemas"]["LeftColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Result columns that stay empty.
+             */
+            leftColumns: number;
         };
         /** @description Скільки всього посилається на шаблон — ціна архівування. */
         TemplateDependents: {
@@ -63426,6 +64697,11 @@ export interface components {
              */
             projectId: number;
         };
+        /**
+         * @description Why a result column is not connected by the publication of a template version.
+         * @enum {unknown}
+         */
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */
@@ -63730,6 +65006,13 @@ export interface components {
              * @description Фактична дата закінчення; `null` - не задана.
              */
             actualEnd: null | string;
+            /**
+             * @description Values of the header fields without a role by code, written as in the answer: `null` or an empty
+             *     text clears the field; a field that isn't named, or `null` for all of them, stays as it is.
+             */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Дата видачі.

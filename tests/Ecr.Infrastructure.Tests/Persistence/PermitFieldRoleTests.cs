@@ -11,6 +11,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -23,7 +24,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// look one field up by its former code again (<c>PermitHeaderRoles</c>) - the lifecycle test goes red.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class PermitFieldRoleTests(SqlServerFixture sql)
+public sealed partial class PermitFieldRoleTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateOnly From = new(2026, 1, 1);
     private static readonly DateOnly To = new(2027, 1, 1);

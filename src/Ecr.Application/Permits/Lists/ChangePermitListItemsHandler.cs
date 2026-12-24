@@ -161,8 +161,8 @@ public sealed class ChangePermitListItemsHandler(
             switch (change.Action)
             {
                 case Add:
-                    var added = Display(change, requireEnglish: false, entry.Dto.Key);
-                    RequireUniqueShared(live, added, ignore: null, entry.Dto.Key);
+                    var added = Display(change, requireEnglish: false, entry.Dto.Key, new LocalizedText(entry.Dto.NameL10n));
+                    RequireUniqueShared(live, added, ignore: null, entry.Dto.Key, new LocalizedText(entry.Dto.NameL10n));
                     live.Add((null, added));
                     var code = definition.CodeMode == RegistryCodeMode.Auto
                         ? string.Empty
@@ -174,8 +174,8 @@ public sealed class ChangePermitListItemsHandler(
 
                 case Update:
                     var existing = await RequireEntryAsync(registryId, definition.Code, change.Id!.Value, ct).ConfigureAwait(false);
-                    var renamed = Display(change, requireEnglish: false, entry.Dto.Key);
-                    RequireUniqueShared(live, renamed, ignore: existing.Id, entry.Dto.Key);
+                    var renamed = Display(change, requireEnglish: false, entry.Dto.Key, new LocalizedText(entry.Dto.NameL10n));
+                    RequireUniqueShared(live, renamed, ignore: existing.Id, entry.Dto.Key, new LocalizedText(entry.Dto.NameL10n));
                     live.RemoveAll(v => v.Id == existing.Id);
                     live.Add((existing.Id, renamed));
                     await upsert.HandleWithWarningsAsync(
@@ -198,6 +198,7 @@ public sealed class ChangePermitListItemsHandler(
     {
         var registryId = entry.RegistryDefId!.Value;
         var use = entry.Usages[0];
+        var fieldName = use.FieldName.Labelled(use.FieldCode);
         ExternalRegistryGuard.EnsureManualEditAllowed(
             await registries.FindDefinitionByIdAsync(registryId, ct).ConfigureAwait(false) ?? throw PermitListCatalog.NotFound(entry.Dto.Key));
 
@@ -221,9 +222,9 @@ public sealed class ChangePermitListItemsHandler(
         {
             if (change.Action == Add)
             {
-                var display = Display(change, requireEnglish: true, use.FieldCode);
+                var display = Display(change, requireEnglish: true, use.FieldCode, fieldName);
                 var text = display.Get("en")!;
-                RequireUnique(live, text, ignore: null, use.FieldCode);
+                RequireUnique(live, text, ignore: null, use.FieldCode, fieldName);
                 var created = new RegistryEntry(
                     registryId, EcrCode.Create("V" + (nextNumber++).ToString("D3", CultureInfo.InvariantCulture)), display, userId, clock.UtcNow);
                 created.SetOrdinal(++ordinal);
@@ -242,9 +243,9 @@ public sealed class ChangePermitListItemsHandler(
             var oldText = tracked.DisplayL10n.Get("en") ?? tracked.Code;
             if (change.Action == Update)
             {
-                var display = Display(change, requireEnglish: true, use.FieldCode);
+                var display = Display(change, requireEnglish: true, use.FieldCode, fieldName);
                 var text = display.Get("en")!;
-                RequireUnique(live, text, ignore: tracked, use.FieldCode);
+                RequireUnique(live, text, ignore: tracked, use.FieldCode, fieldName);
 
                 // ⛔ Англійський підпис - ключ значення «лише для типу» (за ним збігаються чернетка й публікація). Змінити його
                 // у значення, яке вже вибрано в дозволах, означало б мовчки переписати чужі дані: 409. Підписи інших мов
@@ -265,7 +266,7 @@ public sealed class ChangePermitListItemsHandler(
             {
                 if (live.Count <= 1)
                 {
-                    throw Invalid("Останнє значення списку «лише для типу» не прибирається.", "typeOnlyNoChoices", use.FieldCode);
+                    throw Invalid("Останнє значення списку «лише для типу» не прибирається.", "typeOnlyNoChoices", use.FieldCode, fieldName);
                 }
 
                 tracked.Deactivate();
@@ -386,7 +387,7 @@ public sealed class ChangePermitListItemsHandler(
             .DefaultIfEmpty(0)
             .Max() + 1;
 
-    private static LocalizedText Display(PermitListItemChange change, bool requireEnglish, string label)
+    private static LocalizedText Display(PermitListItemChange change, bool requireEnglish, string label, LocalizedText name)
     {
         var values = (change.DisplayL10n ?? [])
             .Where(p => !string.IsNullOrWhiteSpace(p.Value))
@@ -395,7 +396,7 @@ public sealed class ChangePermitListItemsHandler(
 
         if (values.Count == 0 || (requireEnglish && !values.ContainsKey("en")))
         {
-            throw Invalid("Значення списку порожнє (для списку «лише для типу» потрібна англійська назва).", "display", label);
+            throw Invalid("Значення списку порожнє (для списку «лише для типу» потрібна англійська назва).", "display", label, name);
         }
 
         if (values.Values.Any(v => v.Length > PermitTypeLimits.MaxNameLength))
@@ -414,19 +415,19 @@ public sealed class ChangePermitListItemsHandler(
         return new LocalizedText(values);
     }
 
-    private static void RequireUnique(IEnumerable<RegistryEntry> live, string text, RegistryEntry? ignore, string fieldCode)
+    private static void RequireUnique(IEnumerable<RegistryEntry> live, string text, RegistryEntry? ignore, string fieldCode, LocalizedText fieldName)
     {
         if (live.Any(e => (ignore is null || e.Id != ignore.Id) && string.Equals(e.DisplayL10n.Get("en") ?? e.Code, text, StringComparison.OrdinalIgnoreCase)))
         {
             throw new BusinessRuleException(
                 ErrorCodes.PermitTypeInvalid,
                 $"Значення «{text}» у списку вже є.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = fieldCode });
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = fieldCode, ["columnName"] = fieldName });
         }
     }
 
     private static void RequireUniqueShared(
-        IEnumerable<(long? Id, LocalizedText Display)> live, LocalizedText display, long? ignore, string listKey)
+        IEnumerable<(long? Id, LocalizedText Display)> live, LocalizedText display, long? ignore, string listKey, LocalizedText listName)
     {
         foreach (var (language, text) in display.Values)
         {
@@ -436,7 +437,7 @@ public sealed class ChangePermitListItemsHandler(
                 throw new BusinessRuleException(
                     ErrorCodes.PermitTypeInvalid,
                     $"Значення «{text}» у списку вже є.",
-                    new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = listKey });
+                    new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = listKey, ["columnName"] = listName });
             }
         }
     }
@@ -447,15 +448,15 @@ public sealed class ChangePermitListItemsHandler(
             $"Список «{key}» - таблиця того самого дозволу: його значення це рядки дозволу.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.listReadOnly", ["key"] = key });
 
-    private static BusinessRuleException Invalid(string message, string name, string value)
+    private static BusinessRuleException Invalid(string message, string name, string value, LocalizedText? column = null)
         => name switch
         {
             "typeOnlyNoChoices" => new(
                 ErrorCodes.PermitTypeInvalid, message,
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.typeOnlyNoChoices", ["columnCode"] = value }),
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.typeOnlyNoChoices", ["columnCode"] = value, ["columnName"] = column ?? new() }),
             "display" => new(
                 ErrorCodes.PermitTypeInvalid, message,
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = value }),
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.choicesInvalid", ["columnCode"] = value, ["columnName"] = column ?? new() }),
             _ => new(
                 ErrorCodes.PermitTypeInvalid, message,
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.listChangeInvalid", ["action"] = value }),

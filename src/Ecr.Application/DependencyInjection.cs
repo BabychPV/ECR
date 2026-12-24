@@ -240,6 +240,10 @@ public static class DependencyInjection
         services.AddScoped<Documents.RequiredInputs.GetRequiredInputsHandler>();      // D-577 (L6)
         services.AddScoped<Documents.RequiredInputs.GetDocumentRequiredInputsHandler>(); // perf-missing-inputs-panel
         services.AddScoped<GetTableSliceHandler>();
+        services.AddScoped<Documents.Paging.LogicalColumnReader>(); // doc-server-paging: a few columns as the slice shows them
+        services.AddScoped<Documents.Paging.GetTableTotalsHandler>(); // doc-server-paging §4: totals row with watermark
+        services.AddScoped<Documents.TableQuery.ManualCellsHandler>(); // manual values of a long table: filter, counter, steps
+        services.AddScoped<Documents.TableQuery.TableQueryHandler>(); // doc-server-paging §2: server filter/sort, distinct
         services.AddScoped<CreateRowHandler>();
         services.AddScoped<DeleteRowHandler>();
 
@@ -257,6 +261,10 @@ public static class DependencyInjection
         services.AddScoped<ValidateDocumentHandler>();
         services.AddScoped<GetValidationResultHandler>();
         services.AddScoped<Templates.PublishTemplateVersionHandler>();
+        services.AddScoped<Templates.TemplateOutputConnector>(); // fx-publish-connects-columns
+        services.AddScoped<Templates.GetTemplateConnectionsHandler>();
+        services.AddScoped<Templates.GetTableResultsHandler>(); // fx-column-shows-result
+        services.AddScoped<Templates.SetColumnResultHandler>();
 
         // Безпека (модулі 3.1–3.3)
         services.AddScoped<Security.EnsureBootstrapAdminHandler>();
@@ -355,6 +363,7 @@ public static class DependencyInjection
         services.AddScoped<Audit.SheetActivityQuery>();
         services.AddScoped<Audit.GetSheetActivityHandler>();
         services.AddScoped<Audit.SheetChangesSinceSubmission>();
+        services.AddScoped<Audit.CellsChangedSinceSubmission>();
         services.AddScoped<Documents.ListDocumentVersionsHandler>();
         services.AddScoped<Documents.CompareDocumentVersionsHandler>();
         services.AddScoped<Workflow.RecallSheetHandler>();

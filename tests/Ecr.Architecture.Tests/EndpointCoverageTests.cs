@@ -420,7 +420,7 @@ public sealed partial class EndpointCoverageTests
             "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
 
         new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
-            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded"],
+            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
 
         new("features/grid/permissions.ts", "Hints[reason]", 1, "features/grid/permissions.ts",
