@@ -134,9 +134,9 @@ public sealed class DocumentVersionStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (rows.Count < ids.Count && archive is not null)
+        if (rows.Count == 0 && archive is not null)
         {
-            rows.AddRange(await archive.DescribeArchivedRowsAsync(periodKey, [.. ids.Except(rows.Select(r => r.RowId))], ct).ConfigureAwait(false));
+            rows.AddRange(await archive.DescribeArchivedRowsAsync(periodKey, ids, ct).ConfigureAwait(false));
         }
 
         return rows.ToDictionary(r => r.RowId, r => new RowLabel(r.TableCode, r.RowKey));
