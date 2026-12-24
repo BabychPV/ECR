@@ -1,6 +1,7 @@
 // src/Ecr.Application/Audit/CellsChangedSinceSubmission.cs
 using System.Globalization;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -40,7 +41,7 @@ public sealed class CellsChangedSinceSubmission(
     SheetChangesSinceSubmission changes, IWorkflowStore workflow, IChangedCellMarkStore store)
 {
     /// <summary>The right to read the marks, that of the list; <see cref="SheetChangesSinceSubmission.ScopeAsync"/> requires it.</summary>
-    public const string Permission = SheetChangesSinceSubmission.Permission;
+    public const string Permission = ListDocumentsHandler.Permission;
 
     /// <summary>
     /// How many records of the journal one read looks at. Measured on a month with 6,700 records after the submission: 2,000 records
