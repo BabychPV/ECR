@@ -122,6 +122,42 @@ public sealed partial class SourceRefreshTests
         await db.JobProgresses.Where(j => j.TargetKey == key).ExecuteDeleteAsync();
     }
 
+    /// <summary>
+    /// Another refresh holds the lock of the source longer than this one waits for it. The source is not asked without the lock; when the
+    /// lock is free, it is asked once and the value comes.
+    /// </summary>
+    [Fact]
+    [Trait("AC", "AC-2")]
+    public async Task Source_is_not_asked_without_its_lock()
+    {
+        var w = await WorldAsync(monthsInColumns: false);
+        var source = new Source { Value = 7m };
+        using var app = Host(source);
+        using var approver = await SignInAsync(app, w.Approver);
+        await using var db = Context();
+        await using (var other = Context())
+        {
+            await using var holder = await other.Database.BeginTransactionAsync();
+            var name = $"ecr.source-refresh.ICollectionJob~{SourceRefreshTarget.OfCollection(w.SourceId, MonthStart)}";
+            await other.Database.ExecuteSqlAsync($"EXEC sp_getapplock @Resource = {name}, @LockMode = 'Exclusive', @LockOwner = 'Transaction';");
+            var session = await other.Database.SqlQueryRaw<int>("SELECT CONVERT(int, @@SPID) AS [Value]").SingleAsync();
+
+            await PostAsync(approver, w, HttpStatusCode.Accepted);
+            await UntilAsync(async () => await db.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = {session}").SingleAsync() > 0);
+
+            // The refresh waits ten seconds for the lock.
+            await Task.Delay(TimeSpan.FromSeconds(12));
+            Assert.Empty(source.Reads);
+            await holder.RollbackAsync();
+        }
+
+        await EndedAsync(db, w);
+
+        Assert.Single(source.Reads);
+        Assert.Equal(7m, await NumberAsync(db, w));
+    }
+
     /// <summary>A look at the jobs of a source costs the same with one and with a thousand jobs of others, waiting and ended.</summary>
     [Fact]
     [Trait("AC", "AC-P")]

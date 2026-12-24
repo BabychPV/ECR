@@ -772,40 +772,47 @@ public sealed class ExcelImporter(
 
         async Task EnqueueRecalculationAsync(CancellationToken token)
         {
+            // O1: merge by document-period (system enqueue - a target without an author).
             recalculationJobId = null;
+            var items = new List<(string TargetKey, object? Payload)>();
             if (seeds.Count > 0)
             {
-                // O1: merge by document-period (system enqueue - a target without an author).
-                recalculationJobId = await jobs
-                    .EnqueueCoalescedAsync<IFormulaRecalculationJob>(
-                        FormulaRecalculationTarget.Of(documentId, plan.PeriodKey, createdByUserId: null),
-                        new
-                        {
-                            DocumentId = documentId,
-                            TableInstanceId = seedTableInstanceId,
-                            plan.PeriodKey,
-                            Cells = ClosedPeriodEditSeeds.Cells(seeds, plan.PeriodKey, seedTableInstanceId, uow),
-                        },
-                        token)
-                    .ConfigureAwait(false);
+                items.Add(JobOf(plan.PeriodKey, seedTableInstanceId, seeds));
             }
 
-            foreach (var owner in ownerRecalcs)
+            items.AddRange(ownerRecalcs.Select(o => JobOf(o.PeriodKey, o.TableInstanceId, o.Seeds)));
+            if (items.Count == 0)
             {
-                await jobs
-                    .EnqueueCoalescedAsync<IFormulaRecalculationJob>(
-                        FormulaRecalculationTarget.Of(documentId, owner.PeriodKey, createdByUserId: null),
-                        new
-                        {
-                            DocumentId = documentId,
-                            owner.TableInstanceId,
-                            owner.PeriodKey,
-                            Cells = ClosedPeriodEditSeeds.Cells(owner.Seeds, owner.PeriodKey, owner.TableInstanceId, uow),
-                        },
-                        token)
-                    .ConfigureAwait(false);
+                return;
             }
+
+            // One call for all of them: the queue then locks the targets in one order. Two workbooks with the same months in another order
+            // would wait for each other.
+            var ids = new List<string>();
+            if (jobs.EnqueuesInBatch)
+            {
+                ids.AddRange(await jobs.EnqueueCoalescedManyAsync<IFormulaRecalculationJob>(items, token).ConfigureAwait(false));
+            }
+            else
+            {
+                foreach (var (target, payload) in items)
+                {
+                    ids.Add(await jobs.EnqueueCoalescedAsync<IFormulaRecalculationJob>(target, payload, token).ConfigureAwait(false));
+                }
+            }
+
+            recalculationJobId = seeds.Count > 0 ? ids[0] : null;
         }
+
+        (string TargetKey, object? Payload) JobOf(int periodKey, long tableInstanceId, IReadOnlyList<RecalculationSeed> cells) => (
+            FormulaRecalculationTarget.Of(documentId, periodKey, createdByUserId: null),
+            new
+            {
+                DocumentId = documentId,
+                TableInstanceId = tableInstanceId,
+                PeriodKey = periodKey,
+                Cells = ClosedPeriodEditSeeds.Cells(cells, periodKey, tableInstanceId, uow),
+            });
 
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
