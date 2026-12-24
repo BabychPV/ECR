@@ -180,22 +180,9 @@ public sealed partial class YearResultInApprovedMonthTests
         await AssertSucceededAsync(app, w, job);
     }
 
-    /// <summary>"Approved too", confirmed by an administrator, writes the number; a month approved after the confirmation still keeps it.</summary>
-    [Theory]
-    [InlineData(false, 60)]
-    [InlineData(true, 20)]
-    public async Task An_administrator_writes_the_months_that_were_approved_when_it_was_confirmed(bool approvedLater, int expected)
+    /// <summary>The calculation of the first month as an administrator confirms it for approved months, one hour before or after now.</summary>
+    private static async Task RunApprovedTooAsync(EcrApiFactory app, World w, bool approvedLater)
     {
-        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
-        using var app = Boot();
-        using var writer = await SignInAsync(app, w.Writer);
-        using var approver = await SignInAsync(app, w.Approver);
-        await PatchMayAsync(app, writer, w, 10m);
-        await RecalculateAsync(app, writer, w);
-        await SubmitMarchAsync(app, writer, w);
-        await ApproveMarchAsync(app, approver, w);
-        await PatchMayAsync(app, writer, w, 30m);
-
         await using (var scope = app.Services.CreateAsyncScope())
         {
             _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
@@ -216,6 +203,25 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         await DrainAsync(app, w);
+    }
+
+    /// <summary>"Approved too", confirmed by an administrator, writes the number; a month approved after the confirmation still keeps it.</summary>
+    [Theory]
+    [InlineData(false, 60)]
+    [InlineData(true, 20)]
+    public async Task An_administrator_writes_the_months_that_were_approved_when_it_was_confirmed(bool approvedLater, int expected)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await PatchMayAsync(app, writer, w, 30m);
+
+        await RunApprovedTooAsync(app, w, approvedLater);
         Assert.Equal(expected, await ShownAsync(writer, w, 3));
         Assert.Equal(approvedLater ? 0 : 1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedApproved));
     }
@@ -233,20 +239,7 @@ public sealed partial class YearResultInApprovedMonthTests
         await SubmitMarchAsync(app, writer, w);
         await ApproveMarchAsync(app, approver, w);
 
-        using (var added = await writer.PatchAsJsonAsync(Uri(w, "cells"), new
-        {
-            tableInstanceId = w.Inputs[5],
-            periodKey = Period(5),
-            origin = "UserEdit",
-            rows = new[]
-            {
-                new { rowKey = "ADDED", baseVersion = (string?)null, cells = new[] { new { columnCode = "IN_M05", value = (object)"7" } } },
-            },
-        }))
-        {
-            await AssertOkAsync(app, "new row", added);
-        }
-
+        await AddRowAsync(app, writer, w);
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
 
