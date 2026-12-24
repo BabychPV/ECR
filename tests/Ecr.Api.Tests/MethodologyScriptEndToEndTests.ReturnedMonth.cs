@@ -122,6 +122,18 @@ public sealed partial class MethodologyScriptEndToEndTests
         var answer = await submitted.Content.ReadAsStringAsync().ConfigureAwait(true);
         var result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
         Assert.True(result.Stale && submitted.StatusCode == HttpStatusCode.UnprocessableEntity, $"{result} / {submitted.StatusCode}: {answer}");
+
+        // A calculation of the other sheet alone is newer than the mark, but it carries the old number of this sheet over.
+        broken.IsOn = false;
+        var recalculated = await JsonAsync(
+            await u.Worker.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Document.DocumentId}/recalculate", UriKind.Relative),
+                new { periodKey = s.PeriodKey, sheetDefId = s.Document.SheetDefId }).ConfigureAwait(true),
+            HttpStatusCode.Accepted).ConfigureAwait(true);
+        Assert.NotNull(recalculated.GetProperty("jobId").GetString());
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
+        Assert.True(result.Value == 15m || result.Stale, $"after the other sheet: {result}");
     }
 
     /// <summary>
