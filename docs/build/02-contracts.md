@@ -2670,11 +2670,12 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 #### `IRecalcOutbox`
 
-integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of: a write by the integration (`ICellPatcher`, `QueuesRecalculation`), the rows and limits of a permit (`IPermitBindingService.MaterializeAsync`), a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`) and the deletion of a source document of state `Any`; these callers queue nothing after the commit. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of the deletion of a source document of state `Any`, which queues nothing after its commit. A write by the integration (`ICellPatcher`) and the rows and limits of a permit (`IPermitBindingService.MaterializeAsync`) still queue their recalculation right after the commit, as fast as ever; their intent (`AddForCallerAsync`) only holds submit and approval until then and is closed by `DoneByCallerAsync`. The dispatcher takes it after one minute, when the enqueue failed or the process ended. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
 public readonly record struct RecalcIntentRef(long Id);
+public sealed record RecalcIntentTicket(long Id, string PayloadJson);
 public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null);
 
 public interface IRecalcIntentHandler
@@ -2686,6 +2687,9 @@ public interface IRecalcIntentHandler
 public interface IRecalcOutbox
 {
     public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
+    public Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
+        string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct);
+    public Task DoneByCallerAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct);
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
 }
 ```

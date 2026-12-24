@@ -37,7 +37,8 @@ public sealed class RecalcIntentsAtCommitTests(SqlServerFixture sql, Xunit.Abstr
     {
         var cost = new StatementCost();
         await using var db = cost.Context(sql.ConnectionString);
-        using (RecalcIntentsAtCommit.Begin(db, Outbox(db), Targets(documents)))
+        var stored = new List<RecalcIntentTicket>();
+        using (RecalcIntentsAtCommit.Begin(db, Outbox(db), Targets(documents), stored))
         {
             await new UnitOfWork(db).ExecuteInTransactionAsync(_ => Task.CompletedTask, CancellationToken.None);
         }
@@ -50,6 +51,9 @@ public sealed class RecalcIntentsAtCommitTests(SqlServerFixture sql, Xunit.Abstr
         Assert.All(rows, r => Assert.Equal(
             documents, RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(r.PayloadJson).Documents.Count));
 
+        // What the writer closes when it has queued the recalculation.
+        Assert.Equal(rows.Select(r => new RecalcIntentTicket(r.Id, r.PayloadJson)).OrderBy(t => t.Id), stored.OrderBy(t => t.Id));
+
         // The writer is done: a later transaction of the same context stores nothing.
         await new UnitOfWork(db).ExecuteInTransactionAsync(_ => Task.CompletedTask, CancellationToken.None);
         Assert.Equal(1, cost.Commands);
@@ -60,7 +64,7 @@ public sealed class RecalcIntentsAtCommitTests(SqlServerFixture sql, Xunit.Abstr
     {
         await using var db = sql.CreateContext();
         await using var other = sql.CreateContext();
-        using (RecalcIntentsAtCommit.Begin(db, Outbox(db), Targets(1)))
+        using (RecalcIntentsAtCommit.Begin(db, Outbox(db), Targets(1), []))
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => new UnitOfWork(db).ExecuteInTransactionAsync(
                 _ => throw new InvalidOperationException("injected: the write failed"), CancellationToken.None));

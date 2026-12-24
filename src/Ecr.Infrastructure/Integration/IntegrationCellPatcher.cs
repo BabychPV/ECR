@@ -73,12 +73,25 @@ public sealed class IntegrationCellPatcher(
     // the saved project period state, as before.
     IPeriodStore? periods = null,
 
-    // The recalculation of the written documents, in the transaction of the write (RecalcIntentsAtCommit). `null` (a direct
-    // constructor in tests) - the caller queues it itself.
+    // The intent to recalculate the written documents, in the transaction of the write (RecalcIntentsAtCommit); `null` - a direct
+    // constructor in tests.
     IRecalcOutbox? outbox = null) : ICellPatcher
 {
+    /// <summary>Intents of the writes whose recalculation the caller has not queued yet.</summary>
+    private List<RecalcIntentTicket> _stored = [];
+
     /// <inheritdoc />
-    public bool QueuesRecalculation => outbox is not null;
+    public async Task RecalculationQueuedAsync(CancellationToken ct)
+    {
+        if (outbox is null || _stored.Count == 0)
+        {
+            return;
+        }
+
+        var queued = _stored;
+        _stored = [];
+        await outbox.DoneByCallerAsync(queued, ct).ConfigureAwait(false);
+    }
 
     /// <summary>How many times to try a write if the row was changed between reading and writing.</summary>
     public const int MaxAttempts = 3;
@@ -311,7 +324,7 @@ public sealed class IntegrationCellPatcher(
                 }
 
                 using var intents = RecalcIntentsAtCommit.Begin(
-                    db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))));
+                    db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
                 outcomes = await patch
                     .HandleManyAsync(
                         [.. writing.Select(t => new PatchCellsRequest(

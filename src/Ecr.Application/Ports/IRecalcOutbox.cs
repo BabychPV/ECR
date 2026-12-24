@@ -17,6 +17,11 @@ public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJs
 /// <param name="Id">Row id.</param>
 public readonly record struct RecalcIntentRef(long Id);
 
+/// <summary>An intent stored by a caller that queues the recalculation itself right after its commit.</summary>
+/// <param name="Id">Row id.</param>
+/// <param name="PayloadJson">The payload as it was stored: another one means that a later change relies on the same row.</param>
+public sealed record RecalcIntentTicket(long Id, string PayloadJson);
+
 /// <summary>What a handler did with an intent.</summary>
 /// <param name="Done">
 /// <c>true</c> — every job of the intent is enqueued, the intent is dispatched; <c>false</c> — retry it later (backoff).
@@ -76,6 +81,27 @@ public interface IRecalcOutbox
     /// <param name="parts">The parts, with different keys; empty - nothing is written.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task AddDueAsync(string kind, IReadOnlyList<RecalcIntent> parts, CancellationToken ct);
+
+    /// <summary>
+    /// Writes the parts like <see cref="AddDueAsync"/>, for a caller that queues the recalculation itself after its commit, as fast as
+    /// ever. Until then the parts hold submit and approval; the dispatcher takes them only when the caller has not come back
+    /// (<see cref="DoneByCallerAsync"/>) in time, because its enqueue failed or the process ended.
+    /// </summary>
+    /// <param name="kind">Kind of every part.</param>
+    /// <param name="parts">The parts, with different keys; empty - nothing is written.</param>
+    /// <param name="held">Tickets the caller holds already: it may write the same document twice before it queues the recalculation.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>What the caller may close. A part that already waited for another change is not here: that change is not the caller's.</returns>
+    public Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
+        string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct);
+
+    /// <summary>
+    /// The caller has queued the recalculation: its intents are done, unless a later change has written into them or the dispatcher has
+    /// them already. Never throws except on cancellation: an intent that stays is dispatched, and the numbers are calculated once more.
+    /// </summary>
+    /// <param name="tickets">What <see cref="AddForCallerAsync"/> returned.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task DoneByCallerAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct);
 
     /// <summary>
     /// Fast path right after the commit: dispatches this intent now instead of waiting for the dispatcher cycle.

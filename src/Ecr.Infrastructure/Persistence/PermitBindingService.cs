@@ -49,7 +49,7 @@ public sealed partial class PermitBindingService(
     IClock clock,
     ILogger<PermitBindingService>? log = null,
 
-    // The recalculation after the rows, in the caller's transaction; `null` (a direct constructor in tests) - the caller queues it.
+    // The intent to recalculate, in the caller's transaction; `null` - a direct constructor in tests.
     IRecalcOutbox? outbox = null)
     : IPermitBindingService
 {
@@ -184,8 +184,18 @@ public sealed partial class PermitBindingService(
         }
 
         var projectId = await db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).SingleAsync(ct).ConfigureAwait(false);
-        await outbox.AddDocumentsAsync([(projectId, new CalculationTarget(documentId, periodKey))], ct).ConfigureAwait(false);
-        return materialized with { RecalculationQueued = true };
+        return materialized with
+        {
+            Recalculation = await outbox
+                .AddDocumentsForCallerAsync([(projectId, new CalculationTarget(documentId, periodKey))], [], ct).ConfigureAwait(false),
+        };
+    }
+
+    /// <inheritdoc />
+    public Task RecalculationQueuedAsync(PermitMaterialization materialized, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(materialized);
+        return outbox is null ? Task.CompletedTask : outbox.DoneByCallerAsync(materialized.Recalculation, ct);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permit binding {Code} of document {DocumentId} could not be planned.")]

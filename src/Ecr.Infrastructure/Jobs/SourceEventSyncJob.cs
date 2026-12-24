@@ -1097,6 +1097,11 @@ public sealed partial class SourceEventSyncJob(
             try
             {
                 await RequestRecalculationAsync(map.DocumentId, appliedPeriods, requestedInTransaction, ct).ConfigureAwait(false);
+                if (initial is null && recalculation is not null)
+                {
+                    // After a failure some written month may be missing in appliedPeriods: its intent stays for the dispatcher.
+                    await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) when (initial is not null)
             {
@@ -2258,7 +2263,7 @@ public sealed partial class SourceEventSyncJob(
             var applied = await WriteGroupAsync(
                     map.DocumentId, group.Key.Instance, group.Key.PeriodKey, rows, outcomes, cellsByRow, columnIds, ct)
                 .ConfigureAwait(false);
-            if (applied > 0 && !patcher.QueuesRecalculation)
+            if (applied > 0)
             {
                 appliedPeriods.Add(group.Key.PeriodKey);
             }

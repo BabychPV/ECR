@@ -466,9 +466,10 @@ public sealed partial class MaterializeCollectedDataJob(
         // скасовує того, що їх треба перерахувати. Нуль записаного — нуль задач.
         // Закритий період сюди не доходить (гілка стану вище), а тригер
         // перевіряє правило вдруге (`RecalculationWritePolicy`).
-        if (written.Applied > 0 && recalculation is not null && !patcher.QueuesRecalculation)
+        if (written.Applied > 0 && recalculation is not null)
         {
             await recalculation.RequestAsync(task.DocumentId, periodKey, ct).ConfigureAwait(false);
+            await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
         }
 
         // ⛔ Після запису решти: несумісна одиниця одного мапінгу не зупиняє

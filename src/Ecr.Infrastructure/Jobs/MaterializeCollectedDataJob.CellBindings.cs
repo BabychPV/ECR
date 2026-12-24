@@ -756,7 +756,7 @@ public sealed partial class MaterializeCollectedDataJob
                     applied += written.Applied;
 
                     // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
-                    if (written.Applied > 0 && !patcher.QueuesRecalculation)
+                    if (written.Applied > 0)
                     {
                         recalculate.Add(new CalculationTarget(instance.DocumentId, periodKey));
                     }
@@ -777,6 +777,7 @@ public sealed partial class MaterializeCollectedDataJob
                 if (thrown is null)
                 {
                     await recalculation.RequestManyAsync(recalculate, CascadeOrigins.System, ct).ConfigureAwait(false);
+                    await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
                 }
                 else
                 {

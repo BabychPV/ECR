@@ -18,10 +18,12 @@ namespace Ecr.Application.Ports;
 public interface ICellPatcher
 {
     /// <summary>
-    /// The recalculation of the written documents is asked for in the transaction of the write (<c>RecalcIntents.DocumentPeriods</c>):
-    /// the caller queues nothing for them.
+    /// The caller has queued the recalculation of everything it has written since the last call. Every write stores an intent for it in
+    /// its own transaction (<c>IRecalcOutbox.AddForCallerAsync</c>): submit and approval wait from the commit on, and when this call does
+    /// not come, the dispatcher queues the recalculation.
     /// </summary>
-    public bool QueuesRecalculation => false;
+    /// <param name="ct">Cancellation token.</param>
+    public Task RecalculationQueuedAsync(CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>Записує згорнуті значення збору в комірки.</summary>
     /// <param name="documentId">Документ.</param>
