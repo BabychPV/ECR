@@ -181,10 +181,6 @@ public sealed class DocumentDataExporter(
                 .ApplyAsync(documentId, periodKey, snapshot, instances, rowIds, slices, ct)
                 .ConfigureAwait(false);
         }
-
-        slices = (await new Recalculation.ColumnDefaultValues(metadata, registries)
-                .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false))
-            .Complete(slices, instances, rowIds, key);
         var lookups = await LookupsAsync(snapshot, ct).ConfigureAwait(false);
 
         var tables = new List<ExportTable>();
