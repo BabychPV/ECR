@@ -39,6 +39,32 @@ public sealed partial class SourceDocumentReaderTests
         Assert.Contains("0.81", before, StringComparison.Ordinal);
         Assert.Contains("approved parts: 1", before, StringComparison.Ordinal);
 
+        // A move that failed leaves a copy in the archive, and the live month goes on: the copy is no answer. Its numbers and times are others here.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
+                                       ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            SELECT c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric + 1, c.ValueDate, c.ValueBool,
+                   c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+              FROM doc.CellValue AS c
+              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.PeriodKey = {MovedPeriod} AND i.DocumentId = {s.DocumentA};
+            INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT r.PeriodKey, r.Id, r.TableInstanceId, r.RowKey, r.RowDefId, r.Ordinal, r.IsDeleted, r.IsOrphaned, DATEADD(DAY, 1, r.ModifiedAt)
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.PeriodKey = {MovedPeriod} AND i.DocumentId = {s.DocumentA};
+            INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+            SELECT PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId
+              FROM doc.TableInstance WHERE PeriodKey = {MovedPeriod} AND DocumentId = {s.DocumentA};
+            """);
+        var besideCopy = await AnswersAsync(s);
+        await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM arc.CellValue WHERE PeriodKey = {MovedPeriod};
+            DELETE FROM arc.TableRow WHERE PeriodKey = {MovedPeriod};
+            DELETE FROM arc.TableInstance WHERE PeriodKey = {MovedPeriod};
+            """);
+
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {MovedPeriod});
@@ -60,7 +86,8 @@ public sealed partial class SourceDocumentReaderTests
                   JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                  WHERE i.PeriodKey = {MovedPeriod} AND i.DocumentId = {s.DocumentA};
                 """);
-            Assert.Equal(before, await AnswersAsync(s));
+            var givenBackPartly = await AnswersAsync(s);
+            Assert.Multiple(() => Assert.Equal(before, givenBackPartly), () => Assert.Equal(before, besideCopy));
         }
         finally
         {
