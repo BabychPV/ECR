@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -390,14 +391,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .ConfigureAwait(false);
 
         // ⛔ Код запису довідника (`EcrCode`) мусить починатися з літери, тож числовий код речовини
-        // (301, 1325) не може бути `RegistryEntry.Code`: у довіднику він лежить у полі SUBSTANCE_CODE,
+        // (301, 1325) не може бути `RegistryEntry.Code`: у довіднику він лежить у полі з роллю substance.code,
         // а код запису — `E301` (так само, як LAND_WASTE_SUBSTANCE). Суфікс форми B `{ключ}_301`
         // береться з поля; немає поля чи значення — код запису (як було).
         var entryIds = pairs.Select(p => p.SubstanceEntryId).Distinct().ToList();
         var registryIds = pairs.Select(p => p.RegistryDefId).Distinct().ToList();
         var fieldIds = await db.RegistryFieldDefs
             .AsNoTracking()
-            .Where(f => registryIds.Contains(f.RegistryDefId) && f.Code == "SUBSTANCE_CODE")
+            .Where(f => registryIds.Contains(f.RegistryDefId) && f.SystemRole == RegistryFieldRoles.SubstanceCode)
             .Select(f => f.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -770,10 +771,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        // Довідники речовин — ті, що мають поле SUBSTANCE_CODE (так само, як у GetSubstanceCodesAsync).
+        // Довідники речовин — ті, що мають поле з роллю substance.code (так само, як у GetSubstanceCodesAsync).
         var fields = await db.RegistryFieldDefs
             .AsNoTracking()
-            .Where(f => f.Code == "SUBSTANCE_CODE")
+            .Where(f => f.SystemRole == RegistryFieldRoles.SubstanceCode)
             .Select(f => new { f.Id, f.RegistryDefId })
             .ToListAsync(ct)
             .ConfigureAwait(false);

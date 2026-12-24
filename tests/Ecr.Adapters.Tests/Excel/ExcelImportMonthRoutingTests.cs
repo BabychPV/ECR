@@ -317,6 +317,36 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
         Assert.False(marked[202601]);
     }
 
+    /// <summary>
+    /// The jobs of all months of a workbook go to the queue in one call, which locks their targets in one order. One by one, two workbooks
+    /// with the same months in another order would wait for each other (<c>DbJobQueueTargetLockTests</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Jobs_of_all_months_of_a_workbook_are_queued_in_one_call()
+    {
+        var world = await ArrangeAsync(closedMonths: []);
+        var plan = await PlanAsync(world, ("M11", 5m), ("PLAIN", 9m));
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnlistsInCallerTransaction.Returns(true);
+        jobs.EnqueuesInBatch.Returns(true);
+        jobs.EnqueueCoalescedManyAsync<IFormulaRecalculationJob>(default!, default).ReturnsForAnyArgs(
+            Task.FromResult<IReadOnlyList<string>>(["a", "b"]));
+
+        await using var db = CreateContext();
+        await Importer(db, plan, world.Doc.ProjectId, [], jobs).ApplyAsync(world.Doc.DocumentId, Token, CancellationToken.None);
+
+        var call = Assert.Single(jobs.ReceivedCalls(), c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal));
+        var items = Assert.IsAssignableFrom<IReadOnlyList<(string TargetKey, object? Payload)>>(call.GetArguments()[0]);
+        string[] expected =
+        [
+            FormulaRecalculationTarget.Of(world.Doc.DocumentId, 202601, createdByUserId: null),
+            FormulaRecalculationTarget.Of(world.Doc.DocumentId, 202611, createdByUserId: null),
+        ];
+        Assert.Equal(expected, items.Select(i => i.TargetKey).Order(StringComparer.Ordinal).ToArray());
+    }
+
     private ExcelImporter Importer(
         EcrDbContext db, string plan, int projectId, List<(char, int)> seen, IBackgroundJobScheduler? queue = null)
     {

@@ -137,6 +137,39 @@ public sealed class RegistryEntryNumberCultureHttpTests(SqlServerFixture sql)
         Assert.False(await db.RegistryEntries.AnyAsync(e => e.RegistryDefId == f.Id));
     }
 
+    /// <summary>
+    /// Rows pasted into a table send JSON numbers. Digits after the 16th decimal come from the way a spreadsheet stores numbers, so they are
+    /// rounded, not refused (decided 24.12); too many digits before the point are refused. Mutation: ask <c>RegistryValue.Fits</c> for JSON
+    /// numbers, or drop <c>Storable</c> in <c>RegistryValue.Set</c> - red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Pasted_number_keeps_16_decimals_and_19_digits_before_the_point_are_a_row_error()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, "en-US");
+        var f = await SeedAsync();
+
+        var (status, body) = await BatchAsync(client, f,
+            new { clientRowId = "paste", op = "upsert", code = $"A{f.Tag}", values = new Dictionary<string, object?> { ["QTY"] = 0.12345678901234567m } });
+        Assert.True(status == HttpStatusCode.OK, $"{status}: {body}\n{app.ErrorsText}");
+        Assert.True(body.GetProperty("applied").GetBoolean(), body.ToString());
+        await using var db = new EcrDbContext(Options());
+        var stored = await db.RegistryValues.AsNoTracking().SingleAsync(v => v.RegistryFieldDefId == f.QtyFieldId);
+        Assert.Equal(0.1234567890123457m, stored.ValueNumeric);
+
+        (status, body) = await BatchAsync(client, f,
+            new { clientRowId = "long", op = "upsert", code = $"B{f.Tag}", values = new Dictionary<string, object?> { ["QTY"] = 1234567890123456789m } });
+        Assert.True(status == HttpStatusCode.OK, $"{status}: {body}\n{app.ErrorsText}");
+        Assert.False(body.GetProperty("applied").GetBoolean(), body.ToString());
+        var error = body.GetProperty("rows")[0].GetProperty("errors")[0];
+        Assert.Equal("err.ECR-REG-0422.valueNumberTooLong", error.GetProperty("messageKey").GetString());
+        Assert.Equal("QTY", error.GetProperty("field").GetString());
+        Assert.Equal("18", error.GetProperty("params").GetProperty("before").GetString());
+        Assert.Equal(1, await db.RegistryEntries.CountAsync(e => e.RegistryDefId == f.Id));
+    }
+
     private static Task<HttpResponseMessage> UpsertAsync(HttpClient client, Fixture f, string code, object? qty)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/registries/{f.Code}/entries", UriKind.Relative),

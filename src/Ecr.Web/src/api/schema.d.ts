@@ -309,47 +309,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/air-limits/schema": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * ✎ no-hardcode-templates PR9c: codes of the AIR permit type and its two import tables. Any authenticated user: the codes
-         *     reveal no permit data.
-         */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AirLimitsSchemaDto"];
-                        "text/json": components["schemas"]["AirLimitsSchemaDto"];
-                        "text/plain": components["schemas"]["AirLimitsSchemaDto"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/air-limits/scope-codes": {
         parameters: {
             query?: never;
@@ -416,7 +375,10 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Permit type; without it - the first type with emission tables. */
+                    typeCode?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -13157,6 +13119,149 @@ export interface paths {
                         "application/json": components["schemas"]["RecalculateApprovedDependentsResult"];
                         "text/json": components["schemas"]["RecalculateApprovedDependentsResult"];
                         "text/plain": components["schemas"]["RecalculateApprovedDependentsResult"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/source-refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the person may ask for the newest values, why not, and when the last ones came.
+         * @description Asked when the menu opens, not when the document does.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Sheet on the screen. */
+                    sheetDefId?: number;
+                    /** @description Month. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; not given - the original. */
+                    sheetCopyId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceRefreshOptionDto"];
+                        "text/json": components["schemas"]["SourceRefreshOptionDto"];
+                        "text/plain": components["schemas"]["SourceRefreshOptionDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Reads the sources of the month again, writes what came into this document and recalculates it. The state of the sheet does not change;
+         *     until the end submit and approval are refused with `err.ECR-SUB-4221.sourceRefreshPending`.
+         * @description Allowed to whoever edits the sheet or decides about it. A second press joins the first one (`joined`). How far it is:
+         *     `GET …/calc-status`, `sourceRefresh`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SourceRefreshCommand"];
+                    "application/json": components["schemas"]["SourceRefreshCommand"];
+                    "text/json": components["schemas"]["SourceRefreshCommand"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceRefreshStartedDto"];
+                        "text/json": components["schemas"]["SourceRefreshStartedDto"];
+                        "text/plain": components["schemas"]["SourceRefreshStartedDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -37212,12 +37317,16 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description No Content */
-                204: {
+                /** @description OK */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
                 };
                 /** @description Unprocessable Entity */
                 422: {
@@ -37232,6 +37341,50 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/publish-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the publication would connect to the methodologies. Permission `Template.Publish`.
+         * @description Changes nothing. The publication answers with the same list, about what it has done.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/json": components["schemas"]["TemplateConnectionsDto"];
+                        "text/plain": components["schemas"]["TemplateConnectionsDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -38586,6 +38739,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Chooses which result a month column of a draft shows. Permission `Template.Edit`.
+         * @description A name no methodology has yet is accepted: the column stays empty until a methodology with such a result is published. An empty name
+         *     removes the choice, then the code of the column decides.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Draft. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                    /** @description Column. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetColumnResultRequest"];
+                    "application/json": components["schemas"]["SetColumnResultRequest"];
+                    "text/json": components["schemas"]["SetColumnResultRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}/tables/{tableId}/header-groups": {
         parameters: {
             query?: never;
@@ -38654,6 +38892,60 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/template-versions/{id}/tables/{tableId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Results of methodologies that the month columns of a table show, and the ones that can be chosen. Permission `Template.Edit`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Template version. */
+                    id: number;
+                    /** @description Table. */
+                    tableId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableResultsDto"];
+                        "text/json": components["schemas"]["TableResultsDto"];
+                        "text/plain": components["schemas"]["TableResultsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -41956,18 +42248,6 @@ export interface components {
              */
             version: number;
         };
-        /**
-         * @description ✎ no-hardcode-templates PR9c: codes of the AIR permit type and of its two import tables — the client keeps none of them
-         *     («Add as new column», labels of added fields, the permit page hiding the tables «Sources &amp; parameters» shows).
-         */
-        AirLimitsSchemaDto: {
-            /** @description Table of sources (one row per NAE in the permit). */
-            sourcesTable: string;
-            /** @description Table of substances (one row per NAE and substance). */
-            substancesTable: string;
-            /** @description Permit type code. */
-            typeCode: string;
-        };
         /** @description One region. */
         AirRegionCodeDto: {
             /** @description Areas used in the region, by code (`-` style "no area" code included when NAE exist without one). */
@@ -42718,6 +42998,15 @@ export interface components {
          * @enum {unknown}
          */
         AuthProvider: "Windows" | "Local";
+        /** @description A result of a published methodology. */
+        AvailableResultDto: {
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Name of the result in the script. */
+            result: string;
+            /** @description Unit. */
+            unitCode: string;
+        };
         /** @description Тіло прив'язки. */
         BindRegistryExternalKeyCommand: {
             /**
@@ -45793,6 +46082,28 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description The result a month column shows. */
+        ColumnShownResultDto: {
+            /** @description Column. */
+            columnCode: string;
+            /** @description Column name. */
+            columnNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Group of the column header.
+             */
+            headerGroupId: null | number;
+            headerGroupNameL10n: null | components["schemas"]["LocalizedText"];
+            /** @description `true` - chosen by the author; `false` - the code of the column gives it. */
+            isChosen: boolean;
+            /**
+             * Format: int32
+             * @description Month 1..12.
+             */
+            monthNumber: number;
+            /** @description Name of the result; `null` - none. */
+            result: null | string;
+        };
         /** @description Total of one column. */
         ColumnTotalDto: {
             /**
@@ -46019,6 +46330,20 @@ export interface components {
              * @default false
              */
             recalculateApproved: boolean;
+        };
+        /** @description Columns of one table connected to one methodology. */
+        ConnectedColumnsDto: {
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Methodology name. */
+            methodologyNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
         };
         /** @description Одне правило прогону. */
         ConsistencyCheckTally: {
@@ -46532,6 +46857,10 @@ export interface components {
         };
         /** @description Запит на заведення дозволу (чернеткою). */
         CreatePermitRequest: {
+            /** @description Values of the header fields without a role by code, written as in the answer. */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Дата видачі.
@@ -47585,6 +47914,7 @@ export interface components {
              */
             resultsStaleSince: null | string;
             resultsStaleUndetermined: null | components["schemas"]["ResultsStaleUndeterminedReason"];
+            sourceRefresh?: null | components["schemas"]["SourceRefreshStateDto"];
             /** @description Застарілі місяці (за зростанням); порожньо — застарілих немає чи не визначено. */
             staleMonths: components["schemas"]["CalcStaleMonthDto"][];
             /**
@@ -50089,6 +50419,7 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група у запиті заміни дерева. */
         HeaderGroupInputDto: {
@@ -51258,6 +51589,24 @@ export interface components {
             isDefault: boolean;
             /** @description Назва мови нею самою: «Русский», «Қазақша». */
             nameNative: string;
+        };
+        /** @description Columns of one table that stay empty for one reason. */
+        LeftColumnsDto: {
+            /** @description Names of the first columns. */
+            columnNamesL10n: components["schemas"]["LocalizedText"][];
+            /**
+             * Format: int32
+             * @description Number of columns.
+             */
+            columns: number;
+            /** @description Names of the methodologies the reason is about; empty when there are none. */
+            methodologies: components["schemas"]["LocalizedText"][];
+            /** @description Reason. */
+            reason: components["schemas"]["UnconnectedReason"];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
         };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
@@ -53949,6 +54298,8 @@ export interface components {
              * @description Днів до закінчення; лише для `Active`.
              */
             endsInDays: null | number;
+            /** @description Header fields without a header role, in the order of the type, with their values. */
+            fields: components["schemas"]["PermitHeaderFieldDto"][];
             /**
              * Format: int64
              * @description Ідентифікатор дозволу (запис шапки).
@@ -54053,6 +54404,47 @@ export interface components {
             nameL10n: {
                 [key: string]: string;
             };
+        };
+        /**
+         * @description A header field of a permit that has none of the header roles: the application knows only what its type says about it, so it is
+         *     shown and filled by its own name (integ-permit-header-further-fields).
+         */
+        PermitHeaderFieldDto: {
+            /** @description Code of the field in the type. */
+            code: string;
+            /** @description `String`, `Int`, `Decimal`, `Date` or `Bool`. */
+            dataType: string;
+            /** @description Name in the languages of the catalogue. */
+            nameL10n: {
+                [key: string]: string;
+            };
+            /** @description The permit isn't saved while the field is empty. */
+            required: boolean;
+            /** @description The value as text: a number invariant and without loss, a date `yyyy-MM-dd`, a flag `true` / `false`; `null` - empty. */
+            value: null | string;
+        };
+        /** @description A published header field and how many permits have a value in it. */
+        PermitHeaderFieldUsageDto: {
+            /** @description Code of the field. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Permits with a value.
+             */
+            valueCount: number;
+        };
+        /** @description A role the application or the reports look for in the header of a permit type. */
+        PermitHeaderRoleDto: {
+            /** @description Role as it stands in `systemRole` of a header field. */
+            code: string;
+            /** @description Data type of a field that can hold the role. */
+            dataType: string;
+            /** @description Code of the field that holds the role in the published version; `null` - none, or never published. */
+            publishedField: null | string;
+            /** @description The role is a fixed flag column of the permit report. */
+            reportColumn: boolean;
+            /** @description A type without this role is not published. */
+            required: boolean;
         };
         /** @description One permit of a history and the days it is in force. */
         PermitHistoryItemDto: {
@@ -54529,6 +54921,8 @@ export interface components {
             scale: null | number;
             /** @description Код сестринської таблиці того самого типу (`SamePermitTable`). */
             siblingTableCode: null | string;
+            /** @description Role of the column for the application (`air.quantity`); `null` - an ordinary column. */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця виміру; `null` — безрозмірне.
@@ -54546,10 +54940,14 @@ export interface components {
              * @description Версія, під якою вийде чернетка; `null`, якщо чернетки немає.
              */
             draftVersion: null | number;
+            /** @description Header fields without a role in the published version, which a new permit is filled with; none has a value. */
+            furtherFields: components["schemas"]["PermitHeaderFieldDto"][];
             /** @description Чи показане визначення — чернетка. */
             hasUnpublishedChanges: boolean;
-            /** @description Поля шапки дозволу (фіксовані системою). */
+            /** @description Fields of the permit header with their roles. */
             headerFields: components["schemas"]["PermitTypeColumnDto"][];
+            /** @description What the application and the reports look for in the header, and the field that holds each role in the published version. */
+            headerRoles: components["schemas"]["PermitHeaderRoleDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -54654,6 +55052,8 @@ export interface components {
             order: number;
             /** @description Перевірки таблиці. */
             rules: components["schemas"]["PermitTypeRuleDto"][];
+            /** @description Role of the table for the application (`air.sources`); `null` - an ordinary table. */
+            systemRole?: null | string;
         };
         /** @description Короткий опис таблиці в переліку типів. */
         PermitTypeTableSummaryDto: {
@@ -54684,6 +55084,8 @@ export interface components {
          *     Лише кількості - жодних значень чи ідентифікаторів записів.
          */
         PermitTypeUsageDto: {
+            /** @description Published header fields and how many permits have a value in each; a field only in the draft is not here. */
+            headerFields: components["schemas"]["PermitHeaderFieldUsageDto"][];
             /**
              * Format: int32
              * @description Скільки живих дозволів цього типу (чернетки теж: їхні дані втратилися б так само).
@@ -54695,7 +55097,6 @@ export interface components {
              * Format: int32
              * @description У скількох документах (проєктів, документи яких читач бачить) обрано значенням шапки чи комірки або стоїть в історії
              *     дозволів бодай один дозвіл типу (B56: документи, не сегменти); 0 — ніде (або читач не бачить жодного проєкту).
-             * @default 0
              */
             usedInDocumentCount: number;
         };
@@ -57322,6 +57723,8 @@ export interface components {
             lookupRegistryDefId: null | number;
             /** @description Підпис мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
+            /** @description Role of the field for the application; `null` - an ordinary field (or an answer that gives no roles). */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця для числових полів; `null` — безрозмірне.
@@ -57363,6 +57766,11 @@ export interface components {
              */
             ordinal: number;
             relationKind?: null | components["schemas"]["RegistryRelationKind"];
+            /**
+             * @description Role of the field for the application (`substance.code`, `nae.code`): the field is found by it, whatever its code. Empty string -
+             *     remove the role; `null` - unchanged. One role - one field of a registry.
+             */
+            systemRole?: null | string;
             /**
              * Format: int32
              * @description Одиниця значення.
@@ -57904,6 +58312,13 @@ export interface components {
         /** @description Необовʼязкові параметри поновлення дозволу. */
         RenewPermitRequest: {
             /**
+             * @description Values of the header fields without a role by code, over the ones of the renewed permit: a field that became required after that
+             *     permit was made is filled here, because an ended permit can't be changed.
+             */
+            fields?: null | {
+                [key: string]: string;
+            };
+            /**
              * Format: date
              * @description Кінець нового дозволу; `null` - рівно на рік після його початку.
              */
@@ -58000,6 +58415,8 @@ export interface components {
         ReplacePermitTypeRequest: {
             /** @description Категорія. */
             category: string;
+            /** @description All header fields with their roles; `null` - the header is left as it is. */
+            headerFields?: null | components["schemas"]["PermitTypeColumnDto"][];
             /** @description Назва мовами каталогу. */
             nameL10n: {
                 [key: string]: string;
@@ -58690,6 +59107,8 @@ export interface components {
             id: number;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -59218,6 +59637,8 @@ export interface components {
              * @description `null` — нове поле стає останнім за порядком.
              */
             ordinal: null | number;
+            /** @description Role of the field for the application (`document.facility`); empty string - remove, `null` - unchanged. */
+            systemRole?: null | string;
         };
         /** @description Body of `PUT /api/v1/air-limits/import-profiles/{code}` (create or replace). */
         SaveImportProfileRequest: {
@@ -59495,6 +59916,11 @@ export interface components {
             labelL10n: {
                 [key: string]: string;
             };
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows (1-12); 0 - remove; `null` - keep.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description `null` — новий рядок стає останнім за порядком.
@@ -59992,6 +60418,11 @@ export interface components {
             /** @description Місячна колонка. */
             isMonthColumn: boolean;
             /**
+             * @description Name under which a script reads the column by month (`Name[m]`) without a month link; `null` — the column has no such name
+             *     (a linked column is offered by its alias). Answered by MonthColumnNames, never by the end of the code on the client.
+             */
+            monthName: null | string;
+            /**
              * Format: uint8
              * @description Номер місяця (1…12); `null` — не місячна.
              */
@@ -60170,6 +60601,16 @@ export interface components {
             projectId: null | number;
             /** @description Причина зміни; обов'язкова, іде в журнал. */
             reason: null | string;
+        };
+        /** @description Which result a month column shows. */
+        SetColumnResultRequest: {
+            /** @description Name of the result; empty - no choice. */
+            result: null | string;
+            /**
+             * @description The same for the other month columns of its header group, each in its own month.
+             * @default false
+             */
+            wholeGroup: boolean;
         };
         /** @description Запит на зміну поточного періоду. */
         SetCurrentPeriodRequest: {
@@ -61933,6 +62374,60 @@ export interface components {
         };
         /** @enum {unknown} */
         SourceReadMethod: "View" | "Template" | "Sql" | null;
+        /** @description What the person has on the screen. */
+        SourceRefreshCommand: {
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
+            /**
+             * Format: int64
+             * @description Copy of the sheet; `null` - the original.
+             */
+            sheetCopyId?: null | number;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+        };
+        /** @description Whether the person may ask for the newest values of the sources, and how old the present ones are. */
+        SourceRefreshOptionDto: {
+            /** @description The action would be accepted now. */
+            available: boolean;
+            /** @description Catalogue key of the reason; `null` - available. */
+            deniedKey: null | string;
+            /**
+             * Format: date-time
+             * @description When the last values of the sources came (UTC); `null` - unknown.
+             */
+            lastValuesAt: null | string;
+        };
+        /** @description The refresh that was started or joined. */
+        SourceRefreshStartedDto: {
+            /** @description Job to follow. */
+            jobId: string;
+            /** @description Somebody had asked already: this press joined his refresh. */
+            joined: boolean;
+        };
+        /** @description The newest values of the sources are on their way to the document, or did not come. */
+        SourceRefreshStateDto: {
+            /**
+             * Format: date-time
+             * @description When it failed (UTC).
+             */
+            failedAt: null | string;
+            /**
+             * Format: int32
+             * @description How far it is; 0 for `Failed`.
+             */
+            percent: number;
+            /** @description Names of the sources it waits for or that did not answer; `null` - unknown, or hidden from a limited reader. */
+            sources: null | string;
+            /** @description `Waiting`, `Reading`, `Writing` or `Failed`. */
+            state: string;
+        };
         /** @description Частина конфігурації потоку розрахунку, яку дають ролі колонок сутності (призначення A майстра PI). */
         SourceStreamFromRolesDto: {
             /**
@@ -62681,6 +63176,15 @@ export interface components {
             /** @description Зв'язки в порядку коду; порожньо — таблиці незалежні. */
             relations: components["schemas"]["TableRelationDto"][];
         };
+        /** @description Which results of methodologies the month columns of a table show, and which ones can be chosen. */
+        TableResultsDto: {
+            /** @description Results of the published methodologies that calculate the table. */
+            available: components["schemas"]["AvailableResultDto"][];
+            /** @description The version and the table have their months in columns: only there a column can be given a result. */
+            canChoose: boolean;
+            /** @description Calculated month columns of the table. */
+            columns: components["schemas"]["ColumnShownResultDto"][];
+        };
         /** @description ✎ R3 F2 (AC-1): правило таблиці «рядок не рахується, коли статус не з переліку» — у версії шаблону. */
         TableRowExclusionDto: {
             /** @description Записи довідника, при яких рядок РАХУЄТЬСЯ. */
@@ -63037,6 +63541,23 @@ export interface components {
              * @description Типова ширина колонки, px (D-234); `null` — типова за типом; презентаційне поле.
              */
             widthPx?: null | number;
+        };
+        /** @description What the publication of a template version connects by itself, before the press and after it. */
+        TemplateConnectionsDto: {
+            /** @description The connected columns by table and methodology. */
+            connected: components["schemas"]["ConnectedColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Columns connected to a methodology.
+             */
+            connectedColumns: number;
+            /** @description The columns that stay empty by table and reason. */
+            left: components["schemas"]["LeftColumnsDto"][];
+            /**
+             * Format: int32
+             * @description Result columns that stay empty.
+             */
+            leftColumns: number;
         };
         /** @description Скільки всього посилається на шаблон — ціна архівування. */
         TemplateDependents: {
@@ -63465,6 +63986,7 @@ export interface components {
             lookupRegistry: null | string;
             /** Format: int32 */
             ordinal: number;
+            systemRole?: null | string;
         };
         /** @description Група заголовків колонок. */
         TemplatePackageHeaderGroupDto: {
@@ -63525,6 +64047,7 @@ export interface components {
             /** Format: int32 */
             ordinal: number;
             registry: string;
+            systemRole?: null | string;
         };
         /** @description Тип дозволу. */
         TemplatePackagePermitTypeDto: {
@@ -63582,6 +64105,7 @@ export interface components {
             ordinal: number;
             refRegistry: null | string;
             relationKind: components["schemas"]["RegistryRelationKind"];
+            systemRole?: null | string;
             unit: null | string;
         };
         /** @description Ключ довідника. */
@@ -63648,6 +64172,8 @@ export interface components {
             exportName?: null | string;
             isReadOnly: boolean;
             labelL10n: components["schemas"]["LocalizedText"];
+            /** Format: uint8 */
+            monthNumber?: null | number;
             /** Format: int32 */
             ordinal: number;
             parentRowKey: null | string;
@@ -63820,6 +64346,11 @@ export interface components {
             isReadOnly: boolean;
             /** @description Локалізований підпис. */
             label: null | string;
+            /**
+             * Format: uint8
+             * @description Month of the row in a year table with months in rows; `null` - that of the row above it, or every month.
+             */
+            monthNumber?: null | number;
             /**
              * Format: int32
              * @description Порядок відображення; презентаційне поле.
@@ -64261,6 +64792,11 @@ export interface components {
              */
             projectId: number;
         };
+        /**
+         * @description Why a result column is not connected by the publication of a template version.
+         * @enum {unknown}
+         */
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */
@@ -64565,6 +65101,13 @@ export interface components {
              * @description Фактична дата закінчення; `null` - не задана.
              */
             actualEnd: null | string;
+            /**
+             * @description Values of the header fields without a role by code, written as in the answer: `null` or an empty
+             *     text clears the field; a field that isn't named, or `null` for all of them, stays as it is.
+             */
+            fields?: null | {
+                [key: string]: string;
+            };
             /**
              * Format: date
              * @description Дата видачі.

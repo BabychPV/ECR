@@ -3034,6 +3034,28 @@ public interface IMethodologyVersionDeletionStore
 }
 ```
 
+#### `ITemplateConnectionStore`
+
+What the publication of a template version needs to connect its result columns to the published methodologies: the columns nobody fills,
+their tables, the methodology versions, the bindings of earlier versions of the template, and the years of documents with a month that runs
+on the version (by the version of the period, not by the one the project uses now). `TemplateOutputConnector` decides; every read costs the
+same number of commands for one and for many columns or documents.
+
+#### `IPublicationOrder`
+
+A template version and a methodology published at the same moment: one common lock of the transaction (`ecr.publication-order`), so that the
+second one reads what the first one has committed. A template publication takes the row of its version first and this lock right before it
+reads the methodologies; a methodology publication takes only this lock, after its golden set, and then reads the live tables again. After
+15 s of waiting - `409 ECR-DOC-4091`, `messageKey = err.ECR-DOC-4091.publicationBusy`, nothing is saved.
+
+```csharp
+public interface IPublicationOrder
+{
+    public Task EnterTemplateAsync(CancellationToken ct);
+    public Task EnterMethodologyAsync(CancellationToken ct);
+}
+```
+
 #### `ITemplateVersionDiscardStore`
 
 Відкидання чернетки версії шаблону (`DELETE /api/v1/template-versions/{id}`, право
@@ -3957,6 +3979,17 @@ public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
 ```
 
+#### `IRowMonthFillJob`
+
+✎ 2026-12-24: у цій версії старт задачу ще не ставить, а місяць рядка сервер відхиляє (`rowMonthNotYet`), доки не влито виправлене заповнення. fx-month-rows-two-numbers: одна фонова задача після оновлення записує місяць верхніх рядків річних таблиць із місяцями в рядках
+(`cfg.RowDef.MonthNumber`), лише де таблиця це доводить (`RowMonthProof`) і де ніхто не вводив значень поза першим місяцем року.
+Такій таблиці ставиться розкладка `PerPeriodInstance` (у річному аркуші - одна копія на рік). Чисел не змінює й перерахунку не
+ставить, лише перегенерацію вʼюх звітів. Стан - `Template.RowMonthsFilled` у `sys_ecr.SystemSetting`.
+
+```csharp
+public interface IRowMonthFillJob : IBackgroundJob; // Target = "row-months"
+```
+
 #### `IRegistryUseCompletionJob`
 
 fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
@@ -4424,6 +4457,8 @@ Q-17 (варіант А): хто володіє введеними комірк�
 `Collection:MonthColumnRouting` (за замовчуванням вимкнено — порт нічого не
 робить і не ходить до бази). Читання логічного зрізу — декоратор
 `MonthRoutedCellStore` над `NormalizedCellStore`; запис — окремим коммітом Q-17.
+Рік, перенесений в архів, читається за тим самим правилом: `ResolveInstancesAsync` знаходить
+його екземпляр в `arc.*` і позначає `Archived`, а значення власників беруться з архіву.
 
 ```csharp
 public interface IMonthColumnRouter
@@ -5536,6 +5571,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-CALC-0409.calcSubjectSourceYearWindowClosed` | 409 | project-window (рішення власника 14.12): у році запису хоч один місяць має проєкта-власника під суворими правилами поза вікном — запис «рік → проєкт-джерело» не додається, не заміняється й не видаляється; деталі `code`, `year`, `projectCode` (коди через кому), `count`, `periods` (закриті місяці). Після продовження вікна проєкту — дозволено |
 | `err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived` | 409 | project-window (рішення власника 14.12): те саме блокування, що `calcSubjectSourceYearWindowClosed`, коли всі проєкти-власники закритих місяців року в архіві; без обіцянки продовжити вікно; ті самі деталі `code`, `year`, `projectCode`, `count`, `periods`. Не плутати з `calcSubjectSourceYearProjectArchived` (обраний проєкт-джерело в архіві) |
 | `err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired` | 422 | причина зміни запису року порожня або довша за 400 символів (`PUT` і `DELETE …/source-projects/{year}`); деталі `field` = `reason`, `max` |
+| `err.ECR-DOC-4091.publicationBusy` | 409 | publish-both-at-once: публікація версії шаблону чи методології 15 с чекала на іншу публікацію, що саме зберігається; нічого не збережено, дію можна повторити |
 
 ---
 
@@ -5677,6 +5713,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/templates/versions` | `Template.View` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/clone` | `Template.Edit` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/publish` | `Template.Publish` | 1 |
+| `GET` | `/api/v1/template-versions/{id}/publish-connections` | `Template.Publish` | 7 |
+| `GET` | `/api/v1/template-versions/{id}/tables/{tableId}/results` | `Template.Edit` | 7 |
+| `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result` | `Template.Edit` (a draft; a whole-table binding of the column to another result is removed with the choice, a binding with a row condition or a switched off one refuses it: `422 resultBoundByPerson`) | 7 |
 | `POST` | `/api/v1/template-versions/{id}/deprecate` | `Template.Publish` | 1 |
 | `DELETE` | `/api/v1/template-versions/{id}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/diff/{otherId}` | `Template.View` | 1 |
@@ -5848,6 +5887,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes` | `Document.View` (живе оновлення сітки: `periodKey`, `since` — маркер попереднього опитування; → `SheetChangesDto { marker, changed, lastChangedByUserId, lastChangedBy, lastChangedAt, changedTables: [{ tableCode, tableInstanceId }] }`; власні записи викликача лише пересувають маркер; схована таблиця не потрапляє в `changedTables`; невидимий документ і схований аркуш — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
+| `GET` | `/api/v1/documents/{id}/source-refresh` | `Document.View` (fx-source-refresh: `sheetDefId`, `periodKey`, `sheetCopyId?`; → `SourceRefreshOptionDto`) | 8 |
+| `POST` | `/api/v1/documents/{id}/source-refresh` | `Document.View` (fx-source-refresh: takes part in the sheet; → `202` `SourceRefreshStartedDto`) | 8 |
 | `GET` | `/api/v1/documents/{id}/source-templates` | `Document.View` (✎ no-hardcode-templates PR9d: → `DocumentSourceTemplateDto[] { templateId, templateCode }` — шаблони, документи яких цей документ читає напряму (ребра `DOCVALUE` графа залежностей), за Id; порожньо — джерел немає; невидимий документ — 404. Клієнт: «Відкрити джерело» панелі проблем шукає документ року цих шаблонів замість коду шаблону в коді) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/required-inputs` | `Document.View` (✎ D-577 L6 / D-578: порожні обов'язкові входи методологій у рядках з введеним значенням і наперед заданих; → `RequiredInputsDto { cells: [{ rowKey, columnCode, level: block або warn, methodologies, message, derived }], total, truncated }`; доступ як у зрізу; сховані колонки відсутні) | 8 |
 | `GET` | `/api/v1/documents/{id}/required-inputs` | `Document.View` (✎ perf-missing-inputs-panel: те саме для УСІХ видимих таблиць документа за період `?periodKey=` одним запитом, фіксована кількість звернень до бази незалежно від таблиць і рядків; → `DocumentRequiredInputsDto { periodKey, tables: RequiredInputsDto[] }`; невидимий у періоді документ — 404, сховані таблиці й колонки відсутні) | 8 |
@@ -6220,7 +6261,6 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/permits/{permitId}/air-limits/import/preview` | `Registry.EditData` + грант `Write` на таблиці дозволу | 8 |
 | `POST` | `/api/v1/permits/{permitId}/air-limits/import/apply` | `Registry.EditData` + грант `Write` на таблиці дозволу | 8 |
 | `GET` | `/api/v1/permits/{permitId}/air-limits` | `Registry.View` або грант `Read` на реєстр шапки | 8 |
-| `GET` | `/api/v1/air-limits/schema` | — (будь-який автентифікований; ✎ no-hardcode PR9c: коди типу AIR і двох його таблиць) | 8 |
 | `GET` | `/api/v1/air-limits/scope-codes` | `Registry.View` | 8 |
 | `GET` | `/api/v1/air-limits/scope-fields` | `Registry.View` | 8 |
 | `GET` | `/api/v1/permit-tables/{code}/import-mapping` | `Registry.View` або грант `Read` на таблицю | 8 |
@@ -8218,7 +8258,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     ще не перевірявся. `404` — набору немає.
   - `GET …/template-version-impact/{templateVersionId}` — те саме покриття з версією-кандидатом, але під правом
     `Template.Publish`: діалог публікації версії шаблону показує, які набори вона зачепить, до підтвердження.
-    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` (204) не змінює — попередження читається
+    Публікації не блокує і відповіді `POST …/template-versions/{id}/publish` не змінює — попередження читається
     окремим запитом, а не каналом у відповіді публікації.
   - **Приєднання джерела** (`sources[].joins[]`, PLAN.md розд. 14) — довідкові вʼюхи, з яких гілка бере додаткові
     колонки: `{ alias, kind, target: { permitType, table, registry }, keys: [{ source, target, from }] }`. `kind`:
@@ -8859,3 +8899,22 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`ScriptMaterializer`): таблицю названо в `rows from`, колонка обчислювана, її код — код виходу або `<вихід>_M<мм>`.
   Порівнюється скрипт, чинний сьогодні; немає чинного — найновіша чернетка.
 - Кількість команд SQL не залежить від кількості прив'язок. Прив'язки, розрахунок і схема БД не змінилися.
+
+## ✎ 2026-12-24 Newest values of the source (fx-source-refresh-button-and-hold)
+
+- `POST /api/v1/documents/{id}/source-refresh` `{ sheetDefId, periodKey, sheetCopyId? }` → `202` `SourceRefreshStartedDto { jobId, joined }`.
+  Allowed with `Document.View` to whoever may edit the sheet or decides about it (`IAccessDecisionService.TakesPartInSheetAsync`); otherwise
+  `403` `err.ECR-ACCS-0403.sourceRefreshNotParticipant`, an unseen document `404`. Approved sheet `409` `err.ECR-DOC-0409.sourceRefreshApproved`,
+  month not open `409` `…sourceRefreshPeriodNotOpen`, no source `422` `err.ECR-DOC-0422.sourceRefreshNoSources`. The state of the sheet stays; the
+  history gets one line with the name of the person (`SourceRefreshed`, `refreshRequested=1`).
+- `GET /api/v1/documents/{id}/source-refresh?sheetDefId=&periodKey=&sheetCopyId=` → `SourceRefreshOptionDto { available, deniedKey, lastValuesAt }`,
+  asked when the menu opens.
+- `GET …/calc-status` has `sourceRefresh: { state, percent, sources, failedAt } | null` (`Waiting`, `Reading`, `Writing`, `Failed`; a failure is
+  shown for a day or until a later refresh succeeds).
+- `ISourceRefreshStore`: which sources feed the document in the month, the refresh that runs and the last failed one.
+- `ISourceRefreshJob`: one job per document and month (`doc{id}-p{period}-source-refresh`). A source is read once per month for everybody
+  (`refresh-e{source}-{start}`), and a reading that ended well within `Integration:SourceRefresh:ReuseMinutes` (2) before the press is used
+  again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Nobody waits for
+  a refresh longer than `Integration:SourceRefresh:MaxHoldMinutes` (120) after the press, whatever became of the job. Until the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
+  (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
+- No new database objects, no migration.

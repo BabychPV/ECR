@@ -421,6 +421,20 @@ public interface IAccessDecisionService
         AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, long? sheetCopyId, CancellationToken ct);
 
     /// <summary>
+    /// Whether the person works on the sheet: may edit it (the level <c>Write</c>, whatever the state of the sheet is now) or decides about it
+    /// (<see cref="EditRules.ReachesApproval"/>). Never true in a simulation. No default implementation: a wrapper that forgot to forward it would
+    /// answer with other rights.
+    /// </summary>
+    /// <param name="profile">Rights.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> TakesPartInSheetAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, long? sheetCopyId, CancellationToken ct);
+
+    /// <summary>
     /// ✎ D-6: рішення ОДНОГО профілю над ОДНИМ аркушем за КІЛЬКА періодів (місяці річного аркуша) — ті самі
     /// <see cref="SheetCopyAccess.CanApproveOfAsync"/>, <see cref="HasSubmitGrantAsync"/> і
     /// <see cref="SheetCopyAccess.CanReopenOfAsync"/>, що поштучно, але умови всіх періодів читаються пакетом, а маршрут —

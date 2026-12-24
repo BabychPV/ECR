@@ -49,6 +49,7 @@ told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in 
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
+told|src/Ecr.Application/Templates/TemplateConnectionPlan.cs|Take(MaxNames)|1|columns named in a line; the line has their full number and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
@@ -98,6 +99,7 @@ told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxIntervals
 told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxTags)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs|Take(20)|2|the count stands beside the examples
 told|src/Ecr.Application/Permits/Import/PermitImportWorkbookHandler.cs|ReadAsync(MaxRows)|1|a longer file is refused
+told|src/Ecr.Application/Permits/PermitTypeErrors.cs|Take(shown)|1|examples in a message; the count is named and the list ends with an ellipsis
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessMailNotifier.cs|Take(ProjectArchiving.MaxListedSheets)|1|the number of the rest is named
@@ -202,6 +204,7 @@ bounded|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|t
 bounded|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|the last message is in the newest journal rows; beyond them it is sent once more
 bounded|src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|loop<IntervalSamples|1|timing of a loop, not a read
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs|Take(MaxPeriods * 4)|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs|Take(NewestRuns)|1|a good run that is older is only read again
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.Max(1, documentIds.Count))|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|ScriptFieldReadsAsync(ReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed

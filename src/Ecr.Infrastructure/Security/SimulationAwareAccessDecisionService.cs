@@ -235,6 +235,11 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.HasSubmitGrantAsync(profile, documentId, sheetDefId, periodKey, sheetCopyId, ct);
 
     /// <inheritdoc />
+    public Task<bool> TakesPartInSheetAsync(
+        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, long? sheetCopyId, CancellationToken ct)
+        => inner.TakesPartInSheetAsync(profile, documentId, sheetDefId, periodKey, sheetCopyId, ct);
+
+    /// <inheritdoc />
     public Task<EditDecision> CanReopenAsync(
         AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
         => inner.CanReopenAsync(profile, documentId, sheetDefId, periodKey, ct);

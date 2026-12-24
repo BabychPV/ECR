@@ -92,6 +92,9 @@ public static partial class EcrConfigurationValidation
 
         // AN-116: нуль задач Excel одночасно — не «без межі», а книги, яких не бере ніхто.
         (Infrastructure.Jobs.JobLaneMap.ExcelMaxConcurrencyKey, 1),
+        (Infrastructure.Jobs.SourceRefreshSettings.ReuseMinutesKey, 0),
+        (Infrastructure.Jobs.SourceRefreshSettings.MaxReadingMinutesKey, 1),
+        (Infrastructure.Jobs.SourceRefreshSettings.MaxHoldMinutesKey, 1),
         (Infrastructure.Jobs.QuartzJobTypeLimiter.ThreadCountKey, 1),
 
         // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору задачі понад межу — від 1 мс.

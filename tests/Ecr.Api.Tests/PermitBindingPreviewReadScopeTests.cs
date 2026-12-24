@@ -178,7 +178,7 @@ public sealed partial class PermitBindingPreviewReadScopeTests(SqlServerFixture 
             limit.SetReadOnly(true);
             limit.SetNumericFormat(12, 3);
             db.HeaderFieldDefs.Add(new HeaderFieldDef(
-                doc.TemplateVersionId, EcrCode.Create("Facility"), Name("Facility"), 1, CellDataType.String));
+                doc.TemplateVersionId, EcrCode.Create("Facility"), Name("Facility"), 1, CellDataType.String).InRole("document.facility"));
             db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
             db.Periods.Add(new Period(doc.ProjectId, new PeriodKey(202602), 2, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28)));
             await db.SaveChangesAsync().ConfigureAwait(false);

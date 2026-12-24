@@ -6,6 +6,7 @@ import { notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 import { readSeedEnCatalog } from '@/test/seedSql';
+import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 
 /**
  * F5 (human decision "Forbid while recalculation is in progress"): the server refuses to submit and approve a month that
@@ -126,5 +127,30 @@ describe('SheetActions: відмова Submit, поки місяць чекає 
     expect(spy.mock.calls.map((call) => String((call[0] as { message: unknown }).message)).join('\n')).not.toContain(
       GenericTitle,
     );
+  });
+});
+
+describe('SheetActions: the newest values of the source are on their way', () => {
+  it('Submit is disabled in advance and says why on focus; it works again when they are there', async () => {
+    mockFetch();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 1, 202601], Summary);
+    const status = (sourceRefresh: unknown): unknown => ({ activeJobs: [], staleMonths: [], calculatedAt: null, resultsStale: false, sourceRefresh });
+    client.setQueryData(calcStatusKey(1, 202601), status({ state: 'Reading', percent: 40, sources: 'Meters', failedAt: null }));
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={client}>
+          <SheetActions documentId={1} sheetDefId={42} periodKey={202601} state="Draft" />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    const submit = await screen.findByRole('button', { name: /submit/i });
+    expect(submit.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.focus(submit);
+    await waitFor(() => expect(document.body.textContent).toContain('err.ECR-SUB-4221.sourceRefreshPending'));
+
+    client.setQueryData(calcStatusKey(1, 202601), status(null));
+    await waitFor(() => expect(submit.getAttribute('aria-disabled')).toBeNull());
   });
 });

@@ -464,6 +464,8 @@ describe('a long table: restoring the formula in a selection that reaches rows n
     asked = [];
     fireEvent.click(button() as HTMLElement);
     await waitFor(() => expect(saved()).toEqual(['R4=null', 'R7=null']));
-    expect(asked.filter((url) => url.startsWith('rows'))).toEqual([]);
+    // The two pages the grid reads ahead by itself may still be asked for after the click.
+    const readAhead = (url: string): boolean => Number(/[?&]from=(\d+)/.exec(url)?.[1] ?? 0) >= 50 && lastRowOf(url) <= 149;
+    expect(asked.filter((url) => url.startsWith('rows') && !readAhead(url))).toEqual([]);
   });
 });

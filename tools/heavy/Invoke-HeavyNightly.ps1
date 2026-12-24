@@ -273,7 +273,11 @@ try {
         foreach ($pr in $le.PSObject.Properties) { if ($pr.Name -like 'ECR_*' -and $pr.Name -notlike '*SubmissionSnapshots*') { [Environment]::SetEnvironmentVariable($pr.Name, [string]$pr.Value) } }
     }
     if (Get-NetTCPConnection -State Listen -LocalPort $ApiPort -ErrorAction SilentlyContinue) { throw "port $ApiPort is busy" }
-    $apiProc = Start-Process -FilePath $Dotnet -ArgumentList ('"{0}"' -f (Join-Path $AppDir 'api\Ecr.Api.dll')) -WorkingDirectory (Join-Path $AppDir 'api') `
+    $run = @{ FilePath = $Dotnet; ArgumentList = ('"{0}"' -f (Join-Path $AppDir 'api\Ecr.Api.dll')) }
+    # An app laid out from the CI package is self-contained and runs its exe (as Start-LiveApp.ps1 does).
+    $rc = Join-Path $AppDir 'api\Ecr.Api.runtimeconfig.json'
+    if ((Test-Path $rc) -and (Get-Content $rc -Raw) -match '"includedFrameworks"') { $run = @{ FilePath = (Join-Path $AppDir 'api\Ecr.Api.exe') } }
+    $apiProc = Start-Process @run -WorkingDirectory (Join-Path $AppDir 'api') `
         -RedirectStandardOutput (Join-Path $Work 'api.log') -RedirectStandardError (Join-Path $Work 'api.err.log') -WindowStyle Hidden -PassThru
     Log "api started pid $($apiProc.Id) on $Api"
     $up = $false; $t0 = Get-Date

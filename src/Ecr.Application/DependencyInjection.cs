@@ -233,6 +233,7 @@ public static class DependencyInjection
         services.AddScoped<GetDocumentHandler>();
         services.AddScoped<Documents.CalcStatus.DocumentStaleMonths>();               // D-577 (L3)
         services.AddScoped<Documents.Issues.SheetMonthState>();                      // P-1204-ISSUES-ONE-SOURCE: одна функція свіжості
+        services.AddScoped<Documents.SourceRefresh.RefreshFromSourceHandler>();
         services.AddScoped<Documents.CalcStatus.GetDocumentCalcStatusHandler>();      // D-577 (L3)
         services.AddScoped<Documents.Sources.GetDocumentSourceTemplatesHandler>();    // no-hardcode PR9d
         services.AddScoped<Ports.IRowExclusion, Calculations.RowExclusion.RowExclusionProvider>(); // R3 F1
@@ -261,6 +262,10 @@ public static class DependencyInjection
         services.AddScoped<ValidateDocumentHandler>();
         services.AddScoped<GetValidationResultHandler>();
         services.AddScoped<Templates.PublishTemplateVersionHandler>();
+        services.AddScoped<Templates.TemplateOutputConnector>(); // fx-publish-connects-columns
+        services.AddScoped<Templates.GetTemplateConnectionsHandler>();
+        services.AddScoped<Templates.GetTableResultsHandler>(); // fx-column-shows-result
+        services.AddScoped<Templates.SetColumnResultHandler>();
 
         // Безпека (модулі 3.1–3.3)
         services.AddScoped<Security.EnsureBootstrapAdminHandler>();

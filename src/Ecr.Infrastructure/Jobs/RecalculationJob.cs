@@ -273,6 +273,7 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        _claimBoundary = default;
         if (queue is not { SupportsContinuation: true } || lease?.Current is null)
         {
             await ExecuteInProcessChainAsync(payload, progress, ct).ConfigureAwait(false);
@@ -358,6 +359,30 @@ public sealed partial class RecalculationJob(
 
     /// <summary>Steps this instance ran in place (<see cref="ExecuteAsync"/>, PR5) — for tests and the progress log.</summary>
     internal int InPlaceSteps { get; private set; }
+
+    /// <summary>The boundary this claim took (its value may be unknown); not taken yet, or dropped by a parked job.</summary>
+    private (bool Taken, long? Value) _claimBoundary;
+
+    /// <summary>
+    /// perf-journal-boundary: the boundary of the inputs, taken once a claim. It costs a shared lock on the whole cell journal: it waits
+    /// for every open writer, and every new writer of any document waits behind it (an edit beside an open import: up to two seconds).
+    /// Taken before the first month reads anything, it is true for the later months too. An edit written meanwhile isn't claimed as seen:
+    /// it brings its own recalculation or, with that off, leaves a mark that the next press removes. Unknown is shared as well: asking
+    /// again would make people wait again behind the same import.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ No renewal by age: a boundary later than what the claim has cached of other documents would say an edit was seen that was not.
+    /// It is taken anew only together with those data, after a parked job (<see cref="ParkAsync"/>).
+    /// </remarks>
+    private async Task<long?> ClaimBoundaryAsync(CancellationToken ct)
+    {
+        if (!_claimBoundary.Taken)
+        {
+            _claimBoundary = (true, await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false));
+        }
+
+        return _claimBoundary.Value;
+    }
 
     /// <summary>
     /// integ-recalc-atomic-visibility step 4 (human decision 21.12: a year switches month by month): without the database
@@ -902,7 +927,7 @@ public sealed partial class RecalculationJob(
                 }
                 else
                 {
-                    inputsWatermark = await CellChangeWatermarks.CommittedAsync(db, ct).ConfigureAwait(false);
+                    inputsWatermark = await ClaimBoundaryAsync(ct).ConfigureAwait(false);
                     if (chainScope is not null)
                     {
                         chainScope.InputsWatermark = inputsWatermark;
@@ -1042,6 +1067,12 @@ public sealed partial class RecalculationJob(
                     {
                         // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
                         // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
+                        if (request.DocumentId > 0)
+                        {
+                            // Before the states and everything else read anew: the boundary must not be later than they are.
+                            inputsWatermark = await ClaimBoundaryAsync(ct).ConfigureAwait(false);
+                        }
+
                         if (shared is not null && request.DocumentId > 0)
                         {
                             sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
@@ -2181,6 +2212,10 @@ public sealed partial class RecalculationJob(
             if (parked.Count > 0)
             {
                 CalculationJobCache.Current?.ForgetForeignData();
+
+                // perf-journal-boundary: and with a boundary that holds that write. The parked job is closed as done, so nothing
+                // would raise an older one: an approval right after would leave a mark no recalculation removes.
+                _claimBoundary = default;
             }
 
             if (parked.Count > 0 && logger is not null && logger.IsEnabled(LogLevel.Information))

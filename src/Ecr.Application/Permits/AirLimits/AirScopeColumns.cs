@@ -19,7 +19,7 @@ public sealed record AirScopeColumn(string ColumnCode, string Kind, string? Regi
 
 /// <summary>
 /// ✎ AIR-ON-AIR (human 02.11: kind configurable «тест чи дикшиорнари чи через крапку з комою»): reads how REGION and AREA are
-/// configured on the PUBLISHED AIR type with the ordinary column settings — <c>String</c> → Text; <c>Lookup</c> +
+/// configured on the PUBLISHED type with the ordinary column settings — <c>String</c> → Text; <c>Lookup</c> +
 /// <c>SharedRegistry</c> → Registry; <c>Lookup</c> + <c>TypeOnly</c> (values entered with «;») → List. No AIR type or no sources table
 /// yet → the defaults: REGION = Registry <see cref="AirLimitsSettings.RegionRegistryCode"/>, AREA = Registry
 /// <see cref="AirLimitsSettings.AreaRegistryCode"/>.
@@ -27,34 +27,45 @@ public sealed record AirScopeColumn(string ColumnCode, string Kind, string? Regi
 public sealed class AirScopeColumns(AirLimitsSettings settings, IPermitTypeStore permits, IRegistryStore registries)
 {
     /// <summary>Both scope columns.</summary>
+    /// <param name="typeCode">Permit type; <c>null</c> - the first type with emission tables.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<(AirScopeColumn Region, AirScopeColumn Area)> ReadAsync(CancellationToken ct)
+    public async Task<(AirScopeColumn Region, AirScopeColumn Area)> ReadAsync(string? typeCode, CancellationToken ct)
     {
         var fallback = (
             new AirScopeColumn(AirLimitsSchema.Region, AirLimitsSchema.KindRegistry, settings.RegionRegistryCode, Required: true),
             new AirScopeColumn(AirLimitsSchema.Area, AirLimitsSchema.KindRegistry, settings.AreaRegistryCode, Required: false));
 
-        var type = await permits.FindByCodeAsync(AirLimitsSchema.TypeCode, ct).ConfigureAwait(false);
+        var code = typeCode ?? await FirstTypeAsync(ct).ConfigureAwait(false);
+        var type = code is null ? null : await permits.FindByCodeAsync(code, ct).ConfigureAwait(false);
         if (type is null || type.Status != PermitTypeStatus.Published)
         {
             return fallback;
         }
 
         var content = await new PermitTypeReader(registries, permits).ReadPublishedAsync(type, ct).ConfigureAwait(false);
-        var table = content.Tables.FirstOrDefault(t => string.Equals(t.Code, AirLimitsSchema.SourcesTable, StringComparison.OrdinalIgnoreCase));
+        var table = content.Tables.FirstOrDefault(t => t.SystemRole == AirLimitsSchema.SourcesRole);
         if (table is null)
         {
             return fallback;
         }
 
-        return (Of(table, AirLimitsSchema.Region) ?? fallback.Item1, Of(table, AirLimitsSchema.Area) ?? fallback.Item2);
+        return (Of(type.Code, table, AirLimitsSchema.Region) ?? fallback.Item1, Of(type.Code, table, AirLimitsSchema.Area) ?? fallback.Item2);
+    }
+
+    /// <summary>Code of the first type with a table of sources; <c>null</c> - there is none.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<string?> FirstTypeAsync(CancellationToken ct)
+    {
+        var withSources = (await permits.ListAllTablesAsync(ct).ConfigureAwait(false))
+            .Where(t => t.SystemRole == AirLimitsSchema.SourcesRole).Select(t => t.PermitTypeDefId).ToHashSet();
+        return (await permits.ListSummariesAsync(ct).ConfigureAwait(false)).OrderBy(t => t.Id).FirstOrDefault(t => withSources.Contains(t.Id))?.Code;
     }
 
     /// <summary>Kind of one configured column; <c>null</c> when the table has no such column.</summary>
-    public static AirScopeColumn? Of(PermitTypeTableDto table, string columnCode)
+    public static AirScopeColumn? Of(string typeCode, PermitTypeTableDto table, string columnCode)
     {
         ArgumentNullException.ThrowIfNull(table);
-        var column = table.Columns.FirstOrDefault(c => string.Equals(c.Code, columnCode, StringComparison.OrdinalIgnoreCase));
+        var column = table.Columns.FirstOrDefault(c => c.SystemRole == AirLimitsSchema.ColumnRoles[columnCode]);
         if (column is null)
         {
             return null;
@@ -68,7 +79,7 @@ public sealed class AirScopeColumns(AirLimitsSettings settings, IPermitTypeStore
         return column.ListScope == nameof(PermitListScope.TypeOnly)
             ? new AirScopeColumn(
                 columnCode, AirLimitsSchema.KindList,
-                PermitHeaderFields.ListRegistryCode(AirLimitsSchema.TypeCode, table.Code, column.Code), column.Required)
+                PermitHeaderFields.ListRegistryCode(typeCode, table.Code, column.Code), column.Required)
             : new AirScopeColumn(columnCode, AirLimitsSchema.KindRegistry, column.ListRegistryCode, column.Required);
     }
 
