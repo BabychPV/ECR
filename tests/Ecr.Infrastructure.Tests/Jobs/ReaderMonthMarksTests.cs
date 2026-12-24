@@ -285,7 +285,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
         // Every sheet has its mark: the one statement that finds this out is the last one.
         Assert.Equal(first.Commands - 1, again.Commands);
-        Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers); // The waiting jobs are looked for once, not per month and sheet.
+        Assert.Fail(numbers);
     }
 
     /// <summary>A person types into a month again and again: only the first edit asks what kind of column it is.</summary>
