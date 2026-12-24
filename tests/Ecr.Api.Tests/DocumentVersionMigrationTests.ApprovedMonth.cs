@@ -123,6 +123,63 @@ public sealed partial class DocumentVersionMigrationTests
             (client, y, _) => AssertAppliedAsync(client, y), approveCopy: true);
 
     /// <summary>
+    /// Only a copy of the sheet is submitted or approved, in the first month. The move would fill its empty first month with the value
+    /// of October, as it does for the original, so it is refused as for the original.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task An_approved_first_month_of_a_copy_is_not_filled_by_the_move(bool approved)
+        => SharedMoveAsync(
+            [new(October, SharedRow, 55m)], [(YearAnchor, approved)],
+            (client, y, _) => AssertRefusedAsync(
+                client, y, $"{SharedSheetCode} (2)|{YearAnchor}|{(approved ? "Approved" : "Submitted")}", "sheetsLocked",
+                "err.ECR-DOC-0409.migrateSheetsLocked"),
+            approveCopy: true, valuesOnCopy: true);
+
+    /// <summary>A copy keeps the values of each month: the approved November stays 55 beside the 7 of the first month.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task An_approved_later_month_of_a_copy_keeps_its_own_value()
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 7m), new(November, SharedRow, 55m)], [(November, true)],
+            async (client, y, sheets) =>
+            {
+                await AssertAppliedAsync(client, y).ConfigureAwait(false);
+
+                await using var db = y.Builder.CreateContext();
+                var instances = await db.TableInstances.AsNoTracking()
+                    .Where(i => i.DocumentId == y.Doc.DocumentId && i.TableDefId == sheets.Target.Table && i.SheetCopyId != null)
+                    .OrderBy(i => i.PeriodKeyValue).Select(i => new { i.Id, i.PeriodKeyValue }).ToListAsync().ConfigureAwait(false);
+                Assert.Equal([YearAnchor, November], instances.Select(i => i.PeriodKeyValue).ToList());
+                foreach (var (instance, expected) in instances.Zip([7m, 55m]))
+                {
+                    using var page = await client.GetAsync(new Uri(
+                        $"/api/v1/documents/{y.Doc.DocumentId}/tables/{instance.Id}", UriKind.Relative)).ConfigureAwait(false);
+                    var text = await page.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Assert.True(page.StatusCode == HttpStatusCode.OK, $"{page.StatusCode}: {text}");
+                    var stored = await db.CellValues.AsNoTracking()
+                        .Where(c => c.PeriodKeyValue == instance.PeriodKeyValue && c.ColumnDefId == sheets.Target.Value)
+                        .Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(false);
+                    Assert.Equal(expected, stored);
+                    Assert.True(ShowsNumber(JsonDocument.Parse(text).RootElement, expected), $"{instance.PeriodKeyValue} does not show {expected}: {text}");
+                }
+            },
+            approveCopy: true, valuesOnCopy: true);
+
+    /// <summary>A number anywhere in the page: the values of this test are found nowhere else in it.</summary>
+    private static bool ShowsNumber(JsonElement e, decimal value) => e.ValueKind switch
+    {
+        JsonValueKind.Object => e.EnumerateObject().Any(p => p.Name != "ordinal" && ShowsNumber(p.Value, value)),
+        JsonValueKind.Array => e.EnumerateArray().Any(i => ShowsNumber(i, value)),
+        JsonValueKind.Number => e.TryGetDecimal(out var number) && number == value,
+        _ => false,
+    };
+
+    /// <summary>
     /// The value is on SHM, the approval on the sheet whose formula reads it (rule of B79): in the same month (kind 0), in the month
     /// before (3), in a fixed month (5). A predicate of a read of another month reads the whole table, whatever column it names.
     /// </summary>
@@ -303,7 +360,7 @@ public sealed partial class DocumentVersionMigrationTests
     private async Task SharedMoveAsync(
         SharedCell[] cells, (int Period, bool Approved)[] states, Func<HttpClient, YearScenario, SharedSheets, Task> act,
         (string Before, string After)? formulas = null, bool dynamicRows = false, bool approveCopy = false, bool methodologyColumn = false,
-        Action<EcrDbContext, SharedStructure, bool>? extend = null)
+        bool valuesOnCopy = false, Action<EcrDbContext, SharedStructure, bool>? extend = null)
     {
         SharedStructure? target = null;
         var y = await ArrangeYearAsync(
@@ -337,7 +394,7 @@ public sealed partial class DocumentVersionMigrationTests
 
                 foreach (var month in cells.GroupBy(c => c.Period))
                 {
-                    await PutSharedAsync(db, y.Doc.DocumentId, source, month.Key, [.. month]).ConfigureAwait(false);
+                    await PutSharedAsync(db, y.Doc.DocumentId, source, month.Key, [.. month], valuesOnCopy ? copyId : null).ConfigureAwait(false);
                 }
 
                 db.ApprovalStates.AddRange(states.Select(s => StateOf(y, source.Sheet, s.Period, s.Approved, copyId)));
@@ -421,12 +478,12 @@ public sealed partial class DocumentVersionMigrationTests
         return new SharedStructure(sheet.Id, table.Id, value.Id, calculated?.Id, month?.Id, row?.Id);
     }
 
-    private static async Task PutSharedAsync(EcrDbContext db, long documentId, SharedStructure s, int period, SharedCell[] rows)
+    private static async Task PutSharedAsync(EcrDbContext db, long documentId, SharedStructure s, int period, SharedCell[] rows, long? copyId = null)
     {
         var instance = (await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Value").ToListAsync().ConfigureAwait(false))[0];
         await db.Database.ExecuteSqlAsync($"""
             INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
-            VALUES ({period}, {instance}, {documentId}, {s.Table}, SYSUTCDATETIME(), SYSUTCDATETIME(), NULL)
+            VALUES ({period}, {instance}, {documentId}, {s.Table}, SYSUTCDATETIME(), SYSUTCDATETIME(), {copyId})
             """).ConfigureAwait(false);
 
         var ordinal = 0;
