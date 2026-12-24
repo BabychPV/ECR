@@ -363,12 +363,12 @@ BEGIN
                             + CAST(POWER(2, Mo - 1) AS nvarchar(10)) + N' <> 0 AND w.[_TemplateVersion] IN (' + TypedIn + N')))'
                        ELSE N'p.Takes & ' + CAST(POWER(2, Mo - 1) AS nvarchar(10)) + N' <> 0' END;
 
-    -- rpt-wide-view-row-size: the columns taken would not fit into a row even on their way INTO the grouping (the wide view gives them side by
-    -- side), so the numbers are read as blocks from the view beside (rpt.fn_BlockViewName) and taken out after the grouping. @group - a block
+    -- rpt-wide-view-row-size: as text a number takes up to 30 bytes, and the wide view gives the columns side by side on their way INTO the
+    -- grouping: a row may be refused all the same. So the numbers are read as blocks from the view beside, where there is one (rpt.fn_BlockViewName) and taken out after the grouping. @group - a block
     -- under one condition.
     DECLARE @from1 sysname = OBJECT_NAME(@ObjectId), @beside sysname = rpt.fn_BlockViewName(OBJECT_NAME(@ObjectId));
     DECLARE @group TABLE (No int NOT NULL PRIMARY KEY, Blk int NOT NULL, Cond nvarchar(max) NOT NULL);
-    IF (SELECT 600 + SUM(Bytes) FROM @col) > 8060 AND COL_LENGTH(N'rpt.' + QUOTENAME(@beside), N'_b0') IS NOT NULL
+    IF @wide = 1 AND COL_LENGTH(N'rpt.' + QUOTENAME(@beside), N'_b0') IS NOT NULL
     BEGIN
         SET @from1 = @beside;
         UPDATE c SET Blk = p.Slot / 50, At = p.Slot % 50, HasValue = CONCAT(N'SUBSTRING(w.[_b', p.Slot / 50, N'], ', p.Slot % 50 * 20 + 1, N', 20) <> 0x00')

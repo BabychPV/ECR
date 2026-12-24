@@ -50,14 +50,14 @@ public sealed class ReportViewsHealthCheck(
                 new Dictionary<string, object>(StringComparer.Ordinal) { ["pendingTemplates"] = string.Join(", ", pending) });
         }
 
-        // The views are there and work; only a report that takes all columns of such a table at once would be refused. Not Degraded.
+        // The views are there and work; only a report that takes all columns of such a table at once may be refused. Not Degraded.
         if (failures.Count == 0 && status.TooWide() is { Count: > 0 } wide)
         {
             var tables = string.Join(" | ", wide);
             var tooWide = await Text(
                 "health.reportviews.tooWide",
-                "Report views are generated, but some tables are too wide to be reported with all their columns at once: {tables}. "
-                + "Take fewer columns of them into one data set, or split the table in the template.",
+                "Report views are generated. Some tables may be too wide for a report that takes all their columns at once: {tables}. "
+                + "If such a report is refused, take fewer columns into one data set, or split the table in the template.",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["tables"] = tables.Length > MaxDetailsLength ? tables[..MaxDetailsLength] + "…" : tables,

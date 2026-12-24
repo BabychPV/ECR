@@ -46,14 +46,14 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     private sealed record WideColumn(string Code, CellDataType Type, byte? Month = null);
 
     /// <summary>
-    /// A year in one row, twelve columns a quantity: entered, by formula and calculated in turn. Up to 438 numbers fit the row the view gives;
+    /// A year in one row, twelve columns a quantity: entered, by formula and calculated in turn. Up to 352 numbers fit the row the view gives;
     /// with more the data set reads the view beside.
     /// </summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
     [InlineData(15, false)]
-    [InlineData(36, false)]
-    [InlineData(37, true)]
+    [InlineData(29, false)]
+    [InlineData(30, true)]
     [InlineData(58, true)]
     public async Task A_year_sheet_gives_all_its_columns_at_once(int groups, bool beside)
     {
@@ -171,17 +171,18 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         await ExecuteAsync($"DROP VIEW rpt.[{beside}]");
     }
 
-    /// <summary>No numbers to put in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
+    /// <summary>Too little of it is numbers, and only they go in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
     [Fact]
     [Trait("Requirement", "rpt-wide-view-row-size")]
     public async Task A_table_that_does_not_fit_even_so_is_named_and_the_preview_explains()
     {
-        var columns = Codes("D", 480, CellDataType.Date);
+        var columns = Codes("D", 800, CellDataType.Date).Concat(Codes("K", 20, CellDataType.Calculated)).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
         var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
         await SetLayoutAsync(v.VersionId, 1);
         var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
-        await InstanceAsync(doc, 209901, v.TableId);
+        var methodology = await BindAsync(v, columns);
+        await SeedPeriodAsync(doc, v, methodology, 209901, columns, columns.ToDictionary(c => c.Code, MixedValue, StringComparer.Ordinal));
         var status = new ReportViewStatus();
         await using (var db = _sql.CreateContext())
         {
