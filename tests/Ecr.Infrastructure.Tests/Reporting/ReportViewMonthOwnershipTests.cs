@@ -1023,7 +1023,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
                 .Select(x => (string?)x.Attribute("Column")).Distinct());
             diag.Append(' ', depth).Append((string?)op.Attribute("PhysicalOp")).Append('/').Append((string?)op.Attribute("LogicalOp"))
                 .Append(target is null ? "" : $" {(string?)target.Attribute("Table")}{(string?)target.Attribute("Index")} {(string?)target.Attribute("Alias")} seek({seek})")
-                .Append($" est={(string?)op.Attribute("EstimateRows")} act={Sum("ActualRows")} read={Sum("ActualRowsRead")} exec={Sum("ActualExecutions")} io={Sum("ActualLogicalReads")}\n");
+                .Append(System.Globalization.CultureInfo.InvariantCulture, $" est={(string?)op.Attribute("EstimateRows")} act={Sum("ActualRows")} read={Sum("ActualRowsRead")} exec={Sum("ActualExecutions")} io={Sum("ActualLogicalReads")}\n");
             foreach (var child in inner)
             {
                 Walk(child, depth + 1);
