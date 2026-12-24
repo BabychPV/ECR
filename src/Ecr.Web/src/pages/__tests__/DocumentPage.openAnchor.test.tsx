@@ -5,7 +5,10 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentPage } from '@/pages/DocumentPage';
+import { readDocumentPagePartsFirst } from '@/test/documentPageParts';
 import { testTheme } from '@/test/render';
+
+readDocumentPagePartsFirst();
 
 /**
  * ⚡ b32 docopen-followup (AC-1): документ без `?periodKey` спершу вантажив ПЕРІОД-ЗАМІНУ (календарний місяць, у проді 202612) —

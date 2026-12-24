@@ -7,6 +7,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { completeCellNavigation, currentCellNavigation } from '@/features/grid/cellNavigation';
 import { registerHeldEditLookup, revealFirstHeldEdit } from '@/features/grid/settleEdits';
 import { DocumentPage } from '@/pages/DocumentPage';
+import { readDocumentPagePartsFirst } from '@/test/documentPageParts';
+
+readDocumentPagePartsFirst();
 
 /**
  * N3-06: утримана (відхилена сервером) правка ІНШОГО періоду блокує дії, а показати її
