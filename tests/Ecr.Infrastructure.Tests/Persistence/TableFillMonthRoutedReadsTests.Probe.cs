@@ -18,7 +18,26 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class TableFillMonthRoutedReadsTests
 {
     private static readonly string[] States =
-        ["right counts", "MonthOwnerPrefetch cleanup as it is", "MonthOwnerPrefetch cleanup WITH COUNT_ROWS"];
+        ["auto", "stats before the document", "stats after the document", "100M cells left", "100M cells left, stats before", "100M cells left, stats after"];
+
+    private const string AllStatistics =
+        "UPDATE STATISTICS doc.CellValue WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;";
+
+    private const string Loops = """
+        SELECT i.TableDefId, c.ColumnDefId, c.PeriodKey AS OwnerPeriodKey, COUNT(*) AS FilledCells
+          FROM doc.TableInstance AS i
+         INNER LOOP JOIN doc.TableRow AS v ON v.PeriodKey = @key AND v.TableInstanceId = i.Id AND v.IsDeleted = 0
+         INNER LOOP JOIN doc.TableInstance AS o
+            ON o.DocumentId = @documentId AND o.TableDefId = i.TableDefId AND o.PeriodKey BETWEEN @firstOwner AND @lastOwner
+           AND o.PeriodKey <> @key AND o.SheetCopyId IS NULL
+         INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+            ON r.PeriodKey = o.PeriodKey AND r.TableInstanceId = o.Id AND r.RowKey = v.RowKey AND r.IsDeleted = 0
+         INNER LOOP JOIN doc.CellValue AS c WITH (FORCESEEK (IX_CellValue_Fill (PeriodKey, TableRowId)))
+            ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0
+         WHERE i.PeriodKey = @key AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL AND i.TableDefId = @tableDefIds1
+         GROUP BY i.TableDefId, c.ColumnDefId, c.PeriodKey
+        OPTION (MAXDOP 1);
+        """;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -30,45 +49,35 @@ public sealed partial class TableFillMonthRoutedReadsTests
         {
             var state = States[i % States.Length];
             await ProbeSqlAsync("DBCC FREEPROCCACHE WITH NO_INFOMSGS; DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
-            if (state != States[0])
+            if (i == 3)
+            {
+                // What the tests before this one left: about 20,000 rows of one table in some months, and few rows everywhere else.
+                foreach (var month in new[] { 3, 4, 5 })
+                {
+                    var big = await _builder.BuildAsync(periodKey: (Year * 100) + month, columnCount: 1, rowCount: 1, rowMode: TableRowMode.Dynamic);
+                    await ProbeSqlAsync(string.Create(CultureInfo.InvariantCulture, $"""
+                        INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+                        SELECT {big.PeriodKey.Value}, NEXT VALUE FOR doc.TableRowSeq, {big.TableInstanceId}, CONCAT(N'M2_', x.n), 100 + x.n, 0, 0, SYSUTCDATETIME()
+                          FROM (SELECT TOP (20000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) x;
+                        """));
+                }
+            }
+
+            if (state.StartsWith("100M", StringComparison.Ordinal))
             {
                 await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue IX_CellValue_Fill WITH ROWCOUNT = 100000000, PAGECOUNT = 10000000;");
-                await ProbeSqlAsync(state == States[1]
-                    ? "DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;"
-                    : "DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
+                await ProbeSqlAsync("DBCC UPDATEUSAGE (0, 'doc.CellValue') WITH NO_INFOMSGS; UPDATE STATISTICS doc.CellValue;");
             }
 
-            if (state is "stale-all" or "stale-cells" or "stale-rows")
+            if (state.EndsWith("before the document", StringComparison.Ordinal) || state.EndsWith("stats before", StringComparison.Ordinal))
             {
-                await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;");
-            }
-
-            if (state == "plan-of-tiny-document")
-            {
-                var tiny = await _builder.BuildAsync(
-                    periodKey: (Year * 100) + ViewMonth, columnCount: 1, rowCount: 1,
-                    layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
-                await _builder.AddPeriodInstanceAsync(tiny, new PeriodKey((Year * 100) + 1));
-                _ = await ProbeCommandsAsync(tiny);
+                await ProbeSqlAsync(AllStatistics);
             }
 
             var table = await ArrangeAsync();
-            switch (state)
+            if (state.EndsWith("after the document", StringComparison.Ordinal) || state.EndsWith("stats after", StringComparison.Ordinal))
             {
-                case "full-after":
-                    await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue WITH FULLSCAN; UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;");
-                    break;
-                case "sampled-after":
-                    await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.TableInstance;");
-                    break;
-                case "stale-cells":
-                    await ProbeSqlAsync("UPDATE STATISTICS doc.TableRow WITH FULLSCAN; UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;");
-                    break;
-                case "stale-rows":
-                    await ProbeSqlAsync("UPDATE STATISTICS doc.CellValue WITH FULLSCAN;");
-                    break;
-                default:
-                    break;
+                await ProbeSqlAsync(AllStatistics);
             }
 
             var commands = await ProbeCommandsAsync(table.Doc);
@@ -83,11 +92,19 @@ public sealed partial class TableFillMonthRoutedReadsTests
 
             for (var c = 0; c < commands.Count; c++)
             {
-                var (pages, scans, plan) = ProbeReplay(commands[c], commands[c].Text);
-                line.Append(string.Create(CultureInfo.InvariantCulture, $" | cmd{c + 1} {ProbeHash(commands[c].Text)} pages {pages} scans {scans}"));
+                var (pages, scans, plan, tables) = ProbeReplay(commands[c], commands[c].Text);
+                line.Append(string.Create(CultureInfo.InvariantCulture, $" | cmd{c + 1} pages {pages} scans {scans}"));
                 if (c < 2)
                 {
                     continue;
+                }
+
+                line.Append(CultureInfo.InvariantCulture, $" ({tables})");
+                var (loopPages, loopScans, loopPlan, loopTables) = ProbeReplay(commands[c], Loops);
+                line.Append(CultureInfo.InvariantCulture, $" | LOOPS pages {loopPages} scans {loopScans} ({loopTables})");
+                if (printed.Add("loops"))
+                {
+                    output.WriteLine($"--- LOOPS plan in #{i}\n{loopPlan}");
                 }
 
                 var shape = Regex.Replace(plan, @"\d+", "", RegexOptions.None, TimeSpan.FromSeconds(5));
@@ -100,8 +117,8 @@ public sealed partial class TableFillMonthRoutedReadsTests
                     commands[c].Text, @"\[doc\]\.\[CellValue\] AS (\[\w+\])",
                     "$0 WITH (FORCESEEK ([IX_CellValue_Fill] ([PeriodKey], [TableRowId])))", RegexOptions.None, TimeSpan.FromSeconds(5));
                 Assert.NotEqual(commands[c].Text, forced);
-                var (forcedPages, forcedScans, forcedPlan) = ProbeReplay(commands[c], forced);
-                line.Append(string.Create(CultureInfo.InvariantCulture, $" | FORCED pages {forcedPages} scans {forcedScans}"));
+                var (forcedPages, forcedScans, forcedPlan, forcedTables) = ProbeReplay(commands[c], forced);
+                line.Append(string.Create(CultureInfo.InvariantCulture, $" | FORCED pages {forcedPages} scans {forcedScans} ({forcedTables})"));
                 if (printed.Add("forced" + ProbeHash(Regex.Replace(forcedPlan, @"\d+", "", RegexOptions.None, TimeSpan.FromSeconds(5)))))
                 {
                     output.WriteLine($"--- FORCED plan in #{i} {state}, pages {forcedPages}\n{forcedPlan}");
@@ -144,7 +161,7 @@ public sealed partial class TableFillMonthRoutedReadsTests
         return [.. recorder.Commands.Where(c => c.Text.Contains("[doc].", StringComparison.Ordinal))];
     }
 
-    private (long Pages, long Scans, string Plan) ProbeReplay(RecordedCommand command, string text)
+    private (long Pages, long Scans, string Plan, string Tables) ProbeReplay(RecordedCommand command, string text)
     {
         using var connection = new SqlConnection(sql.ConnectionString);
         connection.Open();
@@ -171,12 +188,18 @@ public sealed partial class TableFillMonthRoutedReadsTests
         }
 
         var plan = "";
+        long filled = 0;
         using (var reader = replay.ExecuteReader())
         {
             do
             {
                 while (reader.Read())
                 {
+                    if (reader.FieldCount == 4)
+                    {
+                        filled += Convert.ToInt64(reader.GetValue(3), CultureInfo.InvariantCulture);
+                    }
+
                     if (reader.FieldCount == 1 && reader.GetValue(0) is string s && s.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
                     {
                         plan = ProbePlan(s);
@@ -189,7 +212,10 @@ public sealed partial class TableFillMonthRoutedReadsTests
         long Sum(string pattern) => messages
             .SelectMany(m => Regex.Matches(m, pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
             .Sum(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
-        return (Sum(@"logical reads\s+(\d+)"), Sum(@"Table 'CellValue'\.\s+Scan count\s+(\d+)"), plan);
+        return (Sum(@"logical reads\s+(\d+)"), Sum(@"Table 'CellValue'\.\s+Scan count\s+(\d+)"), plan,
+            string.Create(CultureInfo.InvariantCulture, $"filled {filled}; ") + string.Join("; ", messages
+                .SelectMany(m => Regex.Matches(m, @"Table '(\w+)'\.\s+Scan count\s+(\d+), logical reads\s+(\d+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
+                .Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}/{m.Groups[3].Value}")));
     }
 
     private static string ProbePlan(string xml)
