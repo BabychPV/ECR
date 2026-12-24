@@ -34,7 +34,7 @@ public sealed partial class MethodologyScriptEndToEndTests
             await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Document.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox) };
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var a = await CreateScriptVersionAsync(u.Author, "H").ConfigureAwait(true);

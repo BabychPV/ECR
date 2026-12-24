@@ -29,7 +29,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Recalculation_of_changed_rows_failing_after_commit_is_enqueued_again_within_the_bound()
     {
         var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
@@ -57,7 +57,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(2, left.Count);
 
         var s = await ArrangeRemovedRowAsync().ConfigureAwait(true);
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await MigrateAsync(client, s, app).ConfigureAwait(true);
@@ -126,7 +126,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Recalculation_of_an_opened_month_failing_after_commit_is_enqueued_again_within_the_bound()
     {
         var s = await ArrangeFormulaOnlyMigrationAsync().ConfigureAwait(true);
-        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob));
+        var plan = new FailFirstEnqueue.Plan(typeof(IRecalculationJob), documentId: s.Doc.DocumentId);
         using var app = new EcrApiFactory(sql) { ExtraServices = services => FailFirstEnqueue.Register(services, plan, outbox: true) };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
