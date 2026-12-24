@@ -21,7 +21,7 @@ public sealed class SheetRecordsCountedBeforeTheLockTests
     private static readonly SubmittedSheetScope Scope = new(1, 2, 202605, null, default, [3], null);
 
     /// <summary>The list was read at 10 records of the document, 4 of them of the sheet.</summary>
-    private static readonly string Seen = $"{Submitted.Ticks}-10-4-0";
+    private static readonly string Seen = $"{Submitted.Ticks}-10-4-0-0";
 
     /// <summary>
     /// Another sheet has changed since the list, so the records were counted before the lock. Then, before the lock is taken, one more change
@@ -47,7 +47,7 @@ public sealed class SheetRecordsCountedBeforeTheLockTests
         {
             var refusal = await Assert.ThrowsAsync<ConcurrencyConflictException>(decision);
             Assert.Equal("1", refusal.Details!["count"]);
-            Assert.Equal($"{Submitted.Ticks}-12-5-0", refusal.Details["seenChanges"]);
+            Assert.Equal($"{Submitted.Ticks}-12-5-0-0", refusal.Details["seenChanges"]);
         }
         else
         {
@@ -82,6 +82,22 @@ public sealed class SheetRecordsCountedBeforeTheLockTests
         Assert.Equal(1, store.Counts);
     }
 
+    /// <summary>A row without a value leaves no record of a cell: the journal of rows alone refuses the approval.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-permit-rows-year-locks")]
+    public async Task A_new_row_without_a_value_refuses_the_approval()
+    {
+        var changes = Changes(new Journal { Document = 10, Sheet = 4, Rows = 1 });
+        var ahead = await changes.CountAheadAsync(Scope, Seen, CancellationToken.None);
+
+        var refusal = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => changes.EnsureSeenAsync(Scope, State(), Seen, ahead, CancellationToken.None));
+
+        Assert.Equal("1", refusal.Details!["count"]);
+        Assert.Equal($"{Submitted.Ticks}-10-4-0-1", refusal.Details["seenChanges"]);
+    }
+
     private static SheetChangesSinceSubmission Changes(ISubmittedSheetChangeStore store)
         => new(null!, Substitute.For<IAccessDecisionService>(), Substitute.For<ICurrentUser>(), Substitute.For<IWorkflowStore>(), store);
 
@@ -99,10 +115,12 @@ public sealed class SheetRecordsCountedBeforeTheLockTests
 
         public long Sheet { get; set; }
 
+        public long Rows { get; set; }
+
         public int Counts { get; private set; }
 
         public Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct)
-            => Task.FromResult(new SubmittedSheetMark(Document, 0, 0, 0, 0));
+            => Task.FromResult(new SubmittedSheetMark(Document, 0, 0, 0, 0, Rows));
 
         public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
         {

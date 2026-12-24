@@ -417,17 +417,25 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     /// <inheritdoc />
     public Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
         long documentId, IReadOnlyList<SheetPeriod> sheets, CancellationToken ct)
-        => EnterSheetsAsync(documentId, sheets, _lockTimeout, _lockTimeout, ct);
+        => EnterSheetsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty, _lockTimeout, _lockTimeout, ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<DocumentStatus>> EnterSheetsWaitingForFirstAsync(
         long documentId, IReadOnlyList<SheetPeriod> sheets, bool holdsAny, CancellationToken ct)
-        => EnterSheetsAsync(documentId, sheets, holdsAny ? TimeSpan.Zero : _lockTimeout, TimeSpan.Zero, ct);
+        => EnterSheetsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty,
+            holdsAny ? TimeSpan.Zero : _lockTimeout, TimeSpan.Zero, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DocumentStatus>> EnterSheetsWithRowsAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, CancellationToken ct)
+        => EnterSheetsAsync(documentId, sheets, exclusive, _lockTimeout, _lockTimeout, ct);
 
     private async Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
-        long documentId, IReadOnlyList<SheetPeriod> sheets, TimeSpan first, TimeSpan others, CancellationToken ct)
+        long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, TimeSpan first, TimeSpan others,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sheets);
+        ArgumentNullException.ThrowIfNull(exclusive);
         if (sheets.Count == 0)
         {
             return [];
@@ -447,15 +455,17 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             command.Transaction = transaction.GetDbTransaction();
             command.CommandText = """
                 SET NOCOUNT ON;
-                DECLARE @t TABLE (Ord int PRIMARY KEY, Resource nvarchar(255) NOT NULL);
-                INSERT INTO @t (Ord, Resource)
-                SELECT CONVERT(int, j.[key]) + 1, j.value FROM OPENJSON(@Resources) AS j;
-                DECLARE @ord int = 0, @count int = (SELECT COUNT(*) FROM @t), @resource nvarchar(255), @code int = 0;
+                DECLARE @t TABLE (Ord int PRIMARY KEY, Resource nvarchar(255) NOT NULL, Mode varchar(9) NOT NULL);
+                INSERT INTO @t (Ord, Resource, Mode)
+                SELECT CONVERT(int, j.[key]) + 1, j.value, CASE WHEN x.[key] IS NULL THEN 'Shared' ELSE 'Exclusive' END
+                  FROM OPENJSON(@Resources) AS j
+                  LEFT JOIN OPENJSON(@Exclusive) AS x ON x.value = j.value;
+                DECLARE @ord int = 0, @count int = (SELECT COUNT(*) FROM @t), @resource nvarchar(255), @mode varchar(9), @code int = 0;
                 WHILE @ord < @count AND @code >= 0
                 BEGIN
                     SET @ord += 1;
-                    SELECT @resource = Resource FROM @t WHERE Ord = @ord;
-                    EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Shared',
+                    SELECT @resource = Resource, @mode = Mode FROM @t WHERE Ord = @ord;
+                    EXEC @code = sp_getapplock @Resource = @resource, @LockMode = @mode,
                                                @LockOwner = 'Transaction', @LockTimeout = @LockTimeout;
                     SET @LockTimeout = @OtherTimeout;
                 END;
@@ -465,6 +475,11 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             {
                 Value = System.Text.Json.JsonSerializer.Serialize(
                     sheets.Select(s => ResourceOf(documentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId))),
+            });
+            command.Parameters.Add(new SqlParameter("@Exclusive", SqlDbType.NVarChar, -1)
+            {
+                Value = System.Text.Json.JsonSerializer.Serialize(
+                    exclusive.Select(s => ResourceOf(documentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId))),
             });
             command.Parameters.Add(new SqlParameter("@LockTimeout", SqlDbType.Int)
             {
@@ -485,9 +500,10 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         }
 
         var sheet = sheets[last];
+        var mode = exclusive.Contains(sheet) ? ExclusiveMode : SharedMode;
         ThrowIfRefused(
-            code, ResourceOf(documentId, sheet.SheetDefId, sheet.PeriodKey, sheet.SheetCopyId), SharedMode,
-            () => Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), SharedMode, code));
+            code, ResourceOf(documentId, sheet.SheetDefId, sheet.PeriodKey, sheet.SheetCopyId), mode,
+            () => Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), mode, code));
 
         // The states are read by statements that begin after the last lock (see EnterSharedAsync).
         var periods = sheets.Select(s => s.PeriodKey).Distinct().ToList();

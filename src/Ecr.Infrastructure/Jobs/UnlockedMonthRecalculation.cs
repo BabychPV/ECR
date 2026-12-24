@@ -34,7 +34,7 @@ public sealed partial class UnlockedMonthRecalculation(
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
         if (scope is { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
         {
-            // A result of the whole year is worked out in the first month, and the approval of this month kept its number.
+            // A result of the whole year and the rows with a month are worked out in the first month, and the approval of this month kept them.
             var again = (await WithFirstMonthAsync(scope.ProjectId, returned, sheet.SheetDefId, ct).ConfigureAwait(false))
                 .Select(p => new CalculationTarget(document, new PeriodKey(p)))
                 .Except(targets)
@@ -95,21 +95,29 @@ public sealed partial class UnlockedMonthRecalculation(
         return await outbox.TryAddAsync(RecalcIntents.ForDocumentPeriods(scope.ProjectId, targets), ct).ConfigureAwait(false);
     }
 
-    /// <summary>The returned months, and the first month of their year when the sheet has a methodology result in a column without a month.</summary>
+    /// <summary>
+    /// Which months write what is returned: the returned months, and the first month of their year when the sheet keeps something of them there -
+    /// a methodology result in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>).
+    /// </summary>
+    /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
     private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
         int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
     {
-        var ofYear = await (
+        var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
+        var inFirstMonth = await (
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                join c in db.ColumnDefs.AsNoTracking() on t.Id equals c.TableDefId
-                join b in db.CalculationBindings.AsNoTracking() on c.Id equals b.ColumnDefId
-                where s.Id == sheetDefId && v.Layout == TemplateLayout.YearWithMonthColumns && b.IsActive && !c.IsMonthColumn && !c.IsDeleted
-                select b.Id)
+                where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
+                                                 && db.CalculationBindings.Any(b => b.ColumnDefId == c.Id && b.IsActive))
+                          || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
+                              && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null
+                                                     && months.Contains((int)r.MonthNumber!.Value))))
+                select t.Id)
             .AnyAsync(ct)
             .ConfigureAwait(false);
-        if (!ofYear)
+        if (!inFirstMonth)
         {
             return returned;
         }

@@ -1,51 +1,34 @@
 using Ecr.Application.Ports;
-using Ecr.Domain.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations;
 
 /// <summary>
-/// fx-binding-change-marks-months: after a change of a binding or of the row filter of a methodology is saved, its open months are
-/// recalculated, like after a publication. Closed months are only marked out of date (by the record of the change); approved months are
-/// neither marked nor queued.
+/// fx-binding-change-marks-months: after a change of a binding or of the row filter of a methodology is saved, its months are
+/// recalculated, like after a publication: every state except Approved (owner, 07.11 and 16.11), so a month closed for input too.
 /// </summary>
 /// <remarks>
 /// Never throws: the change is already saved; a month that was not queued stays marked and is named in the log.
-/// ⛔ Closed months are left out here: inside the window of the project the trigger itself takes a month that is closed for input.
+/// ⛔ No choice of months here (fx-closed-months-queued): <see cref="ICalculationTrigger"/> alone decides which may be recalculated. It
+/// leaves out archived projects and months after the window of the project; opening them again finds what the change made old
+/// (<see cref="IUnlockedMonthRecalculation"/>).
 /// </remarks>
 internal static partial class BindingChangeRecalculation
 {
     /// <summary>Queues one job per document and year.</summary>
     /// <param name="trigger">Calculation trigger.</param>
-    /// <param name="periods">States of the months, a month reopened for one document included.</param>
     /// <param name="log">Logger; null - silent.</param>
     /// <param name="change">What was changed, for the log: "Binding 5".</param>
     /// <param name="months">Calculated months the change can reach, not approved.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task EnqueueAsync(
-        ICalculationTrigger trigger, IPeriodStore periods, ILogger? log, string change, IReadOnlyList<CalculatedTableMonth> months,
-        CancellationToken ct)
+        ICalculationTrigger trigger, ILogger? log, string change, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
     {
-        List<CalculatedTableMonth> open;
-        try
-        {
-            open = await OpenAsync(periods, months, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-        {
-            if (log is not null)
-            {
-                LogStatesFailed(log, ex, change, months.Count);
-            }
-
-            return;
-        }
-
         // Always SettingsChanged: a run that has begun read the old settings and must not take this work.
         var queued = (await SourceCascadeRequests
                 .RequestAsync(
                     trigger,
-                    [.. open.GroupBy(m => (m.DocumentId, Year: m.PeriodKey / 100)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+                    [.. months.GroupBy(m => (m.DocumentId, Year: m.PeriodKey / 100)).OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
                         .Select(g => new SourceCascadeRequest(g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.PeriodKey)]))],
                     MethodologyPublishRecalculation.SourceHop, CascadeOrigins.SettingsChanged,
                     (part, ex) =>
@@ -83,21 +66,6 @@ internal static partial class BindingChangeRecalculation
         {
             LogStatesFailed(log, exception, change, 0);
         }
-    }
-
-    /// <summary>Months that are not closed: one read per month of the calendar, whatever the number of documents.</summary>
-    private static async Task<List<CalculatedTableMonth>> OpenAsync(
-        IPeriodStore periods, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct)
-    {
-        var open = new List<CalculatedTableMonth>(months.Count);
-        foreach (var month in months.GroupBy(m => m.PeriodKey))
-        {
-            var states = await periods
-                .FindPeriodStatesOfDocumentsAsync([.. month.Select(m => m.DocumentId)], month.Key, ct).ConfigureAwait(false);
-            open.AddRange(month.Where(m => states.GetValueOrDefault(m.DocumentId) is PeriodState.Open or PeriodState.Grace));
-        }
-
-        return open;
     }
 
     [LoggerMessage(EventId = 7348, Level = LogLevel.Error,

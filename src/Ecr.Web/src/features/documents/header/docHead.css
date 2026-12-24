@@ -308,6 +308,23 @@
   transform: rotate(45deg);
 }
 
+/* Values of sources that wait for an approved month: how many, above the month, without moving it. */
+.ecr-month-strip-values {
+  position: absolute;
+  right: -4px;
+  bottom: -7px;
+  min-width: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--mantine-color-statusWarning-text);
+  border-radius: 7px;
+  background: var(--ecr-surface, var(--mantine-color-body));
+  color: var(--mantine-color-statusWarning-text);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
 .ecr-month-strip-next {
   display: inline-flex;
   align-items: center;

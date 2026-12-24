@@ -252,6 +252,22 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         Assert.Equal(0, await YearSummaryAsync(f, 2026));
     }
 
+    /// <summary>fx-approved-month-mark: a warning for each cell - also next to a cell that waits for the same source, and to an error in that source.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell()
+    {
+        var f = await ArrangeAsync(202603, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        db.FormulaErrors.AddRange(
+            Approved(f, 21, (f.Period, "F1", 11)), Approved(f, 22, (f.Period - 1, "F9", 11)), Approved(f, 23, (f.Period - 1, "F9", 11)),
+            Error(f, f.Period, "F1", 11), Waiting(f, f.Period, "F1", 24, (f.Period - 1, "F9", 11)));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((2, 3), await RowAsync(f, year: 2026));
+        Assert.Equal(1, await YearSummaryAsync(f, 2026));
+    }
+
     [Fact]
     public async Task Number_follows_the_next_check_and_the_next_recalculation()
     {
@@ -380,6 +396,10 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
     private static FormulaError Waiting(PurgeStand f, int period, string row, int column, (int Period, string Row, int Column) source)
         => new(f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
             column, 1, FormulaError.BlockedKind, "#DIV/0", null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
+
+    private static FormulaError Approved(PurgeStand f, int column, (int Period, string Row, int Column) source)
+        => new(f.Document.DocumentId, f.Period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], "F1",
+            column, 1, FormulaError.BlockedKind, FormulaError.ApprovedCode, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
     private async Task<(int Errors, int Warnings)?> RowAsync(
         PurgeStand f, PeriodKeyFilter period = default, int? year = null, long? document = null)

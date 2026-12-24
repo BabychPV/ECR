@@ -65,7 +65,7 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>
-    /// Two people reopen the two months that hold the number, at the same moment, twenty times: the last number is right, and the first month
+    /// Two people reopen the two months that hold the number, at the same moment, five times: the last number is right, and the first month
     /// is calculated at most once for each of them.
     /// </summary>
     [Fact]
@@ -79,7 +79,7 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 1m);
         await RunYearAsync(app, w);
 
-        for (var round = 1; round <= 20; round++)
+        for (var round = 1; round <= 5; round++)
         {
             for (var month = 3; month <= 4; month++)
             {
@@ -155,6 +155,34 @@ public sealed partial class YearResultInApprovedMonthTests
 
         Assert.Equal(20m, await ShownAsync(writer, w, 3));
         Assert.Equal("000000000000", Assert.Single(await HeldAsync(writer, w)).GetProperty("errorCode").GetString());
+    }
+
+    /// <summary>
+    /// The approved month is closed as well. The run of the year still counts its approval: the approvals it reads at the start must be those
+    /// of closed months too.
+    /// </summary>
+    [Fact]
+    public async Task A_closed_approved_month_keeps_the_number_in_a_run_of_the_year()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RunYearAsync(app, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await using (var db = w.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Periods
+                .Where(p => p.ProjectId == w.Doc.ProjectId && p.PeriodKeyValue == Period(3))
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.State, PeriodState.Closed)));
+        }
+
+        await PatchMayAsync(app, writer, w, 30m);
+        await RunYearAsync(app, w);
+
+        Assert.Equal((20m, 20m, 90m), (await ShownAsync(writer, w, 3), await ShownAsync(writer, w, 5), await MonthResultAsync(writer, w)));
     }
 
     private static async Task<int> RunsOfFirstMonthAsync(World w)

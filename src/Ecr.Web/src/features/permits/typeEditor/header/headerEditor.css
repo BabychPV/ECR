@@ -10,11 +10,13 @@
 }
 
 .ph-editor.ph-with-aside {
-  grid-template-columns: minmax(0, 1fr) 22rem;
+  /* On the page the menu and the tree leave about 790 px at 1366: there the inspector gives way, so "Used as" is readable. */
+  grid-template-columns: minmax(0, 1fr) clamp(18rem, 36%, 22rem);
 }
 
 .ph-main {
   min-width: 0;
+  container: ph-main / inline-size;
 }
 
 .ph-strip {
@@ -32,12 +34,6 @@
   align-items: start;
 }
 
-@media (max-width: 62em) {
-  .ph-slots {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 /* Label on the left, selector on the right, the hint under the selector. */
 .ph-slot .mantine-InputWrapper-root {
   display: grid;
@@ -52,6 +48,24 @@
 
 .ph-slot .mantine-InputWrapper-label {
   grid-area: l;
+}
+
+/* Narrower than on a 1600 px screen: the label goes above the selector, so "name (code)" of the chosen field is not cut. */
+@container ph-main (max-width: 56rem) {
+  .ph-slot .mantine-InputWrapper-root {
+    display: block;
+  }
+}
+
+/* The inspector is open beside, or the window is narrow: one role in a line, the label on the left again. */
+@container ph-main (max-width: 38rem) {
+  .ph-slots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ph-slot .mantine-InputWrapper-root {
+    display: grid;
+  }
 }
 
 .ph-slot .mantine-Input-wrapper {
@@ -103,36 +117,21 @@
   text-align: start;
 }
 
-.ph-table th:nth-child(1) {
-  width: 34%;
-}
-
+/* The field name takes what is left; "Used as" has room for a role and two tags. */
 .ph-table th:nth-child(2) {
   width: 16%;
 }
 
-.ph-table th:nth-child(3),
+.ph-table th:nth-child(3) {
+  width: 8rem;
+}
+
 .ph-table th:nth-child(4) {
-  width: 9rem;
+  width: 7rem;
 }
 
-/* Inspector open: the narrow columns shrink so that "Used as" stays in view, and every row keeps one height. */
-.ph-compact th:nth-child(1) {
-  width: 38%;
-}
-
-.ph-compact th:nth-child(2) {
-  width: 5.5rem;
-}
-
-.ph-compact th:nth-child(3),
-.ph-compact th:nth-child(4) {
-  width: 4.25rem;
-}
-
-.ph-compact th,
-.ph-compact td {
-  padding-inline: var(--mantine-spacing-xs);
+.ph-table th:nth-child(5) {
+  width: 15rem;
 }
 
 .ph-table td {
@@ -143,6 +142,37 @@
 
 .ph-c {
   text-align: center !important;
+}
+
+/* Inspector open: every column but the first has the width of its own text, the field name takes the rest. One height per row. */
+.ph-table.ph-compact th:nth-child(2) {
+  width: 4.75rem;
+}
+
+.ph-table.ph-compact th:nth-child(3) {
+  width: 4.25rem;
+}
+
+.ph-table.ph-compact th:nth-child(4) {
+  width: 3.25rem;
+}
+
+.ph-table.ph-compact th:nth-child(5) {
+  width: 10.5rem;
+}
+
+.ph-table.ph-compact :is(th, td) {
+  padding-inline: var(--mantine-spacing-xs);
+}
+
+.ph-table.ph-compact .ph-c {
+  padding-inline: 0;
+}
+
+/* A long word of a heading ("Обязательное") goes on in the next line instead of over the neighbour. */
+.ph-table.ph-compact th {
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 .ph-row {

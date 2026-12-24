@@ -197,9 +197,12 @@ public sealed partial class RecalculationJob(
     /// <remarks>⚠ <c>init</c> — лише заради тестів: секунди очікування там не потрібні.</remarks>
     internal TimeSpan CompletionBusyDelay { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <see cref="ScriptFieldReadsAsync"/>.</summary>
+    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <c>ScriptFieldReadsAsync</c>.</summary>
     /// <remarks>⚠ <c>init</c> — лише заради тестів (стеля 5 000 у тесті недосяжна).</remarks>
-    internal int ReadFieldsCap { get; init; } = MaxBindings;
+    internal int ReadFieldsCap { get; init; } = DefaultReadFieldsCap;
+
+    /// <summary>Ceiling of versions or imports read for the fields of scripts.</summary>
+    internal const int DefaultReadFieldsCap = MaxBindings;
 
     /// <summary>Налаштування розбору завдання; спільні на всі виклики.</summary>
     /// <remarks>
@@ -1347,8 +1350,10 @@ public sealed partial class RecalculationJob(
                     }
 
                     // fx-year-result-approved-month: before the methodologies, so that every one of them reads the numbers that stay.
+                    // The approvals the run has read count only when they are those of all months.
                     if (await HeldYearResultsAsync(
-                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], bindingPlan, request, ct)
+                                documentId, period, bindingsByPeriod.GetValueOrDefault(period) ?? [], bindingPlan, request,
+                                request is { PeriodKey: null, IncludeApproved: false } ? skippedSheets : null, ct)
                             .ConfigureAwait(false) is { } hold)
                     {
                         if (!yearHolds.TryGetValue(period, out var periodHolds))
@@ -1500,12 +1505,11 @@ public sealed partial class RecalculationJob(
                                     }
 
                                     // All sheets that decide about the results of the year, the run's own among them, in one pass.
-                                    if (yearHolds.TryGetValue(period, out var holds))
-                                    {
-                                        await GuardYearResultsAsync(period, guards, holds, request, token).ConfigureAwait(false);
-                                    }
+                                    var heldSheets = yearHolds.TryGetValue(period, out var holds)
+                                        ? await GuardYearResultsAsync(period, guards, holds, request, token).ConfigureAwait(false)
+                                        : new HeldSheetStates();
 
-                                    await GuardSheetsAsync(period, guards, request, token).ConfigureAwait(false);
+                                    await GuardSheetsAsync(period, guards, request, heldSheets, token).ConfigureAwait(false);
 
                                     // The month: read and held once per switch, after the last sheet that is waited for - the
                                     // formula write calls it between its sheets and its cells, otherwise it runs below.
@@ -1553,7 +1557,7 @@ public sealed partial class RecalculationJob(
                                         .ConfigureAwait(false);
                                     if (yearHolds.TryGetValue(period, out var ofYear))
                                     {
-                                        await YearResultChangesAsync(run.Id, period, ofYear, request, attemptChanges, token)
+                                        await YearResultChangesAsync(run.Id, period, ofYear, request, heldSheets, attemptChanges, token)
                                             .ConfigureAwait(false);
                                         await CarryOverHeldStepsAsync(run.Id, period, ofYear, token).ConfigureAwait(false);
                                     }
@@ -2586,8 +2590,13 @@ public sealed partial class RecalculationJob(
     /// ✎ D-568: поля власної таблиці, які читають методології-скрипти <paramref name="methodologyIds"/>; методології без
     /// опублікованої версії-скрипта (формульні) — не в словнику.
     /// </summary>
-    internal async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+    internal Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        => ScriptFieldReadsAsync(db, ReadFieldsCap, methodologyIds, ct);
+
+    /// <summary>The same for a reader outside the job (the mark of an approved month).</summary>
+    internal static async Task<Dictionary<int, ScriptFieldReads>> ScriptFieldReadsAsync(
+        Persistence.EcrDbContext db, int cap, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
         var result = new Dictionary<int, ScriptFieldReads>();
         var versionsOf = new Dictionary<int, List<int>>();
@@ -2596,7 +2605,6 @@ public sealed partial class RecalculationJob(
 
         // ✎ Огляд b9, п. 3: стеля версій чи імпортів обрізала б перелік ДОВІЛЬНО — методологія без зібраних версій виглядала б
         // формульною (не читачем). Стеля досягнута — кожна методологія «читає будь-що» (зайвий прохід, не пропущений).
-        var cap = ReadFieldsCap;
         var capped = false;
         for (var depth = 0; pending.Count > 0; depth++)
         {
@@ -2905,7 +2913,7 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
-    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+    internal sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра
@@ -4298,6 +4306,7 @@ public sealed partial class RecalculationJob(
     /// <param name="request">
     /// Завдання: ✎ B80 N5 — явне перекриття «й затверджені» (затверджені аркуші скоупу не відмовляють).
     /// </param>
+    /// <param name="held">Sheets the switch has locked already, with their states: not locked and not read again.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="ConcurrencyConflictException">
     /// <c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: аркуш ЗАТВЕРДЖЕНО
@@ -4316,7 +4325,7 @@ public sealed partial class RecalculationJob(
     /// тестах) — той самий стан читається без блокування.
     /// </remarks>
     private async Task GuardSheetsAsync(
-        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
+        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, HeldSheetStates held, CancellationToken ct)
     {
         var includeApproved = request.IncludeApproved;
 
@@ -4325,13 +4334,15 @@ public sealed partial class RecalculationJob(
         // подання тих аркушів і автозбереження їхніх редакторів. Відмова (`ECR-DOC-4091`)
         // відкочує перемикання, як і `recalcStateChanged`; викликач повторює лише цю транзакцію,
         // а вичерпавши повтори — відкладає задачу (Y1-02).
-        var holdsAny = false;
+        var holdsAny = held.Count > 0;
 
         foreach (var guard in guards.OrderBy(g => g.DocumentId))
         {
             foreach (var sheetDefId in guard.Sheets)
             {
-                var status = sheetGate is not null
+                var status = held.TryGetValue((guard.DocumentId, new SheetPeriod(sheetDefId, null, period)), out var known)
+                    ? known
+                    : sheetGate is not null
                     ? await (holdsAny
                             ? sheetGate.EnterEditNoWaitAsync(guard.DocumentId, sheetDefId, new PeriodKey(period), ct)
                             : sheetGate.EnterEditAsync(guard.DocumentId, sheetDefId, new PeriodKey(period), ct))

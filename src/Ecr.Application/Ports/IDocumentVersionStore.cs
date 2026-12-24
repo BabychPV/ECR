@@ -25,7 +25,7 @@ public interface IDocumentVersionStore
 
     /// <summary>Таблиця й ключ рядків — зокрема вже видалених.</summary>
     public Task<IReadOnlyDictionary<long, RowLabel>> DescribeRowsAsync(
-        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
 
     /// <summary>Column codes by identifiers.</summary>
     public Task<IReadOnlyDictionary<int, string>> ColumnCodesAsync(

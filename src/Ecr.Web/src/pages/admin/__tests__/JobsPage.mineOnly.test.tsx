@@ -120,7 +120,7 @@ describe('JobsPage: лише мої задачі', () => {
     await user.click(screen.getByRole('checkbox', { name: '⟦jobs.mineOnly⟧' }));
 
     // ⛔ Mutation proof: remove `mine` from the address in `recentJobsUrl`
-    // (`features/jobs/api.ts`) or from the query key in `useRecentJobs` — and an address
+    // (`features/jobs/api.ts`) or from the query key in `useJobList` — and an address
     // with `mine=true` will never arrive here: in the first case it will not exist
     // at all, in the second React Query will return a cached answer to a DIFFERENT
     // question without going to the server.

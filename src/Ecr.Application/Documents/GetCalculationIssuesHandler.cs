@@ -42,6 +42,8 @@ public sealed class GetCalculationIssuesHandler(
     // ✎ D-565: факт прогону «чиї кроки записано» для StepError; `null` (старі тести) — поля немає.
     ICalculationTraceReader? traces = null,
 
+    // Values of sources that wait for an approved period; `null` - factories of tests.
+    Waiting.WaitingIssues? waiting = null,
     // months-by-data: names of the months for the messages; `null` (old tests) - no months by the name in a column code.
     IUiStringCatalog? texts = null)
 {
@@ -112,6 +114,9 @@ public sealed class GetCalculationIssuesHandler(
                 SourceIssues = view.IsValid
                     ? await SourceIssuesAsync(profile, documentId, [periodKey], ct).ConfigureAwait(false)
                     : null,
+                WaitingValues = view.IsValid && waiting is not null
+                    ? await waiting.ListAsync(profile, documentId, [periodKey], sheetCopyId, ct).ConfigureAwait(false)
+                    : null,
             };
         }
 
@@ -142,7 +147,8 @@ public sealed class GetCalculationIssuesHandler(
             tables.Count == 0 ? null : tables,
             errors.Count == 0 ? null : [.. errors.Take(CalculationIssuesDto.MaxFormulaErrors)],
             errors.Count == 0 ? null : parts.Sum(p => p.FormulaErrorTotal ?? 0),
-            await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false));
+            await SourceIssuesAsync(profile, documentId, months, ct).ConfigureAwait(false),
+            waiting is null ? null : await waiting.ListAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -527,7 +533,8 @@ public sealed class GetCalculationIssuesHandler(
         var roots = visible.Where(v => v.Row.Kind == Domain.Entities.Calculations.FormulaError.ErrorKind).ToList();
         var rootKeys = roots.Select(r => RootKey(r.Row)).ToHashSet();
         var dependents = visible
-            .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind)
+            .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind
+                        && v.Row.ErrorCode != Domain.Entities.Calculations.FormulaError.ApprovedCode)
             .GroupBy(v => SourceKey(v.Row))
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -536,6 +543,11 @@ public sealed class GetCalculationIssuesHandler(
         entries.AddRange(dependents
             .Where(pair => !rootKeys.Contains(pair.Key))
             .Select(pair => (pair.Value[0], pair.Value.Count)));
+
+        // fx-approved-month-mark: each marked number is an entry of its own (the person has to find it); after the errors, so the limit drops marks first.
+        entries.AddRange(visible
+            .Where(v => v.Row.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)
+            .Select(v => (v, 0)));
 
         // ⚠ Payload: стеля записів (коренів мало; записів «невидимих джерел» — не більше джерел).
         var shown = entries.Take(CalculationIssuesDto.MaxFormulaErrors)

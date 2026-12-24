@@ -507,6 +507,17 @@
 }
 
 /*
+ * The source has another value than the approved one: a small triangle in the bottom right corner (the top one is held by the lock and the
+ * unsaved edit), as a BACKGROUND like the stripe of a formula error below. Shape, not only colour; the words are in `title`.
+ */
+.ecr-cell-source-waits {
+  background-image: linear-gradient(135deg, transparent 50%, var(--ecr-cell-required-warn) 50%);
+  background-size: 9px 9px;
+  background-position: right bottom;
+  background-repeat: no-repeat;
+}
+
+/*
  * ── ✎ C-1 (D-475): formula error and "not updated because of an error" ──────────
  *
  * ⚠ An ADDITIONAL marker on top of any state; the corners and the top and bottom lines are already taken (save, required input,

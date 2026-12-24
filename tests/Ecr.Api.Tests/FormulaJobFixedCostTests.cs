@@ -38,8 +38,12 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
 
     private static readonly AsyncLocal<bool> Measuring = new();
 
-    [Fact]
-    public async Task Задача_з_однією_коміркою_на_шаблоні_Land_масштабу_має_стелю_звернень_без_графа_і_без_квадрата()
+    /// <param name="yearTemplateExists">The database holds a year template of another document, so the router of month columns is on.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Задача_з_однією_коміркою_на_шаблоні_Land_масштабу_має_стелю_звернень_без_графа_і_без_квадрата(
+        bool yearTemplateExists)
     {
         const int tablesCount = 30;
         const int rowsCount = 100;
@@ -97,11 +101,10 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
                 $"({periodKey}, {first.RowIds[0]}, {first.ColumnDefIds[i]}, {first.TableDefId}, {i + 1}, 0, 0);");
         }
 
-        // B121: a year template that another test of the shard left in the shared database turns the router of month columns on, and it
-        // reads the document twice and its instances once: 25 commands instead of 22.
+        // B121: pinned, so that a year template that another test of the shard left in the shared database does not decide which case runs.
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
-            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance,
         };
         app.Server.PreserveExecutionContext = true;
 
@@ -159,7 +162,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
             // Теплі раунди: граф залежностей — з кешу версії (0 звернень). Було (до L2b): 21 звернення, з них 1 —
             // читання графа (33 000 рядків у цьому світі).
             Assert.Equal(0, seen["SELECT cfg.FormulaDependency"]);
-            Assert.True(seen.Total <= MaxWarmCommands, $"{seen.Total} звернень, стеля {MaxWarmCommands}.\n{seen.Format()}");
+            Assert.True(seen.Total == WarmCommands, $"{seen.Total} commands, expected {WarmCommands}.\n{seen.Format()}");
             Assert.Equal(1, seen["UPDATE doc.TableInstance"]);
             warm.Add(watch.Elapsed);
         }
@@ -192,6 +195,8 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
 
     /// <summary>Стеля звернень до БД теплої задачі з однією коміркою (було 21 з читанням графа).</summary>
     /// <remarks>
+    /// The same when the database holds a year template of another document (it was 25): what the job has read about its table instances
+    /// also answers the router of month columns.
     /// 21 since the archive check in the write transaction (<c>IPeriodStore.HoldForRecalculationAsync</c>): one command per write.
     /// 22 since a formula write raises the version of its table instances (<c>NormalizedCellStore.TouchInstancesAsync</c>, in the write
     /// transaction): one <c>UPDATE doc.TableInstance</c> for all instances of a period, however many cells it has. Without it the
@@ -200,7 +205,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// instance rows come last, by period and id. An edit never updates an instance row, and the holder of one asks for no further
     /// row of the document, so the two cannot wait for each other over it.
     /// </remarks>
-    private const int MaxWarmCommands = 22;
+    private const int WarmCommands = 22;
 
     private async Task ExecuteAsync(string statement)
     {
