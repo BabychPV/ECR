@@ -159,6 +159,7 @@ const NameOf: Readonly<Record<string, string>> = {
   columnCode: 'columnName',
   sheets: 'sheetNames',
   months: 'sheetMonths',
+  headerFieldCodes: 'headerFieldNames',
 };
 
 /**

@@ -1,5 +1,6 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptMaterializer.cs
 using System.Globalization;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -117,7 +118,7 @@ public sealed class ScriptMaterializer(
 
         // ✎ D-568: поля власної таблиці, які читає скрипт (прохід читача — RecalculationJob.ReaderPeriodsOfOwnersAsync).
         await methodologies.ReplaceScriptReadFieldsAsync(versionId, await ReadFieldsAsync(script, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        await ReplaceRegistryUsesAsync(versionId, script, ct).ConfigureAwait(false);
+        await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, ct).ConfigureAwait(false);
         await ReplaceDerivedRulesAsync(versionId, script, environment.RowTables, ct).ConfigureAwait(false);
 
         return new ScriptMaterialization(added, bound, dependencies);
@@ -230,7 +231,7 @@ public sealed class ScriptMaterializer(
             .Order()
             .ToList();
         await methodologies.ReplaceDependenciesAsync(methodologyId, dependencies, ct).ConfigureAwait(false);
-        await ReplaceRegistryUsesAsync(versionId, script, ct).ConfigureAwait(false);
+        await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, ct).ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт.
         await methodologies.ReplaceScriptReadFieldsAsync(versionId, await ReadFieldsAsync(script, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
@@ -398,30 +399,33 @@ public sealed class ScriptMaterializer(
     /// поза обробником публікації (провізія, імпорт). Без ребер штамп складу й «Де використано» версії не бачили б довідників.
     /// </summary>
     /// <param name="versionId">Версія.</param>
+    /// <param name="methodologyId">Methodology: the tables it is bound to give the lookup columns.</param>
     /// <param name="script">Скомпільований скрипт.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task WriteRegistryUsesAsync(int versionId, CompiledScript script, CancellationToken ct)
+    public Task WriteRegistryUsesAsync(int versionId, int methodologyId, CompiledScript script, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(script);
-        return ReplaceRegistryUsesAsync(versionId, script, ct);
+        return ReplaceRegistryUsesAsync(versionId, methodologyId, script, [], ct);
     }
 
-    private async Task ReplaceRegistryUsesAsync(int versionId, CompiledScript script, CancellationToken ct)
+    private async Task ReplaceRegistryUsesAsync(
+        int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, CancellationToken ct)
     {
         if (registryUses is null || registries is null)
         {
             return;
         }
 
-        var uses = new List<RegistryUse>();
-        foreach (var code in script.RegistryCodes.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (await registries.FindDefinitionAsync(code, ct).ConfigureAwait(false) is { } definition)
-            {
-                uses.Add(RegistryUse.ForMethodologyFormula(versionId, RegistryUseSource, definition.Id, fieldPath: null));
-            }
-        }
-
+        // The tables of this publication count too: their bindings are not saved yet.
+        var (uses, readsCallerEntries) = await MethodologyRegistryUseBuilder
+            .OfScriptAsync(versionId, methodologyId, script, rowTables, bindings, registries, ct)
+            .ConfigureAwait(false);
         await registryUses.ReplaceMethodologyUsesAsync(versionId, uses, ct).ConfigureAwait(false);
+        if (script.IsLibrary)
+        {
+            await registryUses
+                .AddImporterUsesAsync(methodologyId, [.. uses.Select(u => u.RegistryDefId).Distinct()], readsCallerEntries, ct)
+                .ConfigureAwait(false);
+        }
     }
 }

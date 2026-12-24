@@ -1,0 +1,161 @@
+using System.Text.RegularExpressions;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Architecture.Tests;
+
+/// <summary>
+/// R4: an approved month shows the result it was approved with, so whoever turns a binding into a shown or stored result must ask
+/// the approval first. A reader that is forgotten shows another number than the others. Therefore every place that reads the live
+/// bindings or the approved sets directly is listed here with its class (who goes through <c>ResultBindings</c> is safe already); a new one is red until somebody has decided about it.
+/// </summary>
+/// <remarks>Mutation: add <c>db.CalculationBindings</c> to any other file, or remove a line of the list - red.</remarks>
+public sealed partial class ApprovedBindingReadersGuardTests
+{
+    /// <summary>What a place has to do with an approved month.</summary>
+    private enum Use
+    {
+        /// <summary>Shows, exports, checks or carries over results of a document month: asks the approval.</summary>
+        Result,
+
+        /// <summary>Works on the bindings themselves, on a template version or a methodology: always the live ones.</summary>
+        Definition,
+
+        /// <summary>Plans a calculation. Approved sheets are not calculated; a wider answer only costs time.</summary>
+        Planning,
+
+        /// <summary>Writes or keeps the approved sets.</summary>
+        Approval,
+    }
+
+    private static readonly Dictionary<string, (Use Use, int Places, string Reason)> Reviewed = new(StringComparer.Ordinal)
+    {
+        ["src/Ecr.Application/Calculations/Scripting/ScriptEnvironmentChecker.cs"] = (Use.Definition, 1, "Checks a script against the tables of a version."),
+        ["src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs"] = (Use.Result, 1, "Year view: the archive's copy of a month, under what the approvals hold."),
+        ["src/Ecr.Application/Documents/CalculationIssueHints.cs"] = (Use.Result, 2, "Hints of the stored issues: ReadWithoutVersionsAsync first; the two are for a store without approvals (test doubles)."),
+        ["src/Ecr.Application/Documents/Issues/SheetMonthState.cs"] = (Use.Result, 1, "Stale results per sheet: ReadWithoutVersionsAsync first; the one is for a store without approvals."),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.cs"] = (Use.Planning, 2, "Required inputs of the rows an edit touches; an approved month is not edited."),
+        ["src/Ecr.Application/Documents/RequiredInputs/RequiredInputsScanner.cs"] = (Use.Result, 2, "Missing inputs of a month: ReadWithoutVersionsAsync first; the two are for a store without approvals."),
+        ["src/Ecr.Application/Documents/ShownTableBindings.cs"] = (Use.Result, 2, "Header of a table: ReadWithoutVersionsAsync first; the two are for a store without approvals."),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] = (Use.Planning, 1, "Required inputs of the rows an edit touches; an approved month is not edited."),
+        ["src/Ecr.Application/Ports/IApprovedResultBindings.cs"] = (Use.Result, 2, "The way of every result reader: the approval first, then the present bindings or the archive's copy."),
+        ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Planning, 1, "The sheet that is being submitted; it is not approved yet."),
+        ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Planning, 1, "Order of the methodologies in one run; an approved sheet is not calculated."),
+        ["src/Ecr.Domain/Entities/Workflow/ApprovalState.cs"] = (Use.Approval, 3, "The row mark of the approval."),
+        ["src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs"] = (Use.Definition, 2, "Dependency graph of a version."),
+        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Result, 4, "Results against bindings: an approved month against those of its approval; the others look at the template."),
+        ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Definition, 2, "Formula columns of a version without any source."),
+        ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 3, "What an edit has to recalculate; an approved month is not edited."),
+        ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology of a run; approved sheets take theirs from ApprovedBindingReads."),
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] = (Use.Planning, 1, "Whether a publish will recalculate a document that is being submitted; approved sheets are not recalculated."),
+        ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] = (Use.Planning, 1, "Which sheets of a month that opened again are recalculated; approved sheets are not calculated."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 2, "Reads present bindings and approvals in one command."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 10, "The only text that writes the sets."),
+        ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 14, "Editor of the bindings, the overview of a methodology and what a methodology change touches."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 2, "Issues of tables nobody binds; an approved month keeps its own."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 4, "Row statuses of bound methodologies; an approved month keeps its own."),
+        ["src/Ecr.Infrastructure/Persistence/Configurations/SecurityWorkflowConfiguration.cs"] = (Use.Approval, 1, "The constraint: only an approved sheet holds content."),
+        ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
+        ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 2, "Which sources the results of a document use: present bindings and those of the approvals."),
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Result, 6, "Compares the bindings of two versions; the check whether an approved month shows a result in a column (ListHiddenValuesAsync) asks what the approval holds, then the present ones."),
+        ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
+        ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
+        ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
+        ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
+        ["src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs"] = (Use.Planning, 1, "Tables of the methodologies a script reads."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Result, 13, "The archive of a month copies its bindings; the restore writes the sets of approved sheets."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 14, "Report views; the last two are the lists of methodologies and outputs."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 7, "Bindings in effect per month."),
+        ["src/Ecr.Infrastructure/Persistence/TemplatePackageDraftWriter.cs"] = (Use.Definition, 1, "Import of a template."),
+        ["src/Ecr.Infrastructure/Persistence/TemplatePackageReader.cs"] = (Use.Definition, 1, "Export of a template."),
+        ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] = (Use.Definition, 1, "Deletes a version nobody uses."),
+        ["src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs"] = (Use.Definition, 2, "Copies a version."),
+        ["src/Ecr.Infrastructure/Persistence/VersionSourceReader.cs"] = (Use.Definition, 1, "Converts a methodology to a script."),
+        ["src/Ecr.Infrastructure/Persistence/WhereUsedStore.cs"] = (Use.Definition, 1, "Where a methodology is used."),
+    };
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void Every_place_that_reads_bindings_is_reviewed()
+    {
+        var found = Places();
+
+        var wrong = found.Keys.Union(Reviewed.Keys)
+            .Where(file => found.GetValueOrDefault(file) != (Reviewed.TryGetValue(file, out var known) ? known.Places : 0))
+            .Order(StringComparer.Ordinal)
+            .Select(file => $"{file}: {found.GetValueOrDefault(file)} place(s), reviewed "
+                            + (Reviewed.TryGetValue(file, out var known) ? $"{known.Places} as {known.Use}" : "none"))
+            .ToList();
+
+        Assert.True(
+            wrong.Count == 0,
+            "Does the place show or store a result of an approved month? Then it asks the approval first. Decide, then correct the list:\n"
+            + string.Join('\n', wrong));
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [InlineData("var x = db.CalculationBindings.Where(b => b.IsActive);", 1)]
+    [InlineData("  // db.CalculationBindings", 0)]
+    [InlineData("  JOIN cfg.CalculationBinding AS b ON b.Id = i.BindingId", 1)]
+    [InlineData("  -- FROM cfg.CalculationBinding", 0)]
+    [InlineData("  JOIN cfg.ApprovedBindingSetItem i ON i.SetId = s.Id", 1)]
+    [InlineData("  var ids = await methodologies.GetMethodologyIdsBoundToTablesAsync(tables, ct);", 1)]
+    [InlineData("  : methodologies.GetColumnBindingsOfTableAsync(tableDefId, ct);", 1)]
+    [InlineData("EntityType: \"cfg.CalculationBinding\",", 0)]
+    public void The_search_sees_code_and_not_comments(string line, int places)
+        => Assert.Equal(places, Count(line));
+
+    private static Dictionary<string, int> Places()
+    {
+        var root = Root();
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var path = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (!(path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".sql", StringComparison.Ordinal))
+                || path.Split('/').Any(p => p is "Migrations" or "seed" or "bin" or "obj" or "node_modules"))
+            {
+                continue;
+            }
+
+            var places = Count(File.ReadAllText(file));
+            if (places > 0)
+            {
+                result[path] = places;
+            }
+        }
+
+        return result;
+    }
+
+    private static int Count(string text)
+        => text.Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => !l.StartsWith("//", StringComparison.Ordinal) && !l.StartsWith("--", StringComparison.Ordinal))
+            .Sum(l => Read().Count(Tail().Replace(l, string.Empty)));
+
+    private static string Root()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Ecr.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("Ecr.sln was not found.");
+    }
+
+    [GeneratedRegex(
+        @"\bdb\.(?:CalculationBindings|ApprovedBindingSets|ApprovedBindingSetItems)\b|\.GetColumnResultBindingsAsync\(|\.GetMethodologyIdsBound\w*Async\(|\.GetColumnBindingsOfTableAsync\(|\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:cfg\.(?:CalculationBinding|ApprovedBindingSet(?:Item)?)|arc\.(?:v_CalcBindingEff|CalcSnapshotBinding))\b|N'cfg\.CalculationBinding'\)|\bApprovedRowMark\b",
+        RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Read();
+
+    [GeneratedRegex(@"\s(?://|--).*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Tail();
+}

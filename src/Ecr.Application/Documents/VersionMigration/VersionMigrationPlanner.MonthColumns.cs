@@ -67,6 +67,28 @@ public sealed partial record VersionMigrationPlan
 
     /// <summary>✎ LAND-YEAR L3 (B-static): скільки екземплярів таблиць створить крок якоря в якорі року.</summary>
     public long NonMonthAnchorInstancesCreated { get; init; }
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: every live non-month column of the target version, entered or calculated. In a year
+    /// template its value belongs to the first month and all months show it, so the move compares it with what a submitted or
+    /// approved month shows now. Only for the move from "a copy per month" to "a year"; empty otherwise. It moves nothing.
+    /// </summary>
+    public IReadOnlyList<ColumnDef> SharedColumns { get; init; } = [];
+
+    /// <summary>fx-migration-changes-approved-month: columns both versions have that the target hides and the source shows.</summary>
+    public IReadOnlyList<VersionMigrationColumn> HiddenColumns { get; init; } = [];
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: columns of the target nobody sees, neither before nor after the move. Their values are no
+    /// change of a month by themselves, only through the formulas that read them.
+    /// </summary>
+    public IReadOnlySet<int> UnseenColumnIds { get; init; } = new HashSet<int>();
+
+    /// <summary>
+    /// fx-migration-changes-approved-month: non-month columns of the target with a new or changed formula, added columns included. In
+    /// a year template the recalculation after the move writes such a column, and what reads it, for all months at once.
+    /// </summary>
+    public IReadOnlySet<int> SharedFormulaColumnIds { get; init; } = new HashSet<int>();
 }
 
 /// <summary>
@@ -90,6 +112,44 @@ public sealed record VersionMigrationAnchorFill(
     /// екземпляра в якорі, є <c>arc.TableInstance</c>) — і мали джерело в пізніших місяцях. Нічого в них не пишеться.
     /// </summary>
     public long SkippedArchived { get; init; }
+
+    /// <summary>fx-migration-changes-approved-month: where a submitted or approved month and the first month of its year differ.</summary>
+    public IReadOnlyList<VersionMigrationLockedChange> LockedChanges { get; init; } = [];
+}
+
+/// <summary>A difference between a month in which something is submitted or approved and the first month of its year.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="TableDefId">Table of the TARGET version.</param>
+/// <param name="ColumnDefId">Column of the TARGET version; 0 for a difference that is only a row.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="Kind">What differs.</param>
+/// <param name="Rows">How many rows; only for the two kinds of empty rows.</param>
+public sealed record VersionMigrationLockedChange(
+    long DocumentId, int TableDefId, int ColumnDefId, int PeriodKey, LockedChangeKind Kind, int Rows = 0);
+
+/// <summary>What differs between a locked month and the first month (the numbers are those of the statement).</summary>
+public enum LockedChangeKind : byte
+{
+    /// <summary>An entered value is another one, or only one of the two months has it.</summary>
+    Entered = 1,
+
+    /// <summary>The same for a calculated value or a result of a methodology.</summary>
+    Calculated = 2,
+
+    /// <summary>The move fills the first month with the value of a later one; the month is the first one.</summary>
+    CopiedIntoFirstMonth = 3,
+
+    /// <summary>A value on a row the first month will not have, also a default one; a year shows only the rows of the first.</summary>
+    RowNotShown = 4,
+
+    /// <summary>A row of the first month that the month does not have, with a value the month would show on it.</summary>
+    RowShown = 5,
+
+    /// <summary>The same row without any value: only reported (<see cref="VersionMigrationLockedChange.Rows"/>).</summary>
+    EmptyRowShown = 6,
+
+    /// <summary>An empty row of the month that the first month will not have: only reported.</summary>
+    EmptyRowNotShown = 7,
 }
 
 /// <summary>Пара «документ × таблиця цільової версії × період якоря», куди пише крок якоря.</summary>

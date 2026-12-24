@@ -10302,6 +10302,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.
+         * @description Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": string[];
+                        "text/json": string[];
+                        "text/plain": string[];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/calculation-results/year/export": {
         parameters: {
             query?: never;
@@ -47754,7 +47799,7 @@ export interface components {
             /**
              * Format: int32
              * @description LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення
-             *     й журнал погодження лишаються. Формульні колонки таких аркушів не перераховуються до повернення в роботу.
+             *     й журнал погодження лишаються. Числа затверджених не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються.
              * @default 0
              */
             lockedSheetsCarried: number;
@@ -50463,7 +50508,7 @@ export interface components {
              * @description Період.
              */
             periodKey: number;
-            /** @description Код аркуша вихідної версії. */
+            /** @description Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`. */
             sheetCode: string;
             /** @description `Submitted` або `Approved`. */
             status: string;
@@ -56509,7 +56554,7 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
-            /** @description Через що: `methodology:&lt;код&gt;`, впорядковано. */
+            /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
         /** @description Відповідь `GET /registries/{code}/impact`. */

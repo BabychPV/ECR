@@ -14395,7 +14395,7 @@
           },
           "lockedSheetsCarried": {
             "default": 0,
-            "description": "LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення\nй журнал погодження лишаються. Формульні колонки таких аркушів не перераховуються до повернення в роботу.",
+            "description": "LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення\nй журнал погодження лишаються. Числа затверджених не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються.",
             "format": "int32",
             "type": "integer"
           },
@@ -19970,7 +19970,7 @@
             "type": "integer"
           },
           "sheetCode": {
-            "description": "Код аркуша вихідної версії.",
+            "description": "Sheet code of the source version; a copy of the sheet has its number: `GAS (2)`.",
             "type": "string"
           },
           "status": {
@@ -32417,7 +32417,7 @@
             "type": "string"
           },
           "via": {
-            "description": "Через що: `methodology:&lt;код&gt;`, впорядковано.",
+            "description": "What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template.",
             "items": {
               "type": "string"
             },
@@ -64903,6 +64903,66 @@
           }
         },
         "summary": "Числа, які дав розрахунок методологій. Право `Calculation.View`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/calculation-results/changed-registries": {
+      "get": {
+        "description": "Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in `calculation-results`.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Registries changed after the calculation of the month, for a month without methodology numbers. Right `Calculation.View`.",
         "tags": [
           "Documents"
         ]

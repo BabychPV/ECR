@@ -50,6 +50,19 @@ public static class CellChangeOrigins
     /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>): the row change makes the results stale.</remarks>
     public const string VersionMigration = "VersionMigration";
 
+    /// <summary>
+    /// A sheet returned from approved: the calculations since its approval skipped it, so its results are out of date until the next one.
+    /// One entry of <c>aud.RowChange</c> without a row, written by the system in the transaction of the return.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="VersionMigration"/>.</remarks>
+    public const string SheetReturned = "SheetReturned";
+
+    /// <summary>
+    /// A methodology was published while the month was closed with its project (window, archive): written when the month opens again, like
+    /// <see cref="SheetReturned"/>.
+    /// </summary>
+    public const string MethodologyPublished = "MethodologyPublished";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 

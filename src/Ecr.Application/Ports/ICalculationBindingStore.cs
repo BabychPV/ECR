@@ -156,6 +156,16 @@ public interface ICalculationBindingStore
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
+    /// fx-registry-use-complete: every lookup column of the tables with its registry (also a code that leads to different registries in
+    /// different tables), and whether a default value is looked up in that registry.
+    /// </summary>
+    /// <param name="tableDefIds">Tables the methodology is bound to.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<Calculations.RegistryReads.LookupColumn>> ListLookupColumnsAsync(
+        IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Calculations.RegistryReads.LookupColumn>>([]);
+
+    /// <summary>
     /// Columns of a template VERSION to which an active methodology output is bound —
     /// for the publication check "a computed column has a source"
     /// (<c>ECR-TMPL-4226</c>).

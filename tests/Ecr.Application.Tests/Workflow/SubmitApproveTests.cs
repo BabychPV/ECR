@@ -1,5 +1,6 @@
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
@@ -830,7 +831,7 @@ public sealed class SubmitApproveTests
     {
         var field = new Ecr.Domain.Entities.Configuration.HeaderFieldDef(
             TemplateVersion, EcrCode.Create(code),
-            new LocalizedText(new Dictionary<string, string> { ["en"] = code }), 1, CellDataType.String);
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Label of " + code }), 1, CellDataType.String);
         typeof(Entity<int>).GetProperty("Id")!.SetValue(field, id);
         field.SetRequired(true);
         return field;
@@ -874,6 +875,11 @@ public sealed class SubmitApproveTests
         Assert.Contains("PERMIT", body, StringComparison.Ordinal);
         Assert.DoesNotContain("AREA", body, StringComparison.Ordinal);
         Assert.DoesNotContain("СекретнеЗначення", body, StringComparison.Ordinal);
+
+        // fx-names-in-validation: the sentence of the refusal has the label; the codes stay in the answer.
+        var shown = UiStringResolver.Parameters(MessageNames.InLanguage(error.Details, "ru"));
+        Assert.Equal("PERMIT", shown["headerFieldCodes"]);
+        Assert.Equal("Label of PERMIT", MessageNames.ForSentence(shown)["headerFieldCodes"]);
 
         Assert.Empty(_snapshots);
         Assert.Equal(DocumentStatus.Draft, _sheets[Water].Status);

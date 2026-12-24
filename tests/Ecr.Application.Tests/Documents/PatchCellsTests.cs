@@ -35,7 +35,7 @@ public sealed partial class PatchCellsTests
     private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
     private readonly IMetadataCache _metadata = Substitute.For<IMetadataCache>();
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
-    private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
+    private IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
     private readonly IRegistryStore _registries = Substitute.For<IRegistryStore>();
 
     /// <summary>Шапка документа — тести цього файлу її не читають.</summary>

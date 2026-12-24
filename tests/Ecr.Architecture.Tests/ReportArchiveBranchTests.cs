@@ -142,7 +142,7 @@ public sealed class ReportArchiveBranchTests
                  {
                      ("{CR}", "arc.v_CalcResultEff", "calc.CalculationResult"),
                      ("{RUN}", "arc.v_CalcRunEff", "calc.CalculationRun"),
-                     ("{BND}", "arc.v_CalcBindingEff", "cfg.CalculationBinding"),
+                     ("{BND}", "arc.v_ResultBindingEff", "cfg.v_ResultBinding"),
                  })
         {
             Assert.Contains($"N'{token}', N'{eff}'", archive, StringComparison.Ordinal);
@@ -150,8 +150,8 @@ public sealed class ReportArchiveBranchTests
             Assert.DoesNotContain(live, archive, StringComparison.Ordinal);
         }
 
-        Assert.Contains("N'{BPKbb}', N' AND bb.PeriodKey = ti.PeriodKey'", archive, StringComparison.Ordinal);
-        Assert.Contains("N'{BPKb}', N' AND b.PeriodKey = ti.PeriodKey'", archive, StringComparison.Ordinal);
+        Assert.Contains("N'{BPKbb}', N' AND bb.PeriodKey = CASE WHEN bb.SetId = 0 THEN ti.PeriodKey ELSE 0 END'", archive, StringComparison.Ordinal);
+        Assert.Contains("N'{BPKb}', N' AND b.PeriodKey = CASE WHEN b.SetId = 0 THEN ti.PeriodKey ELSE 0 END'", archive, StringComparison.Ordinal);
     }
 
     private static (string From, string To) Mapping(string table)
