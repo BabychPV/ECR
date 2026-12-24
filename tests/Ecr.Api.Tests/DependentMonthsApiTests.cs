@@ -45,7 +45,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DependentMonthsApiTests(SqlServerFixture sql)
+public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
 {
     private const string Password = "Dependent-Months-B79!";
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
@@ -894,8 +894,44 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
             // The same refusal as for a month of the row's own sheet. March is open here, so the sheet to return it on is named.
             Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
+            // fx-names-in-refusals: by its name, as the person knows it.
             Assert.Contains($"\"months\":\"{readerCode}: 03.{Year}\"", body, StringComparison.Ordinal);
+            Assert.Contains($"\"sheetMonths\":\"Reader sheet: 03.{Year}\"", body, StringComparison.Ordinal);
+            var detail = JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString();
+            Assert.Contains("Reader sheet", detail, StringComparison.Ordinal);
+            Assert.DoesNotContain(readerCode, detail, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>The sheet that shows the value is hidden from the person: the refusal gives neither its name nor its code.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-names-in-refusals")]
+    public async Task Row_shown_by_a_hidden_sheet_is_refused_without_naming_the_sheet()
+    {
+        const string NewKey = "NEWROW4";
+        var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
+        var (readerId, readerCode, _) = s.ReaderSheet!.Value;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var role = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Sheet, readerId, GrantLevel.Write, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, Fuel)).ConfigureAwait(true);
+        await SetStatusAsync(s, 3, DocumentStatus.Approved, readerId, null, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+
+        using var response = await client.DeleteAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}/rows/{NewKey}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, body);
+        Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reader sheet", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(readerCode, body, StringComparison.Ordinal);
     }
 
     /// <summary>

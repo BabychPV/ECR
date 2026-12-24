@@ -196,6 +196,37 @@ public sealed partial class PatchCellsTests
     }
 
     /// <summary>
+    /// fx-one-cell-two-numbers: a formula writes into <c>Category</c>, and the opened month still holds an old computed copy. The check takes
+    /// the owner's value, as the page does: the rule matches and warns.
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "MethodologyRequiredInput")]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    public async Task An_old_computed_copy_does_not_replace_the_value_of_the_owner_in_the_check()
+    {
+        RoutedTable(requiredColumnId: FuelColumnId, routing: true);
+        var columns = (await _metadata.GetAsync(2, CancellationToken.None)).ColumnsById;
+        var foreign = (await _monthRouter!.ForeignColumnsAsync(
+                new MonthRoutingDocument(700, 1, 2), null!, PeriodKey.Parse(ViewPeriod), CancellationToken.None))
+            .Select(f => f with { WrittenByFormula = f.Column.Id == columns[12].Id }).ToList();
+        _monthRouter.ForeignColumnsAsync(
+                Arg.Any<MonthRoutingDocument>(), Arg.Any<TableDef>(), PeriodKey.Parse(ViewPeriod), Arg.Any<CancellationToken>())
+            .Returns(foreign);
+        var stored = new Dictionary<CellAddress, CellValueData>(OwnerCells)
+        {
+            [new CellAddress(PeriodKey.Parse(ViewPeriod), 1001L, 12)] = new() { ValueString = "Old", IsCalculated = true },
+        };
+        _cells.ReadCellsAsync(Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyDictionary<CellAddress, CellValueData>)call.ArgAt<IReadOnlyCollection<CellAddress>>(0)
+                .Where(stored.ContainsKey).Distinct().ToDictionary(a => a, a => stored[a]));
+
+        var response = await Handler().HandleAsync(
+            MonthRequest(new PatchCell("Fuel", null, Expected: new ExpectedCellValue("Diesel"))), CancellationToken.None);
+
+        Assert.Equal("Fuel", Assert.Single(response.Validation, m => m.RuleCode == "ECR-CALC-0437").ColumnCode);
+    }
+
+    /// <summary>
     /// fx-shared-value-edit-in-approved-month: a required input of level Block that is kept in the first month of the year
     /// cannot be cleared from another month; nothing is written. (Level Warn only warns, see the test above.)
     /// </summary>

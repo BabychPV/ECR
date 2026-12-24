@@ -55,7 +55,8 @@ public sealed partial class DocumentVersionMigrationTests
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         try
         {
-            await AssertPendingAsync(client, s, action).ConfigureAwait(true);
+            // Nothing runs, and the refusal does not say that something does.
+            await AssertPendingAsync(client, s, action, Ecr.Application.Workflow.SourceCascadePendingCheck.QueueFailingMessageKey).ConfigureAwait(true);
 
             var key = string.Create(CultureInfo.InvariantCulture, $"project{s.Doc.ProjectId}");
             var intent = await db.Set<Ecr.Domain.Entities.Integration.RecalcOutboxItem>().AsNoTracking()
@@ -68,8 +69,12 @@ public sealed partial class DocumentVersionMigrationTests
                 Assert.True(outcome?.Done);
             }
 
-            // Now the job holds the sheet, and its end lets it go.
-            await AssertPendingAsync(client, s, action).ConfigureAwait(true);
+            // Now the job holds the sheet, and its end lets it go. Changed formulas recalculate the whole project, and the refusal says so.
+            await AssertPendingAsync(
+                client, s, action,
+                change == "formula"
+                    ? Ecr.Application.Workflow.SourceCascadePendingCheck.ProjectPendingMessageKey
+                    : Ecr.Application.Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey).ConfigureAwait(true);
             await EndMigrationJobsAsync().ConfigureAwait(true);
             await AssertPassesAsync(client, s, action, app).ConfigureAwait(true);
         }

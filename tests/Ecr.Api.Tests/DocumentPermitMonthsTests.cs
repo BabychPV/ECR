@@ -245,7 +245,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
 
         Assert.Equal("Warning", finding.GetProperty("severity").GetString());
         var message = finding.GetProperty("message").GetString() ?? string.Empty;
-        Assert.Contains($"\"{PermitCode}\"", message, StringComparison.Ordinal);
+        Assert.Contains("\"Permit\"", message, StringComparison.Ordinal);
         Assert.Contains("KZ-MARCH", message, StringComparison.Ordinal);
         Assert.Contains("01.03.2026 – 30.11.2026", message, StringComparison.Ordinal);
         Assert.Contains("01.2026", message, StringComparison.Ordinal);

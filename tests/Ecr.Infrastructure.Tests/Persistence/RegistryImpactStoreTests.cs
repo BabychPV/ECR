@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// Мутаційні докази: прибрати фільтр стану періоду → <see cref="Impact_без_закритих_періодів"/> червоний;
 /// прибрати <c>run.Status == Current</c> → <see cref="Застарілий_прогін_не_рахується"/> червоний;
-/// прибрати фільтр <c>SourceKind</c> → <see cref="Ребро_шаблону_чи_правила_не_дає_зачепленості"/> червоний;
+/// прибрати фільтр <c>SourceKind</c> → <see cref="Ребро_правила_не_дає_зачепленості"/> червоний;
 /// прибрати <c>run.StartedAt &lt; DataChangedAt</c> → <see cref="Перерахований_після_правки_документ_не_зачеплений"/>
 /// і <see cref="Довідник_без_правок_нічого_не_зачепив"/> червоні; прибрати фільтр проєктів у запиті (S18) →
 /// <see cref="Фільтр_проєктів_застосовується_до_стелі"/> червоний.
@@ -179,7 +179,7 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         await ApproveAsync(f.Document, sheetCopyId: null);
         var many = await StatementsAsync(f.RegistryId);
         Assert.Equal(few.Count, many.Count);
-        Assert.InRange(many.Count, 2, 9);
+        Assert.InRange(many.Count, 2, 10);
         Assert.Contains(many, t => t.Contains("VersionOf", StringComparison.Ordinal));
         Assert.DoesNotContain(
             many,
@@ -286,11 +286,12 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Ребро_шаблону_чи_правила_не_дає_зачепленості()
+    public async Task Ребро_правила_не_дає_зачепленості()
     {
-        var f = await ArrangeAsync(PeriodState.Open, useKind: RegistryUse.TemplateFormulaSource);
+        var f = await ArrangeAsync(PeriodState.Open, useKind: RegistryUse.RegistryRuleSource);
 
-        Assert.Empty(await ImpactAsync(f.RegistryId));
+        // The use names a formula by the number of the methodology version: the results of that version are not its results.
+        Assert.DoesNotContain(await ImpactAsync(f.RegistryId), r => r.DocumentId == f.Document.DocumentId);
     }
 
     /// <summary>
@@ -427,7 +428,7 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
 
         db.RegistryUses.Add(useKind switch
         {
-            RegistryUse.TemplateFormulaSource => RegistryUse.ForTemplateFormula(version.Id, registry.Id, "X"),
+            RegistryUse.RegistryRuleSource => RegistryUse.ForRegistryRule(version.Id, registry.Id, "X"),
             _ => RegistryUse.ForMethodologyFormula(version.Id, "F1", registry.Id, "X"),
         });
 

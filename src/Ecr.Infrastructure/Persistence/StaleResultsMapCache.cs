@@ -771,8 +771,8 @@ internal sealed partial class StaleResultsMapCache(
                         SELECT
                             (SELECT COUNT_BIG(*) FROM cfg.RegistryDef) AS RegistryCount,
                             (SELECT COALESCE(CHECKSUM_AGG(CHECKSUM(Id, DataChangedAt)), 0) FROM cfg.RegistryDef) AS RegistryChecksum,
-                            (SELECT COUNT_BIG(*) FROM cfg.RegistryUse WHERE SourceKind = 1) AS UseCount,
-                            (SELECT COALESCE(SUM(CAST(Id AS bigint)), 0) FROM cfg.RegistryUse WHERE SourceKind = 1) AS UseIdSum
+                            (SELECT COUNT_BIG(*) FROM cfg.RegistryUse WHERE SourceKind IN (0, 1)) AS UseCount,
+                            (SELECT COALESCE(SUM(CAST(Id AS bigint)), 0) FROM cfg.RegistryUse WHERE SourceKind IN (0, 1)) AS UseIdSum
                         """)
                     .SingleAsync(ct)
                     .ConfigureAwait(false);

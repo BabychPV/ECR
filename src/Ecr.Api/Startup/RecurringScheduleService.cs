@@ -568,15 +568,25 @@ public sealed partial class RecurringScheduleService(
         try
         {
             var lastRuns = await NightlyCatchUp.LastRunsAsync(db, CancellationToken.None).ConfigureAwait(false);
+            var utcNow = provider.GetRequiredService<Domain.Abstractions.IClock>().UtcNow;
+            var windows = provider.GetService<IJobWindowSettings>();
+            var night = await SupersededPurgeOptions.Read(configuration)
+                .WithLiveWindowAsync(windows, CancellationToken.None).ConfigureAwait(false);
+            var check = Application.Health.JobWindows.JobWindowCatalog.Find(Infrastructure.Jobs.ConsistencyCheckJob.Code)!;
+            var checkTime = windows is null
+                ? Application.Health.JobWindows.JobWindowCatalog.Resolve(check, null, configuration[check.ConfigKey])
+                : await windows.GetAsync(check, CancellationToken.None).ConfigureAwait(false);
             var missed = await NightlyCatchUp
                 .EnqueueMissedAsync(
-                    lastRuns,
-                    scheduler,
-                    provider.GetRequiredService<Domain.Abstractions.IClock>().UtcNow,
-                    CancellationToken.None,
-                    SupersededPurgeOptions.Read(configuration),
-                    TimeZoneInfo.Local)
+                    lastRuns, scheduler, utcNow, CancellationToken.None, night, TimeZoneInfo.Local, checkTime.Window)
                 .ConfigureAwait(false);
+
+            if (lastRuns.TryGetValue(check.Code, out var lastCheck) && utcNow - lastCheck > NightlyCatchUp.MaxAge
+                && !missed.Contains(check.Code))
+            {
+                var next = checkTime.Window.NextRunUtc(utcNow, TimeZoneInfo.Local);
+                LogCheckLeftToSchedule(logger, lastCheck, next);
+            }
 
             if (missed.Count > 0)
             {
@@ -593,6 +603,11 @@ public sealed partial class RecurringScheduleService(
         Level = LogLevel.Warning,
         Message = "Старт: нічні задачі пропущено (застосунок не працював о 02:15) — поставлено в чергу зараз: {Codes}.")]
     private static partial void LogNightlyCaughtUp(ILogger logger, string codes);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Start: the last consistency check began at {Last:u}; it starts by itself only at night, next at {Next:u}.")]
+    private static partial void LogCheckLeftToSchedule(ILogger logger, DateTime last, DateTime next);
 
     [LoggerMessage(
         Level = LogLevel.Error,

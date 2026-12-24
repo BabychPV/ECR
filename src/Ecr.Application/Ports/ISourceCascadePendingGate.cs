@@ -40,6 +40,29 @@ public interface ISourceCascadePendingGate
         => Task.FromResult<PublishHold?>(null);
 
     /// <summary>
+    /// The month waits for a recalculation that could not be queued (after a version migration or an approval of a source sheet), so
+    /// nothing runs now: the refusal says so instead of "is being recalculated". Asked only after
+    /// <see cref="CascadePendingReason.OwnRecalculation"/> or <see cref="CascadePendingReason.SourceCascade"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The failed attempts and the next one; <c>null</c> - a job is waiting or running, or the first attempt is still ahead.</returns>
+    public Task<QueueHold?> GetQueueHoldAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<QueueHold?>(null);
+
+    /// <summary>
+    /// The job of many documents that holds the month before the document has a job of its own (the recalculation of the whole project, or the
+    /// one after a change of a registry), for the text of the refusal. Asked only after <see cref="CascadePendingReason.OwnRecalculation"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The job; <c>null</c> - the document has a job of its own (the page shows it), or nothing holds the month any more.</returns>
+    public Task<SharedJobHold?> GetSharedJobAsync(long documentId, int periodKey, CancellationToken ct)
+        => Task.FromResult<SharedJobHold?>(null);
+
+    /// <summary>
     /// The numbers of this month were calculated from source data that has changed since, and nothing is queued that would calculate
     /// them again (the queueing or the job failed, "recalculate dependents" is off). Asked only when nothing is pending.
     /// </summary>
@@ -68,6 +91,20 @@ public interface ISourceCascadePendingGate
 public sealed record PublishHold(
     long IntentId, string Methodology, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes,
     IReadOnlyList<int> PeriodKeys, string? SourceDocument, long? SourceDocumentId = null);
+
+/// <summary>A job of many documents that waits or runs.</summary>
+/// <param name="OfRegistry">After a change of a registry; otherwise the recalculation of the whole project.</param>
+/// <param name="Percent">How far it is; 0 - it waits.</param>
+/// <param name="Ahead">Jobs before it in its queue; at most 1000 are counted.</param>
+/// <param name="Minutes">How long ago it was asked for.</param>
+public sealed record SharedJobHold(bool OfRegistry, int Percent, int Ahead, int Minutes);
+
+/// <summary>A recalculation of a document that could not be queued yet.</summary>
+/// <param name="IntentId">Stored recalculation, as the service log names it.</param>
+/// <param name="FailedAttempts">How many attempts to queue it failed; at least 1.</param>
+/// <param name="NextAttemptAt">When the system tries again (UTC).</param>
+/// <param name="RetryInMinutes">The same from now, rounded up, at least 1.</param>
+public sealed record QueueHold(long IntentId, int FailedAttempts, DateTime NextAttemptAt, int RetryInMinutes);
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>
 public enum CascadePendingReason

@@ -61,6 +61,12 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.ORPHANED_CELL', params);
     case 'consistency.finding.BROKEN_FK':
       return t('consistency.finding.BROKEN_FK', params);
+    case 'consistency.finding.BROKEN_FK_KEY_DISABLED':
+      return t('consistency.finding.BROKEN_FK_KEY_DISABLED', params);
+    case 'consistency.finding.BROKEN_FK_KEY_UNTRUSTED':
+      return t('consistency.finding.BROKEN_FK_KEY_UNTRUSTED', params);
+    case 'consistency.finding.BROKEN_FK_KEY_MISSING':
+      return t('consistency.finding.BROKEN_FK_KEY_MISSING', params);
     case 'consistency.finding.ARCHIVE_CHECKSUM':
       return t('consistency.finding.ARCHIVE_CHECKSUM', params);
     case 'consistency.finding.ARCHIVE_TAMPER':

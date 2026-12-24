@@ -712,6 +712,18 @@ public interface IDocumentStore
     public Task<bool> HasSheetCopyAsync(long documentId, int sheetDefId, long sheetCopyId, CancellationToken ct)
         => throw new NotSupportedException("Копії аркушів не реалізовано цим сховищем.");
 
+    /// <summary>
+    /// fx-names-in-refusals: the name of the sheet as the person sees it in the document: the name given in the document or the one of
+    /// the template, with the number when the sheet has copies. One statement, for refusals only.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="sheetCopyId">Copy; <c>null</c> - the original.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>null</c> - no such sheet, or it has no name. The default (test doubles) knows no names.</returns>
+    public Task<LocalizedText?> FindSheetDisplayNameAsync(long documentId, int sheetDefId, long? sheetCopyId, CancellationToken ct)
+        => Task.FromResult<LocalizedText?>(null);
+
     /// <summary>Усі аркуші, що входять у склад документа (RC15, P2-A).</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>

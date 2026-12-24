@@ -34,7 +34,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>SheetDefId</c> у <c>RefusedPeriodsAsync</c> — червоніють відповідні тести.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
+public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 10, 8, 10, 0, 0, DateTimeKind.Utc);
 
@@ -1514,10 +1514,11 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
 
     private static async Task<WritingRunner> RunJobAsync(
         Arranged arranged, RecalculationRequest request, decimal label, Func<Task>? during = null,
-        ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false)
+        ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false,
+        DateTime? at = null)
     {
         await using var db = arranged.Builder.CreateContext();
-        var clock = new TestClock(Now);
+        var clock = new TestClock(at ?? Now);
         var runner = new WritingRunner(arranged, label, during, secondLabel, stampTables);
 
         var job = new RecalculationJob(

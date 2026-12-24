@@ -527,6 +527,67 @@ public sealed class ReportViewSliceEquivalenceTests(SqlServerFixture sql)
         Assert.True(diffs.Count == 0, $"routing={routing}: {diffs.Count} розбіжностей:\n" + string.Join('\n', diffs));
     }
 
+    /// <summary>
+    /// R4: the view without version keeps the bindings of an approved month too. The column is bound to another output after the
+    /// approval: the approved month goes on showing the old number, an open one shows the new one.
+    /// </summary>
+    /// <remarks>Mutation: <c>@held</c> always <c>N'0'</c> in <c>rpt.usp_GenerateStableViews</c> - 7 instead of 5.5 in the approved month.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_view_without_version_shows_an_approved_month_by_the_bindings_of_its_approval(bool routing, bool approved)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(
+            ViewPeriod, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        var code = "CLA" + Guid.NewGuid().ToString("N")[..6];
+        var then = await AddMethodologyAsync("T" + Guid.NewGuid().ToString("N")[..6]);
+        var later = await AddMethodologyAsync("L" + Guid.NewGuid().ToString("N")[..6]);
+        string view;
+        string columnCode;
+        int columnId;
+        int unitId;
+        await using (var db = sql.CreateContext())
+        {
+            var column = new ColumnDef(
+                doc.TableDefId, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = "Result" }), 9000, CellDataType.Calculated);
+            db.ColumnDefs.Add(column);
+            await db.SaveChangesAsync();
+            (await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId)).Publish(publishedByUserId: 1, Now);
+            db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, column.Id, then.MethodologyId, "THEN", "{}"));
+            await db.SaveChangesAsync();
+            (columnId, columnCode) = (column.Id, column.Code);
+            unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            var template = await db.Templates.SingleAsync(t => t.Id == doc.TemplateId);
+            var table = await db.TableDefs.SingleAsync(t => t.Id == doc.TableDefId);
+            view = System.Text.RegularExpressions.Regex.Replace($"v_{template.Code}_{doc.SheetCode}_{table.Code}", "[^A-Za-z0-9_]", "_");
+        }
+
+        var run = await AddRunAsync(doc, current: true);
+        await AddResultAsync(run, then.VersionId, doc, 0, "THEN", 5.5m, unitId);
+        await AddResultAsync(run, later.VersionId, doc, 0, "LATER", 7m, unitId);
+
+        if (approved)
+        {
+            await ApprovedMonths.ApproveAsync(sql, doc.DocumentId, doc.SheetDefId, new PeriodKey(ViewPeriod));
+        }
+
+        await ApprovedMonths.SwitchOffBindingsAsync(sql, doc.TableDefId);
+        await using (var db = sql.CreateContext())
+        {
+            db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, columnId, later.MethodologyId, "LATER", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        await GenerateAsync(doc.TemplateVersionId, routing);
+
+        var row = Assert.Single(await ReadViewAsync(doc, view)).Value;
+        Assert.Equal(approved ? 5.5m : 7m, row[columnCode]);
+    }
+
     private async Task<List<CellRecord>> SliceOfAsync(long instanceId, int period, bool routing)
     {
         await using var db = sql.CreateContext();

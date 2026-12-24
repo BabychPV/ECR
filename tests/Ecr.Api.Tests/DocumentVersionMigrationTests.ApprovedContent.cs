@@ -2,6 +2,7 @@
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -133,4 +134,66 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.False(await check.ApprovalStates.AnyAsync(a => a.DocumentId == s.Doc.DocumentId));
         Assert.False(await check.ApprovedHiddenRows.AnyAsync(h => h.TableRowId == s.Doc.RowIds[0]));
     }
+
+    /// <summary>
+    /// The check before a move that hides or adds a column: does an approved month show a result in it? An approval that holds its
+    /// bindings answers with those, not with the present ones; one from before the update has only the present ones.
+    /// </summary>
+    /// <remarks>
+    /// Mutations in <c>ListHiddenValuesAsync</c>: only the present bindings - red (a held result would be hidden without a refusal);
+    /// held and present ones together - red.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(null, true, true, true)]
+    [InlineData(null, false, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, true, false)]
+    public Task A_column_an_approved_month_shows_a_result_in_is_found_by_the_bindings_it_holds(
+        bool? boundAtApproval, bool boundNow, bool hiddenShows, bool addedShows)
+        => SharedMoveAsync(
+            [new(November, SharedRow, null)], [(November, true)],
+            async (_, y, sheets) =>
+            {
+                await AddResultAsync(y, sheets.Source.Table);
+                await using var db = y.Builder.CreateContext();
+                var columns = await db.ColumnDefs.AsNoTracking()
+                    .Where(c => (c.TableDefId == sheets.Source.Table || c.TableDefId == sheets.Target.Table) && c.DataType == CellDataType.Calculated)
+                    .ToDictionaryAsync(c => c.TableDefId, c => c.Id);
+                var (source, target) = (columns[sheets.Source.Table], columns[sheets.Target.Table]);
+                var methodologyId = await ApprovedMonths.MethodologyIdAsync(db);
+                var ofSource = new CalculationBinding(sheets.Source.Table, source, methodologyId, "E_CO2", "{}");
+                var ofTarget = new CalculationBinding(sheets.Target.Table, target, methodologyId, "E_CO2", "{}");
+                db.CalculationBindings.AddRange(ofSource, ofTarget);
+                await db.SaveChangesAsync();
+
+                if (boundAtApproval is { } held)
+                {
+                    ofSource.Update("{}", isActive: held);
+                    await db.SaveChangesAsync();
+                    await using var tx = await db.Database.BeginTransactionAsync();
+                    var content = await new ApprovedContentStore(db).CaptureAsync(sheets.Source.Sheet, CancellationToken.None);
+                    var state = await db.ApprovalStates.SingleAsync(a => a.DocumentId == y.Doc.DocumentId && a.SheetDefId == sheets.Source.Sheet);
+                    state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+                    await db.SaveChangesAsync();
+                    await tx.CommitAsync();
+                }
+
+                ofSource.Update("{}", isActive: boundNow);
+                ofTarget.Update("{}", isActive: boundNow);
+                await db.SaveChangesAsync();
+
+                var store = new DocumentVersionMigrationStore(db);
+                var hidden = await store.ListHiddenValuesAsync(
+                    [y.Doc.DocumentId], [new VersionMigrationColumn(source, target, sheets.Target.Table)], [], YearAnchor, CancellationToken.None);
+                Assert.Equal(hiddenShows ? [(target, November)] : [], hidden.Select(v => (v.ColumnDefId, v.PeriodKey)));
+
+                // A column the target adds is in no approval of the source version.
+                var added = await store.ListHiddenValuesAsync(
+                    [y.Doc.DocumentId], [], [new VersionMigrationAddedColumn(target, sheets.Source.Table)], YearAnchor, CancellationToken.None);
+                Assert.Equal(addedShows ? [(target, November)] : [], added.Select(v => (v.ColumnDefId, v.PeriodKey)));
+            },
+            methodologyColumn: true);
 }

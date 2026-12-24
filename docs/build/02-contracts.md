@@ -2194,6 +2194,9 @@ public interface ICalculationBindingStore
     /// <summary>Таблиця колонки; <c>TableDefId</c> прив'язки виводиться, а не приймається.</summary>
     public Task<int?> FindTableOfColumnAsync(int columnDefId, CancellationToken ct);
 
+    /// <summary>Every lookup column of the tables with its registry, and whether it has a default value (fx-registry-use-complete).</summary>
+    public Task<IReadOnlyList<LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>Ставить прив'язку в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     public void Add(CalculationBinding binding);
 }
@@ -2491,7 +2494,7 @@ What changed in a submitted sheet since its submission (fx-submitted-sheet-sourc
 before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
 and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
 A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
-the records fit, otherwise the screen says «at least».
+the records fit, otherwise the screen says «at least». A call from a cursor counts only the cells it returns: the total is of the first page.
 
 ```csharp
 public interface ISubmittedSheetChangeStore
@@ -2670,7 +2673,7 @@ public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyL
 
 #### `IRecalcOutbox`
 
-integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`itg.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. The recalculation of given documents × months (`RecalcOutboxSteps.AddDocumentsAsync`, kind `DocumentPeriods`, one intent per project, one command) is written in the transaction of a change of the gas composition (`IGasCompositionStore.ListDependentDocumentsAsync`: readers by a methodology or by a template formula, open and grace months); it queues nothing for these documents after the commit. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
@@ -3754,6 +3757,10 @@ FEATURE-REGISTRY-TABLES §5.8): публікація версії перепис
 версії й ставить у чергу нові; зберігає `IUnitOfWork` публікації тим самим `SaveChanges`.
 Правила довідника (`SourceKind = 2`) — `IRegistryStore.ReplaceRuleUsesAsync`.
 
+Versions published before the rule was complete get their uses at the start of the application (`RegistryUseCompletionBackfill`, once per
+revision of the rule). Its progress is the row `Registry.UseCompletion` of `sys_ecr.SystemSetting` (JSON: revision, last version id and
+failed ids per kind); deleting the row makes the next start read all published versions again.
+
 ```csharp
 public interface IRegistryUseStore
 {
@@ -3762,6 +3769,13 @@ public interface IRegistryUseStore
 
     // The row activity filter belongs to the methodology and changes without a publication: its uses are replaced in all published versions.
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
+
+    // fx-registry-use-complete: a new library version is used by the published versions that import it; only adds the missing uses.
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
+
+    // fx-registry-use-complete: uses of the formulas of a template version (SourceKind = 0); its publication replaces them.
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
 }
 ```
 
@@ -3783,7 +3797,7 @@ public interface IMethodologySourceReadStore
 
 «Які документи зачепила правка довідника» (RT-25, FEATURE-REGISTRY-TABLES §5.10): документи
 ВІДКРИТИХ періодів (`Open`/`Grace`), чий актуальний прогін дав числа за версією методології, що
-читає довідник (`cfg.RegistryUse`, `SourceKind = 1`). ✎ 2026-12-23: закритий для вводу місяць повертається, доки його можна перерахувати (вікно проєкту відкрите або місяць відкрито для документа); інші закриті — ні (`D-39`).
+читає довідник (`cfg.RegistryUse`, `SourceKind = 1`), and documents with a table whose template formula reads it (`SourceKind = 0`, `RegistryImpactRow.FormulaTable`) until a run that began after the change is current. ✎ 2026-12-23: закритий для вводу місяць повертається, доки його можна перерахувати (вікно проєкту відкрите або місяць відкрито для документа); інші закриті — ні (`D-39`).
 
 ```csharp
 public interface IRegistryImpactStore
@@ -3907,6 +3921,17 @@ public interface IReportViewStatus
 ```csharp
 public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
+```
+
+#### `IRegistryUseCompletionJob`
+
+fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
+(`cfg.RegistryUse`). Старт ставить її, лише поки щось лишилось (`Registry.UseCompletion` у `sys_ecr.SystemSetting`); перервана - продовжує
+з того самого місця після наступного старту. Чисел не змінює й нічого не ставить у чергу. Доки вона не завершилась, зміна довідника може не
+позначити всі місяці.
+
+```csharp
+public interface IRegistryUseCompletionJob : IBackgroundJob; // Target = "registry-uses"
 ```
 
 #### `IResourceNameResolver`
@@ -4954,8 +4979,8 @@ public interface IValidationResultStore
 на поданому/затвердженому аркуші — окрема відмова `lockedOverridesLost` → `409 ECR-DOC-0409`
 (`migrateLockedOverrides`), звіт `lockedOverridesLost` (кількість позначок) і `lockedOverrideItems` (код аркуша,
 період, статус; ≤ 200), без значень; після повернення аркуша в роботу перенос знімає позначку, як для решти D-461.
-Формульні
-колонки перенесених аркушів не перераховуються до повернення аркуша в роботу. Ціль не опублікована,
+Числа
+затверджених аркушів не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються після переносу. Ціль не опублікована,
 з іншого шаблону чи та сама — `422 ECR-TMPL-0422`. Подія — `aud.SecurityEvent`
 (`DocumentVersionMigrated`). Сигнатури — у `src/Ecr.Application/Ports/IDocumentVersionMigrationStore.cs`.
 
@@ -5294,8 +5319,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-DOC-0409.reopenWrongState` | 409 | ✎ b31: `POST /documents/{id}/reopen` для аркуша (або копії), що вже в `Draft`: відмова СТАНУ, не прав (`status = Draft`). Без `Document.Reopen` лишається `403 ECR-ACCS-0403 permission` (права — першими, стан чужому не розкривається); `403 reopenDenied` — лише коли відмова не про стан (грант, роль кроку, архів, симуляція) |
 | `err.ECR-DOC-0409.migrateProjectArchived` | 409 | перенос документів на нову версію шаблону: проєкт в архіві (ФВ-7.5) |
 | `err.ECR-DOC-0409.migrateSheetsLocked` | 409 | перенос версії зачепив би подані/затверджені аркуші (LP-32; решта поданих переноситься без змін) |
+| `err.ECR-DOC-0409.migrateLockedMonths` | 409 | the move to a year template would change a value that a submitted or approved month shows: a shared (non-month) value, a value on a row the first month does not have, or a shared column the recalculation writes anew; in every layout also when the version binds the column to other results of methodologies (`refusals` has `lockedMonthsChange`; `lockedSheetItems` lists sheet, period and status, `items` of kind `LockedMonthValue` the columns with the number of months, `columns` of the refusal the first three, `months` the sheets with their months, `sheetMonths` the same by the names of the sheets; a copy of a sheet has its number: `GAS (2)`). A row that would appear or disappear with a value refuses, also with a default one. Totals of the year don't refuse. `items` report without a refusal: `LockedMonthRowsAppear`, `LockedMonthRowsDisappear` (empty rows, `values` counts them) and `YearTotalFormula`; `newValue` names the months |
 | `err.ECR-DOC-0409.migrateLockedOverrides` | 409 | ✎ V-7: перенос версії зняв би ручні значення замість формул (D-461) на поданих/затверджених аркушах (`lockedOverrides`, `lockedOverrideSheets`, `lockedOverrideItems` — `SHEET\|період\|статус`); спершу повернути аркуші в роботу |
 | `err.ECR-SCHM-0422.migrateDataLoss` | 422 | перенос версії в режимі `Safe` втратив би дані |
+| `err.ECR-SCHM-0422.migrateMonthLinkConflict` | 422 | the move to another template version: two columns claim the same month of the same name (`cfg.MonthInputAlias`); `first`, `second`, `name`, `month`, all pairs in `monthLinkConflicts`, refusal `monthLinkConflict` |
 | `err.ECR-SCHM-0422.migrateGrantsNotMapped` | 422 | на аркуші/таблиці/колонці, якої в новій версії за кодом нема, стоїть будь-який грант: заборона або звужувальний дозвіл (`refusals` має `grantsNotMapped`); звіт сухого прогону й `details` несуть необов'язкове `blockedGrantCount` — лише кількість таких грантів (без переліку ресурсів/ролей; відсутнє, коли блокування немає) |
 | `err.ECR-SCHM-0422.migrateMappingsNotMapped` | 422 | D-1 (RC20): АКТИВНИЙ мапінг збору (`ext.EntityFieldMap`) вказує на колонку вихідної версії, якої немає в цільовій (`refusals` має `mappingsNotMapped`; `details.mappingsUnmapped` — кількість, `details.mappingColumns` — до 10 шляхів `SHEET.TABLE.COLUMN`, без джерела й поля). Мапінги з відповідником за кодами переносяться на колонки цільової версії автоматично в тій самій транзакції (фонова задача — так само); призупинений мапінг без відповідника не блокує й лишається. Звіт переносу і сухого прогону несе `mappingsRemapped`, `mappingsUnmapped`, `mappingsUnmappedKeys`; повідомлення `jobs.migrateDone` — параметри `mappingsRemapped`, `mappingsUnmapped`. D-1b: ті самі правила й ті самі поля звіту для мапінгів подій джерела (`ext.SourceEventMap`/`SourceEventFieldMap`, лише документи цього проєкту; ключ `events SHEET.TABLE`) і прив'язок вікна (`ext.RowWindowMap`; ключ `window SHEET.TABLE.COLUMN`, провенанс `ext.RowWindowValue` проєкту переїжджає на нові колонки); мапінг, чиє цільове місце в цільовій версії вже зайнято (`UQ_SourceEventMap`, `UQ_RowWindowMap_Target`), вважається «без відповідника». Для ВСІХ трьох видів мапінгів «без відповідника» також означає: режим рядків таблиці в цільовій версії інший, ніж у вихідній (збір, події, вікно); для мапінгу збору — `TargetRowKey` вказує на рядок фіксованої таблиці (`RowMode = Fixed`), якого немає в цільовій таблиці. Призупинений мапінг у таких випадках не переноситься (лишається на колонці вихідної версії) і не блокує |
 | `err.ECR-SCHM-0422.migrateSheetCopiesNotMapped` | 422 | D-6 (аудит 2026-11): на аркуші, якого в новій версії за кодом нема, є копії (RS1) в документах проєкту — будь-які, і порожні: копія має власні екземпляри таблиць (`FK_TableInstance_SheetCopy`) (`refusals` має `sheetCopiesNotMapped`). Відмова на етапі плану: сухий прогін уже показує причину, застосування — 422 до маркера переносу. Лише для переносу всього проєкту: у режимі «з місяця» склад документа не видаляється. Спершу видалити копії аркуша |
@@ -5832,6 +5859,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/methodologies/{id}/bindings/{columnDefId}/{outputCode}` | `Calculation.EditRule` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/publications` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/documents/{id}/calculation-results/changed-registries` | `Calculation.View` | 8 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/summary` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/rows` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/documents/{id}/calculation-results/year/export` | `Document.Export` (PT-6: той самий кошик `document-export`, 429 `tooManyExports`) | 7 |
@@ -7612,7 +7640,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ b11 (огляд b11-2 (A) + огляд координатора 24.11): ворота тримають рік і тоді, коли жива ВЛАСНА задача перерахунку чи
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
-  перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів. Каскад залежних
+  кожен перерахунок усього проєкту (`project{id}-…`: кнопка, перенос версії), доки не поставить завдань документів, і задача після
+  зміни довідника - ті документи, які вона назвала або знайде за довідником і роком. Доки документ не має власної задачі, ключі -
+  **`….projectRecalculationPending`** і **`….registryRecalculationPending`** з `percent`, `ahead` (задач попереду), `minutes`. Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
   (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів
@@ -7621,6 +7651,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   **`….publishNotPrepared`** (не складено навіть перелік документів). Деталі: `methodology`; крім `publishWaiting` — `attempts`,
   `minutes` (до наступної спроби), `nextAttemptAt` (UTC), `months` (`yyyy-MM, …`), `intentId`, для джерела — `sourceDocument`.
   Успішний перерахунок усього документа, що почався після публікації, закриває її частину, коли охоплено всі місяці.
+  Після переносу версії шаблону та після погодження чи повернення аркуша-джерела ворота так само тримають рік від коміту зміни. Доки
+  задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
+  йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
+  `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`
   (місяць споживача 1–12), `sourcePeriodKey` (`yyyyMM`), `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey`,

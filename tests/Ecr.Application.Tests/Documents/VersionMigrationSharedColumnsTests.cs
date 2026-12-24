@@ -1,0 +1,192 @@
+using Ecr.Application.Documents.VersionMigration;
+using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Xunit;
+
+namespace Ecr.Application.Tests.Documents;
+
+/// <summary>
+/// fx-migration-changes-approved-month: how far a changed shared column of a year template reaches, and which approved months show it.
+/// </summary>
+/// <remarks>Sheets S1 (A, B, month M, methodology output K) and S2 (C). All ids are made up.</remarks>
+[Trait("Requirement", "fx-migration-changes-approved-month")]
+public sealed class VersionMigrationSharedColumnsTests
+{
+    private const int SheetOne = 1, SheetTwo = 2, TableOne = 10, TableTwo = 20;
+    private const int A = 101, B = 102, M = 103, K = 104, C = 201;
+    private const int FormulaOfB = 1002, FormulaOfC = 2001;
+    private const int Methodology = 7, NextMethodology = 8;
+    private static readonly HashSet<int> Nothing = [];
+
+    [Fact]
+    public void A_change_is_followed_through_formulas_to_another_sheet()
+    {
+        var graph = Graph([Reads(FormulaOfB, TableOne, A), Reads(FormulaOfC, TableOne, B)]);
+
+        Assert.Equal([B, C], graph.Downstream([A], Nothing).Order().ToArray());
+        Assert.Equal("S2.T2.C", graph.Find(C)!.Path);
+    }
+
+    [Fact]
+    public void A_sheet_nobody_recalculates_stops_the_way()
+        => Assert.Empty(Graph([Reads(FormulaOfB, TableOne, A), Reads(FormulaOfC, TableOne, B)]).Downstream([A], new HashSet<int> { SheetOne }));
+
+    /// <summary>B reads a month, so it and what reads it are totals of the year; also when a formula reads the whole table.</summary>
+    [Theory]
+    [InlineData(M)]
+    [InlineData(null)]
+    public void A_total_and_what_reads_it_do_not_count(int? column)
+    {
+        var graph = Graph([Reads(FormulaOfB, TableOne, column), Reads(FormulaOfB, TableOne, A), Reads(FormulaOfC, TableOne, B)]);
+
+        Assert.True(graph.IsTotal(B));
+        Assert.True(graph.IsTotal(C));
+        Assert.Empty(graph.Downstream([A], Nothing));
+    }
+
+    /// <summary>S1 is read by one methodology, its result by another one, whose output stands in K.</summary>
+    [Fact]
+    public void A_change_reaches_the_output_of_a_methodology_that_reads_the_table()
+    {
+        var graph = Graph([], new SharedColumnMethodologies(
+            [new ReadTableReader("t1", Methodology)], [new MethodologyEdge(NextMethodology, Methodology)], [(K, NextMethodology)]));
+
+        Assert.False(graph.IsTotal(K));
+        Assert.Equal([K], graph.Downstream([A], Nothing).ToArray());
+    }
+
+    /// <summary>
+    /// The formula of B changed and C reads it. An approved month counts, a submitted one doesn't (it is recalculated anyway), and with
+    /// the first month of S2 approved nobody writes C.
+    /// </summary>
+    [Theory]
+    [InlineData("Approved", false, true)]
+    [InlineData("Submitted", false, false)]
+    [InlineData("Approved", true, false)]
+    public void Months_that_show_a_column_the_recalculation_writes(string status, bool firstMonthApproved, bool changes)
+    {
+        List<VersionMigrationLockedSheet> states = [new(5, 92, 202611, status)];
+        if (firstMonthApproved)
+        {
+            states.Add(new(5, 92, 202601, "Approved"));
+        }
+
+        var result = LockedMonthChanges.Find(
+            states, Plan(sharedFormula: B), Graph([Reads(FormulaOfC, TableOne, B)]), [], yearTarget: true, bindingColumns: [], hidden: [], yearSource: true,
+            [202601, 202611]);
+
+        Assert.Equal(changes ? new[] { new LockedMonth(5, 92, null, 202611) } : [], result.Months.ToArray());
+        Assert.Equal(changes ? new[] { ("S2.T2.C", 1) } : Array.Empty<(string, int)>(), result.Columns.ToArray());
+    }
+
+    /// <summary>
+    /// A hidden column of a year template: a shared number stands in the first month and every approved month of the original shows it, a
+    /// number of the month and one of a copy only where they stand. Another binding reaches the copy too.
+    /// </summary>
+    [Theory]
+    [InlineData(A, null, 202601, true, false)]
+    [InlineData(A, null, 202611, false, false)]
+    [InlineData(M, null, 202611, true, false)]
+    [InlineData(M, null, 202601, false, false)]
+    [InlineData(A, 77L, 202611, false, true)]
+    public void Approved_months_that_lose_a_hidden_number(int column, long? copy, int storedIn, bool original, bool copyToo)
+    {
+        List<VersionMigrationLockedSheet> states = [new(5, 91, 202611, "Approved"), new(5, 91, 202611, "Approved", SheetCopyId: 77)];
+        var graph = Graph([]);
+
+        var hidden = LockedMonthChanges.Find(
+            states, Plan(sharedFormula: 0), graph, [], yearTarget: true, bindingColumns: [], [new(5, copy, column, storedIn)], yearSource: true,
+            [202601, 202611]);
+        var bound = LockedMonthChanges.Find(
+            states, Plan(sharedFormula: 0), graph, [], yearTarget: true, bindingColumns: [column], hidden: [], yearSource: true, [202601, 202611]);
+
+        Assert.Equal((original, copyToo), (hidden.Months.Any(m => m.SheetCopyId is null), hidden.Months.Any(m => m.SheetCopyId == 77)));
+        Assert.Equal(2, bound.Months.Count);
+    }
+
+    [Theory]
+    [InlineData("""{"11":"x","12":1}""", """{ "102": 1, "101": "x" }""", false)]
+    [InlineData("""{"11":"x"}""", """{"101":"y"}""", true)]
+    [InlineData("{}", null, true)]
+    [InlineData(null, "{}", true)]
+    public void Bindings_are_compared_with_the_columns_of_the_target(string? before, string? after, bool changed)
+    {
+        List<VersionMigrationBinding> bindings = [];
+        if (before is not null)
+        {
+            bindings.Add(new(1, 14, Methodology, "OUT", before));
+        }
+
+        if (after is not null)
+        {
+            bindings.Add(new(2, K, Methodology, "out", after));
+        }
+
+        // The keys: 11 became A (101), 12 became B (102), 14 became K.
+        var found = VersionMigrationBindings.ChangedColumns(bindings, [new(11, A, TableOne), new(12, B, TableOne), new(14, K, TableOne)]);
+
+        Assert.Equal(changed ? new[] { K } : Array.Empty<int>(), found.ToArray());
+    }
+
+    private static VersionMigrationPlan Plan(int sharedFormula)
+        => new(
+            new Dictionary<int, int> { [91] = SheetOne, [92] = SheetTwo }, new Dictionary<int, int>(), [], new Dictionary<int, int>(),
+            new Dictionary<int, int>(), [], [], 0, 0, 0)
+        {
+            SharedFormulaColumnIds = new HashSet<int> { sharedFormula },
+        };
+
+    private static FormulaDependency Reads(int formula, int table, int? column)
+        => FormulaDependency.ForFormula(formula, dependsOnKind: 0, table, rowKey: null, column, filterJson: null, periodOffset: null, sortOrder: 1);
+
+    private static SharedColumnGraph Graph(IReadOnlyList<FormulaDependency> dependencies, SharedColumnMethodologies? methodologies = null)
+    {
+        var one = Table(TableOne, "T1", [(A, "A", CellDataType.Decimal), (B, "B", CellDataType.Formula), (M, "M", CellDataType.Decimal), (K, "K", CellDataType.Calculated)]);
+        one.Columns.Single(c => c.Id == M).SetMonth(true, 1);
+        AddFormula(one, FormulaOfB, B);
+        var two = Table(TableTwo, "T2", [(C, "C", CellDataType.Formula)]);
+        AddFormula(two, FormulaOfC, C);
+        return new SharedColumnGraph(
+            new TemplateVersionSnapshot(
+                2, PresentationRevision: 0, Sheets: [Sheet(SheetOne, "S1", one), Sheet(SheetTwo, "S2", two)],
+                ColumnsById: new Dictionary<int, ColumnDef>(), RowsByKey: new Dictionary<(int, string), RowDef>()),
+            dependencies, methodologies);
+    }
+
+    private static SheetDef Sheet(int id, string code, TableDef table)
+    {
+        var sheet = new SheetDef(2, EcrCode.Create(code), Name(code), 1);
+        SetId(sheet, id);
+        sheet.AddTable(table);
+        return sheet;
+    }
+
+    private static TableDef Table(int id, string code, (int Id, string Code, CellDataType Type)[] columns)
+    {
+        var table = new TableDef(1, EcrCode.Create(code), Name(code), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        SetId(table, id);
+        foreach (var (columnId, columnCode, type) in columns)
+        {
+            var column = new ColumnDef(id, EcrCode.Create(columnCode), Name(columnCode), 1, type);
+            SetId(column, columnId);
+            table.AddColumn(column);
+        }
+
+        return table;
+    }
+
+    private static void AddFormula(TableDef table, int id, int columnId)
+    {
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(columnId);
+        SetId(formula, id);
+        table.AddFormula(formula);
+    }
+
+    private static void SetId(object entity, int id) => typeof(Entity<int>).GetProperty("Id")!.SetValue(entity, id);
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+}
