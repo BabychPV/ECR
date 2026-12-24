@@ -1550,6 +1550,12 @@ public sealed partial class RecalculationJob(
                                     var attemptChanges = new SubmittedSheetChanges();
                                     await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
                                         .ConfigureAwait(false);
+                                    if (yearHolds.TryGetValue(period, out var ofYear))
+                                    {
+                                        await YearResultChangesAsync(run.Id, period, ofYear, request, attemptChanges, token)
+                                            .ConfigureAwait(false);
+                                    }
+
                                     periodResultChanges = attemptChanges;
 
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
@@ -3440,7 +3446,9 @@ public sealed partial class RecalculationJob(
                 }
 
                 // ✎ B79: затверджений аркуш періоду поза областю прогону (період додано лише заради поданих місяців року).
-                if (approvedRow && !scope.Contains(row.PeriodKey))
+                // fx-year-result-approved-month: "approved too" changes what the month shows from the first month of the year.
+                if (approvedRow && !scope.Contains(row.PeriodKey)
+                    && !(approvedRecalculated && changes.Contains(documentId, row.PeriodKey, row.SheetDefId, row.SheetCopyId)))
                 {
                     continue;
                 }

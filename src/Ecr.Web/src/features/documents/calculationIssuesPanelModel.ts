@@ -5,6 +5,7 @@ import { formatPeriodKey } from '@/shared/format/periodKey';
 import { localized } from '@/shared/i18n/localized';
 import type { UnmatchedRows } from './useUnmatchedRows';
 import { representedFormulaCells } from './yearIssuesByMonth';
+import { formatMonthName } from '@/shared/format/period';
 import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
 
 /**
@@ -47,6 +48,8 @@ export type IssueCauseKind =
   | 'rejected'
   | 'missingInputs'
   | 'stepError'
+  /** One value for the whole year was not renewed: an approved month shows it. */
+  | 'yearHeld'
   | 'inactive';
 
 /** Where "Show cells/rows" leads: the first cell of the cause in the grid. */
@@ -101,7 +104,7 @@ export interface IssueCause {
    * `count − dependent` — the cause's own cells, which "Show N places" shows. None — there are no dependents.
    */
   readonly dependent?: number;
-  readonly unit: 'cells' | 'rows' | 'months';
+  readonly unit: 'cells' | 'rows' | 'months' | 'issues';
   /** Error code (`formula`) — for the human-readable cause (`calcErrorCause`). */
   readonly errorCode: string | null;
   /** Input values by human names (fuel: "Diesel", not "37") — without repeats, in order of appearance. */
@@ -183,7 +186,7 @@ interface Building {
   kind: IssueCauseKind;
   count: number;
   dependent: number;
-  unit: 'cells' | 'rows';
+  unit: 'cells' | 'rows' | 'issues';
   errorCode: string | null;
   subjects: Set<string>;
   indicators: Set<string>;
@@ -225,7 +228,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
   const index = tableIndex(tables);
   const causes = new Map<string, Building>();
 
-  const causeOf = (key: string, kind: IssueCauseKind, unit: 'cells' | 'rows', errorCode: string | null): Building => {
+  const causeOf = (key: string, kind: IssueCauseKind, unit: Building['unit'], errorCode: string | null): Building => {
     let cause = causes.get(key);
     if (cause === undefined) {
       cause = {
@@ -288,6 +291,21 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
   }
 
   for (const group of groupUnmatchedRows(rows.issues, tables, rows.hints)) {
+    if (group.held.length > 0) {
+      const cause = causeOf('columns:yearHeld', 'yearHeld', 'issues', null);
+      cause.count += group.held.length;
+      cause.tables.add(group.sheetName.length > 0 ? `${group.sheetName} · ${group.tableName}` : group.tableName);
+      const months = new Set(group.held.flatMap((column) => column.months));
+      for (const month of [...months].sort((a, b) => a - b)) cause.subjects.add(formatMonthName(month));
+      for (const column of group.held) {
+        cause.indicators.add(column.name);
+        if (group.tableInstanceId === null) continue;
+        const cell = { tableInstanceId: group.tableInstanceId, rowKey: column.rowKey, columnCode: column.code };
+        addCell(cause, { ...cell, rowNumber: null });
+        cause.target ??= cell;
+      }
+      continue;
+    }
     const kind: IssueCauseKind = group.inactive
       ? 'inactive'
       : group.stepError
@@ -339,7 +357,8 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     missingInputs: 9,
     rejected: 10,
     unmatched: 11,
-    inactive: 12,
+    yearHeld: 12,
+    inactive: 13,
   };
 
   return [...sourceCauses(rows.sourceIssues ?? [], index), ...[...causes.values()].map(freeze)].sort(

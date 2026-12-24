@@ -78,10 +78,11 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         foreach (var table in issues.Where(i => byInstance.ContainsKey(i.TableInstanceId)).GroupBy(i => i.TableInstanceId))
         {
             var instance = byInstance[table.Key];
-            // B66: the RowInactive summary (one per table) is outside the ceiling: cutting it off with rows of smaller numbers would mean
+            // B66: the summaries (RowInactive - one per table, YearResultHeld - one per column) are outside the ceiling: cutting them off
+            // with rows of smaller numbers would mean
             // again staying silent about the reason for the zero.
-            var summaries = table.Where(i => i.Kind == ICalculationIssueStore.RowInactive).ToList();
-            var ordered = table.Where(i => i.Kind != ICalculationIssueStore.RowInactive).OrderBy(i => i.RowNumber).ToList();
+            var summaries = table.Where(i => IsSummary(i.Kind)).ToList();
+            var ordered = table.Where(i => !IsSummary(i.Kind)).OrderBy(i => i.RowNumber).ToList();
             dropped += Math.Max(0, ordered.Count - ICalculationIssueStore.MaxPerTable);
 
             foreach (var issue in summaries.Concat(ordered.Take(ICalculationIssueStore.MaxPerTable)))
@@ -189,7 +190,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
     /// </remarks>
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
-        => await (
+        => await WithHeldColumnsAsync(await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
@@ -205,7 +206,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                     m == null ? null : m.Code, i.DetectedAt, i.MethodologyId, i.StepCode, i.ErrorCode, i.AffectedCount,
                     i.CalculationRunId))
             .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false), ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     /// <remarks>
@@ -249,6 +250,38 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             result[group.Key] = [.. group.Select(r => r.Row)];
         }
 
+        // Only the first month of a year has them, so this is one command for all periods.
+        foreach (var (period, ofPeriod) in result.Where(r => r.Value.Any(i => i.Kind == ICalculationIssueStore.YearResultHeld)).ToList())
+        {
+            result[period] = await WithHeldColumnsAsync(ofPeriod, ct).ConfigureAwait(false);
+        }
+
         return result;
+    }
+
+    private static bool IsSummary(string? kind) => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld;
+
+    /// <summary>Names the columns of the held results of the year; no command when there are none.</summary>
+    private async Task<IReadOnlyList<CalculationIssueRow>> WithHeldColumnsAsync(IReadOnlyList<CalculationIssueRow> rows, CancellationToken ct)
+    {
+        var tables = rows.Where(r => r.Kind == ICalculationIssueStore.YearResultHeld).Select(r => r.TableDefId).Distinct().ToList();
+        if (tables.Count == 0)
+        {
+            return rows;
+        }
+
+        var columns = (await db.ColumnDefs
+                .AsNoTracking()
+                .Where(c => tables.Contains(c.TableDefId) && !c.IsDeleted)
+                .Select(c => new { c.TableDefId, c.Id, c.Code, c.HeaderL10n })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(c => (c.TableDefId, c.Code.ToUpperInvariant()), c => new CalculationIssueColumn(c.Id, c.Code, c.HeaderL10n));
+        return
+        [
+            .. rows.Select(r => r.Kind == ICalculationIssueStore.YearResultHeld
+                ? r with { HeldColumn = columns.GetValueOrDefault((r.TableDefId, r.StepCode?.ToUpperInvariant() ?? string.Empty)) }
+                : r),
+        ];
     }
 }

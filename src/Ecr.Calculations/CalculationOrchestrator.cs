@@ -232,16 +232,22 @@ public sealed class CalculationOrchestrator(
         }
 
         // A held methodology without a published version for this month computes nothing, but the approved month still shows its numbers.
-        var heldDiffering = new ConcurrentBag<HeldYearResult>();
+        var heldDiffering = new ConcurrentBag<HeldYearColumn>();
         var notComputed = held
             .Where(h => !resolved.Exists(r => r.TableInstanceId == h.TableInstanceId && r.Descriptor.MethodologyId == h.MethodologyId))
             .ToList();
         if (notComputed.Count > 0)
         {
+            var applied = notComputed.ConvertAll(h => h.Apply(documentId, []));
+            foreach (var column in applied.SelectMany(a => a.Differing))
+            {
+                heldDiffering.Add(column);
+            }
+
             using var heldScope = scopeFactory.CreateScope();
             HoldRecalcScope(heldScope.ServiceProvider);
             await heldScope.ServiceProvider.GetRequiredService<CalculationOutputWriter>()
-                .WriteAsync(calculationRunId, [.. notComputed.SelectMany(h => h.Apply(documentId, []).Outputs)], Domain.Enums.TraceLevel.Off, ct)
+                .WriteAsync(calculationRunId, [.. applied.SelectMany(a => a.Outputs)], Domain.Enums.TraceLevel.Off, ct)
                 .ConfigureAwait(false);
         }
 
@@ -351,7 +357,7 @@ public sealed class CalculationOrchestrator(
         }
 
         profile.RecordForeignOwnerReads(foreignOwnerReads);
-        profile.RecordHeldYearResults(documentId, heldDiffering);
+        profile.RecordHeldYearColumns(heldDiffering);
         profile.RecordUnmatched(UnmatchedRowsOf(rowMatches, documentId));
 
         // B66: рядки, відсіяні фільтром активності (D-425), — не «непокриті», але й не мовчки: один підсумок на таблицю.
@@ -588,7 +594,7 @@ public sealed class CalculationOrchestrator(
         ConcurrentBag<(RejectedRow Row, IReadOnlyList<string> Arguments)> missingInputs,
         ConcurrentBag<StepErrorRow> stepErrors,
         IReadOnlyList<HeldYearResults> held,
-        ConcurrentBag<HeldYearResult> heldDiffering,
+        ConcurrentBag<HeldYearColumn> heldDiffering,
         CancellationToken ct)
     {
         var module = scopedModules.FirstOrDefault(m => m.CanHandle(binding.Descriptor));
@@ -795,9 +801,9 @@ public sealed class CalculationOrchestrator(
         foreach (var ofYear in held.Where(h => h.TableInstanceId == binding.TableInstanceId && h.MethodologyId == binding.Descriptor.MethodologyId))
         {
             (written, var differing) = ofYear.Apply(documentId, written);
-            foreach (var cell in differing)
+            foreach (var column in differing)
             {
-                heldDiffering.Add(cell);
+                heldDiffering.Add(column);
             }
         }
 

@@ -32,17 +32,24 @@ public sealed partial class UnlockedMonthRecalculation(
     {
         ArgumentNullException.ThrowIfNull(scope);
         var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
-        if (scope is { Returned: not null, DocumentId: { } document, PeriodKeys: { } returned } && targets.Count < returned.Count)
+        if (scope is { Returned: { } sheet, DocumentId: { } document, PeriodKeys: { } returned })
         {
-            // The runs since the approval skipped the sheet, and such a run is newer than the inputs that changed meanwhile: a cell, a
-            // methodology, a registry. So a returned sheet is always calculated once more, whatever changed.
-            targets = await trigger
-                .FilterRecalculableAsync([.. returned.Select(p => new CalculationTarget(document, new PeriodKey(p)))], ct)
-                .ConfigureAwait(false);
-            await MarkOutOfDateAsync(
-                    scope.ProjectId, [.. targets.Select(t => new SheetMonth(t.DocumentId, t.PeriodKey.Value, scope.Returned.SheetDefId))],
-                    CellChangeOrigins.SheetReturned, ct)
-                .ConfigureAwait(false);
+            // A result of the whole year is worked out in the first month, and the approval of this month kept its number.
+            var again = (await WithFirstMonthAsync(scope.ProjectId, returned, sheet.SheetDefId, ct).ConfigureAwait(false))
+                .Select(p => new CalculationTarget(document, new PeriodKey(p)))
+                .Except(targets)
+                .ToList();
+            if (again.Count > 0)
+            {
+                // The runs since the approval skipped the sheet, and such a run is newer than the inputs that changed meanwhile: a cell, a
+                // methodology, a registry. So a returned sheet is always calculated once more, whatever changed.
+                var added = await trigger.FilterRecalculableAsync(again, ct).ConfigureAwait(false);
+                await MarkOutOfDateAsync(
+                        scope.ProjectId, [.. added.Select(t => new SheetMonth(t.DocumentId, t.PeriodKey.Value, sheet.SheetDefId))],
+                        CellChangeOrigins.SheetReturned, ct)
+                    .ConfigureAwait(false);
+                targets = [.. targets, .. added];
+            }
         }
         else if (scope.Returned is null)
         {
@@ -86,6 +93,35 @@ public sealed partial class UnlockedMonthRecalculation(
         }
 
         return await outbox.TryAddAsync(RecalcIntents.ForDocumentPeriods(scope.ProjectId, targets), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The returned months, and the first month of their year when the sheet has a methodology result in a column without a month.</summary>
+    private async Task<IReadOnlyCollection<int>> WithFirstMonthAsync(
+        int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
+    {
+        var ofYear = await (
+                from t in db.TableDefs.AsNoTracking()
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                join c in db.ColumnDefs.AsNoTracking() on t.Id equals c.TableDefId
+                join b in db.CalculationBindings.AsNoTracking() on c.Id equals b.ColumnDefId
+                where s.Id == sheetDefId && v.Layout == TemplateLayout.YearWithMonthColumns && b.IsActive && !c.IsMonthColumn && !c.IsDeleted
+                select b.Id)
+            .AnyAsync(ct)
+            .ConfigureAwait(false);
+        if (!ofYear)
+        {
+            return returned;
+        }
+
+        var years = returned.Select(p => p / 100).Distinct().ToList();
+        var first = await db.Periods.AsNoTracking()
+            .Where(p => p.ProjectId == projectId && years.Contains(p.PeriodKeyValue / 100))
+            .GroupBy(p => p.PeriodKeyValue / 100)
+            .Select(g => g.Min(p => p.PeriodKeyValue))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. returned.Union(first).Order()];
     }
 
     /// <inheritdoc />

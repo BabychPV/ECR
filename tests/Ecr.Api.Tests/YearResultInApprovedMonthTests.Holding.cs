@@ -168,6 +168,7 @@ public sealed partial class YearResultInApprovedMonthTests
 
         await DrainAsync(app, w);
         Assert.Equal(expected, await ShownAsync(writer, w, 3));
+        Assert.Equal(approvedLater ? 0 : 1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedApproved));
     }
 
     /// <summary>A row added after the approval is no part of the approved month: it gets its number, the approved row keeps the old one.</summary>

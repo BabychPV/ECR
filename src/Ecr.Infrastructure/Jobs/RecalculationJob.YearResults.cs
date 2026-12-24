@@ -26,11 +26,13 @@ public sealed partial class RecalculationJob
     /// <param name="Sheets">Sheets and months whose approval holds a result, in the order of locking.</param>
     /// <param name="Approvals">Their approvals when the run was planned.</param>
     /// <param name="Results">Held results.</param>
+    /// <param name="Outputs">All results of the year that the run works out.</param>
     private sealed record YearResultHold(
-        long DocumentId, IReadOnlyList<SheetPeriod> Sheets, IReadOnlySet<SheetMonthApproval> Approvals, IReadOnlyList<HeldYearResults> Results);
+        long DocumentId, IReadOnlyList<SheetPeriod> Sheets, IReadOnlySet<SheetMonthApproval> Approvals, IReadOnlyList<HeldYearResults> Results,
+        IReadOnlyList<YearOutput> Outputs);
 
     /// <summary>A bound output of the whole year in one table instance of the first month.</summary>
-    private sealed record YearOutput(long TableInstanceId, TableDef Table, int MethodologyId, string Output);
+    private sealed record YearOutput(long TableInstanceId, TableDef Table, int MethodologyId, string Output, string ColumnCode);
 
     /// <summary>
     /// The results of the year this run may not change; <c>null</c> - the run works out no result of the year, and nothing was read
@@ -46,7 +48,7 @@ public sealed partial class RecalculationJob
         long documentId, int period, IReadOnlyList<CalculationBindingRef> bindings, RecalculationRequest request, CancellationToken ct)
     {
         var month = new PeriodKey(period);
-        if (request is { IncludeApproved: true, OverrideConfirmedAt: null } || bindings.Count == 0 || documentId <= 0 || monthRouter is not { Enabled: true } || !month.IsValid
+        if (bindings.Count == 0 || documentId <= 0 || monthRouter is not { Enabled: true } || !month.IsValid
             || await monthRouter.GetDocumentAsync(documentId, month, ct).ConfigureAwait(false) is not { } document
             || !monthRouter.RoutesComputedVersion(document.TemplateVersionId)
             || await monthRouter.AnchorOfAsync(document.ProjectId, month.Year, ct).ConfigureAwait(false) != month)
@@ -68,7 +70,7 @@ public sealed partial class RecalculationJob
         var results = approvals.Count == 0
             ? []
             : await HeldResultsAsync(documentId, period, outputs, approvals, ct).ConfigureAwait(false);
-        return new YearResultHold(documentId, locks, approvals.ToHashSet(), results);
+        return new YearResultHold(documentId, locks, approvals.ToHashSet(), results, outputs);
     }
 
     /// <summary>
@@ -78,6 +80,11 @@ public sealed partial class RecalculationJob
     private async Task<List<SheetMonthApproval>> HoldingApprovalsAsync(
         long documentId, List<int> sheets, List<int> months, RecalculationRequest request, CancellationToken ct)
     {
+        if (request is { IncludeApproved: true, OverrideConfirmedAt: null })
+        {
+            return [];
+        }
+
         var approvals = await SheetMonthApprovals.OfOriginalsAsync(db, documentId, sheets, months, ct).ConfigureAwait(false);
         if (approvals.Count == 0 || request is not { IncludeApproved: true, OverrideConfirmedAt: { } confirmedAt })
         {
@@ -106,13 +113,13 @@ public sealed partial class RecalculationJob
         var columns = tables.Values
             .SelectMany(t => t.Columns)
             .Where(c => c is { DataType: CellDataType.Calculated, IsMonthColumn: false, IsDeleted: false })
-            .Select(c => c.Id)
-            .ToList();
+            .ToDictionary(c => c.Id, c => c.Code);
         if (columns.Count == 0)
         {
             return [];
         }
 
+        var columnIds = columns.Keys.ToList();
         var computed = bindings.ToHashSet();
         var instances = bindings.Select(b => b.TableInstanceId).Distinct().ToList();
         return
@@ -120,13 +127,13 @@ public sealed partial class RecalculationJob
             .. (await (
                     from i in db.TableInstances.AsNoTracking()
                     join b in db.CalculationBindings.AsNoTracking() on i.TableDefId equals b.TableDefId
-                    where i.PeriodKeyValue == period && instances.Contains(i.Id) && b.IsActive && columns.Contains(b.ColumnDefId)
-                    select new { i.Id, i.TableDefId, b.MethodologyId, b.OutputCode })
+                    where i.PeriodKeyValue == period && instances.Contains(i.Id) && b.IsActive && columnIds.Contains(b.ColumnDefId)
+                    select new { i.Id, i.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode })
                 .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
                 .Where(b => computed.Contains(new CalculationBindingRef(b.Id, b.MethodologyId)))
-                .Select(b => new YearOutput(b.Id, tables[b.TableDefId], b.MethodologyId, b.OutputCode.ToUpperInvariant())),
+                .Select(b => new YearOutput(b.Id, tables[b.TableDefId], b.MethodologyId, b.OutputCode.ToUpperInvariant(), columns[b.ColumnDefId])),
         ];
     }
 
@@ -160,8 +167,7 @@ public sealed partial class RecalculationJob
             return !holding.Any();
         }
 
-        var numbers = await PresentNumbersAsync(documentId, period, [.. tableOf.Keys], [.. held.SelectMany(g => g).Select(o => o.Output).Distinct()], ct)
-            .ConfigureAwait(false);
+        var numbers = await PresentNumbersAsync(documentId, period, [.. held.SelectMany(g => g)], ct).ConfigureAwait(false);
         var results = new List<HeldYearResults>(held.Count);
         foreach (var group in held)
         {
@@ -173,8 +179,11 @@ public sealed partial class RecalculationJob
                     .Concat(late.Keys.Where(k => k.TableInstanceId == instance).Select(k => k.RowKey))
                     .Where(r => IsFree(table, instance, r)),
             ];
-            var codes = group.Select(o => o.Output).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            results.Add(new HeldYearResults(instance, methodology, codes, free, [.. numbers[group.Key]]));
+            var columns = group
+                .GroupBy(o => o.Output, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(o => o.Key, o => (IReadOnlyList<string>)[.. o.Select(x => x.ColumnCode)], StringComparer.OrdinalIgnoreCase);
+            List<int> months = [.. approvals.Where(a => a.SheetDefId == table.SheetDefId).Select(a => a.PeriodKey % 100).Distinct().Order()];
+            results.Add(new HeldYearResults(instance, methodology, columns, free, [.. numbers[group.Key]], months));
         }
 
         return results;
@@ -226,7 +235,7 @@ public sealed partial class RecalculationJob
 
     /// <summary>The numbers of the present run of the month.</summary>
     private async Task<ILookup<(long TableInstanceId, int MethodologyId), KeptYearResult>> PresentNumbersAsync(
-        long documentId, int period, List<long> instances, List<string> outputs, CancellationToken ct)
+        long documentId, int period, IReadOnlyList<YearOutput> of, CancellationToken ct)
     {
         List<long> runs =
         [
@@ -234,6 +243,14 @@ public sealed partial class RecalculationJob
                 .Effective(await CurrentRunSelection.RunsOfDocumentAsync(db, documentId, ct).ConfigureAwait(false), documentId, period)
                 .Select(r => r.Id),
         ];
+        return await NumbersOfRunsAsync(documentId, period, runs, of, ct).ConfigureAwait(false);
+    }
+
+    private async Task<ILookup<(long TableInstanceId, int MethodologyId), KeptYearResult>> NumbersOfRunsAsync(
+        long documentId, int period, List<long> runs, IReadOnlyList<YearOutput> of, CancellationToken ct)
+    {
+        var instances = of.Select(o => o.TableInstanceId).Distinct().ToList();
+        var outputs = of.Select(o => o.Output).Distinct().ToList();
         return (await (
                     from r in db.CalculationResults.AsNoTracking()
                     join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
@@ -259,6 +276,84 @@ public sealed partial class RecalculationJob
                     r.SourceRowKey,
                     new CalculationOutputValue(
                         r.MethodologyVersionId, (int?)r.SubstanceEntryId, r.OutputCode, r.Value, r.UnitId, r.Kind)));
+    }
+
+    /// <summary>
+    /// The months whose sheet shows a result of the year that the new run changes: the submitted ones, for the mark "recalculated after
+    /// submission", and with "approved too" the approved ones, for their journal. The month of the run itself is compared with all its
+    /// results by <see cref="ResultChangesAsync"/>.
+    /// </summary>
+    /// <param name="runId">New run, not the present one yet.</param>
+    /// <param name="period">Month of the run.</param>
+    /// <param name="holds">The results of the year of the run's documents.</param>
+    /// <param name="request">Request of the run.</param>
+    /// <param name="changes">Where the changed sheets go.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task YearResultChangesAsync(
+        long runId, int period, List<YearResultHold> holds, RecalculationRequest request, SubmittedSheetChanges changes, CancellationToken ct)
+    {
+        var numbers = new Dictionary<int, Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>>();
+        foreach (var hold in holds)
+        {
+            var sheets = hold.Sheets.Select(s => s.SheetDefId).Distinct().ToList();
+            var months = hold.Sheets.Select(s => s.PeriodKey).Where(p => p != period).Distinct().ToList();
+            List<DocumentStatus> statuses = request.IncludeApproved
+                ? [DocumentStatus.Submitted, DocumentStatus.Approved]
+                : [DocumentStatus.Submitted];
+            var shown = await db.ApprovalStates
+                .AsNoTracking()
+                .ExceptWorkflowNone(db)
+                .Where(a => a.DocumentId == hold.DocumentId && a.SheetCopyId == null && sheets.Contains(a.SheetDefId)
+                            && months.Contains(a.PeriodKey) && statuses.Contains(a.Status))
+                .Select(a => new { a.SheetDefId, a.PeriodKey, a.Status })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            if (shown.Count == 0)
+            {
+                continue;
+            }
+
+            var before = await PresentNumbersAsync(hold.DocumentId, period, hold.Outputs, ct).ConfigureAwait(false);
+            var after = await NumbersOfRunsAsync(hold.DocumentId, period, [runId], hold.Outputs, ct).ConfigureAwait(false);
+            var monthOf = RowMonths.Resolve(hold.Outputs.Select(o => o.Table).DistinctBy(t => t.Id).Where(RowMonths.Has).SelectMany(t => t.Rows));
+            var changed = hold.Outputs
+                .GroupBy(o => (o.TableInstanceId, o.MethodologyId))
+                .SelectMany(g =>
+                {
+                    var now = after[g.Key].Select(Number).ToHashSet();
+                    now.SymmetricExceptWith(before[g.Key].Select(Number));
+                    return now.Select(n => (g.First().Table, n.Row, n.Output)).Distinct();
+                })
+                .ToList();
+            foreach (var month in shown)
+            {
+                var count = changed.Count(c => c.Table.SheetDefId == month.SheetDefId
+                                               && (!monthOf.TryGetValue((c.Table.Id, c.Row), out var of) || of == month.PeriodKey % 100));
+                if (count == 0)
+                {
+                    continue;
+                }
+
+                changes.Add(hold.DocumentId, month.PeriodKey, month.SheetDefId, sheetCopyId: null);
+                if (month.Status == DocumentStatus.Submitted)
+                {
+                    if (!numbers.TryGetValue(month.PeriodKey, out var ofMonth))
+                    {
+                        numbers[month.PeriodKey] = ofMonth = [];
+                    }
+
+                    ofMonth[(hold.DocumentId, month.SheetDefId, 0L)] = count;
+                }
+            }
+        }
+
+        foreach (var (month, ofMonth) in numbers.OrderBy(n => n.Key))
+        {
+            await SubmittedSheetResultNote.WriteAsync(db, clock.UtcNow, month, ofMonth, ct).ConfigureAwait(false);
+        }
+
+        static (string Row, string Output, long? Substance, decimal Value, int UnitId) Number(KeptYearResult r)
+            => (r.RowKey ?? string.Empty, r.Value.OutputCode.ToUpperInvariant(), r.Value.SubstanceEntryId, r.Value.Value, r.Value.UnitId);
     }
 
     /// <summary>

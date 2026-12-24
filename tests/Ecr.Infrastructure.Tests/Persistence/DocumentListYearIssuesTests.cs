@@ -139,6 +139,24 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         Assert.Equal((0, 2), await RowAsync(f, year: 2026));
     }
 
+    /// <summary>A value of the whole year that an approved month holds is one warning per column, also in a row with another problem.</summary>
+    [Fact]
+    public async Task Held_result_of_the_year_is_one_warning_per_column()
+    {
+        var f = await ArrangeAsync(202801, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, EmptyRequiredCell, "R1")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(Held("R1", "Z1"), Held("R2", "Z1"), Held("R1", "Z2"));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((1, 2), await RowAsync(f, year: 2028));
+
+        CalculationIssue Held(string row, string column)
+            => new(f.Document.DocumentId, f.Period, f.Document.TableDefId, null, row, 0, f.MethodologyId, run, T0,
+                CalculationIssue.YearResultHeldKind, column, "001000000000", 1);
+    }
+
     /// <summary>A rule of a table relation is saved as <c>REL-</c> and the code of the relation, which may be long.</summary>
     [Fact]
     public async Task Finding_with_a_long_rule_code_is_counted()

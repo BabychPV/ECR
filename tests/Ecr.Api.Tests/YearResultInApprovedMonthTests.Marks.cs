@@ -56,9 +56,80 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
 
+        var before = await RunsOfFirstMonthAsync(w);
         await ReopenMarchAsync(app, approver, w);
 
         Assert.Equal(60m, await ShownAsync(writer, w, 3));
+        Assert.Equal(1, await RunsOfFirstMonthAsync(w) - before);
+    }
+
+    /// <summary>
+    /// Two people reopen the two months that hold the number, at the same moment, twenty times: the last number is right, and the first month
+    /// is calculated at most once for each of them.
+    /// </summary>
+    [Fact]
+    public async Task Two_months_reopened_at_once_give_the_number_of_today()
+    {
+        var w = await ArrangeAsync(SharedColumn.InYearTable);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        using var second = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 1m);
+        await RunYearAsync(app, w);
+
+        for (var round = 1; round <= 20; round++)
+        {
+            for (var month = 3; month <= 4; month++)
+            {
+                await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(month), acknowledgeWarnings = true });
+                await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(month), approved = true });
+            }
+
+            await PatchMayAsync(app, writer, w, 1m + round);
+            await RunYearAsync(app, w);
+            Assert.Equal(2m * round, await ShownAsync(writer, w, 3));
+            var before = await RunsOfFirstMonthAsync(w);
+
+            var reopened = await Task.WhenAll(ReopenAsync(approver, 3), ReopenAsync(second, 4));
+            Assert.All(reopened, r => Assert.True(r.IsSuccessStatusCode, $"round {round}: {r.StatusCode}"));
+            await DrainAsync(app, w);
+
+            Assert.Equal(2m * (1 + round), await ShownAsync(writer, w, 3));
+            Assert.InRange(await RunsOfFirstMonthAsync(w) - before, 1, 2);
+        }
+
+        Task<HttpResponseMessage> ReopenAsync(HttpClient client, int month)
+            => client.PostAsJsonAsync(Uri(w, "reopen"), new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(month), reason = "correction" });
+    }
+
+    /// <summary>What reads the released number follows by itself, also in an open month that the reopening does not name.</summary>
+    [Fact]
+    public async Task Reopening_also_calculates_the_months_that_read_the_result()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns, withReader: true);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await PatchMayAsync(app, writer, w, 30m);
+        await RecalculateAsync(app, writer, w);
+        Assert.Equal(21m, await ResultAsync(writer, w, 5, "Y_M05"));
+
+        await ReopenMarchAsync(app, approver, w);
+
+        Assert.Equal(
+            (60m, 61m, 61m),
+            (await ShownAsync(writer, w, 3), await ResultAsync(writer, w, 1, "Y_M01"), await ResultAsync(writer, w, 5, "Y_M05")));
+    }
+
+    private static async Task<int> RunsOfFirstMonthAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        return await db.CalculationRuns.CountAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1));
     }
 
     /// <summary>A submitted month shows another number of the year than the one it was submitted with: its approver is told, once.</summary>
