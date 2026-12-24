@@ -188,6 +188,17 @@ public sealed class MonthRoutedCellStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>The rows of the owners are read by the keys of these rows, once for all the tables of a document.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesOfRowsAsync(
+        IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var physical = await inner.ReadSlicesOfRowsAsync(tableInstanceIds, periodKey, rowIds, ct).ConfigureAwait(false);
+        var routed = await RouteAsync(physical, tableInstanceIds, periodKey, ct, rowIds).ConfigureAwait(false);
+        return routed.ToDictionary(t => t.Key, t => (IReadOnlyList<CellRecord>)[.. t.Value.Where(c => rowIds.Contains(c.Address.TableRowId))]);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
         => inner.ReadCellsAsync(addresses, ct);

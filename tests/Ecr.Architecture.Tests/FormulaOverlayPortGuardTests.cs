@@ -70,15 +70,15 @@ public sealed partial class FormulaOverlayPortGuardTests
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     public void Every_port_slice_read_applies_the_formula_layer()
     {
-        // NormalizedCellStore is the inner store (MonthRoutedCellStore calls it first): five slice reads
-        // (ReadSliceAsync x2, ReadSliceOfRowsAsync, ReadSlicesAsync x2) - five layer applications.
+        // NormalizedCellStore is the inner store (MonthRoutedCellStore calls it first): six slice reads
+        // (ReadSliceAsync x2, ReadSliceOfRowsAsync, ReadSlicesAsync x2, ReadSlicesOfRowsAsync) - six layer applications.
         var store = SourceTree.Production("Ecr.Infrastructure")
             .Single(f => f.Path.EndsWith("/Persistence/NormalizedCellStore.cs", StringComparison.Ordinal));
         var code = store.CodeLines().Select(l => l.Text).ToList();
 
-        Assert.Equal(5, code.Count(l => l.Contains("FormulaOverlay.Apply(", StringComparison.Ordinal)));
+        Assert.Equal(6, code.Count(l => l.Contains("FormulaOverlay.Apply(", StringComparison.Ordinal)));
         Assert.Equal(
-            5,
+            6,
             code.Count(l => l.StartsWith("public async Task<IReadOnlyList<CellRecord>> ReadSlice", StringComparison.Ordinal)
                             || l.StartsWith("public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlices", StringComparison.Ordinal)));
     }

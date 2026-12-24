@@ -243,12 +243,21 @@ public sealed partial class AuditReader : IChangedCellMarkStore
           JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
           JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId;
 
-        SELECT @full, COUNT(*)
-          FROM (SELECT DISTINCT c.TableInstanceId, c.RowKey, c.ColumnDefId
-                  FROM @candidate AS c
-                  JOIN @runs AS r ON r.PeriodKey = c.PeriodKey AND r.SubmittedId IS NULL
-                 INNER LOOP JOIN doc.TableRow AS tr
-                    ON tr.PeriodKey = c.PeriodKey AND tr.TableInstanceId = c.TableInstanceId AND tr.RowKey = c.RowKey AND tr.IsDeleted = 0) AS x;
+        -- Months whose run of the submission isn't kept. A cell with a binding for every row shows its number; for the other cells the rule
+        -- is still to be checked on the row.
+        DECLARE @unknown TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL,
+                                MatchJson nvarchar(max) NOT NULL, ForEveryRow int NOT NULL);
+        INSERT INTO @unknown (PeriodKey, TableInstanceId, TableRowId, ColumnDefId, MatchJson, ForEveryRow)
+        SELECT c.PeriodKey, c.TableInstanceId, tr.Id, c.ColumnDefId, c.MatchJson, c.ForEveryRow
+          FROM (SELECT v.*, MAX(CASE WHEN v.MatchJson = N'{"{}"}' THEN 1 ELSE 0 END) OVER (PARTITION BY v.TableInstanceId, v.RowKey, v.ColumnDefId) AS ForEveryRow
+                  FROM @candidate AS v
+                  JOIN @runs AS r ON r.PeriodKey = v.PeriodKey AND r.SubmittedId IS NULL) AS c
+         INNER LOOP JOIN doc.TableRow AS tr
+            ON tr.PeriodKey = c.PeriodKey AND tr.TableInstanceId = c.TableInstanceId AND tr.RowKey = c.RowKey AND tr.IsDeleted = 0;
+
+        SELECT PeriodKey, TableInstanceId, TableRowId, ColumnDefId, MatchJson FROM @unknown WHERE ForEveryRow = 0;
+
+        SELECT @full, COUNT(*) FROM (SELECT DISTINCT TableInstanceId, TableRowId, ColumnDefId FROM @unknown WHERE ForEveryRow = 1) AS x;
         """;
 
     private const int KindNone = 0;
@@ -280,14 +289,25 @@ public sealed partial class AuditReader : IChangedCellMarkStore
     /// the same answer. An index is read, no record.
     /// </summary>
     private const string ChangedMarkSql = """
-        SELECT m.p,
-               (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
-                 WHERE c.DocumentId = @documentId AND c.PeriodKey = m.p AND c.ChangedAt > @since AND c.ChangedAt > m.s),
-               (SELECT MAX(r.Id) FROM calc.CalculationRun AS r
-                 WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)
-                   AND r.PeriodKey = m.p AND r.Status = N'Current' AND (r.DocumentId = @documentId OR r.DocumentId IS NULL))
-          FROM OPENJSON(@months) WITH (p int, s datetime2(3)) AS m
-         ORDER BY m.p;
+        SELECT k.PeriodKey, k.Records, k.RunId
+          FROM (SELECT m.p AS PeriodKey,
+                       (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
+                         WHERE c.DocumentId = @documentId AND c.PeriodKey = m.p AND c.ChangedAt > @since AND c.ChangedAt > m.s) AS Records,
+                       (SELECT MAX(r.Id) FROM calc.CalculationRun AS r
+                         WHERE r.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @documentId)
+                           AND r.PeriodKey = m.p AND r.Status = N'Current' AND (r.DocumentId = @documentId OR r.DocumentId IS NULL)) AS RunId
+                  FROM OPENJSON(@months) WITH (p int, s datetime2(3)) AS m
+                UNION ALL
+                -- A rule may ask for a column that a year sheet keeps in another month, one the reader doesn't see or that isn't submitted:
+                -- the records of the whole year. Only an answer that depends on a rule asks for this number.
+                SELECT 0,
+                       (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
+                         WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
+                           AND c.PeriodKey IN (SELECT m.p / 100 * 100 + n.v
+                                                 FROM OPENJSON(@months) WITH (p int) AS m
+                                                CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS n (v))),
+                       CAST(NULL AS bigint)) AS k
+         ORDER BY k.PeriodKey;
         """;
 
     /// <inheritdoc />
@@ -301,7 +321,6 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         }
 
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
-        await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.Parameters.Add("@documentId", SqlDbType.BigInt).Value = documentId;
         command.Parameters.Add("@copy", SqlDbType.BigInt).Value = (object?)sheetCopyId ?? DBNull.Value;
@@ -315,50 +334,62 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         }));
         command.Parameters.Add("@months", SqlDbType.NVarChar, -1).Value = scope;
 
-        // The mark first: what is written between the two reads makes the kept answer newer than its key, never older.
-        var key = await MarkAsync(command, $"{documentId}:{sheetCopyId}:{window}:{scope}", ct).ConfigureAwait(false);
-        if (changedCells?.Get(key) is { } known)
-        {
-            return known;
-        }
-
-        command.CommandText = ChangedStoredSql + ChangedResultsOfSheetSql;
-        var (read, ruled) = await ReadChangedAsync(command, ct).ConfigureAwait(false);
+        // The mark first: what is written between the two reads makes the kept answer newer than its key, never older. Everybody asks for an
+        // own mark, also while another one reads: only so does nobody get a state from before their own save.
+        await connection.OpenAsync(ct).ConfigureAwait(false);
+        var (key, yearRecords) = await MarkAsync(command, $"{documentId}:{sheetCopyId}:{window}:{scope}", ct).ConfigureAwait(false);
         await connection.CloseAsync().ConfigureAwait(false);
-        read = read with { RowTexts = await RowTextsAsync(ruled, ct).ConfigureAwait(false) };
-        changedCells?.Set(key, read);
-        return read;
+        return changedCells is null
+            ? await ReadAsync().ConfigureAwait(false)
+            : await changedCells.GetOrReadAsync(key, yearRecords, ReadAsync, ct).ConfigureAwait(false);
+
+        async Task<ChangedCells> ReadAsync()
+        {
+            await connection.OpenAsync(ct).ConfigureAwait(false);
+            command.CommandText = ChangedStoredSql + ChangedResultsOfSheetSql;
+            var (read, ruled) = await ReadChangedAsync(command, ct).ConfigureAwait(false);
+            await connection.CloseAsync().ConfigureAwait(false);
+            return read with { RowTexts = await RowTextsAsync(ruled, ct).ConfigureAwait(false) };
+        }
     }
 
     /// <summary>The key of the answer: a digest, the list of the columns is long.</summary>
-    private static async Task<string> MarkAsync(SqlCommand command, string scope, CancellationToken ct)
+    private static async Task<(string Key, long YearRecords)> MarkAsync(SqlCommand command, string scope, CancellationToken ct)
     {
         command.CommandText = ChangedMarkSql;
         var mark = new StringBuilder(scope);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var yearRecords = 0L;
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
+            if (reader.GetInt32(0) == 0)
+            {
+                yearRecords = reader.GetInt64(1);
+                continue;
+            }
+
             mark.Append(CultureInfo.InvariantCulture, $"|{reader.GetInt32(0)}:{reader.GetInt64(1)}:{(reader.IsDBNull(2) ? 0L : reader.GetInt64(2))}");
         }
 
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mark.ToString())));
+        return (Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mark.ToString()))), yearRecords);
     }
 
     /// <summary>
     /// Texts of the rows whose binding has a rule, as the grid and the calculation see them: <see cref="ICellStore"/> brings a column kept
-    /// in another month of the year together with the row. One read per table and month that has such a row.
+    /// in another month of the year together with the row. One read per month that has such a row, for all its tables.
     /// </summary>
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>>> RowTextsAsync(
         IReadOnlyCollection<(int PeriodKey, long TableInstanceId, long TableRowId)> ruled, CancellationToken ct)
     {
         var texts = new Dictionary<long, IReadOnlyDictionary<string, string?>>();
-        foreach (var table in ruled.GroupBy(r => (r.PeriodKey, r.TableInstanceId)))
+        foreach (var month in ruled.GroupBy(r => r.PeriodKey))
         {
             var store = cells ?? throw new InvalidOperationException("A binding with a rule needs the store of the cells.");
-            var slice = await store
-                .ReadSliceOfRowsAsync(table.Key.TableInstanceId, new PeriodKey(table.Key.PeriodKey), table.Select(r => r.TableRowId).ToHashSet(), ct)
+            var slices = await store
+                .ReadSlicesOfRowsAsync(
+                    [.. month.Select(r => r.TableInstanceId).Distinct()], new PeriodKey(month.Key), month.Select(r => r.TableRowId).ToHashSet(), ct)
                 .ConfigureAwait(false);
-            foreach (var row in slice.GroupBy(c => c.Address.TableRowId))
+            foreach (var row in slices.Values.SelectMany(cellsOfTable => cellsOfTable).GroupBy(c => c.Address.TableRowId))
             {
                 texts[row.Key] = row.ToDictionary(
                     c => c.Address.ColumnDefId.ToString(CultureInfo.InvariantCulture), c => MethodologyRuleMatcher.Text(c.Value), StringComparer.Ordinal);
@@ -397,10 +428,18 @@ public sealed partial class AuditReader : IChangedCellMarkStore
         }
 
         await reader.NextResultAsync(ct).ConfigureAwait(false);
+        var toCheck = new List<RuledResult>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            toCheck.Add(new RuledResult(reader.GetInt64(2), reader.GetInt32(3), reader.GetString(4)));
+            ruled.Add((reader.GetInt32(0), reader.GetInt64(1), reader.GetInt64(2)));
+        }
+
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         return (
             new ChangedCells(
-                stored, reader.GetBoolean(0), results, new Dictionary<long, IReadOnlyDictionary<string, string?>>(), reader.GetInt32(1)),
+                stored, reader.GetBoolean(0), results, new Dictionary<long, IReadOnlyDictionary<string, string?>>(), reader.GetInt32(1), toCheck),
             ruled);
 
         string? TextOrNull(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);

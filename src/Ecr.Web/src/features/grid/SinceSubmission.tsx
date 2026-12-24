@@ -93,7 +93,9 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
   const more = data?.moreCells === true;
   if (cells.length === 0 && !more && notCompared === 0) return null;
 
-  const count = t(more ? 'grid.sinceSubmission.atLeast' : 'grid.sinceSubmission.count', { count: String(cells.length) });
+  const count = more && cells.length === 0
+    ? t('grid.sinceSubmission.newestSame')
+    : t(more ? 'grid.sinceSubmission.atLeast' : 'grid.sinceSubmission.count', { count: String(cells.length) });
   const missing = notCompared === 0 ? null : t('grid.sinceSubmission.resultsNotCompared', { count: String(notCompared) });
 
   return (

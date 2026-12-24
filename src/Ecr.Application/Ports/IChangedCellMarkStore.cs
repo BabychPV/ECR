@@ -39,20 +39,29 @@ public sealed record ResultCandidate(
     decimal? Submitted, decimal? Present, DateTime ChangedAt, (int Table, int Row, int Column) Order,
     bool SubmittedUnclear = false, bool PresentUnclear = false);
 
+/// <summary>A result that can't be compared, if its cell shows it: that depends on the rule of the binding.</summary>
+/// <param name="TableRowId">Row.</param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="MatchJson">Rule of the binding.</param>
+public sealed record RuledResult(long TableRowId, int ColumnDefId, string MatchJson);
+
 /// <summary>What one read of the marks brings.</summary>
 /// <param name="Stored">Stored cells that differ.</param>
 /// <param name="MoreStored">Only the newest records of the journal have been looked at.</param>
 /// <param name="Results">Candidates of the cells whose result may differ.</param>
 /// <param name="RowTexts">Row → column → text, for the rows whose bindings have a rule; the whole row of a year sheet, as the grid has it.</param>
-/// <param name="ResultsNotCompared">Results that were calculated again while the run of the submission isn't kept.</param>
+/// <param name="ResultsNotCompared">Cells with results that were calculated again while the run of the submission isn't kept.</param>
+/// <param name="ResultsToCheck">The same for the cells whose bindings all have a rule: whether the row meets one is still to be checked.</param>
 public sealed record ChangedCells(
     IReadOnlyList<ChangedStoredCell> Stored, bool MoreStored, IReadOnlyList<ResultCandidate> Results,
-    IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>> RowTexts, int ResultsNotCompared);
+    IReadOnlyDictionary<long, IReadOnlyDictionary<string, string?>> RowTexts, int ResultsNotCompared,
+    IReadOnlyList<RuledResult>? ResultsToCheck = null);
 
 /// <summary>The cells of a sheet whose value isn't the submitted one any more.</summary>
 /// <remarks>
 /// Two commands, whatever the number of months, cells and results: a cheap one that tells whether anything has come since the last read of
-/// the same columns, by anybody, and only then the read itself. A binding with a rule adds the read of its rows, per table and month.
+/// the same columns, by anybody, and only then the read itself. A binding with a rule adds the read of its rows, one per
+/// month for all tables. Of several who ask at once, one reads.
 /// </remarks>
 public interface IChangedCellMarkStore
 {

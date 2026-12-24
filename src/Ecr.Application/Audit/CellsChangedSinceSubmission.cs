@@ -46,8 +46,9 @@ public sealed class CellsChangedSinceSubmission(
     /// <summary>
     /// How many records of the journal one read looks at. Measured on a month with 6,700 records after the submission: 2,000 records
     /// cost 0.17 s of processor time and 30,000 pages; a month with a few changes and 576 results cost 0.05 s. It is paid again after a
-    /// change in the document and month, on any sheet, by whoever opens the sheet before the answer is kept; every other opening costs the
-    /// mark, about 90 pages.
+    /// change in the document and month, on any sheet, once for all who ask at the same moment; every other opening costs the mark, about
+    /// 110 pages for a month and 240 for eleven. Not limited to the opened table: the screen counts the cells of the sheet and goes
+    /// through them. The index of the journal by month doesn't have the column, so another sheet's change can't be told apart cheaply.
     /// </summary>
     public const int RecordsPerRead = 2000;
 
@@ -105,8 +106,17 @@ public sealed class CellsChangedSinceSubmission(
             .ThenBy(c => c.Cell.TableCode, StringComparer.Ordinal).ThenBy(c => c.Cell.RowKey, StringComparer.Ordinal)
             .Select(c => c.Cell)
             .DistinctBy(c => (c.TableCode, c.RowKey, c.ColumnCode));
-        return new ChangedCellsDto([.. cells], read.MoreStored, read.ResultsNotCompared);
+        var notCompared = (read.ResultsToCheck ?? [])
+            .GroupBy(r => (r.TableRowId, r.ColumnDefId))
+            .Count(cell => cell.Any(r => Meets(read, r.TableRowId, r.MatchJson)));
+        return new ChangedCellsDto([.. cells], read.MoreStored, read.ResultsNotCompared + notCompared);
     }
+
+    /// <summary>Whether the row meets the rule of a binding.</summary>
+    private static bool Meets(ChangedCells read, long tableRowId, string matchJson)
+        => CalculatedResultMatching.IsCatchAll(matchJson)
+           || (read.RowTexts.TryGetValue(tableRowId, out var texts)
+               && Domain.Entities.Calculations.MethodologyRuleMatcher.Matches(matchJson, texts));
 
     /// <summary>
     /// The number the grid shows for a cell is the one of the newest binding that has a number and whose rule the row meets
@@ -119,9 +129,7 @@ public sealed class CellsChangedSinceSubmission(
         {
             var first = cell.First();
             var shown = cell
-                .Where(r => CalculatedResultMatching.IsCatchAll(r.MatchJson)
-                            || (read.RowTexts.TryGetValue(r.TableRowId, out var texts)
-                                && Domain.Entities.Calculations.MethodologyRuleMatcher.Matches(r.MatchJson, texts)))
+                .Where(r => Meets(read, r.TableRowId, r.MatchJson))
                 .OrderByDescending(r => r.BindingId)
                 .ToList();
             var submitted = Shown([.. shown.Select(r => (r.BindingId, r.Submitted, r.SubmittedUnclear))]);

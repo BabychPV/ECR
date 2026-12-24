@@ -49,7 +49,7 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         Assert.Same(read, await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None));
         Assert.Equal(3, counter.Tally.Snapshot().Total);
 
-        // Who sees fewer columns has an answer of his own.
+        // Who sees fewer columns has an own answer.
         IReadOnlyList<SubmittedMonthColumns> narrow = [.. scope.Select(m => m with { ColumnDefIds = [doc.ColumnDefIds[0]] })];
         Assert.Empty((await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, narrow, 2000, CancellationToken.None)).Stored);
 
@@ -135,6 +135,82 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
             var next = await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
             Assert.Equal(round % 2 == 1 ? 3 : 2, next.Stored.Count);
         }
+    }
+
+    /// <summary>People still enter the next month: without rules the kept answer for the submitted month stays good.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task An_entry_in_a_month_that_is_not_submitted_costs_no_read()
+    {
+        var (doc, db) = await ArrangeAsync(2);
+        await using var _ = db;
+        await WriteAsync(db, doc, Cell(doc, 0, 1, "1", "2"));
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(doc.PeriodKey.Value, Submitted, doc.ColumnDefIds)];
+        using var cache = new ChangedCellMarkCache();
+        var read = await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+
+        var other = Cell(doc, 1, 2, "1", "2");
+        await WriteAsync(db, doc, other with { Address = other.Address with { PeriodKey = new PeriodKey(doc.PeriodKey.Value + 1) } });
+
+        Assert.Same(read, await Store(db, cache).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None));
+    }
+
+    /// <summary>The one who reads goes away: those who wait get their answer all the same, from one of them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_reader_who_goes_away_takes_nobody_along()
+    {
+        using var cache = new ChangedCellMarkCache();
+        using var gone = new CancellationTokenSource();
+        var entry = new ChangedCells([], false, [], new Dictionary<long, IReadOnlyDictionary<string, string?>>(), 0);
+        var reads = 0;
+        var first = cache.GetOrReadAsync(
+            "k",
+            1,
+            async () =>
+            {
+                await Task.Delay(Timeout.Infinite, gone.Token);
+                return entry;
+            },
+            gone.Token);
+        var waiting = Enumerable.Range(0, 5).Select(_ => cache.GetOrReadAsync("k", 1, ReadAsync, CancellationToken.None)).ToArray();
+        Assert.All(waiting, w => Assert.False(w.IsCompleted));
+
+        await gone.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.All(await Task.WhenAll(waiting).WaitAsync(TimeSpan.FromSeconds(30)), a => Assert.Same(entry, a));
+        Assert.Equal(1, reads);
+
+        async Task<ChangedCells> ReadAsync()
+        {
+            Interlocked.Increment(ref reads);
+            await Task.Yield();
+            return entry;
+        }
+    }
+
+    /// <summary>A read that fails is said to all who wait for it and isn't kept: the next one who asks reads again.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_failed_read_is_not_kept()
+    {
+        using var cache = new ChangedCellMarkCache();
+        var entry = new ChangedCells([], false, [], new Dictionary<long, IReadOnlyDictionary<string, string?>>(), 0);
+        var gate = new TaskCompletionSource<ChangedCells>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = cache.GetOrReadAsync("k", 1, () => gate.Task, CancellationToken.None);
+        var second = cache.GetOrReadAsync("k", 1, () => Task.FromResult(entry), CancellationToken.None);
+        Assert.False(second.IsCompleted);
+
+        gate.SetException(new InvalidOperationException("The read failed."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => second);
+        Assert.Same(entry, await cache.GetOrReadAsync("k", 1, () => Task.FromResult(entry), CancellationToken.None));
     }
 
     /// <summary>The rows that a rule asks about are read in one command, whatever the number of tables and rows.</summary>
