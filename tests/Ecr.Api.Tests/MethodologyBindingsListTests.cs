@@ -370,8 +370,7 @@ public sealed class MethodologyBindingsListTests(SqlServerFixture sql)
         if (count > 1)
         {
             var removed = columns[1].Id;
-            await db.ColumnDefs.Where(c => c.Id == removed)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true)).ConfigureAwait(false);
+            await db.Database.ExecuteSqlRawAsync(FrozenStructure.RemoveColumns($"Id = {removed}")).ConfigureAwait(false);
         }
 
         return methodology.Id;

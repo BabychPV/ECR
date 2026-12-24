@@ -144,7 +144,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
 
         // A column of B's version is dropped (soft delete): only B is regenerated.
-        await ExecAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {b.TableIds[0]} AND Code LIKE N'N2%'");
+        await ExecAsync(FrozenStructure.RemoveColumns($"TableDefId = {b.TableIds[0]} AND Code LIKE N'N2%'"));
         var afterDrop = await RunAllAsync();
         Assert.Contains("Altered", afterDrop.Template);
         Assert.Equal(a.TableIds.Count + 1, afterDrop.Template.Count(x => x == "Skipped"));

@@ -42,12 +42,14 @@ public sealed class FrozenVersionTablesAndSheetsTriggerTests(SqlServerFixture sq
         Assert.Contains("structurallyFrozen", error.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>The month of a column says which month its number belongs to: it is part of the structure like its type.</summary>
+    /// <summary>The month of a column says which month its number belongs to: it is part of the structure like its type; a removed column is no more there.</summary>
     [Theory]
     [InlineData(1, "IsMonthColumn = 1, MonthNumber = 3")]
     [InlineData(2, "IsMonthColumn = 1, MonthNumber = 3")]
     [InlineData(1, "MonthNumber = 4")]
-    public async Task Month_of_a_column_of_a_frozen_version_is_refused(int status, string change)
+    [InlineData(1, "IsDeleted = 1")]
+    [InlineData(2, "IsDeleted = 1")]
+    public async Task Month_and_removal_of_a_column_of_a_frozen_version_are_refused(int status, string change)
     {
         var frozen = await VersionAsync(status);
 
