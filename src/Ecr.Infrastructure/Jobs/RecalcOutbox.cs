@@ -244,7 +244,7 @@ public sealed partial class RecalcOutbox(
         ];
     }
 
-    /// <param name="TakenOver">The payload before, when the row was there already.</param>
+    /// <summary>A row the parts were written to; <c>TakenOver</c> is its payload before, when it was there already.</summary>
     private sealed record StoredPart(long Id, string PayloadJson, string? TakenOver);
 
     /// <inheritdoc />
