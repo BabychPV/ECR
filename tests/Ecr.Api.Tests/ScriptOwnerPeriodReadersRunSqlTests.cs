@@ -420,6 +420,20 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.True(few > 0 && many <= full * 2, $"reads of the journal: 500 records {few}, 5,000 {full}, 20,000 {many}");
     }
 
+    /// <summary>The rule "a month with too many records to look at is named" holds also when they are all calculation errors.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task A_month_with_too_many_error_records_to_look_at_is_named()
+    {
+        var world = await ArrangeAsync();
+        await ApproveAsync(world, 3);
+        await UnchangedRecordsAsync(world, from: 0, count: 2_100, world.Doc.DocumentId, CellChangeOrigins.CalcError);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
     /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -549,7 +563,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>Records of February that leave their cells as they were, on 300 rows of the column the methodologies read.</summary>
-    private static async Task UnchangedRecordsAsync(World world, int from, int count, long documentId)
+    private static async Task UnchangedRecordsAsync(World world, int from, int count, long documentId, string origin = "Import")
     {
         await using var db = world.Builder.CreateContext();
         db.Database.SetCommandTimeout(120);
@@ -558,7 +572,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
             $"""
              INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
              SELECT TOP ({count}) DATEADD(millisecond, n.N, CONVERT(datetime2(3), {start})), {period}, {documentId}, 900000000 + n.N % 300, N'r',
-                    {column}, N'7', N'7', 7, N'Import'
+                    {column}, N'7', N'7', 7, {origin}
                FROM (SELECT {from} - 1 + ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
                        FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
               ORDER BY n.N
