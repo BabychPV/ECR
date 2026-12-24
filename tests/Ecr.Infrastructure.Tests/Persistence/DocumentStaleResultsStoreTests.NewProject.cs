@@ -46,14 +46,13 @@ public sealed partial class DocumentStaleResultsStoreTests
 
     /// <summary>The readers of the branch: the map of a month, a page of documents, the query of the whole month under the list.</summary>
     [Theory]
-    [InlineData("map")]
-    [InlineData("page")]
-    [InlineData("month")]
+    [MemberData(nameof(TwentyRounds))]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-registry-use-complete")]
-    public async Task Registries_of_formulas_are_read_once_in_a_project_newer_than_the_statistics(string reader)
+    public async Task Registries_of_formulas_are_read_once_in_a_project_newer_than_the_statistics(string reader, int round)
     {
+        Assert.InRange(round, 1, 20);
         const int Period = 202508;
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         await using var db = builder.CreateContext();
@@ -101,6 +100,18 @@ public sealed partial class DocumentStaleResultsStoreTests
             await db.RegistryDefs.Where(r => registries.Contains(r.Id)).ExecuteDeleteAsync();
             await StatisticsAsync(string.Empty);   // without NORECOMPUTE the server refreshes them by itself again
         }
+    }
+
+    /// <summary>Probe, never merge.</summary>
+    public static TheoryData<string, int> TwentyRounds()
+    {
+        var data = new TheoryData<string, int> { { "map", 1 }, { "month", 1 } };
+        for (var round = 1; round <= 20; round++)
+        {
+            data.Add("page", round);
+        }
+
+        return data;
     }
 
     /// <summary>A new project: every document has a table and its own run without results; a formula reads a changed registry.</summary>
