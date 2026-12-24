@@ -119,7 +119,7 @@ public sealed class RecalculationBatchWriteTests(SqlServerFixture sql, ITestOutp
 
         await using var other = new SqlConnection(sql.ConnectionString);
         await other.OpenAsync();
-        await RunAsync($"SET LOCK_TIMEOUT 0; BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {Early} AND Id = {held};");
+        await RunAsync(FormattableString.Invariant($"SET LOCK_TIMEOUT 0; BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {Early} AND Id = {held};"));
 
         var recalculation = Task.Run(() => RecalculateAsync(doc, Early, legacyWrites: false));
         var until = DateTime.UtcNow + TimeSpan.FromSeconds(12);
@@ -135,7 +135,7 @@ public sealed class RecalculationBatchWriteTests(SqlServerFixture sql, ITestOutp
         {
             try
             {
-                await RunAsync($"SELECT COUNT(*) FROM doc.CellValue WITH (UPDLOCK, HOLDLOCK) WHERE PeriodKey = {Early} AND TableRowId = {updated};");
+                await RunAsync(FormattableString.Invariant($"SELECT COUNT(*) FROM doc.CellValue WITH (UPDLOCK, HOLDLOCK) WHERE PeriodKey = {Early} AND TableRowId = {updated};"));
             }
             catch (SqlException ex) when (ex.Number == 1222)
             {
@@ -150,10 +150,10 @@ public sealed class RecalculationBatchWriteTests(SqlServerFixture sql, ITestOutp
         Assert.True(cellIsFree, "The calculation holds cells while it waits for a row.");
         await AssertPeriodAsync(doc, Early);
 
-        async Task<int> RunAsync(FormattableString text)
+        async Task<int> RunAsync(string text)
         {
             await using var command = other.CreateCommand();
-            command.CommandText = FormattableString.Invariant(text);
+            command.CommandText = text;
             return await command.ExecuteScalarAsync() is int count ? count : 0;
         }
     }
