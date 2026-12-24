@@ -11,7 +11,7 @@ calculate with the approved number.
 **After the update.** The first start gives the rows their months, before anyone can work, and only where the table proves them: twelve blocks
 of the same size, each named by a month. A table stays a separate copy in every month where the change could lose or alter something: a value was
 typed into another month than the first one, a submitted or approved month shows other numbers than the first one, a month is in the archive, a
-methodology gives results in the table, or its documents are in use. The log of the application names every such table and the reason, and the
+methodology gives results in the table, a formula of a cell in a column people type into allows a manual number, or its documents are in use. The log of the application names every such table and the reason, and the
 next update tries again. An update spends at most 20 seconds on it; the tables it does not come to stay as they were until the next update. The
 nightly consistency check names them too.
 

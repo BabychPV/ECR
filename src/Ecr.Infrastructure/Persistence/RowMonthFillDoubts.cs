@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +24,11 @@ internal static class RowMonthFillDoubts
             return "a methodology gives results in it";
         }
 
+        if (await ManualNumbersAsync(db, tableDefId, ct).ConfigureAwait(false))
+        {
+            return "a formula of a cell in a column people type into allows a manual number, which a table of the whole year does not take";
+        }
+
         if (await TypedOutsideFirstMonthAsync(db, tableDefId, ct).ConfigureAwait(false) is { } typed)
         {
             return string.Create(CultureInfo.InvariantCulture, $"a value was typed into {typed}, which is not the first month of its year");
@@ -36,6 +42,23 @@ internal static class RowMonthFillDoubts
         return await ApprovedWithOtherNumbersAsync(db, tableDefId, ct).ConfigureAwait(false) is { } approved
             ? string.Create(CultureInfo.InvariantCulture, $"{approved} is submitted or approved and shows other numbers than the first month of its year")
             : null;
+    }
+
+    /// <summary>
+    /// A person may type a number in place of such a formula, or has done it. In one table of the year only a calculated column allows that
+    /// (<c>PatchCellsHandler.RefuseRoutedInput</c>): the number could neither be typed nor taken back any more.
+    /// </summary>
+    private static async Task<bool> ManualNumbersAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
+    {
+        var typed = db.ColumnDefs.AsNoTracking()
+            .Where(c => c.TableDefId == tableDefId && c.DataType != CellDataType.Formula && c.DataType != CellDataType.Calculated);
+        return await typed
+            .AnyAsync(
+                c => db.FormulaDefs.Any(f => f.TableDefId == tableDefId && f.ColumnDefId == c.Id && f.Scope == FormulaScope.Cell
+                                             && f.AllowManualOverride && !f.IsDeleted)
+                     || db.Set<CellFormulaOverride>().Any(o => o.ColumnDefId == c.Id),
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>The first month, other than the first of its year, with a value a person typed; <c>null</c> - none.</summary>
