@@ -26,7 +26,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// MUTATIONS in <c>LateRowReader</c>: without the state, the mode of the version, the mark, the row of the template, or the condition
-/// on the layout - each is red here.
+/// on the layout - each is red here. The same in <c>rpt.fn_LateRow</c>, and there also without the copy or the earlier month.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait("Requirement", "R4-approved-rows")]
@@ -62,10 +62,16 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         Assert.Equal(status == DocumentStatus.Approved && workflow != WorkflowMode.None && markIsKnown ? 3 : 0, expected.Count);
         Assert.Equal(expected, await LateAsync(w, LateRowsOf.Month));
 
-        // The page of a yearly document shows the rows of the year; one with a table per month does not.
+        // The page of a yearly document shows the rows of the year; one with a table per month does not. The report views say the same.
         Assert.Empty(await LateAsync(w, LateRowsOf.Page));
+        Assert.Empty(await LateInReportsAsync(w, copyId: null, Jan));
         await SetVersionAsync(w, workflow, TemplateLayout.PerMonthCopies);
         Assert.Equal(expected, await LateAsync(w, LateRowsOf.Page));
+        Assert.Equal(expected, await LateInReportsAsync(w, copyId: null, Jan));
+
+        // Not in a copy of the sheet and not in a month that has an earlier one in its year.
+        Assert.Empty(await LateInReportsAsync(w, copyId: 1, Jan));
+        Assert.Empty(await LateInReportsAsync(w, copyId: null, Nov));
     }
 
     /// <summary>Another month never gets such rows; without month columns there are none, and nothing is asked.</summary>
@@ -292,6 +298,25 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
         await using var db = w.Builder.CreateContext();
         return [.. (await Store(db, w, allVersions).GetLateRowIdsAsync(
             [.. w.Tables.Select(t => t.TableInstanceId)], new PeriodKey(Jan), view, default)).Order()];
+    }
+
+    /// <summary>The rows of January that <c>rpt.fn_LateRow</c> calls late, asked as for a sheet copy or for another month.</summary>
+    private static async Task<List<long>> LateInReportsAsync(World w, long? copyId, int period)
+    {
+        await using var db = w.Builder.CreateContext();
+        return await db.Database.SqlQuery<long>($"""
+            SELECT r.Id AS Value
+            FROM   doc.TableInstance ti
+            JOIN   doc.Document d        ON d.Id = ti.DocumentId
+            JOIN   cfg.TableDef td       ON td.Id = ti.TableDefId
+            JOIN   cfg.SheetDef sd       ON sd.Id = td.SheetDefId
+            JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
+            JOIN   doc.TableRow r        ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
+            LEFT JOIN wf.ApprovalState a ON a.DocumentId = d.Id AND a.SheetDefId = sd.Id AND a.PeriodKey = ti.PeriodKey AND a.SheetCopyId IS NULL
+            CROSS APPLY rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, v.Layout, v.WorkflowMode, {copyId}, d.ProjectId, {period}) AS late
+            WHERE  ti.PeriodKey = {Jan} AND ti.DocumentId = {w.First.DocumentId} AND late.Late = 1
+            ORDER BY r.Id
+            """).ToListAsync();
     }
 
     private RowStore Store(EcrDbContext db, World w, bool allVersions = true)

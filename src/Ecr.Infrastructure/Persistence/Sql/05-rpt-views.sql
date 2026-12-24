@@ -73,6 +73,23 @@ SELECT ISNULL((SELECT MIN(o.PeriodKey)
               @PeriodKey) AS PeriodKey;
 GO
 
+-- R4, late rows (LateRowRule in C#): is the row later than the approval of its month? Only the first month of the year holds rows added
+-- after its approval, only in the original of the sheet and only rows that somebody added, not rows of the template. In a year layout the
+-- first month carries the values of the whole year, so there the row stays, as on the page. Without a mark nothing is late.
+-- The one place of the rule in the report views. One expression with CASE, so doc.Period is read only for a row above the mark.
+CREATE OR ALTER FUNCTION rpt.fn_LateRow (
+    @RowId bigint, @RowDefId int, @ApprovedRowMark bigint, @Layout tinyint, @WorkflowMode tinyint, @SheetCopyId bigint, @ProjectId int,
+    @PeriodKey int)
+RETURNS TABLE
+AS
+RETURN
+SELECT CASE WHEN @RowId > @ApprovedRowMark AND @RowDefId IS NULL AND @Layout <> 1 AND @WorkflowMode <> 1 AND @SheetCopyId IS NULL
+            THEN ISNULL((SELECT TOP (1) 0
+                           FROM doc.Period AS f
+                          WHERE f.ProjectId = @ProjectId AND f.PeriodKey > (@PeriodKey / 100) * 100 AND f.PeriodKey < @PeriodKey), 1)
+            ELSE 0 END AS Late;
+GO
+
 -- ══ Шар СИРИХ даних документів для SSRS ════════════════════════════════════
 -- Рішення людини 2026-09-30: «для SSRS ми маємо просто підготувати сирі дані
 -- на основі яких він буде формувати звіти сам». Отже тут — лише дані
@@ -149,6 +166,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
+  AND 0 = (SELECT late.Late FROM rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, d.ProjectId, cv.PeriodKey) AS late)
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        t.Code AS TemplateCode, tv.[Version] AS TemplateVersion,
@@ -197,6 +215,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
 WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
+  AND 0 = (SELECT late.Late FROM rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, d.ProjectId, cv.PeriodKey) AS late)
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
@@ -1594,7 +1613,7 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
         IF @rvIds <> N'' AND @rvPred = 0 AND @n + @extra + 7 <= 250
         BEGIN
             SET @rowApply = N'
-CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
+CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey, r0.RowDefId' + @rvExprs + N'
              FROM doc.TableRow AS r0
              LEFT HASH JOIN (SELECT q.SourceRowKey' + @rvPack + N'
                   FROM (SELECT t.SourceRowKey, t.ColumnDefId,
@@ -1778,7 +1797,12 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END);
+       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
+-- R4: a version with a table per month and an approval: the first month without the rows added after its approval (rpt.fn_LateRow).
+             CASE WHEN @rc = 0 AND EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
+                                            WHERE lsd.Id = @sheet AND ltv.WorkflowMode <> 1)
+                  THEN N'
+  AND 0 = (SELECT late.Late FROM rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, 0, 0, ti.SheetCopyId, d.ProjectId, ti.PeriodKey) AS late)' ELSE N'' END);
 
         -- ✎ F-9: гаряча гілка завжди у формі pc, архівна - той самий текст (з архівними джерелами нижче).
         SET @hotCnt = @n + @extra;
@@ -2562,6 +2586,10 @@ BEGIN
         DECLARE @ysTids nvarchar(max) = STUFF((SELECT N',' + CAST(TableDefId AS nvarchar(10)) FROM @gt
                            WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND LayoutKind = 3 AND Rc = 1 ORDER BY TableDefId
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
+        DECLARE @lateTids nvarchar(max) = STUFF((SELECT N',' + CAST(x.TableDefId AS nvarchar(10))
+                            FROM @gt AS x JOIN cfg.TemplateVersion AS ltv ON ltv.Id = x.TemplateVersionId AND ltv.WorkflowMode <> 1
+                           WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.Rc = 0 ORDER BY x.TableDefId
+                           FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
         SET @sheetCase = N'CASE ti.TableDefId' + (SELECT N' WHEN ' + CAST(TableDefId AS nvarchar(10)) + N' THEN ' + CAST(SheetDefId AS nvarchar(10))
                            FROM @gt WHERE TableDefId IN (SELECT TableDefId FROM @gx) ORDER BY TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') + N' END';
         SET @verCase = N'CAST(CASE ti.TableDefId' + (SELECT N' WHEN ' + CAST(TableDefId AS nvarchar(10)) + N' THEN N' + QUOTENAME(VersionText, '''')
@@ -2997,7 +3025,7 @@ OUTER APPLY (SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.CellValue AS x W
         IF @rvIds <> N'' AND @rvPred = 0
         BEGIN
             SET @rowApply = N'
-CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
+CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey, r0.RowDefId' + @rvExprs + N'
              FROM doc.TableRow AS r0
              LEFT HASH JOIN (SELECT q.SourceRowKey' + @rvPack + N'
                   FROM (SELECT t.SourceRowKey, t.ColumnDefId,
@@ -3187,6 +3215,10 @@ WHERE ti.TableDefId IN (', @tids, N')',
   AND (ti.TableDefId NOT IN (', @ysTids, N')
        OR (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
        OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
+             -- R4: the rows added after the approval, as in the versioned view; asked only for the versions that can have them.
+             CASE WHEN @lateTids IS NULL THEN N'' ELSE CONCAT(N'
+  AND (ti.TableDefId NOT IN (', @lateTids, N')
+       OR 0 = (SELECT late.Late FROM rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, 0, 0, ti.SheetCopyId, d.ProjectId, ti.PeriodKey) AS late))') END,
              CASE WHEN COALESCE(@rowScope, N'') = N'' THEN N'' ELSE CONCAT(N' AND (ti.TableDefId IN (', @baseTids, N')', @rowScope, N')') END);
         -- R-1 (D-498): the replacement touches the tail only (FROM/JOIN/APPLY/WHERE). It holds no literals with names (view names
         -- in @vnLit are sanitised to [A-Za-z0-9_]), so REPLACE changes table names only. doc.Document, doc.Project, doc.Period,
@@ -3701,6 +3733,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
+  AND 0 = (SELECT late.Late FROM rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, d.ProjectId, cv.PeriodKey) AS late)
 UNION ALL
 SELECT p.Id AS ProjectId, p.Code AS ProjectCode,
        d.Id AS DocumentId, d.BusinessKey AS DocumentKey,
@@ -3822,6 +3855,7 @@ OUTER APPLY (SELECT q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNume
 LEFT JOIN dic.RegistryEntry AS pe ON pe.Id = CASE WHEN sp.IsSplit = 1 THEN pp.RegistryEntryId ELSE COALESCE(sg.RegistryEntryId, bs.BaseId) END
 WHERE cv.IsEmpty = 0 AND cv.ValueNumeric IS NOT NULL
   AND (rp.ColumnDefId IS NOT NULL OR hp.HeaderFieldDefId IS NOT NULL)
+  AND 0 = (SELECT late.Late FROM rpt.fn_LateRow(r.Id, r.RowDefId, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, d.ProjectId, cv.PeriodKey) AS late)
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 
