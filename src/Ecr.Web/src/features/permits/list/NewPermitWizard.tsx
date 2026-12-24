@@ -1,5 +1,6 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Button, Group, Modal, Text, TextInput } from '@mantine/core';
+import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDate } from '@/shared/format';
@@ -10,8 +11,12 @@ import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
-import type { PermitTypeListItem } from '../api/types';
-import { PermitLocationMax, PermitNumberMax } from '../permit/names';
+import { getPermitType } from '../api/typesApi';
+import type { PermitType, PermitTypeListItem } from '../api/types';
+import { FurtherFields } from '../permit/FurtherFields';
+import { furtherErrors, type FurtherField, type FurtherValues } from '../permit/furtherModel';
+import { localName, PermitLocationMax, PermitNumberMax } from '../permit/names';
+import { permitKeys } from '../permit/permitQueries';
 import { typeName, tablesText } from '../types/typesListModel';
 import { useAllPermitTypes } from '../types/useTypes';
 import {
@@ -99,6 +104,56 @@ function TypePick({
   );
 }
 
+const typeQuery = (code: string) => ({ queryKey: permitKeys.type(code), queryFn: () => getPermitType(code) });
+
+/** Only what the server would refuse without: the rest is filled in on the page of the permit. */
+const requiredOf = (type: PermitType | undefined): readonly FurtherField[] => type?.furtherFields.filter((field) => field.required) ?? [];
+
+/** The required header fields without a role of the chosen type, and how many optional ones wait on the permit page. */
+function RequiredFields({
+  typeCode,
+  values,
+  checked,
+  onChange,
+}: {
+  readonly typeCode: string;
+  readonly values: FurtherValues;
+  readonly checked: boolean;
+  readonly onChange: (values: FurtherValues) => void;
+}): JSX.Element | null {
+  const type = useQuery(typeQuery(typeCode));
+  if (type.isError) {
+    return (
+      <Group role="alert" gap="sm" mt="md">
+        <Text size="sm">{problemText(type.error).title}</Text>
+        <Button size="xs" variant="default" onClick={() => void type.refetch()}>
+          {t('common.retry')}
+        </Button>
+      </Group>
+    );
+  }
+  const required = requiredOf(type.data);
+  const optional = (type.data?.furtherFields.length ?? 0) - required.length;
+
+  return (
+    <Stack gap="sm" mt="md">
+      {required.length > 0 && (
+        <FurtherFields
+          fields={required}
+          values={values}
+          errors={checked ? furtherErrors(required, values) : {}}
+          onChange={(code, value) => onChange({ ...values, [code]: value })}
+        />
+      )}
+      {optional > 0 && (
+        <Text size="sm" c="dimmed">
+          {t('permits.further.optionalLater', { count: optional })}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
 /** The wizard itself; mounted only after the type list has arrived (the initial choice depends on it). */
 function WizardBody({
   opened,
@@ -107,10 +162,13 @@ function WizardBody({
 }: NewPermitWizardProps & { readonly types: readonly PermitTypeListItem[] }): JSX.Element {
   const navigate = useNavigate();
   const create = useCreatePermit();
+  const queryClient = useQueryClient();
+  const askedFor = (code: string): readonly FurtherField[] => requiredOf(queryClient.getQueryData<PermitType>(permitKeys.type(code)));
   const applying = usePendingLoading(create.isPending);
   const lang = language();
   const [numberError, setNumberError] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [fieldsChecked, setFieldsChecked] = useState(false);
   const published = publishedTypes(types);
 
   const steps: readonly WizardStep<NewPermitData>[] = [
@@ -127,7 +185,15 @@ function WizardBody({
         published.length === 0 ? (
           <Text size="sm">{t('permits.list.wizard.noTypes')}</Text>
         ) : (
-          <TypePick types={types} value={data.type} onChange={(code) => update({ type: code })} />
+          <TypePick
+            types={types}
+            value={data.type}
+            onChange={(code) => {
+              setFieldsChecked(false);
+              void queryClient.prefetchQuery(typeQuery(code));
+              update({ type: code, fields: {} });
+            }}
+          />
         ),
     },
     {
@@ -138,8 +204,11 @@ function WizardBody({
         const problem = checkDetails(data);
         if (problem === null) {
           setNumberError(null);
+          if (queryClient.getQueryData(permitKeys.type(data.type)) === undefined) return { message: t('permits.list.wizard.loading') };
+          const wrong = Object.keys(furtherErrors(askedFor(data.type), data.fields)).length;
+          setFieldsChecked(wrong > 0);
 
-          return null;
+          return wrong === 0 ? null : { message: t('permits.further.correct', { count: wrong }) };
         }
         const [field, banner] = problemTexts(problem);
         setNumberError(problem === 'numberRequired' ? field : null);
@@ -150,43 +219,46 @@ function WizardBody({
         };
       },
       render: ({ data, update }) => (
-        <div className="pm-newpermit-grid">
-          <TextInput
-            name={NumberField}
-            label={t('permits.list.wizard.number')}
-            required
-            maxLength={PermitNumberMax}
-            value={data.number}
-            error={numberError}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              setNumberError(null);
-              update({ number: value });
-            }}
-          />
-          <TextInput
-            name="permit-location"
-            label={t('permits.list.wizard.location')}
-            maxLength={PermitLocationMax}
-            value={data.location}
-            onChange={(event) => update({ location: event.currentTarget.value })}
-          />
-          <Suspense fallback={null}>
-            <DateOnlyInput
-              label={t('permits.list.wizard.validFrom')}
-              clearable={false}
-              value={data.validFrom}
-              onChange={(value) => update({ validFrom: value })}
+        <>
+          <div className="pm-newpermit-grid">
+            <TextInput
+              name={NumberField}
+              label={t('permits.list.wizard.number')}
+              required
+              maxLength={PermitNumberMax}
+              value={data.number}
+              error={numberError}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setNumberError(null);
+                update({ number: value });
+              }}
             />
-            <DateOnlyInput
-              label={t('permits.list.wizard.validTo')}
-              description={t('permits.list.wizard.validToHint')}
-              clearable={false}
-              value={data.validTo}
-              onChange={(value) => update({ validTo: value })}
+            <TextInput
+              name="permit-location"
+              label={t('permits.list.wizard.location')}
+              maxLength={PermitLocationMax}
+              value={data.location}
+              onChange={(event) => update({ location: event.currentTarget.value })}
             />
-          </Suspense>
-        </div>
+            <Suspense fallback={null}>
+              <DateOnlyInput
+                label={t('permits.list.wizard.validFrom')}
+                clearable={false}
+                value={data.validFrom}
+                onChange={(value) => update({ validFrom: value })}
+              />
+              <DateOnlyInput
+                label={t('permits.list.wizard.validTo')}
+                description={t('permits.list.wizard.validToHint')}
+                clearable={false}
+                value={data.validTo}
+                onChange={(value) => update({ validTo: value })}
+              />
+            </Suspense>
+          </div>
+          <RequiredFields typeCode={data.type} values={data.fields} checked={fieldsChecked} onChange={(fields) => update({ fields })} />
+        </>
       ),
     },
   ];
@@ -213,13 +285,16 @@ function WizardBody({
               { label: t('permits.list.wizard.sumLocation'), value: data.location.trim() },
               { label: t('permits.list.wizard.sumValid'), value: `${formatDate(data.validFrom)} - ${formatDate(lastValidDay(data.validTo))}` },
               { label: t('permits.list.wizard.sumStarts'), value: t('permits.list.wizard.sumStartsValue') },
+              ...askedFor(data.type)
+                .filter((field) => field.dataType !== 'Bool')
+                .map((field) => ({ label: localName(field.nameL10n) || field.code, value: data.fields[field.code] ?? '' })),
             ]}
           />
         );
       }}
       onApply={(data, api) => {
         if (create.isPending) return;
-        create.mutate(toRequest(data), {
+        create.mutate(toRequest(data, askedFor(data.type)), {
           onSuccess: (created) => {
             api.close();
             showDone(t('permits.list.done.created'));

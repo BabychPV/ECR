@@ -37,11 +37,15 @@ const types = (items = FixtureTypes): Response => json({ items, nextCursor: null
 
 let posts: { url: string; body: unknown }[] = [];
 
+/** Header fields without a role of the chosen type (`GET /permit-types/{code}`). */
+let furtherFields: unknown[] = [];
+
 function stub(options: { items?: typeof FixtureTypes; create?: () => Response; typesReply?: () => Response } = {}): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.startsWith('/api/v1/permit-types/')) return json({ furtherFields });
       if (url.startsWith('/api/v1/permit-types')) return options.typesReply?.() ?? types(options.items);
       posts.push({ url, body: JSON.parse((init?.body as string | undefined) ?? 'null') as unknown });
 
@@ -84,6 +88,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   posts = [];
+  furtherFields = [];
   delete (globalThis as { __where?: string }).__where;
 });
 
@@ -254,6 +259,30 @@ describe('NewPermitWizard: крок «Details» і створення', () => {
     const location = screen.getByRole('textbox', { name: /permits\.list\.wizard\.location/ });
     expect(number.getAttribute('maxlength')).toBe('200');
     expect(location.getAttribute('maxlength')).toBe('500');
+  });
+
+  it('required fields without a role are asked for, optional ones are only counted; the request has the asked ones', async () => {
+    furtherFields = [
+      { code: 'Decision', nameL10n: { en: 'Decision number' }, dataType: 'String', required: true, value: null },
+      { code: 'Paper', nameL10n: { en: 'Paper copy' }, dataType: 'Bool', required: true, value: null },
+      { code: 'Note', nameL10n: { en: 'Note' }, dataType: 'String', required: false, value: null },
+    ];
+    await toDetails();
+    fireEvent.change(screen.getByRole('textbox', { name: /permits\.list\.wizard\.number/ }), { target: { value: 'KZ-77' } });
+    expect(await screen.findByText('permits.further.optionalLater {"count":1}')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /^Note/ })).toBeNull();
+
+    fireEvent.click(screen.getByTestId('wizard-next'));
+    expect((await screen.findByTestId('wizard-step-error')).textContent).toContain('permits.further.correct {"count":1}');
+    expect(screen.getByText('permits.further.required')).toBeTruthy();
+    expect(screen.queryByTestId('wizard-summary')).toBeNull();
+
+    fireEvent.change(screen.getByRole('textbox', { name: /^Decision number/ }), { target: { value: 'D-1' } });
+    fireEvent.click(screen.getByTestId('wizard-next'));
+    expect((await screen.findByTestId('wizard-summary')).textContent).toContain('D-1');
+    fireEvent.click(screen.getByTestId('wizard-apply'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect((posts[0]?.body as { fields: unknown }).fields).toEqual({ Decision: 'D-1', Paper: 'false' });
   });
 
   it('вибраний інший тип їде в запит', async () => {
