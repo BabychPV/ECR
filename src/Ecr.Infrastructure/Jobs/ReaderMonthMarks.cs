@@ -316,7 +316,11 @@ public sealed class ReaderMonthMarks(
                      WHERE d.Id = {2} AND r.PeriodKey NOT IN (SELECT CAST(e.[value] AS int) FROM OPENJSON({3}) AS e)
                      GROUP BY d.ProjectId, r.PeriodKey)
                 SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId
-                  FROM Months AS m
+                  FROM (SELECT COUNT(*) AS Waiting
+                          FROM itg.JobProgress AS w
+                         WHERE w.State IN ('Queued', 'Running') AND (w.Lane = {6} OR w.Lane IS NULL)
+                           AND (w.DocumentId = {2} OR w.DocumentId IS NULL)) AS jobs
+                 CROSS JOIN Months AS m
                  CROSS JOIN (SELECT DISTINCT t.SheetDefId
                                FROM OPENJSON({4}) AS j
                                JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)) AS s
@@ -326,10 +330,7 @@ public sealed class ReaderMonthMarks(
                                                        AND rc.Origin = {5}
                                JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId) AS k
                          ON k.PeriodKey = m.PeriodKey AND k.SheetDefId = s.SheetDefId
-                 WHERE k.PeriodKey IS NULL
-                    OR EXISTS (SELECT 1 FROM itg.JobProgress AS w
-                                WHERE w.State IN ('Queued', 'Running') AND (w.Lane = {6} OR w.Lane IS NULL)
-                                  AND (w.DocumentId = {2} OR w.DocumentId IS NULL))
+                 WHERE k.PeriodKey IS NULL OR jobs.Waiting > 0
                 """,
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
                 CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc))
