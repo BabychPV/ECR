@@ -25,6 +25,14 @@ public interface ICellPatcher
     /// <param name="ct">Cancellation token.</param>
     public Task RecalculationQueuedAsync(CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>
+    /// The caller could not queue the recalculation of what it has written since the last call: the stored intents stay, whatever is
+    /// queued later. Submit and approval of these documents wait until the dispatcher has queued it.
+    /// </summary>
+    public void LeaveRecalculationToDispatcher()
+    {
+    }
+
     /// <summary>Записує згорнуті значення збору в комірки.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="tableInstanceId">Екземпляр таблиці.</param>

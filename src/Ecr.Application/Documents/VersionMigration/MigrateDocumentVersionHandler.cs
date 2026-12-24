@@ -354,7 +354,7 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>
-    /// Скільки активна (<c>Queued</c>/<c>Running</c>) задача переносу може не оновлюватися, щоб ще вважатися
+    /// Скільки активна (<c>Running</c>) задача переносу може не оновлюватися, щоб ще вважатися
     /// живою: залишок від краху процесу не мусить назавжди блокувати новий перенос проєкту.
     /// </summary>
     /// <remarks>
@@ -404,9 +404,6 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>Подія журналу безпеки: значення Lookup шапки документа перенесено на запис нового довідника.</summary>
     public const string LookupRemapEventType = "DocumentHeaderLookupRemapped";
-
-    /// <summary>Стеля переліку версій шаблону, серед яких обирається ціль.</summary>
-    public const int MaxTargets = 200;
 
     /// <summary>Стеля переліку відмінностей у звіті.</summary>
     public const int MaxItems = 500;
@@ -960,13 +957,15 @@ public sealed class MigrateDocumentVersionHandler(
         foreach (var state in new[] { "Running", "Queued" })
         {
             var recent = await jobs
-                .ListRecentAsync(new JobListFilter(State: state), ActiveJobScanLimit, ct)
+                .ListRecentAsync(new JobListFilter(State: state, JobCodeSuffix: nameof(IMigrateDocumentVersionJob)), ActiveJobScanLimit, ct)
                 .ConfigureAwait(false);
 
             var found = recent.FirstOrDefault(j =>
                 j.DocumentId is { } doc
                 && projectDocumentIds.Contains(doc)
-                && j.UpdatedAt >= freshAfter
+
+                // A job that waits writes nothing while it waits; only a running one shows by its silence that it is dead.
+                && (state == "Queued" || j.UpdatedAt >= freshAfter)
                 && (j.JobCode.EndsWith(nameof(IMigrateDocumentVersionJob), StringComparison.Ordinal)));
 
             if (found is not null)
@@ -1532,7 +1531,7 @@ public sealed class MigrateDocumentVersionHandler(
         var pair = await UsePairAsync(documentId, ct).ConfigureAwait(false);
         var current = await versions.GetAsync(pair.CurrentVersionId, ct).ConfigureAwait(false);
         var all = await templates
-            .ListVersionsForTemplatesAsync([current.TemplateId], MaxTargets, ct)
+            .ListVersionsForTemplatesAsync([current.TemplateId], int.MaxValue, ct)
             .ConfigureAwait(false);
 
         var targets = all.GetValueOrDefault(current.TemplateId, [])

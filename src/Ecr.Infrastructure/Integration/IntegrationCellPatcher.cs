@@ -93,6 +93,9 @@ public sealed class IntegrationCellPatcher(
         await outbox.DoneByCallerAsync(queued, ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public void LeaveRecalculationToDispatcher() => _stored = [];
+
     /// <summary>How many times to try a write if the row was changed between reading and writing.</summary>
     public const int MaxAttempts = 3;
 

@@ -77,23 +77,11 @@ public sealed class PeriodStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    /// <summary>Стеля переліку політик.</summary>
-    /// <remarks>
-    /// ⚠ Межа є навіть там, де рядків завідомо одиниці. «Їх завжди мало» —
-    /// це те саме припущення, з якого починається кожен запит без межі:
-    /// таблиця конфігурації одного разу стає таблицею даних, і помічають це
-    /// на бойовому обсязі. Двісті політик періодів — це не масштаб, а
-    /// зламане налаштування майданчика, і обрізаний перелік у полі вибору
-    /// нічого не псує: будь-яка з них лишається придатною до вибору.
-    /// </remarks>
-    private const int MaxPolicies = 200;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<PeriodPolicy>> ListPoliciesAsync(CancellationToken ct)
         => await db.PeriodPolicies
             .AsNoTracking()
             .OrderBy(p => p.Code)
-            .Take(MaxPolicies)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

@@ -66,7 +66,7 @@ public sealed class RegistryDenyOverridesGlobalRightTests
             .Returns(Entry(DeniedEntryId, DeniedId));
 
         _cache.GetOrAddAsync(
-                Arg.Any<string>(),
+                Arg.Any<RegistryEntryListKey>(),
                 Arg.Any<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new List<RegistryEntry>());
