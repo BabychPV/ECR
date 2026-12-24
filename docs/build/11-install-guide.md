@@ -1193,7 +1193,10 @@ SERVICE_ACCOUNT=<той самий> WORKER_ENABLED=<1 або 0>` (звичайн
 міграцією `20261209161815_CalcSubjectStandalone` будує фільтрований індекс `IX_CalculationResult_Subject` на всій
 `calc.CalculationResult`: на Enterprise/Developer — `ONLINE`, **на Standard/Express — офлайн** (читання й запис результатів
 чекають; тривалість ≈ одне читання таблиці) — закладайте у вікно за пробним прогоном. Після вікна, у тихий час, — необов'язковий
-крок довіри CHECK власника (runbook §8.12). А ще раніше `deploy-ecr.ps1`
+крок довіри CHECK власника (runbook §8.12). ✎ 2026-12-23 (R4): оновлення на версію з міграцією
+`R4_ApprovedMonthContent` — **один раз, доки служби ще зупинені**, — крок «прив'язки раніше затверджених аркушів»
+(runbook §8.13): без нього зміна прив'язки змінить і затверджені місяці, а картка `approvedcontent` на `/health/ready`
+жовта. А ще раніше `deploy-ecr.ps1`
 вимагає свіжу копію бази (`msdb.dbo.backupset`, не старша за `-BackupMaxAgeHours`,
 типово 24 год; `-SkipBackupCheck` — для автоматизації). Деталі —
 `docs/admin/operations-runbook.md` §8 «Копія і зупинка служб». Конфігурація в `%ProgramData%\ECR\config\`

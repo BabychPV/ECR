@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -160,14 +161,7 @@ public static class NightlyRecalculationScheduling
     /// <param name="projectId">Проєкт.</param>
     /// <param name="skipUnchanged">Пропускати незмінні документи.</param>
     public static object PayloadOf(int projectId, bool skipUnchanged)
-        => new
-        {
-            ProjectId = projectId,
-            PeriodKey = (int?)null,
-            TriggeredByUserId = (int?)null,
-            Nightly = true,
-            NightlySkipUnchanged = skipUnchanged,
-        };
+        => NightlyRecalculationStart.PayloadOf(projectId, skipUnchanged);
 
     private static bool Flag(IConfiguration configuration, string key)
     {

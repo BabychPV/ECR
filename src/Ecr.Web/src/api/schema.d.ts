@@ -47756,7 +47756,7 @@ export interface components {
             /**
              * Format: int32
              * @description LP-32: скільки поданих/затверджених пар «аркуш × період» перенесено БЕЗ змін — план їх не зачіпає: статус, значення
-             *     й журнал погодження лишаються. Формульні колонки таких аркушів не перераховуються до повернення в роботу.
+             *     й журнал погодження лишаються. Числа затверджених не перераховуються до повернення в роботу, розрахункові числа поданих - перераховуються.
              * @default 0
              */
             lockedSheetsCarried: number;
@@ -56529,7 +56529,7 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
-            /** @description Через що: `methodology:&lt;код&gt;`, впорядковано. */
+            /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
         /** @description Відповідь `GET /registries/{code}/impact`. */

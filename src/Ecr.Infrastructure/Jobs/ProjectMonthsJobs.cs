@@ -25,16 +25,30 @@ internal static class ProjectMonthsJobs
     public static readonly string AnyTargetPrefix = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>("project");
 
     /// <summary>
-    /// Start and end of <c>TargetKey</c> of the recalculation of a whole project after a migration (<c>MigrationRecalculation.TargetOf</c>):
-    /// it names no documents - every document of the project waits for it until it has queued their own jobs.
+    /// Start of <c>TargetKey</c> of every recalculation of a whole project: asked for by a person (<c>RunCalculationHandler</c>), after a
+    /// migration (<c>MigrationRecalculation.TargetOf</c>), or any later one that is named after its project. It names no documents - every
+    /// document of the project waits for it until it has queued their own jobs.
     /// </summary>
-    private static readonly string MigratedPrefix = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("project");
+    public static readonly string ProjectPrefix = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("project");
 
-    private const string MigratedSuffix = "-migrate-recalc";
+    /// <summary>How long a recalculation of a project whose payload cannot be read holds the project, minutes: it never runs.</summary>
+    public const int UnreadableHoldMinutes = 5;
 
-    /// <summary>Rows <c>(TargetKey, State)</c>: the live recalculation of the project of the document <c>@doc</c> after a migration.</summary>
-    public static readonly string LiveMigratedProjectSql =
-        LiveMigratedPart("Queued") + "\nUNION ALL\n" + LiveMigratedPart("Running");
+    /// <summary>
+    /// Rows <c>(TargetKey, State)</c>: the live recalculations of the project of the document <c>@doc</c> that cover the year of <c>@period</c>.
+    /// </summary>
+    public static readonly string LiveProjectSql = LiveProjectPart("Queued") + "\nUNION ALL\n" + LiveProjectPart("Running");
+
+    /// <summary>The same for the in-memory queue: its rows have neither a target nor a payload, the target is in the id.</summary>
+    /// <param name="effectiveTarget">SQL that gives the target of the row <c>q</c> as <c>e.Tk</c>.</param>
+    public static string InMemoryProjectSql(string effectiveTarget) => $"""
+        SELECT e.Tk AS TargetKey, q.[State]
+          FROM doc.Document AS owner
+          JOIN itg.JobProgress AS q WITH (INDEX(IX_JobProgress_State_UpdatedAt)) ON q.[State] IN ('Queued', 'Running')
+        {effectiveTarget}
+         WHERE owner.Id = @doc AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk LIKE CONCAT(N'{ProjectPrefix}', owner.ProjectId, N'-%')
+           AND {CoversYear("q", "e.Tk", "@period / 100")}
+        """;
 
     /// <summary>
     /// Rows <c>(JobId, TargetKey, State, PeriodKey)</c>: the live jobs that name the document <c>@doc</c>, one row per named month.
@@ -42,12 +56,33 @@ internal static class ProjectMonthsJobs
     public static readonly string LiveMonthsOfDocumentSql =
         LiveMonthsPart("Queued") + "\nUNION ALL\n" + LiveMonthsPart("Running");
 
-    /// <summary>Rows <c>(JobId, TargetKey, State)</c>: every live job of this type and every
-    /// live recalculation of a project after a migration, from the keys of the indexes, without payloads.</summary>
+    /// <summary>
+    /// Rows <c>(JobId, TargetKey, State)</c>: the live jobs of this type and the live recalculations of the projects of
+    /// <c>@projects</c> (JSON list), from the keys of the indexes, without payloads. The jobs of other projects are not read.
+    /// </summary>
     public static readonly string LiveKeysSql = string.Join(
         "\nUNION ALL\n",
-        LiveKeysPart("Queued", AnyTargetPrefix + "%"), LiveKeysPart("Running", AnyTargetPrefix + "%"),
-        LiveKeysPart("Queued", MigratedPrefix + "%" + MigratedSuffix), LiveKeysPart("Running", MigratedPrefix + "%" + MigratedSuffix));
+        LiveKeysPart("Queued", AnyTargetPrefix), LiveKeysPart("Running", AnyTargetPrefix),
+        LiveKeysPart("Queued", ProjectPrefix), LiveKeysPart("Running", ProjectPrefix));
+
+    /// <summary>
+    /// Whether the target belongs to the project. The range is what the index is sought by: SQL Server 2019 cannot seek by a pattern put
+    /// together in the statement, and refuses the forced seek (error 8622). The pattern keeps the project 12 out of the range of 1.
+    /// </summary>
+    private static string OfProject(string target, string prefix, string project)
+        => $"{target} >= CONCAT(N'{prefix}', {project}, N'-') AND {target} < CONCAT(N'{prefix}', {project}, N'-Z') AND {target} LIKE CONCAT(N'{prefix}', {project}, N'-%')";
+
+    /// <summary>
+    /// Whether a recalculation of a project covers the year: its month from the payload or from the end of the target, without a month every
+    /// year. A payload that cannot be read counts only for <see cref="UnreadableHoldMinutes"/>.
+    /// </summary>
+    private static string CoversYear(string job, string target, string year) => $"""
+        CASE WHEN {job}.Payload IS NULL OR ISJSON({job}.Payload) = 1
+             THEN CASE WHEN ISNULL(COALESCE(TRY_CAST(JSON_VALUE({job}.Payload, '$.periodKey') AS int),
+                                            TRY_CAST(CASE WHEN CHARINDEX(N'-p', {target}) > 0 THEN SUBSTRING({target}, CHARINDEX(N'-p', {target}) + 2, 6) END AS int)) / 100,
+                                   {year}) = {year} THEN 1 ELSE 0 END
+             WHEN COALESCE({job}.CreatedAt, {job}.StartedAt) > DATEADD(minute, -{UnreadableHoldMinutes}, SYSUTCDATETIME()) THEN 1 ELSE 0 END = 1
+        """;
 
     private static readonly string NameAnySql = $"""
         SELECT CASE WHEN EXISTS (
@@ -59,18 +94,24 @@ internal static class ProjectMonthsJobs
                                      FROM OPENJSON(@documents) WITH (d bigint) AS s
                                      JOIN doc.Document AS owner ON owner.Id = s.d
                                     WHERE live.TargetKey LIKE CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-%'))) AS q
-             CROSS APPLY OPENJSON(q.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
+             CROSS APPLY OPENJSON(CASE WHEN ISJSON(q.Payload) = 1 THEN q.Payload END, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
              CROSS APPLY OPENJSON(named.months) AS month
               JOIN OPENJSON(@documents) WITH (d bigint, y int) AS w
-                ON w.d = named.document AND w.y = CAST(month.[value] AS int) / 100)
+                ON w.d = named.document AND w.y = TRY_CAST(month.[value] AS int) / 100)
           OR EXISTS (
             SELECT 1
               FROM OPENJSON(@jobs) AS j
               JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
              WHERE EXISTS (SELECT 1
-                             FROM OPENJSON(@documents) WITH (d bigint) AS s
+                             FROM OPENJSON(@documents) WITH (d bigint, y int) AS s
                              JOIN doc.Document AS owner ON owner.Id = s.d
-                            WHERE live.TargetKey = CONCAT(N'{MigratedPrefix}', owner.ProjectId, N'{MigratedSuffix}')))
+                            WHERE live.TargetKey LIKE CONCAT(N'{ProjectPrefix}', owner.ProjectId, N'-%') AND {CoversYear("live", "live.TargetKey", "s.y")}))
+          OR EXISTS (
+            SELECT 1
+              FROM OPENJSON(@jobs) AS j
+              JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
+             CROSS JOIN OPENJSON(@documents) WITH (d bigint) AS s
+             WHERE live.TargetKey LIKE N'{RegistryImpactJobs.AnyTargetPrefix}%' AND {RegistryImpactJobs.Names("live", "s.d")})
           OR EXISTS (
             SELECT 1
               FROM OPENJSON(@intents) AS i
@@ -162,29 +203,31 @@ internal static class ProjectMonthsJobs
         """;
 
     private static string LiveMonthsPart(string state) => $"""
-        SELECT live.JobId, live.TargetKey, live.[State], CAST(month.[value] AS int) AS PeriodKey
+        SELECT live.JobId, live.TargetKey, live.[State], TRY_CAST(month.[value] AS int) AS PeriodKey
           FROM doc.Document AS owner
          CROSS APPLY (SELECT q.JobId, q.TargetKey, q.[State], q.Payload
                         FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
                        WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL
                          AND q.TargetKey >= CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-')
                          AND q.TargetKey < CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-Z')) AS live
-         CROSS APPLY OPENJSON(live.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
+         CROSS APPLY OPENJSON(CASE WHEN ISJSON(live.Payload) = 1 THEN live.Payload END, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
          CROSS APPLY OPENJSON(named.months) AS month
-         WHERE owner.Id = @doc AND named.document = @doc
+         WHERE owner.Id = @doc AND named.document = @doc AND TRY_CAST(month.[value] AS int) IS NOT NULL
         """;
 
-    private static string LiveMigratedPart(string state) => $"""
+    private static string LiveProjectPart(string state) => $"""
         SELECT q.TargetKey, q.[State]
           FROM doc.Document AS owner
           JOIN itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
-            ON q.TargetKey = CONCAT(N'{MigratedPrefix}', owner.ProjectId, N'{MigratedSuffix}')
-         WHERE owner.Id = @doc AND q.[State] = '{state}' AND q.TargetKey IS NOT NULL
+            ON {OfProject("q.TargetKey", ProjectPrefix, "owner.ProjectId")}
+         WHERE owner.Id = @doc AND q.[State] = '{state}' AND q.TargetKey IS NOT NULL AND {CoversYear("q", "q.TargetKey", "@period / 100")}
         """;
 
-    private static string LiveKeysPart(string state, string target) => $"""
+    private static string LiveKeysPart(string state, string prefix) => $"""
         SELECT q.JobId, q.TargetKey, q.[State]
-          FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
-         WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL AND q.TargetKey LIKE N'{target}'
+          FROM OPENJSON(@projects) WITH (Id int '$') AS p
+          JOIN itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
+            ON {OfProject("q.TargetKey", prefix, "p.Id")}
+         WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL
         """;
 }

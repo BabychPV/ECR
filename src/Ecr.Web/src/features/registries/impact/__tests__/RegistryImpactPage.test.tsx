@@ -37,7 +37,7 @@ const Impact = {
       businessKey: 'DOC7',
       periodKey: 202608,
       periodState: 'Grace',
-      via: ['methodology:FLARE', 'methodology:HSE301'],
+      via: ['formula:AIR.T_FLARE', 'methodology:FLARE', 'methodology:HSE301'],
     },
   ],
   total: 2,
@@ -128,6 +128,10 @@ describe('RegistryImpactPage: зачеплені документи і їх пе
     const row = document.querySelector<HTMLElement>('[data-impact-row="7"]') as HTMLElement;
     expect(row.textContent).toContain('FLARE, HSE301');
     expect(row.textContent).not.toContain('methodology:');
+
+    // A formula of the template is named by its table, in words.
+    expect(row.textContent).toMatch(/registries\.impact\.viaFormula/);
+    expect(row.textContent).not.toContain('formula:');
   });
 
   it('без Calculation.Recalculate кнопки перерахунку й вибору немає', async () => {

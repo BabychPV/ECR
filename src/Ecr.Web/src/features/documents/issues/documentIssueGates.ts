@@ -37,6 +37,9 @@ export const GateKeys = {
   ownRecalculation: 'err.ECR-SUB-4221.ownRecalculationPending',
   notQueued: 'err.ECR-SUB-4221.recalculationNotQueued',
   overdue: 'err.ECR-SUB-4221.recalculationOverdue',
+  // A job of many documents that has not queued this one yet: it passes by itself as well.
+  projectRecalculation: 'err.ECR-SUB-4221.projectRecalculationPending',
+  registryRecalculation: 'err.ECR-SUB-4221.registryRecalculationPending',
   // A methodology was published and its recalculation starts in a moment. When it keeps failing, the server sends other keys
   // (`publishFailing…`; `queueFailing…` after a version migration or a change of a source): those do not pass by themselves, so they are
   // shown with the server text (`other`).
@@ -64,6 +67,8 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
     case GateKeys.cascadePending:
     case GateKeys.ownRecalculation:
     case GateKeys.notQueued:
+    case GateKeys.projectRecalculation:
+    case GateKeys.registryRecalculation:
     case GateKeys.publishWaiting:
       return 'recalcPending';
     case GateKeys.overdue:

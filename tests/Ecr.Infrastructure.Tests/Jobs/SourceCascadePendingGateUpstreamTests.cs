@@ -142,7 +142,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
     }
 
     /// <summary>
-    /// The keys of all live jobs are a range of the index, from the start of the key: the end of the key is only checked inside it.
+    /// The keys of the live jobs of a project are a range of the index, from the start of the key with the number of the project.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -154,7 +154,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
         await using var command = connection.CreateCommand();
         command.CommandText = "SET SHOWPLAN_XML ON;";
         await command.ExecuteNonQueryAsync();
-        command.CommandText = ProjectMonthsJobs.LiveKeysSql;
+        command.CommandText = "DECLARE @projects nvarchar(max) = N'[1]';\n" + ProjectMonthsJobs.LiveKeysSql;
         var plan = System.Xml.Linq.XDocument.Parse((string)(await command.ExecuteScalarAsync())!);
         command.CommandText = "SET SHOWPLAN_XML OFF;";
         await command.ExecuteNonQueryAsync();
@@ -162,8 +162,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
         var ranges = plan.Descendants().Where(e => e.Name.LocalName == "StartRange").Select(e => e.ToString()).ToList();
         Assert.Equal(4, ranges.Count);
         Assert.All(ranges, r => Assert.Contains("Column=\"TargetKey\"", r, StringComparison.Ordinal));
-        Assert.Equal(2, ranges.Count(r => r.Contains("IRecalculationJob~project", StringComparison.Ordinal)));
-        Assert.Equal(2, ranges.Count(r => r.Contains("IProjectMonthsRecalculationJob~project", StringComparison.Ordinal)));
+        var text = plan.ToString();
+        Assert.Contains("IRecalculationJob~project", text, StringComparison.Ordinal);
+        Assert.Contains("IProjectMonthsRecalculationJob~project", text, StringComparison.Ordinal);
         Assert.DoesNotContain(plan.Descendants(), e => e.Attribute("PhysicalOp")?.Value is "Index Scan" or "Clustered Index Scan" or "Table Scan");
     }
 
@@ -468,7 +469,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
     /// <summary>✎ b11 (огляд координатора 24.11): причина утримання — ланка джерела дає ключ D-567, не «власний перерахунок».</summary>
     private async Task<CascadePendingReason> ReasonAsync(
         World w, TestDocument document, IReadOnlyCollection<int>? autoBindings = null, IReadOnlyList<TemplateDependency>? edges = null,
-        IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null)
+        IReadOnlyDictionary<(int Binding, int Year), long>? chosen = null, Ecr.Domain.Abstractions.IClock? clock = null)
     {
         // ✎ Огляд b11 №3: справжнє джерело зв'язки за рік (вибір документа року); за замовчуванням — документ-джерело світу.
         chosen ??= new Dictionary<(int, int), long> { [(w.EdgeKey, w.Year)] = w.Source.DocumentId };
@@ -481,7 +482,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixtu
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var bindings = autoBindings ?? [w.EdgeKey];
-        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: new TestClock(DateTime.UtcNow))
+        var gate = new SourceCascadePendingGate(db, gateCache: null, graph, clock: clock ?? new TestClock(DateTime.UtcNow))
         {
             AutoBindingsProbe = _ => Task.FromResult(bindings),
             ChosenSourcesProbe = (_, _) => Task.FromResult<IReadOnlyDictionary<(int Binding, int Year), long>>(

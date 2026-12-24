@@ -81,17 +81,27 @@ public sealed partial class DocumentVersionMigrationTests
     /// <summary>15 were measured with 500 other jobs. Their payloads alone take thousands of pages, so a scan is far above this.</summary>
     private const long MostGateReads = 60;
 
-    /// <summary>Logical reads of one question to the gate, the second one: the plan is ready.</summary>
-    /// <remarks>Counted by the session: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader.</remarks>
+    /// <summary>Logical reads of one question to the gate with the queue in the database, the least of three after the first.</summary>
+    /// <remarks>
+    /// Counted by the session: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader. The session counts the pages of a
+    /// compilation too (39 were counted where the statement reads 16), and new statistics may bring one at any question: hence the least.
+    /// </remarks>
     private async Task<long> GateReadsAsync(Scenario s)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         await db.Database.OpenConnectionAsync().ConfigureAwait(false);
-        var gate = new SourceCascadePendingGate(db);
+        var scheduler = NSubstitute.Substitute.For<IBackgroundJobScheduler>();
+        NSubstitute.SubstituteExtensions.Returns(scheduler.EnlistsInCallerTransaction, true);
+        var gate = new SourceCascadePendingGate(db, scheduler: scheduler);
         await AskAsync().ConfigureAwait(false);
-        var before = await SessionReadsAsync().ConfigureAwait(false);
-        await AskAsync().ConfigureAwait(false);
-        var reads = await SessionReadsAsync().ConfigureAwait(false) - before;
+        var reads = long.MaxValue;
+        for (var i = 0; i < 3; i++)
+        {
+            var before = await SessionReadsAsync().ConfigureAwait(false);
+            await AskAsync().ConfigureAwait(false);
+            reads = Math.Min(reads, await SessionReadsAsync().ConfigureAwait(false) - before);
+        }
+
         Assert.True(reads > 0, "no reads were reported");
         return reads;
 

@@ -38,7 +38,7 @@ public sealed class ReopenDocumentHandler(
     // зв'язки (підтвердження впливу / причина / відмова), запис підтвердження в журнал безпеки; `null` — тестові фабрики.
     ISourceImpactAssessor? sourceImpact = null,
     IAuditWriter? audit = null,
-    // fx-reopen-after-version-migration: a sheet returned from approved whose numbers are older than the last version migration.
+    // A sheet returned from approved: the runs since the approval skipped it, so its month is calculated once more.
     IUnlockedMonthRecalculation? unlocked = null,
 
     // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the reopen transaction; `null` — the old
@@ -291,6 +291,7 @@ public sealed class ReopenDocumentHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // Stores the month itself too, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
             unlockedIntent = unlocked is null || approvedAt is null
                 ? null
                 : await unlocked

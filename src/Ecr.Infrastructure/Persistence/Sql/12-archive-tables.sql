@@ -785,3 +785,24 @@ SELECT p.PeriodKey, b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.Methodolo
  CROSS JOIN (SELECT DISTINCT dp.PeriodKey FROM doc.Period AS dp) AS p
  WHERE NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = p.PeriodKey);
 GO
+
+-- R4: the bindings of results for the generated report views: the present ones (SetId = 0) and those held by the approvals of
+-- sheets (SetId = cfg.ApprovedBindingSet.Id, always active). A reader takes ONE SetId per sheet month: that of the approval, or 0.
+CREATE OR ALTER VIEW cfg.v_ResultBinding
+AS
+SELECT b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MethodologyId, b.IsActive, b.MatchJson, 0 AS SetId
+  FROM cfg.CalculationBinding AS b
+UNION ALL
+SELECT f.BindingId, f.TableDefId, f.ColumnDefId, f.OutputCode, f.MethodologyId, CAST(1 AS bit), f.MatchJson, f.SetId
+  FROM cfg.ApprovedBindingSetItem AS f;
+GO
+
+-- The same over the bindings in effect per month. An approved set belongs to no month: PeriodKey = 0.
+CREATE OR ALTER VIEW arc.v_ResultBindingEff
+AS
+SELECT b.PeriodKey, b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode, b.MethodologyId, b.IsActive, b.MatchJson, 0 AS SetId
+  FROM arc.v_CalcBindingEff AS b
+UNION ALL
+SELECT 0, f.BindingId, f.TableDefId, f.ColumnDefId, f.OutputCode, f.MethodologyId, CAST(1 AS bit), f.MatchJson, f.SetId
+  FROM cfg.ApprovedBindingSetItem AS f;
+GO

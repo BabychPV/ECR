@@ -370,7 +370,8 @@ public sealed class CrossPeriodFanOut(
                 }
 
                 var column = table.Columns.FirstOrDefault(c => c.Id == columnDefId);
-                if (column is { IsDeleted: false, IsComputed: true })
+                if (column is { IsDeleted: false }
+                    && (column.IsComputed || FormulaOutputs.ColumnsOf(table).Contains(columnDefId)))
                 {
                     result.Add((tableDefId, columnDefId, column.IsMonthColumn ? column.MonthNumber : null));
                 }

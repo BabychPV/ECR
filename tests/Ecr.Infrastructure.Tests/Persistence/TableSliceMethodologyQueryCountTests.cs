@@ -102,13 +102,49 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         Assert.Equal(measured.ColdColumnIds, measured.WarmColumnIds);
     }
 
-    private async Task<Measurement> MeasureAsync(int methodologyCount)
+    /// <summary>
+    /// R4: an approved month names the methodologies it was approved with, also after the bindings were switched off, and the warm
+    /// read stays at one command.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: <c>GetMethodologyIdsBoundToTableAsync</c> again in <c>ShownTableBindings</c> - no star, no "Calculated by"; without
+    /// <c>ApprovedBindingSetCache</c> the warm read takes two commands.
+    /// </remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task An_approved_month_names_the_methodologies_of_its_approval(bool approved)
+    {
+        var measured = await MeasureAsync(methodologyCount: 1, switchedOff: true, approved);
+
+        Assert.Equal(approved, measured.MarkedCold);
+        Assert.Equal(approved, measured.MarkedWarm);
+        Assert.Equal(approved ? 1 : 0, measured.CalculatedByWarm.Count);
+        Assert.Equal(1, measured.Warm);
+
+        // One more than without approval: the stored set, once per process.
+        Assert.Equal(approved ? 8 : 1, measured.Cold);
+    }
+
+    private async Task<Measurement> MeasureAsync(int methodologyCount, bool switchedOff = false, bool approved = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var seeded = await builder.BuildAsync(columnCount: 2);
         var requiredColumnId = seeded.ColumnDefIds[1];
 
         await SeedMethodologiesAsync(builder, seeded, requiredColumnId, methodologyCount);
+
+        if (approved)
+        {
+            await ApprovedMonths.ApproveAsync(sql, seeded.DocumentId, seeded.SheetDefId, seeded.PeriodKey);
+        }
+
+        if (switchedOff)
+        {
+            await ApprovedMonths.SwitchOffBindingsAsync(sql, seeded.TableDefId);
+        }
 
         var counter = new DbCommandCounter();
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
@@ -119,11 +155,11 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         await using var provider = BuildProvider(db, seeded);
 
         counter.Tally.Reset();
-        var cold = await SliceAsync(provider);
+        var cold = await SliceAsync(provider, seeded.DocumentId);
         var coldSeen = counter.Tally.Snapshot();
 
         counter.Tally.Reset();
-        var warm = await SliceAsync(provider);
+        var warm = await SliceAsync(provider, seeded.DocumentId);
         var warmSeen = counter.Tally.Snapshot();
 
         return new Measurement(
@@ -132,7 +168,8 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
             MarkedCold: Marked(cold, requiredColumnId),
             MarkedWarm: Marked(warm, requiredColumnId),
             ColdColumnIds: MarkedIds(cold),
-            WarmColumnIds: MarkedIds(warm));
+            WarmColumnIds: MarkedIds(warm),
+            CalculatedByWarm: warm.Columns.Single(c => c.Id == seeded.ColumnDefIds[0]).CalculatedBy ?? []);
     }
 
     private static bool Marked(Application.Documents.Dto.TableSliceDto slice, int columnDefId)
@@ -142,7 +179,7 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         => [.. slice.Columns.Where(c => c.IsRequiredByMethodology).Select(c => c.Id).Order()];
 
     /// <summary>Один «запит користувача» — власний scope, як у продукті.</summary>
-    private static async Task<Application.Documents.Dto.TableSliceDto> SliceAsync(ServiceProvider provider)
+    private static async Task<Application.Documents.Dto.TableSliceDto> SliceAsync(ServiceProvider provider, long documentId)
     {
         await using var scope = provider.CreateAsyncScope();
         var handler = scope.ServiceProvider.GetRequiredService<GetTableSliceHandler>();
@@ -151,7 +188,7 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         // читалося б як успіх і тоді, коли сховище кешу не дійшло з контейнера.
         Assert.True(handler.RequiredColumnsCache.IsEnabled, "кеш RD-04 не отримав сховища з контейнера");
 
-        return await handler.HandleAsync(1, TableInstance, Profile(), "en", CancellationToken.None);
+        return await handler.HandleAsync(documentId, TableInstance, Profile(), "en", CancellationToken.None);
     }
 
     private static ServiceProvider BuildProvider(EcrDbContext db, TestDocument seeded)
@@ -161,7 +198,9 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         services.AddMemoryCache();
 
         services.AddSingleton(db);
-        services.AddScoped<IMethodologyStore>(sp => new MethodologyStore(sp.GetRequiredService<EcrDbContext>()));
+        services.AddSingleton(new ApprovedBindingSetCache());
+        services.AddScoped<IMethodologyStore>(sp => new MethodologyStore(
+            sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<ApprovedBindingSetCache>()));
         // Слайс тепер кличе резолвер цілей Lookup (групи пермітів, PRMG) - йому потрібне сховище груп.
         services.AddScoped<IPermitGroupStore>(sp => new PermitGroupStore(sp.GetRequiredService<EcrDbContext>()));
 
@@ -220,7 +259,7 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         var rows = Substitute.For<IRowStore>();
         rows.ResolveTableInstanceAsync(TableInstance, Arg.Any<CancellationToken>())
             .Returns(new TableInstanceRef(
-                TableInstance, DocumentId: 1, seeded.TableDefId, seeded.TemplateVersionId, seeded.PeriodKey.Value));
+                TableInstance, seeded.DocumentId, seeded.TableDefId, seeded.TemplateVersionId, seeded.PeriodKey.Value));
         rows.GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, long>());
         rows.GetRowVersionsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -333,5 +372,6 @@ public sealed class TableSliceMethodologyQueryCountTests(SqlServerFixture sql)
         bool MarkedCold,
         bool MarkedWarm,
         IReadOnlyList<int> ColdColumnIds,
-        IReadOnlyList<int> WarmColumnIds);
+        IReadOnlyList<int> WarmColumnIds,
+        IReadOnlyList<Application.Documents.Dto.ColumnMethodologyDto> CalculatedByWarm);
 }

@@ -179,6 +179,48 @@ public sealed class RowLocalPreviewTests
         Assert.Null(await Preview().PreviewAsync(_instance, rows, CancellationToken.None));
     }
 
+    /// <summary>
+    /// fx-one-cell-two-numbers: January is open, the column of February is computed there. What it takes over from January waits for the
+    /// recalculation, because February may be approved; what depends on shared values only is shown at once, as before.
+    /// </summary>
+    /// <param name="formula">Formula of February.</param>
+    /// <param name="shown">Its number in the answer of the edit; <c>null</c> - none.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    [InlineData("[Shared] * 2", 6)]
+    [InlineData("[January]", null)]
+    [InlineData("[Total] * 2", null)]
+    public async Task A_column_of_another_month_is_shown_at_once_unless_it_takes_over_the_opened_month(string formula, int? shown)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        _table = builder.Table(builder.Sheet("Water"), "Main");
+        var shared = builder.Column(_table, "Shared");
+        var january = builder.Column(_table, "January");
+        january.SetMonth(true, 1);
+        var february = builder.Column(_table, "February");
+        february.SetMonth(true, 2);
+        var total = builder.Column(_table, "Total", CellDataType.Formula);
+        builder.Row(_table, "R1", 1);
+        Order(builder.Formula(_table, "[January] + 1", column: total), 0);
+        Order(builder.Formula(_table, formula, column: february), 1);
+        _metadata.GetAsync(Version, Arg.Any<CancellationToken>()).Returns(builder.Build());
+        _instance = new TableInstanceRef(TableInstance, DocumentId, _table.Id, Version, Period.Value, ProjectId: 7);
+        _stored = [];
+        Store(shared.Id, new CellValueData { ValueNumeric = 3m });
+        Store(january.Id, new CellValueData { ValueNumeric = 5m });
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.ForeignColumnsOfTableAsync(7, Arg.Any<TableDef>(), Period, Arg.Any<CancellationToken>())
+            .Returns([new ForeignColumn(february, new PeriodKey(202602), WrittenByFormula: true)]);
+
+        var computed = await new RowLocalPreview(_metadata, _cells, new RealFormulaEngine(), _periods, _units, _registry, monthRouter: router)
+            .PreviewAsync(_instance, new Dictionary<string, long> { ["R1"] = RowId }, CancellationToken.None);
+
+        Assert.Equal(6m, ValueOf(computed!, "Total"));
+        Assert.Equal((decimal?)shown, computed!.Where(c => c.ColumnCode == "February").Select(c => (decimal?)Convert.ToDecimal(c.Value, System.Globalization.CultureInfo.InvariantCulture)).SingleOrDefault());
+    }
+
     private Task<IReadOnlyList<ComputedCellDto>?> PreviewAsync()
         => Preview().PreviewAsync(_instance, new Dictionary<string, long> { ["R1"] = RowId }, CancellationToken.None);
 
