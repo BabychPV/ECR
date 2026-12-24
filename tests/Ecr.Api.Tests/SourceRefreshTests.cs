@@ -291,8 +291,15 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         using var app = Host(source);
         using var approver = await SignInAsync(app, w.Approver);
 
-        var answers = await Task.WhenAll(
+        var presses = Task.WhenAll(
             from round in Enumerable.Range(0, 10) from world in worlds select PostAsync(approver, world, HttpStatusCode.Accepted));
+        await Task.WhenAny(presses);
+        if (presses.IsFaulted)
+        {
+            output.WriteLine(app.ErrorsText);
+        }
+
+        var answers = await presses;
         await using var db = Context();
 
         // Of presses in the very same moment one may still be queued behind the job that has just begun; its next step merges the two.

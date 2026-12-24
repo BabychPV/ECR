@@ -142,6 +142,14 @@ public sealed partial class SourceRefreshTests
             output.WriteLine($"pages of a look: {one} with 1 job, {thousand} with 1000");
             Assert.InRange(one, 1, most);
             Assert.InRange(thousand, 1, most);
+
+            // A waiting refresh is counted; the queue in memory has the target at the start of the job id.
+            var inMemory = $"{mark}-memory";
+            await db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET TargetKey = {$"ISourceRefreshJob~{SourceRefreshTarget.Of(96, PeriodKeyValue)}"} WHERE JobId = {mark + "-q-1"}");
+            await db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET JobId = {$"{inMemory}~{Guid.NewGuid():N}"}, TargetKey = NULL WHERE JobId = {mark + "-q-2"}");
+            Assert.Equal(1, await new SourceJobLookup(db, inDatabase: true).WaitingRefreshesAsync(CancellationToken.None));
+            var found = await new SourceJobLookup(db, inDatabase: false).FindAsync(inMemory, knownJobId: null, CancellationToken.None);
+            Assert.StartsWith(inMemory + "~", found?.JobId, StringComparison.Ordinal);
         }
         finally
         {

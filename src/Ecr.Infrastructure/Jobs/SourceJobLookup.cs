@@ -44,11 +44,12 @@ internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
                   FROM itg.JobProgress AS k WITH (INDEX(PK_JobProgress), FORCESEEK)
                  WHERE k.JobId = {known}
                 """)
+            // The id is the target, "~" and a guid of hexadecimal digits.
             : db.Database.SqlQuery<Seen>($"""
                 /* ecr:source-job-lookup */
                 SELECT m.JobId, m.[State], m.StartedAt
                   FROM itg.JobProgress AS m WITH (INDEX(PK_JobProgress), FORCESEEK)
-                 WHERE m.JobId LIKE {targetKey + "~%"}
+                 WHERE m.JobId >= {targetKey + "~"} AND m.JobId < {targetKey + "~g"}
                 """);
         var jobs = await query.ToListAsync(ct).ConfigureAwait(false);
         return jobs
@@ -66,12 +67,15 @@ internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
             return 0;
         }
 
-        var prefix = DbBackgroundJobScheduler.TargetKeyOf<Application.Ports.ISourceRefreshJob>(string.Empty) + "%";
+        // All targets of a refresh start with "doc" (SourceRefreshTarget.Of). A range, not LIKE with a parameter: with the hint some servers
+        // find no plan for the latter.
+        var first = DbBackgroundJobScheduler.TargetKeyOf<Application.Ports.ISourceRefreshJob>("doc");
+        var end = DbBackgroundJobScheduler.TargetKeyOf<Application.Ports.ISourceRefreshJob>("dod");
         var counts = await db.Database.SqlQuery<int>($"""
                 /* ecr:source-refresh-waiting */
                 SELECT COUNT(*) AS [Value]
                   FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
-                 WHERE q.TargetKey LIKE {prefix} AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued'
+                 WHERE q.TargetKey >= {first} AND q.TargetKey < {end} AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued'
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
         return counts[0];
