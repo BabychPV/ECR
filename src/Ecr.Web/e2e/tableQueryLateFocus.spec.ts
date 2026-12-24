@@ -22,7 +22,8 @@ async function clickAndLeave(page: Page, row: number): Promise<void> {
   }, cell(row));
 }
 
-test('tableQuery: Ctrl+Shift+L pressed before the grid has drawn the clicked cell keeps the focus', async ({ page }) => {
+test.describe.configure({ retries: 0 });
+test('REPEAT20 forced: Ctrl+Shift+L pressed before the grid has drawn the clicked cell keeps the focus', async ({ page }) => {
   await page.goto('/_key-commit-gate/document');
   await expect(page.locator(cell(0))).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-tq-add]')).toBeVisible();
@@ -33,4 +34,13 @@ test('tableQuery: Ctrl+Shift+L pressed before the grid has drawn the clicked cel
   await page.keyboard.press('Escape');
   await page.keyboard.press('ArrowDown');
   await expect(page.locator(cell(3))).toBeFocused();
+});
+
+test('REPEAT20 control: without the step being noted the cell takes the focus', async ({ page }) => {
+  await page.addInitScript(() => window.addEventListener('applyfocus', (event) => event.stopImmediatePropagation(), true));
+  await page.goto('/_key-commit-gate/document');
+  await expect(page.locator(cell(0))).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-tq-add]')).toBeVisible();
+  await clickAndLeave(page, 2);
+  await expect(page.locator(cell(2))).toBeFocused();
 });

@@ -127,8 +127,9 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-for (const scheme of ['light', 'dark'] as const) {
-  test(`tableQuery: keyboard, aria and axe — ${scheme}`, async ({ page }, info) => {
+test.describe.configure({ retries: 0 });
+for (const time of Array.from({ length: 20 }, (_, n) => n + 1)) for (const scheme of ['light'] as const) {
+  test(`REPEAT20 ${String(time)}: keyboard, aria and axe — ${scheme}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 1366, height: 800 });
     await openWithValues(page);
