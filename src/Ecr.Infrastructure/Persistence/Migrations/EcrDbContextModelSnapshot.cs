@@ -826,6 +826,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("FinishedAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<DateTime?>("FullAsOfUtc")
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<DateTime?>("InputsAsOfUtc")
                         .HasColumnType("datetime2(3)");
 
@@ -2196,6 +2199,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TableDefId")
+                        .HasDatabaseName("IX_FormulaDef_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId"), new[] { "IsDeleted" });
 
                     b.ToTable("FormulaDef", "cfg", t =>
                         {

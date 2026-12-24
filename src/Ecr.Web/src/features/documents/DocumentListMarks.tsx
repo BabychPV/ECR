@@ -50,8 +50,8 @@ export function DocumentIssues({ document, hideZero = false }: { readonly docume
 }
 
 /**
- * Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. `atLeast` — the document reads
- * a source document, whose notes only its Issues panel shows: "48+", never an exact 48 next to the panel's 49.
+ * Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. `atLeast` — the source document
+ * or the results changed after the last check: "48+", never an exact 48 next to the panel's 49.
  */
 export function IssueCount({ errors, warnings, atLeast }: { readonly errors: number; readonly warnings: number; readonly atLeast: boolean }): JSX.Element {
   const quiet = errors + warnings === 0 ? toneFills.muted : toneFills.warning;

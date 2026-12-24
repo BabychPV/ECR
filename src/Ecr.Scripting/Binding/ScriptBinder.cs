@@ -330,6 +330,7 @@ internal sealed class ScriptBinder
             MatchColumns = matchColumns,
             RegistryEntries = registryEntries,
             RegistryCodes = codes,
+            Libraries = new Dictionary<string, CompiledScript>(imports, StringComparer.Ordinal),
             NeedsRegistries = needs,
             RegistryAsOf = registryAsOf,
             RegistryAsOfText = registryAsOfText,

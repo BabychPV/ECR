@@ -24,7 +24,7 @@ public sealed record SubmittedSheetMark(
 
 /// <summary>Cells of one window of the journal.</summary>
 /// <param name="Cells">The first of them.</param>
-/// <param name="Count">How many there are in the window.</param>
+/// <param name="Count">How many there are in the window; for a call from a cursor only those it looked for, at most the page.</param>
 /// <param name="ReadUpTo">Where the window ends; <c>null</c> — nothing is older, everything has been looked at.</param>
 public sealed record SubmittedSheetCells(IReadOnlyList<CellChangeView> Cells, int Count, JournalPosition? ReadUpTo);
 

@@ -58,8 +58,13 @@ public sealed class DocumentVersionStore(
             }
 
             var slices = await cellStore.ReadSlicesAsync(instanceIds, periodKey, ct).ConfigureAwait(false);
+            // R4: a row added after the approval is no change of what was approved.
+            var late = (await LateRowReader
+                    .OfInstancesAsync(db, router, instanceIds, periodKey, Application.Security.LateRowsOf.Month, ct).ConfigureAwait(false))
+                .Select(r => r.RowId)
+                .ToHashSet();
             return SubmissionPayload.Read(SubmissionPayload.Write(
-                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
+                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p && !late.Contains(c.Address.TableRowId))));
         }
 
         var cells = await (

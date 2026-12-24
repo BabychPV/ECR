@@ -27,8 +27,10 @@ public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<Cal
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 /// <param name="SheetCopyId">The copy of the sheet the state belongs to; <c>null</c> - the original.</param>
 /// <param name="CopyOrdinal">Number of the copy (2, 3 …); <c>null</c> - the original.</param>
+/// <param name="HoldsBindings">Approved with the bindings of its own (R4): the bindings of a version do not reach its numbers.</param>
 public sealed record VersionMigrationLockedSheet(
-    long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null, short? CopyOrdinal = null);
+    long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null, short? CopyOrdinal = null,
+    bool HoldsBindings = false);
 
 /// <summary>A month in which a column the target version hides holds a number.</summary>
 /// <param name="DocumentId">Document.</param>

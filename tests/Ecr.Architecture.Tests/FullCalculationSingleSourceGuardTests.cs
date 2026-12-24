@@ -27,7 +27,11 @@ public sealed class FullCalculationSingleSourceGuardTests
     /// <summary>File → how many lines of its code name the scope, and why that is not a second decision.</summary>
     private static readonly Dictionary<string, (int Lines, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
-        [NamedPlace] = (1, "the named place: the only decision"),
+        [NamedPlace] = (4, "the named place: the only decision, in its strict and its lenient reading, for a month and for a sheet"),
+        ["src/Ecr.Domain/Entities/Calculations/CalculationRun.cs"] = (1, "the column FullAsOfUtc"),
+        ["src/Ecr.Infrastructure/Persistence/Configurations/CalculationsConfiguration.cs"] = (1, "the type of the column"),
+        ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] =
+            (2, "the writer of the column: a partial run takes the answer of FullCalculation for the previous run, or its older inputs"),
         ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
             (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (3, "the writer: the run records what it calculated"),
@@ -71,6 +75,7 @@ public sealed class FullCalculationSingleSourceGuardTests
     [InlineData("src/X/Second.cs", "var full = profile.InputsScope == ModuleProfile.DocumentInputsScope;")]
     [InlineData("src/X/Second.cs", "var since = run.FullAsOfUtc ?? run.StartedAt;")]
     [InlineData("src/X/Sql/view.sql", "SELECT COALESCE(r.FullAsOfUtc, r.StartedAt) FROM calc.CalculationRun AS r")]
+    [InlineData("src/Ecr.Infrastructure/Persistence/Migrations/1_X.cs", "migrationBuilder.Sql(\"UPDATE r SET FullAsOfUtc = StartedAt\");")]
     [InlineData("src/X/Sql/view.sql", "WHERE JSON_VALUE(r.ModulesProfileJson, '$.inputsScope') = N'doc'")]
     public void Second_decider_is_found(string path, string text)
     {
@@ -110,6 +115,7 @@ public sealed class FullCalculationSingleSourceGuardTests
     [Trait("Requirement", "fx-reopen-after-version-migration")]
     [InlineData("src/X/Other.cs", "/// The key <c>inputsScope</c> of the profile.")]
     [InlineData("src/X/Other.sql", "-- FullAsOfUtc is written by the run")]
+    [InlineData("src/Ecr.Infrastructure/Persistence/Migrations/1_X.cs", "name: \"FullAsOfUtc\",")]
     [InlineData("src/X/Other.cs", "MAX({{FullCalculation.Since(\"r\")}}) AS CalculatedAt")]
     [InlineData("src/X/Other.cs", "COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf")]
     public void Comments_and_users_of_the_named_place_are_not_findings(string path, string line)
@@ -125,7 +131,7 @@ public sealed class FullCalculationSingleSourceGuardTests
         {
             var hits = file.Text.Split('\n')
                 .Select((text, index) => (Line: index + 1, Text: text.Trim()))
-                .Where(l => !IsComment(l.Text) && Scope.IsMatch(l.Text))
+                .Where(l => !IsComment(l.Text) && !IsColumnOfMigration(file.Path, l.Text) && Scope.IsMatch(l.Text))
                 .Select(l => $"{file.Path}:{l.Line}: {l.Text}")
                 .ToList();
             var expected = reviewed.TryGetValue(file.Path, out var entry) ? entry.Lines : 0;
@@ -154,6 +160,11 @@ public sealed class FullCalculationSingleSourceGuardTests
                             && !f.EndsWith(".Designer.cs", StringComparison.OrdinalIgnoreCase)
                             && !f.EndsWith("ModelSnapshot.cs", StringComparison.OrdinalIgnoreCase)))
             .Select(f => new SourceFile(Path.GetRelativePath(SourceTree.Root, f).Replace('\\', '/'), File.ReadAllText(f)));
+
+    /// <summary>A migration that adds or removes the column names it and decides nothing; SQL of a migration is still read.</summary>
+    private static bool IsColumnOfMigration(string path, string line)
+        => path.StartsWith("src/Ecr.Infrastructure/Persistence/Migrations/", StringComparison.Ordinal)
+           && string.Equals(line, "name: \"FullAsOfUtc\",", StringComparison.Ordinal);
 
     private static bool IsComment(string line)
         => line.StartsWith("//", StringComparison.Ordinal)

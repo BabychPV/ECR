@@ -537,6 +537,7 @@ public static class DependencyInjection
         services.AddScoped<Calculations.Scripting.ScriptEnvironmentChecker>();
         services.AddScoped<Calculations.Scripting.ScriptMaterializer>();
         services.AddScoped<Calculations.Scripting.ScriptDerivedRulesBackfill>();
+        services.AddScoped<Calculations.RegistryReads.PublishedRegistryUseReader>();
         services.AddScoped<Calculations.Scripting.ScriptPublishChecks>();
         services.AddScoped<Calculations.Scripting.ScriptAnalyzer>();
         services.AddScoped<Calculations.Scripting.GetMethodologyScriptHandler>();

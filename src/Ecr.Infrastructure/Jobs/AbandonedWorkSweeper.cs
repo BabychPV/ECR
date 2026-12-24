@@ -32,9 +32,15 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore progress, ILogger? logger = null)
 {
-    /// <summary>Причина для задач, покинутих посеред роботи (періодичне прибирання).</summary>
-    public const string AbandonedJobReason =
-        "Задачу покинуто: процес, що її виконував або тримав у черзі, зупинився — биття серця застигло.";
+    /// <summary>Catalogue key of the reason for jobs abandoned in the middle of work.</summary>
+    public const string AbandonedJobKey = "jobs.abandoned";
+
+    /// <summary>
+    /// Reason for jobs abandoned in the middle of work (periodic sweep): an envelope of <see cref="AbandonedJobKey"/>,
+    /// <c>itg.JobProgress.Error</c> is read in the language of the reader.
+    /// </summary>
+    public static readonly string AbandonedJobReason =
+        JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(AbandonedJobKey));
 
     /// <summary>Ключ каталогу причини покинутого прогону збору (аудит U12).</summary>
     public const string AbandonedCollectionRunKey = "jobs.collectionAbandoned";
@@ -54,7 +60,7 @@ public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore prog
     /// конвертів), тож конверт тут дав би JSON у листі.
     /// </remarks>
     public const string AbandonedRunReason =
-        "Прогін не закрито: задачу скасовано або процес зупинився до того, як прогін записав результат.";
+        "The run was not closed: the job was cancelled or the process stopped before the run recorded its result.";
 
     /// <summary>
     /// Вік, після якого прогін збору вважається покинутим НЕЗАЛЕЖНО від того,
