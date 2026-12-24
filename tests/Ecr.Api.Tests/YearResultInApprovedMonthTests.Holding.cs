@@ -107,12 +107,28 @@ public sealed partial class YearResultInApprovedMonthTests
             await approval;
             var atApproval = await ShownAsync(reader, w, 3);
             await edit;
-            await RecalculateAsync(app, writer, w);
+            await RunYearAsync(app, w);
             Assert.True(atApproval == await ShownAsync(reader, w, 3), $"round {round}: approved with {atApproval}");
 
             await ReopenMarchAsync(app, approver, w);
-            await RecalculateAsync(app, writer, w);
+            await RunYearAsync(app, w);
         }
+    }
+
+    /// <summary>The calculation of the year as the button queues it, but without the limit of presses per minute.</summary>
+    private static async Task RunYearAsync(EcrApiFactory app, World w)
+    {
+        string job;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            job = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
+                Ecr.Application.Documents.RecalculateDocumentHandler.YearScopedTargetOf(w.Doc.DocumentId, Year, null),
+                new { w.Doc.DocumentId, PeriodKey = (int?)null, Year, SheetDefId = (int?)null },
+                CancellationToken.None);
+        }
+
+        await DrainAsync(app, w);
+        await AssertSucceededAsync(app, w, job);
     }
 
     /// <summary>"Approved too", confirmed by an administrator, writes the number; a month approved after the confirmation still keeps it.</summary>

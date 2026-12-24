@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -76,6 +79,44 @@ public sealed partial class YearResultInApprovedMonthTests
 
         Assert.Equal(60m, await ShownAsync(writer, w, 3));
         Assert.Equal(1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
+    }
+
+    /// <summary>The same when only the first month is calculated: then no run of the submitted month itself brings the mark.</summary>
+    [Fact]
+    public async Task A_submitted_month_is_marked_when_only_the_first_month_is_calculated()
+    {
+        var w = await ArrangeAsync(SharedColumn.InYearTable);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+
+        await using (var db = w.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE c SET ValueNumeric = 30 FROM doc.CellValue AS c
+                  JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                 WHERE r.PeriodKey = {Period(5)} AND r.TableInstanceId = {w.Inputs[5]} AND c.ValueNumeric = 10
+                """));
+        }
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
+                $"~doc{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}-{Period(1).ToString(CultureInfo.InvariantCulture)}",
+                new { w.Doc.DocumentId, PeriodKey = Period(1), SheetDefId = (int?)null, RecalculateSubmitted = true },
+                CancellationToken.None);
+        }
+
+        await DrainAsync(app, w);
+
+        Assert.Equal(60m, await ShownAsync(writer, w, 3));
+        Assert.Equal(1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
+        await using var after = w.Builder.CreateContext();
+        Assert.Equal(1, await after.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM wf.ApprovalEvent WHERE DocumentId = {w.Doc.DocumentId} AND PeriodKey = {Period(3)} AND Action = 7")
+            .SingleAsync());
     }
 
     private static async Task<List<JsonElement>> HeldAsync(HttpClient client, World w)
