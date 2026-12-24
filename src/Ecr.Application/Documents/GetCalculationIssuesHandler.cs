@@ -410,7 +410,11 @@ public sealed class GetCalculationIssuesHandler(
             return scope.CanReadColumn(columnId);
         }
 
-        var visible = rows.Where(r => readable.CanReadTable(r.TableDefId)).ToList();
+        // An entry about a column is only for a reader of the column; a column that no longer exists holds nothing.
+        var visible = rows
+            .Where(r => readable.CanReadTable(r.TableDefId)
+                        && (r.Kind != ICalculationIssueStore.YearResultHeld || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
+            .ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
         if (shared is { CollectOnly: true })
@@ -467,7 +471,9 @@ public sealed class GetCalculationIssuesHandler(
                             ? built.CurrentValues.GetValueOrDefault((r.TableDefId, r.RowKey))
                             : null,
                         reason?.RuleCode,
-                        reason is null || reason.Columns.Count == 0
+                        r.HeldColumn is { } heldColumn
+                            ? [new CalculationIssueColumnDto(heldColumn.Code, heldColumn.Name)]
+                            : reason is null || reason.Columns.Count == 0
                             ? null
                             : [.. reason.Columns.Select(c => new CalculationIssueColumnDto(c.Code, c.Name))],
                         monthNumber,

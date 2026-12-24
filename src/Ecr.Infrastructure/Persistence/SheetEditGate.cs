@@ -417,11 +417,22 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     /// <inheritdoc />
     public Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
         long documentId, IReadOnlyList<SheetPeriod> sheets, CancellationToken ct)
-        => EnterSheetsWithRowsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty, ct);
+        => EnterSheetsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty, _lockTimeout, _lockTimeout, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DocumentStatus>> EnterSheetsWithRowsAsync(
+    public Task<IReadOnlyList<DocumentStatus>> EnterSheetsWaitingForFirstAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, bool holdsAny, CancellationToken ct)
+        => EnterSheetsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty,
+            holdsAny ? TimeSpan.Zero : _lockTimeout, TimeSpan.Zero, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DocumentStatus>> EnterSheetsWithRowsAsync(
         long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, CancellationToken ct)
+        => EnterSheetsAsync(documentId, sheets, exclusive, _lockTimeout, _lockTimeout, ct);
+
+    private async Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, TimeSpan first, TimeSpan others,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sheets);
         ArgumentNullException.ThrowIfNull(exclusive);
@@ -456,6 +467,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                     SELECT @resource = Resource, @mode = Mode FROM @t WHERE Ord = @ord;
                     EXEC @code = sp_getapplock @Resource = @resource, @LockMode = @mode,
                                                @LockOwner = 'Transaction', @LockTimeout = @LockTimeout;
+                    SET @LockTimeout = @OtherTimeout;
                 END;
                 SELECT @ord, @code;
                 """;
@@ -471,10 +483,14 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             });
             command.Parameters.Add(new SqlParameter("@LockTimeout", SqlDbType.Int)
             {
-                Value = (int)Math.Min(int.MaxValue, _lockTimeout.TotalMilliseconds),
+                Value = (int)Math.Min(int.MaxValue, first.TotalMilliseconds),
+            });
+            command.Parameters.Add(new SqlParameter("@OtherTimeout", SqlDbType.Int)
+            {
+                Value = (int)Math.Min(int.MaxValue, others.TotalMilliseconds),
             });
             command.CommandTimeout = (int)Math.Min(
-                int.MaxValue / 2, (Math.Ceiling(_lockTimeout.TotalSeconds) * sheets.Count) + 15);
+                int.MaxValue / 2, Math.Ceiling(first.TotalSeconds) + (Math.Ceiling(others.TotalSeconds) * sheets.Count) + 15);
 
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await reader.ReadAsync(ct).ConfigureAwait(false))

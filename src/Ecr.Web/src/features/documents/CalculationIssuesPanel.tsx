@@ -4,6 +4,7 @@ import type { DocumentTableDto } from '@/api/types';
 import { calcErrorCause, isApprovedNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatPeriodKey } from '@/shared/format/periodKey';
+import { formatCount } from '@/shared/format/plural';
 import { language, t } from '@/shared/i18n';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { FormulaErrorsBanner } from './FormulaErrorsBanner';
@@ -116,6 +117,8 @@ function causeTitle(cause: IssueCause): string {
       return t('document.calcIssues.unmatched.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
     case 'stepError':
       return t('document.calcIssues.stepError.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
+    case 'yearHeld':
+      return t('inspector.issues.calc.yearHeld.problem', { columns: namesOf(cause.indicators, 4) });
     case 'inactive':
       return t('document.calcIssues.inactive.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
   }
@@ -125,6 +128,11 @@ function causeTitle(cause: IssueCause): string {
 function causeDetail(cause: IssueCause): string {
   // ✎ B80 N4: months are already in the heading; the subrow has only the source document (an unavailable one — a separate note in the row).
   if (cause.source !== undefined) return cause.source.label ?? '';
+  if (cause.kind === 'yearHeld') {
+    return cause.subjects.length > 0
+      ? t('inspector.issues.calc.yearHeld.why', { months: cause.subjects.join(', ') })
+      : t('inspector.issues.calc.yearHeld.whyReleased');
+  }
   const parts: string[] = [];
   if (cause.subjects.length > 0) parts.push(namesOf(cause.subjects));
   if (cause.unit === 'cells' && cause.indicators.length > 0) {
@@ -237,6 +245,8 @@ export function CalculationIssuesPanel({
               ? cellsText(cause.count, atLeast)
               : cause.unit === 'months'
                 ? monthsText(cause.count)
+                : cause.unit === 'issues'
+                ? formatCount(cause.count, 'document.issuesCount')
                 : plural('document.unmatchedRows.rows', cause.count);
           const source = cause.source;
           const sourceId = source?.documentId ?? null;
@@ -254,7 +264,9 @@ export function CalculationIssuesPanel({
             >
               <Badge
                 variant="light"
-                color={cause.unit === 'rows' || cause.kind === 'approvedNumber' ? 'brand' : 'statusError'}
+                color={
+                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' ? 'brand' : 'statusError'
+                }
                 miw={88}
                 style={{ flexShrink: 0 }}
                 data-testid="document-calc-issue-count"

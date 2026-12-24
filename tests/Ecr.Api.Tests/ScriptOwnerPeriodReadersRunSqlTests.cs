@@ -205,7 +205,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
     /// <summary>
     /// Затверджений аркуш читача в Q: прохід його не перераховує (число лишається 20), аркуш отримує запис
-    /// <c>SkippedApproved</c>; після Reopen і перерахунку Q число свіже. Якір (1), де затвердження немає, оновлюється.
+    /// <c>SkippedApproved</c>; після Reopen і перерахунку число свіже. Якір (1) тримає те саме число: значення року одне, і Q його показує.
     /// </summary>
     /// <remarks>
     /// Мутація «затверджене не пропускати»: у <c>ReaderPassSkipAsync</c> повертати <c>None</c> — прохід Q ставиться, а
@@ -239,9 +239,10 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         await harness.RunAsync(world, periodKey: Period(2));
         await harness.RunPassesAsync(world);
 
-        // Затверджений Q — старе число й позначка «пропущено»; незатверджений якір — свіже.
+        // Затверджений Q — старе число й позначка «пропущено». ZRES — одне значення на рік: його показує й затверджений Q,
+        // тож і в якорі лишається те саме число (слово власника 24.12), доки Q не відкрито.
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
-        Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
         Assert.Equal(1, await SkippedMarksAsync(world, 3));
         Assert.Equal(0, await SkippedMarksAsync(world, 1));
 
@@ -256,6 +257,8 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
         await harness.RunAsync(world, periodKey: Period(3));
         Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+        await harness.RunAsync(world, periodKey: Period(1));
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
     }
 
     /// <summary>

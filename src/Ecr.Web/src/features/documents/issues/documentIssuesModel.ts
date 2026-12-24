@@ -656,7 +656,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   }
   for (const [id, acc] of calc) {
     const { cause, sheet } = acc;
-    const months = monthsLabel(acc.months);
+    // The entry belongs to the first month of the year only because the value is worked out there; every month shows it.
+    const ofYear = cause.kind === 'yearHeld';
+    const months = ofYear ? '' : monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
       cause.kind === 'sourceDocument' ||
@@ -675,7 +677,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           atLineStart(names.rowName(cell.tableInstanceId, cell.rowKey, cell.rowNumber)),
           cell.columnCode === null || cause.unit === 'rows' ? null : names.columnName(cell.tableInstanceId, cell.columnCode),
           acc.tables.size > 1 && table !== undefined ? tableName(table) : null,
-          sources.yearLayout || new Set(acc.months).size > 1 ? monthLabel(month) : null,
+          !ofYear && (sources.yearLayout || new Set(acc.months).size > 1) ? monthLabel(month) : null,
         ]),
         text: null,
         target: { type: 'cell', tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
@@ -701,6 +703,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       allowed: allowedCodesOf(acc.allowed),
       cause: cause.kind === 'formula' ? calcErrorCause(cause.errorCode ?? '') : '',
       changedData: (source?.sourceChangedAt ?? null) !== null,
+      heldMonths: [...acc.subjects].join(', '),
     });
     const tableNames = [...acc.tables];
     items.push({
@@ -745,7 +748,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       technical: acc.technical,
       causeKind: cause.kind,
       tableDefId: acc.tables.size === 1 ? (acc.firstTable?.tableDefId ?? null) : null,
-      periods: sources.yearLayout ? [...new Set(acc.months)].sort((a, b) => a - b) : [],
+      periods: sources.yearLayout && !ofYear ? [...new Set(acc.months)].sort((a, b) => a - b) : [],
       focusKeys: [],
       order: order(sheet, sheet === null ? 'source' : 'calc', severity, acc.firstTable),
     });
@@ -934,7 +937,7 @@ function gateWhy(gate: GateKind): string {
 }
 
 /** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive']);
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
@@ -1039,7 +1042,7 @@ function allowedCodesOf(allowed: ReadonlySet<string>): string {
 /** WHAT and WHY of a calculation cause — keys as literals (catalog guard). */
 function calcText(
   kind: IssueCauseKind,
-  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean },
+  params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean; heldMonths: string },
 ): { problem: string; why: string } {
   switch (kind) {
     case 'sourceProjectMissing':
@@ -1091,6 +1094,14 @@ function calcText(
       };
     case 'stepError':
       return { problem: t('inspector.issues.calc.stepError.problem'), why: t('inspector.issues.calc.stepError.why') };
+    case 'yearHeld':
+      return {
+        problem: t('inspector.issues.calc.yearHeld.problem', { columns: params.indicators }),
+        why:
+          params.heldMonths.length > 0
+            ? t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths })
+            : t('inspector.issues.calc.yearHeld.whyReleased'),
+      };
     case 'inactive':
       return { problem: '', why: '' };
   }

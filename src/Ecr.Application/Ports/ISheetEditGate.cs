@@ -277,6 +277,36 @@ public interface ISheetEditGate
     }
 
     /// <summary>
+    /// As <see cref="EnterSheetsAsync"/>, but only the first sheet is waited for, while nothing is held (X6-02): one of the others that is
+    /// being submitted refuses at once with <c>ECR-DOC-4091</c>, and the caller repeats its transaction.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheets">Sheets in the order of locking.</param>
+    /// <param name="holdsAny">The transaction already holds sheets: the first one is not waited for either.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The state of each sheet, in the order of <paramref name="sheets"/>.</returns>
+    public async Task<IReadOnlyList<DocumentStatus>> EnterSheetsWaitingForFirstAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, bool holdsAny, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        var statuses = new List<DocumentStatus>(sheets.Count);
+        foreach (var sheet in sheets)
+        {
+            var month = new PeriodKey(sheet.PeriodKey);
+            var entered = (sheet.SheetCopyId, Wait: !holdsAny && statuses.Count == 0) switch
+            {
+                ({ } copy, true) => EnterCopyEditAsync(documentId, sheet.SheetDefId, month, copy, ct),
+                ({ } copy, false) => EnterCopyEditNoWaitAsync(documentId, sheet.SheetDefId, month, copy, ct),
+                (null, true) => EnterEditAsync(documentId, sheet.SheetDefId, month, ct),
+                (null, false) => EnterEditNoWaitAsync(documentId, sheet.SheetDefId, month, ct),
+            };
+            statuses.Add(await entered.ConfigureAwait(false));
+        }
+
+        return statuses;
+    }
+
+    /// <summary>
     /// <see cref="EnterSheetsAsync"/>, but the sheets that get new rows are locked exclusively, as <see cref="EnterSubmitAsync"/> does it.
     /// </summary>
     /// <param name="documentId">Document.</param>

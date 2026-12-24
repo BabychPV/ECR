@@ -1,4 +1,6 @@
 // src/Ecr.Application/Ports/ICalculationIssueStore.cs
+using Ecr.Domain.ValueObjects;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -32,6 +34,12 @@ public interface ICalculationIssueStore
     /// Issue kind "rows filtered out by the activity filter" (B66, D-425): one summary per table with the row count.
     /// </summary>
     public const string RowInactive = "RowInactive";
+
+    /// <summary>
+    /// A result of the whole year was kept, because an approved month shows it: one entry per column
+    /// (<see cref="Domain.Entities.Calculations.CalculationIssue.YearResultHeldKind"/>).
+    /// </summary>
+    public const string YearResultHeld = Domain.Entities.Calculations.CalculationIssue.YearResultHeldKind;
 
     /// <summary>
     /// How many issues per table a single pass stores; the rest are cut off. The <see cref="RowInactive"/> summary (one per
@@ -164,4 +172,14 @@ public sealed record CalculationIssueRow(
     string? StepCode = null,
     string? ErrorCode = null,
     int? AffectedCount = null,
-    long? CalculationRunId = null);
+    long? CalculationRunId = null)
+{
+    /// <summary>The column of a <see cref="ICalculationIssueStore.YearResultHeld"/> entry; <c>null</c> - another kind, or no such column now.</summary>
+    public CalculationIssueColumn? HeldColumn { get; init; }
+}
+
+/// <summary>A column named by an entry.</summary>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="Code">Code.</param>
+/// <param name="Name">Header.</param>
+public sealed record CalculationIssueColumn(int ColumnDefId, string Code, LocalizedText Name);
