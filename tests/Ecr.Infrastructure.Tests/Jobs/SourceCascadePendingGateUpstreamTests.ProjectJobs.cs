@@ -1,5 +1,7 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -8,6 +10,73 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 public sealed partial class SourceCascadePendingGateUpstreamTests
 {
+    /// <summary>
+    /// The price of the question does not depend on the documents of other projects, whether they have the template of a source or none of
+    /// their own; a waiting document of the project that may be a source is still seen among them, one of another project is not.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-P")]
+    public async Task Price_does_not_grow_with_the_documents_of_other_projects()
+    {
+        const int projects = 20;
+        const int documentsEach = 500;
+        var w = await ArrangeAsync();
+        var (template, period) = (w.Consumer.TemplateId, w.Source.PeriodKey);
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        await using var db = Context();
+        var templated = new Document(w.Source.ProjectId, $"RNG{tag}_T", 1, DateTime.UtcNow, template);
+        var plain = new Document(w.Source.ProjectId, $"RNG{tag}_P", 1, DateTime.UtcNow);
+        db.Documents.AddRange(templated, plain);
+        await db.SaveChangesAsync();
+        long? waiting = null;
+        try
+        {
+            var ofTemplate = (template, w.Source.DocumentId);
+            var ofProject = (w.Source.TemplateId, w.Source.DocumentId);
+            await StatisticsAsync();
+            var alone = (await PriceAsync(w.Source, ofTemplate), await PriceAsync(w.Source, ofProject));
+            long foreign = 0;
+            for (var i = 0; i < projects; i++)
+            {
+                var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(period.Value);
+                await using var add = Context();
+                add.Documents.AddRange(Enumerable.Range(1, documentsEach).Select(
+                    n => new Document(other.ProjectId, $"RNG{tag}_{n}", 1, DateTime.UtcNow, n % 2 == 0 ? template : null)));
+                await add.SaveChangesAsync();
+                foreign = other.DocumentId;
+            }
+
+            await StatisticsAsync();
+            var among = (await PriceAsync(w.Source, ofTemplate), await PriceAsync(w.Source, ofProject));
+            var text = $"alone {alone}, with {projects * documentsEach} documents of {projects} other projects {among}";
+            Assert.True(alone.Item1.Commands == 1 && among.Item1.Commands == 1 && among.Item1.Pages <= alone.Item1.Pages + 10, text);
+            Assert.True(alone.Item2.Commands == 1 && among.Item2.Commands == 1 && among.Item2.Pages <= alone.Item2.Pages + 10, text);
+
+            Assert.Equal((2, 1), await CommandsWhileAsync(templated.Id));
+            Assert.Equal((1, 2), await CommandsWhileAsync(plain.Id));
+            Assert.Equal((1, 1), await CommandsWhileAsync(foreign));
+
+            async Task<(int OfTemplate, int OfProject)> CommandsWhileAsync(long document)
+            {
+                waiting = document;
+                var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(CalculationTrigger.AutoTargetOf(document, period));
+                await InsertAsync(target, "Queued", document, "{}");
+                var commands = ((await PriceAsync(w.Source, ofTemplate)).Commands, (await PriceAsync(w.Source, ofProject)).Commands);
+                await db.JobProgresses.Where(j => j.DocumentId == document).ExecuteDeleteAsync();
+                return commands;
+            }
+        }
+        finally
+        {
+            await db.JobProgresses.Where(j => j.DocumentId == waiting).ExecuteDeleteAsync();
+            await db.Documents.Where(d => d.BusinessKey.StartsWith($"RNG{tag}")).ExecuteDeleteAsync();
+        }
+
+        Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
+    }
+
     /// <summary>
     /// The price of the question for one document does not depend on how many other documents of its project wait, whatever the server
     /// knows about the queue: with statistics from before the jobs were queued and with fresh ones. When the waiting documents have the
