@@ -36,8 +36,12 @@ public sealed partial class CalcSubjectRunSqlTests
             MethodologyRowActivityFilterApiTests.Url(methodologyId), new { filter = "NO_SUCH_STATUS:Running" });
         Assert.True(put.StatusCode == HttpStatusCode.OK, $"{put.StatusCode}: {app.ErrorsText}");
 
-        await CalcSubjectMonthProbe.AssertReasonAsync(sql.ConnectionString, f.Builder.CreateContext, f.SubjectId, period, null, Now);
-        await RunAsync(f, period);
+        // A run with the filter gives the same number as the run before it.
+        await RunAsync(f, period + 1);
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, period + 1));
         Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, period));
+
+        // Not out of date for any reader; the probe ends with the approval, which refuses a month that is out of date.
+        await CalcSubjectMonthProbe.AssertReasonAsync(sql.ConnectionString, f.Builder.CreateContext, f.SubjectId, period, null, Now);
     }
 }

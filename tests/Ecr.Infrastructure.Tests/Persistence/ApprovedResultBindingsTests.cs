@@ -72,8 +72,11 @@ public sealed class ApprovedResultBindingsTests(SqlServerFixture sql)
         await ApproveAsync(doc);
         await using (var db = sql.CreateContext())
         {
-            var set = field == "OutputCode" ? "OutputCode = {0}" : "MatchJson = {0}";
-            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync($"UPDATE cfg.CalculationBinding SET {set} WHERE Id = {{1}}", value, binding));
+            var output = field == "OutputCode" ? value : null;
+            var match = field == "OutputCode" ? null : value;
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE cfg.CalculationBinding SET OutputCode = ISNULL({output}, OutputCode), MatchJson = ISNULL({match}, MatchJson) WHERE Id = {binding}
+                """));
         }
 
         await BindAsync(doc, "ADDED", column: 1);
