@@ -119,7 +119,7 @@ public sealed partial class DocumentStaleResultsStoreTests
                 Assert.True(cost.ResultReads <= 50, $"{hint}: {cost}");
 
                 // Nor per run in another table: a plan that starts from the runs of the month looks up the document for each of them.
-                Assert.True(cost.LookupReads <= 40, $"{hint}: {cost}");
+                Assert.True(cost.LookupReads <= 40, $"{hint}: {cost}\n{_operators}");
             }
         }
     }
@@ -264,6 +264,7 @@ public sealed partial class DocumentStaleResultsStoreTests
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
+        _operators = OperatorsText(operators);
         List<XElement> Of(params string[] tables) => [.. operators
             .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => tables.Contains((string?)o.Attribute("Table")))))];
         var results = Of("[CalculationResult]");
