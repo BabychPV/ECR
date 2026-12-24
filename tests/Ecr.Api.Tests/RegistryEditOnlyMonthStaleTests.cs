@@ -78,6 +78,16 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
 
     private sealed record CalculationFreshnessText(bool Stale, DateTime? CalculatedAt, DateTime? InputsChangedAt, string Registries);
 
+    /// <param name="Builder">Builder of the document.</param>
+    /// <param name="Document">Document.</param>
+    /// <param name="PeriodKey">Month.</param>
+    /// <param name="InputCode">The input column that a formula reads.</param>
+    /// <param name="FormulaCode">The formula column.</param>
+    /// <param name="FormulaColumnId">Id of the formula column.</param>
+    /// <param name="IndirectCode">Code of the column that reads the formula cell; null - none.</param>
+    /// <param name="RegistryId">Registry.</param>
+    /// <param name="RegistryCode">Code of the registry.</param>
+    /// <param name="UserName">User of the edits.</param>
     /// <param name="OtherInputCode">The input column that no formula reads (C1).</param>
     /// <param name="IndirectColumnId">FY = [FX] * 3 - a formula that reads the formula cell; <c>null</c> - no such column.</param>
     private sealed record Scenario(
