@@ -220,9 +220,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>Pages and commands of the question with the queue in the database.</summary>
-    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null)
+    private async Task<(int Commands, long Pages)> PriceAsync(TestDocument document, (int Template, long Document)? chosen = null, int? template = null)
     {
-        var source = chosen?.Template ?? document.TemplateId + 7_000_000;
+        var source = chosen?.Template ?? template ?? document.TemplateId + 7_000_000;
         var counter = new CommandCounter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);

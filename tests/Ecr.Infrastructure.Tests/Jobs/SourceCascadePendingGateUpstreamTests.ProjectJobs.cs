@@ -2,6 +2,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -136,5 +137,95 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
 
         Task StatisticsAsync() => db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN; UPDATE STATISTICS doc.Document;");
+    }
+
+    /// <summary>
+    /// A write of the integration into another project stores an intent that waits for its dispatcher. A document reads the sources of its own
+    /// project only, so the question about it costs the same.
+    /// </summary>
+    /// <param name="claimed">A dispatcher holds the intents.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-1")]
+    public async Task Price_does_not_grow_with_the_waiting_intents_of_other_projects(bool claimed)
+    {
+        var w = await ArrangeAsync();
+        await using var db = Context();
+        var foreign = 1_500_000_000 + w.Source.ProjectId;
+        var alone = await PriceAsync(w.Source);
+        DateTime? claimedUntil = claimed ? DateTime.UtcNow.AddMinutes(5) : null;
+        try
+        {
+            await db.Database.ExecuteSqlAsync($$"""
+                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, ClaimedUntil)
+                SELECT {{RecalcIntents.DocumentPeriods}}, CONCAT(N'project', {{foreign}}, N':', n.[value], N'=202601'),
+                       CONCAT(N'{"projectId":', {{foreign}}, N',"documents":[{"documentId":', n.[value], N',"periodKeys":[202601]}]}'),
+                       SYSUTCDATETIME(), '2099-01-01', 1, {{claimedUntil}}
+                  FROM (SELECT TOP (20) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [value] FROM sys.all_objects) AS n
+                """);
+            var busy = await PriceAsync(w.Source);
+            Assert.True(alone.Commands == 1 && busy.Commands == 1 && busy.Pages <= alone.Pages + 60, $"alone {alone}, with 20 intents of another project {busy}");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey LIKE CONCAT(N'project', {foreign}, N':%')");
+        }
+    }
+
+    /// <summary>
+    /// While an intent waits, the chosen sources are found by the real query. Its price does not depend on how many documents of the project
+    /// have the template of the source, or on their other years. An intent of another project costs nothing.
+    /// </summary>
+    /// <param name="ownProject">The intent is of the project of the document (and names some other document of it).</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    [Trait("AC", "AC-1")]
+    public async Task Price_of_a_waiting_intent_does_not_grow_with_the_source_documents(bool ownProject)
+    {
+        var w = await ArrangeAsync();
+        var (project, template, year) = (w.Source.ProjectId, w.Consumer.TemplateId, w.Source.PeriodKey.Value / 100);
+        await using var db = Context();
+        await DependencyGraphTestKit.MakeSourceTableAsync(db, w.Consumer.TableDefId, CancellationToken.None);
+        var key = $"project{(ownProject ? project : 1_500_000_000 + project)}:{w.Source.DocumentId + 1_000_000_000}={w.Source.PeriodKey.Value}";
+        var payload = $$"""{"projectId":{{project}},"documents":[{"documentId":{{w.Source.DocumentId + 1_000_000_000}},"periodKeys":[{{w.Source.PeriodKey.Value}}]}]}""";
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+                VALUES ({RecalcIntents.DocumentPeriods}, {key}, {payload}, SYSUTCDATETIME(), '2099-01-01', 1)
+                """);
+            await AddSourcesAsync(10);
+            var few = await PriceAsync(w.Source, template: template);
+            await AddSourcesAsync(990);
+            var many = await PriceAsync(w.Source, template: template);
+            var text = $"10 source documents {few}, 1,000 source documents {many}";
+            Assert.True(few.Commands == (ownProject ? 4 : 1) && many.Commands == few.Commands && many.Pages <= few.Pages + 60, text);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey = {key}");
+        }
+
+        async Task AddSourcesAsync(int count)
+        {
+            await using var add = Context();
+            var tag = Guid.NewGuid().ToString("N")[..12];
+            var documents = Enumerable.Range(1, count).Select(n => new Document(project, $"SRC{tag}_{n}", 1, DateTime.UtcNow, template)).ToList();
+            add.Documents.AddRange(documents);
+            await add.SaveChangesAsync();
+            var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", count * 3, CancellationToken.None);
+            add.TableInstances.AddRange(
+                from document in documents
+                from y in new[] { year - 1, year, year + 1 }
+                select new TableInstance(new Ecr.Domain.ValueObjects.PeriodKey((y * 100) + 1), id++, document.Id, w.Consumer.TableDefId, DateTime.UtcNow));
+            await add.SaveChangesAsync();
+            await add.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;");
+        }
     }
 }
