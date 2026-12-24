@@ -774,7 +774,7 @@ public sealed class DeployLiveScriptTests
             Assert.Contains(expected, output, StringComparison.Ordinal);
         }
 
-        Assert.Equal(3, Regex.Matches(output, "CALLER ").Count);
+        Assert.Equal(3, Regex.Count(output, "CALLER "));
     }
 
     /// <summary>
