@@ -65,7 +65,9 @@ internal static class RowMonthFillDoubts
     /// <remarks>Month by month, so that each reading goes to one partition. A copy of the sheet keeps its months apart and does not count.</remarks>
     private static async Task<int?> TypedOutsideFirstMonthAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
     {
-        var periods = await db.Periods.AsNoTracking().Select(p => p.PeriodKeyValue).Distinct().OrderBy(p => p).ToListAsync(ct).ConfigureAwait(false);
+        var periods = await db.TableInstances.AsNoTracking()
+            .Where(i => i.TableDefId == tableDefId && i.SheetCopyId == null)
+            .Select(i => i.PeriodKeyValue).Distinct().OrderBy(p => p).ToListAsync(ct).ConfigureAwait(false);
         foreach (var period in periods)
         {
             var typed = await (
