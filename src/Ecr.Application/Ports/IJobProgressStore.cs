@@ -132,7 +132,7 @@ public interface IJobProgressStore
         JobListFilter filter, int limit, CancellationToken ct);
 
     /// <summary>How many jobs match the filter of <see cref="ListRecentAsync"/>, all pages together.</summary>
-    /// <param name="filter">The same narrowing as of the list; <see cref="JobListFilter.Offset"/> is ignored.</param>
+    /// <param name="filter">The same narrowing as of the list; <see cref="JobListFilter.Before"/> is ignored.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<int> CountAsync(JobListFilter filter, CancellationToken ct);
 
