@@ -77,10 +77,10 @@ public sealed class DocumentDataExportRowOrderTests
         return [.. reader.ReadToEnd().Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(line => line.Split(',')[0])];
     }
 
-    private static List<string?> JsonKeys(byte[] file)
+    private static List<string> JsonKeys(byte[] file)
     {
         using var document = JsonDocument.Parse(file);
-        return [.. document.RootElement.GetProperty("tables")[0].GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("rowKey").GetString())];
+        return [.. document.RootElement.GetProperty("tables")[0].GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("rowKey").GetString()!)];
     }
 
     private static LocalizedText Text(string s) => new(new Dictionary<string, string> { ["en"] = s });
