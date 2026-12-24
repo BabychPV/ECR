@@ -133,6 +133,67 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
         Assert.Equal(kept[Jan], kept[Nov]);
     }
 
+    /// <summary>
+    /// Two people submit two sheets of a month nobody opened at the same moment: both open it, one of them loses the race for the
+    /// tables, and both submissions go through and keep the values of the year.
+    /// </summary>
+    [Fact]
+    public async Task Two_sheets_of_a_month_never_opened_are_submitted_at_once()
+    {
+        var s = await ArrangeAsync(November.NeverOpened, faults: false).ConfigureAwait(true);
+        var sheets = new List<int> { s.Doc.SheetDefId };
+        sheets.AddRange(await AddSheetsAsync(s.Doc, 11).ConfigureAwait(true));
+        using var app = new EcrApiFactory(sql);
+        using var first = await SignInAsync(app, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+        using var second = await SignInAsync(app, s.Doc, GrantLevel.Submit).ConfigureAwait(true);
+
+        var answers = await Task.WhenAll(
+            TimedAsync(first, s, sheets[0], Nov), TimedAsync(second, s, sheets[1], Nov)).ConfigureAwait(true);
+
+        Assert.All(answers, a => Assert.True(a.Answer.Status == HttpStatusCode.NoContent, Text(a.Answer)));
+        await using var db = Context();
+        Assert.Equal(sheets.Count, await db.TableInstances.CountAsync(
+            t => t.DocumentId == s.Doc.DocumentId && t.PeriodKeyValue == Nov).ConfigureAwait(true));
+        var kept = await db.SubmissionSnapshots.Where(x => x.DocumentId == s.Doc.DocumentId && x.PeriodKey == Nov)
+            .Select(x => x.PayloadJson).ToListAsync().ConfigureAwait(true);
+        Assert.Equal(2, kept.Count);
+        Assert.All(kept, payload => Assert.Equal(
+            s.OfTheYear.Order(), SubmissionPayload.Read(payload).Select(c => c.Column).Where(s.OfTheYear.Contains).Order()));
+    }
+
+    private static async Task<((HttpStatusCode Status, string Body) Answer, long Ms)> TimedAsync(
+        HttpClient client, Scenario s, int sheetDefId, int month)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var answer = await PostAsync(client, s, "submit", new { sheetDefId, periodKey = month, acknowledgeWarnings = true }).ConfigureAwait(false);
+        return (answer, watch.ElapsedMilliseconds);
+    }
+
+    /// <summary>More sheets, each with a table of month columns opened in January.</summary>
+    private async Task<IReadOnlyList<int>> AddSheetsAsync(TestDocument doc, int count, int tables = 1, int rows = 1)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await using var db = Context();
+        var added = new List<int>();
+        for (var i = 0; i < count; i++)
+        {
+            var sheet = new SheetDef(doc.TemplateVersionId, EcrCode.Create($"S{Guid.NewGuid():N}"[..12].ToUpperInvariant()), Name($"Sheet {i}"), 100 + i);
+            db.SheetDefs.Add(sheet);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, sheet.Id));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            for (var t = 0; t < tables; t++)
+            {
+                await builder.AddTableAsync(
+                    doc with { SheetDefId = sheet.Id }, TableLayoutKind.MonthsInColumns, monthColumns: 12, columnCount: 3, rowCount: rows).ConfigureAwait(false);
+            }
+
+            added.Add(sheet.Id);
+        }
+
+        return added;
+    }
+
     private static async Task SameAsJanuaryAsync(
         Scenario s, HttpStatusCode expected, Func<int, Task<(HttpStatusCode Status, string Body)>> ask)
     {
