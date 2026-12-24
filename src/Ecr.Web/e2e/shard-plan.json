@@ -1,7 +1,8 @@
 {
   "nightly": [
     "keyCommitGateLive.spec.ts",
-    "idleSignOut.spec.ts"
+    "idleSignOut.spec.ts",
+    "guidePictures.spec.ts"
   ],
   "pinnedToShard1": [
     "zz-walkthrough.spec.ts"
