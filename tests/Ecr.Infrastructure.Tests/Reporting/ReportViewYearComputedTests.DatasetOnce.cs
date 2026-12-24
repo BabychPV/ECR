@@ -1,4 +1,5 @@
 using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -85,7 +86,7 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
-    /// <summary>A document whose January was never opened: the row stands in its first month, no value is lost.</summary>
+    /// <summary>A document whose January was never opened: a row stands in its first month, no value is lost.</summary>
     [Fact]
     [Trait("Requirement", "rpt-shared-value-once")]
     public async Task A_row_that_starts_later_in_the_year_is_not_lost()
@@ -99,6 +100,47 @@ public sealed partial class ReportViewYearComputedTests
                 $"SELECT _PeriodKey, [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
 
             Assert.Equal((209904, 5m), ((int)row[0]!, (decimal)row[1]!));
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>A copy of the sheet has numbers of its own in every month: none of its rows is left out, and the original stays one row.</summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    public async Task A_copy_of_the_sheet_keeps_its_rows_of_every_month()
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1);
+            long copyId;
+            await using (var db = _sql.CreateContext())
+            {
+                var original = new DocumentSheet(doc, await db.TableDefs.Where(t => t.Id == v.TableId).Select(t => t.SheetDefId).FirstAsync());
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                var copy = original.CreateCopy(2);
+                db.DocumentSheets.Add(copy);
+                await db.SaveChangesAsync();
+                copyId = copy.Id;
+            }
+
+            var march = (await InstanceAsync(doc, 209903, v.TableId, copyId)).R1;
+            var september = (await InstanceAsync(doc, 209909, v.TableId, copyId)).R1;
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                VALUES (209903, {march}, {v.Cols["N_M09"]}, {v.TableId}, 55, 0), (209909, {september}, {v.Cols["N_M09"]}, {v.TableId}, 99, 0)
+                """);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var rows = (await QueryAsync(
+                    $"SELECT _SheetCopyOrdinal, _PeriodKey, [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' "
+                    + "ORDER BY _SheetCopyOrdinal, _PeriodKey"))
+                .Select(r => ((short)r[0]!, (int)r[1]!, (decimal?)r[2]));
+
+            Assert.Equal([(1, 209901, 5m), (2, 209903, 55m), (2, 209909, 99m)], rows);
         }
         finally
         {

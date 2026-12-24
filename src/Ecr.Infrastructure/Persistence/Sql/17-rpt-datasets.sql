@@ -136,29 +136,22 @@ RETURN
      WHERE t.Code = @TemplateCode;
 GO
 
--- The same row in an earlier month of the year: a row of a year sheet is kept only where there is none, so it is the first month that HAS
--- the row and not simply January - a document whose January was never opened must not lose its values.
-CREATE OR ALTER FUNCTION rpt.fn_DatasetEarlierRow (
+-- An earlier instance of the same table in the year: a row of a year sheet is kept only where there is none. So it is the first month that
+-- HAS the table and not simply January - a document whose January was never opened must not lose its values. The rows themselves need no
+-- check: the first instance is the authority and the others mirror it (CreateRowHandler, RowStore.MirrorAnchorRowsAsync).
+-- A COPY of the sheet has its own rows and numbers in every month (they are not mirrored), so nothing of it is left out.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetEarlierInstance (
     @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @TemplateVersion nvarchar(20),
-    @DocumentId bigint, @PeriodKey int, @RowKey nvarchar(100), @CopyOrdinal smallint)
+    @DocumentId bigint, @PeriodKey int, @CopyOrdinal smallint)
 RETURNS TABLE
 AS
 RETURN
     SELECT 1 AS Found
-      FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11)) AS m(Mo)
-      JOIN doc.TableInstance AS i ON i.PeriodKey = @PeriodKey / 100 * 100 + m.Mo AND i.DocumentId = @DocumentId
-      JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = @RowKey AND r.IsDeleted = 0
-      LEFT JOIN doc.DocumentSheet AS c ON c.Id = i.SheetCopyId
-     WHERE m.Mo < @PeriodKey % 100 AND COALESCE(c.CopyOrdinal, 1) = @CopyOrdinal
-       AND i.TableDefId IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)
-       AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y WHERE y.TemplateVersion = @TemplateVersion)
-    UNION ALL
-    SELECT 1
-      FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11)) AS m(Mo)
-      JOIN arc.TableInstance AS i ON i.PeriodKey = @PeriodKey / 100 * 100 + m.Mo AND i.DocumentId = @DocumentId
-      JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = @RowKey AND r.IsDeleted = 0
-      LEFT JOIN doc.DocumentSheet AS c ON c.Id = i.SheetCopyId
-     WHERE m.Mo < @PeriodKey % 100 AND COALESCE(c.CopyOrdinal, 1) = @CopyOrdinal
+      FROM (SELECT ti.PeriodKey, ti.DocumentId, ti.TableDefId, ti.SheetCopyId FROM doc.TableInstance AS ti
+            UNION ALL
+            SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
+     WHERE @CopyOrdinal = 1 AND i.SheetCopyId IS NULL
+       AND i.DocumentId = @DocumentId AND i.PeriodKey > @PeriodKey / 100 * 100 AND i.PeriodKey < @PeriodKey
        AND i.TableDefId IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)
        AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y WHERE y.TemplateVersion = @TemplateVersion);
 GO
@@ -167,7 +160,7 @@ GO
 -- only when all of them are. @Months - bit (month - 1) for each of them; none - NULL, the caller keeps the status of the row itself. A month
 -- the project has no period for is kept in the month of the row, as its values are.
 CREATE OR ALTER FUNCTION rpt.fn_DatasetYearStatus (
-    @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @ProjectId int, @DocumentId bigint, @PeriodKey int, @CopyOrdinal smallint,
+    @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @ProjectId int, @DocumentId bigint, @PeriodKey int,
     @Months int)
 RETURNS TABLE
 AS
@@ -185,8 +178,8 @@ RETURN
                     JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id
                     JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
                     JOIN wf.ApprovalState AS a ON a.DocumentId = @DocumentId AND a.SheetDefId = sd.Id AND a.PeriodKey = mo.PeriodKey
-                    LEFT JOIN doc.DocumentSheet AS c ON c.Id = a.SheetCopyId
-                   WHERE t.Code = @TemplateCode AND COALESCE(c.CopyOrdinal, 1) = @CopyOrdinal
+                                                AND a.SheetCopyId IS NULL
+                   WHERE t.Code = @TemplateCode
                    ORDER BY a.SheetDefId DESC) AS st;
 GO
 
@@ -719,8 +712,8 @@ BEGIN
         BEGIN
             DECLARE @lit nvarchar(700) = CONCAT(N'N''', REPLACE(@tpl, N'''', N''''''), N''', N''', REPLACE(@sheet, N'''', N''''''), N'''');
             DECLARE @litTable nvarchar(1000) = CONCAT(@lit, N', N''', REPLACE(@tbl, N'''', N''''''), N'''');
-            SET @where += CONCAT(N' AND NOT EXISTS (SELECT 1 FROM rpt.fn_DatasetEarlierRow(', @litTable,
-                                 N', s.[_TemplateVersion], s.[_DocumentId], s.[_PeriodKey], s.[_RowKey], s.[_SheetCopyOrdinal]) AS e)');
+            SET @where += CONCAT(N' AND NOT EXISTS (SELECT 1 FROM rpt.fn_DatasetEarlierInstance(', @litTable,
+                                 N', s.[_TemplateVersion], s.[_DocumentId], s.[_PeriodKey], s.[_SheetCopyOrdinal]) AS e)');
 
             -- Months with a value among the columns the data set takes: a month column gives its own month, any other - the month of the row.
             DECLARE @monthOf TABLE (Name sysname NOT NULL PRIMARY KEY, Mo tinyint NOT NULL);
@@ -752,9 +745,9 @@ BEGIN
                    FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 3, N'');
             IF @mask IS NOT NULL
                 SET @svcList = REPLACE(@svcList, N's.[_Status]', CONCAT(
-                    N'CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(', @litTable, N') AS y WHERE y.TemplateVersion = s.[_TemplateVersion])
+                    N'CASE WHEN s.[_SheetCopyOrdinal] = 1 AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(', @litTable, N') AS y WHERE y.TemplateVersion = s.[_TemplateVersion])
             THEN COALESCE((SELECT ys.[Status] FROM rpt.fn_DatasetYearStatus(', @lit,
-                    N', s.[_ProjectId], s.[_DocumentId], s.[_PeriodKey], s.[_SheetCopyOrdinal], ', @mask, N') AS ys), s.[_Status])
+                    N', s.[_ProjectId], s.[_DocumentId], s.[_PeriodKey], ', @mask, N') AS ys), s.[_Status])
             ELSE s.[_Status] END AS [_Status]'));
         END
 
@@ -1467,9 +1460,9 @@ BEGIN
                               -- The rows the data set itself has (rpt-shared-value-once): a year row once, in its first month.
                               CASE WHEN @shape = 0 AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@tpl, @sheet, @tbl))
                                    THEN CONCAT(N'
-   AND NOT EXISTS (SELECT 1 FROM rpt.fn_DatasetEarlierRow(N''', REPLACE(@tpl, N'''', N''''''), N''', N''', REPLACE(@sheet, N'''', N''''''),
+   AND NOT EXISTS (SELECT 1 FROM rpt.fn_DatasetEarlierInstance(N''', REPLACE(@tpl, N'''', N''''''), N''', N''', REPLACE(@sheet, N'''', N''''''),
                                                N''', N''', REPLACE(@tbl, N'''', N''''''),
-                                               N''', s.[_TemplateVersion], s.[_DocumentId], s.[_PeriodKey], s.[_RowKey], s.[_SheetCopyOrdinal]) AS e)')
+                                               N''', s.[_TemplateVersion], s.[_DocumentId], s.[_PeriodKey], s.[_SheetCopyOrdinal]) AS e)')
                                    ELSE N'' END, CASE WHEN @data IS NULL THEN N'' ELSE N'
    AND (' + @data + N')' END, N'
  GROUP BY p.PeriodKey
