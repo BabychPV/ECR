@@ -1490,6 +1490,69 @@ public sealed class RowStore(
         }
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The rows of the first month are read under a lock: a deletion that runs at the same time either ends before, or finds the row
+    /// added here.
+    /// </remarks>
+    public async Task<int> AddMissingRowsOfYearAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true }
+            || await monthRouter.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } document
+            || await monthRouter.AnchorOfAsync(document.ProjectId, periodKey.Year, ct).ConfigureAwait(false) is not { } anchor
+            || anchor == periodKey)
+        {
+            return 0;
+        }
+
+        var tables = (await db.TableDefs.AsNoTracking().Where(t => t.SheetDefId == sheetDefId).ToListAsync(ct).ConfigureAwait(false))
+            .Where(monthRouter.AppliesToTable)
+            .Select(t => t.Id)
+            .ToList();
+        if (tables.Count == 0)
+        {
+            return 0;
+        }
+
+        var tableIds = System.Text.Json.JsonSerializer.Serialize(tables);
+        var added = (await db.Database.SqlQuery<int>(
+                $"""
+                SET NOCOUNT ON;
+                DECLARE @period int = {periodKey.Value}, @first int = {anchor.Value}, @document bigint = {documentId};
+                DECLARE @added TABLE (Id bigint NOT NULL PRIMARY KEY, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL);
+
+                INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+                OUTPUT inserted.Id, inserted.TableInstanceId, inserted.RowKey INTO @added (Id, TableInstanceId, RowKey)
+                SELECT @period, NEXT VALUE FOR doc.TableRowSeq, mi.Id, y.RowKey, y.RowDefId, y.Ordinal, 0, 0, {at}
+                FROM   OPENJSON({tableIds}) t
+                JOIN   doc.TableInstance mi ON mi.PeriodKey = @period AND mi.DocumentId = @document
+                                           AND mi.TableDefId = CAST(t.[value] AS int) AND mi.SheetCopyId IS NULL
+                JOIN   doc.TableInstance fi ON fi.PeriodKey = @first AND fi.DocumentId = @document
+                                           AND fi.TableDefId = mi.TableDefId AND fi.SheetCopyId IS NULL
+                JOIN   doc.TableRow y WITH (UPDLOCK) ON y.PeriodKey = @first AND y.TableInstanceId = fi.Id AND y.IsDeleted = 0
+                WHERE  NOT EXISTS (SELECT 1 FROM doc.TableRow m
+                                   WHERE m.PeriodKey = @period AND m.TableInstanceId = mi.Id AND m.RowKey = y.RowKey);
+
+                INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                      Action, ChangedByUserId, Origin, CorrelationId)
+                SELECT {at}, @document, @period, a.TableInstanceId, ti.TableDefId, a.Id, a.RowKey,
+                       {(byte)RowChangeAction.Added}, {userId}, {CellChangeOrigins.UserEdit}, {correlationId}
+                FROM   @added a
+                JOIN   doc.TableInstance ti ON ti.PeriodKey = @period AND ti.Id = a.TableInstanceId;
+
+                SELECT COUNT(*) AS Value FROM @added;
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).Single();
+        if (added > 0)
+        {
+            StaleCountsEpoch.Find(db)?.MarkDirty(db, [(periodKey.Value, documentId)]);
+        }
+
+        return added;
+    }
+
     /// <summary>A month opened for the first time has no mirrors yet.</summary>
     private static readonly IReadOnlyDictionary<int, long> NoMirrors = new Dictionary<int, long>();
 

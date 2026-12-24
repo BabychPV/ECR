@@ -437,6 +437,26 @@ public interface IRowStore
         => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
 
     /// <summary>
+    /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
+    /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet, the original.</param>
+    /// <param name="periodKey">The month.</param>
+    /// <param name="userId">Who returned the month.</param>
+    /// <param name="at">When.</param>
+    /// <param name="correlationId">Correlation of the request.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many rows were added.</returns>
+    /// <remarks>
+    /// Inside the caller's transaction, which holds the lock of the sheet for the month. The number of commands does not depend on the
+    /// number of rows. The default (test doubles without month columns) adds nothing; the real one is <c>RowStore</c>.
+    /// </remarks>
+    public Task<int> AddMissingRowsOfYearAsync(
+        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
+        => Task.FromResult(0);
+
+    /// <summary>
     /// Q-17: ВУЗЬКО створює (або повертає наявний) екземпляр однієї таблиці за період — без створення решти таблиць
     /// документа за цей період (на відміну від <see cref="EnsureTableInstancesAsync"/>). Новий екземпляр отримує
     /// Fixed-рядки шаблону і (за прапором) дзеркала рядків якоря. Під спільним <c>doc-structure</c>, у транзакції.
