@@ -191,7 +191,84 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
         Assert.Equal(one, forty);
     }
 
+    /// <summary>A live year stays free: also a sheet copy and a project that is not monthly, which have no owner months, ask the archive nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_table_without_owner_months_does_not_ask_the_archive(bool sheetCopy)
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            await using (var db = sql.CreateContext())
+            {
+                if (sheetCopy)
+                {
+                    var original = new DocumentSheet(s.Document.DocumentId, s.Document.SheetDefId);
+                    db.DocumentSheets.Add(original);
+                    await db.SaveChangesAsync();
+                    var copy = original.CreateCopy(2);
+                    db.DocumentSheets.Add(copy);
+                    await db.SaveChangesAsync();
+                    var instance = s.Months[May].Instance;
+                    await db.TableInstances.Where(i => i.PeriodKeyValue == May && i.Id == instance)
+                        .ExecuteUpdateAsync(u => u.SetProperty(i => i.SheetCopyId, copy.Id));
+                }
+                else
+                {
+                    await db.Projects.Where(p => p.Id == s.Document.ProjectId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+                }
+            }
+
+            foreach (var known in new[] { false, true })
+            {
+                IReadOnlyList<CellRecord> cells = [];
+                var sent = await SentAsync(async store => cells = known
+                    ? await store.ReadSliceAsync(s.Months[May].Instance, new PeriodKey(May), CancellationToken.None)
+                    : await store.ReadSliceAsync(s.Months[May].Instance, CancellationToken.None));
+
+                // The month keeps its own numbers: nothing is taken from January.
+                Assert.Equal(12m, cells.Single(c => c.Address.ColumnDefId == s.Shared).Value.ValueNumeric);
+                Assert.NotEmpty(sent);
+                Assert.DoesNotContain(sent, x => x.Text.Contains("arc.", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            await CleanupAsync(s);
+        }
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>The commands that a read by a new store sends.</summary>
+    private async Task<List<(string Text, List<SqlParameter> Parameters)>> SentAsync(Func<MonthRoutedCellStore, Task> read)
+    {
+        var sent = new List<(string Text, List<SqlParameter> Parameters)>();
+        await using var db = sql.CreateContext();
+        var store = await StoreAsync(db);
+        using var counter = new SqlClientCommandCounter(new CommandTally(), c =>
+        {
+            if (Measuring.Value is { Value: true })
+            {
+                sent.Add((c.CommandText, [.. c.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            }
+
+            return true;
+        });
+        Measuring.Value = new StrongBox<bool>(true);
+        try
+        {
+            await read(store);
+        }
+        finally
+        {
+            Measuring.Value = null;
+        }
+
+        return sent;
+    }
 
     /// <summary>Commands of one opened month of an archived year; every row shows the numbers of January.</summary>
     private async Task<int> CommandsAsync(int rows)
@@ -200,30 +277,9 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
         try
         {
             await ArchiveAsync(s);
-            var sent = new List<(string Text, List<SqlParameter> Parameters)>();
-            IReadOnlyList<CellRecord> cells;
-            await using (var db = sql.CreateContext())
-            {
-                var store = await StoreAsync(db);
-                using var counter = new SqlClientCommandCounter(new CommandTally(), c =>
-                {
-                    if (Measuring.Value is { Value: true })
-                    {
-                        sent.Add((c.CommandText, [.. c.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
-                    }
-
-                    return true;
-                });
-                Measuring.Value = new StrongBox<bool>(true);
-                try
-                {
-                    cells = await store.ReadSliceAsync(s.Months[May].Instance, new PeriodKey(May), CancellationToken.None);
-                }
-                finally
-                {
-                    Measuring.Value = null;
-                }
-            }
+            IReadOnlyList<CellRecord> cells = [];
+            var sent = await SentAsync(async store
+                => cells = await store.ReadSliceAsync(s.Months[May].Instance, new PeriodKey(May), CancellationToken.None));
 
             Assert.Equal(rows, cells.Count(c => c.Address.ColumnDefId == s.Shared && c.Value.ValueNumeric == 11m));
             foreach (var (text, parameters) in sent.Where(x => x.Text.Contains("arc.", StringComparison.Ordinal)))
