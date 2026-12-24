@@ -78,6 +78,22 @@ public sealed partial class MaterializeCollectedDataJob(
         Message = "MaterializeCollectedDataJob: після збою пакета запису постановка перерахунку {Count} записаних документо-періодів теж не вдалась; кидається первинний збій.")]
     private static partial void LogRecalculationAfterFailure(ILogger logger, Exception exception, int count);
 
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "MaterializeCollectedDataJob: values of source entity {SourceEntityId} were not written into document {DocumentId}, period {PeriodKey}; the other documents are written, and the job fails at the end")]
+    private static partial void LogInstanceFailed(
+        ILogger logger, Exception exception, int sourceEntityId, long documentId, int periodKey);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "MaterializeCollectedDataJob: a batch of {Count} documents failed as a whole; they are written one by one")]
+    private static partial void LogBatchFailed(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "MaterializeCollectedDataJob: source entity {SourceEntityId}: the documents that were not written could not be named in the coverage journal")]
+    private static partial void LogNamesNotRead(ILogger logger, Exception exception, int sourceEntityId);
+
     private void LogArchivedPeriodSkipped(int sourceEntityId, long tableInstanceId, int periodKey)
         => LogArchivedPeriodSkipped(_logger, sourceEntityId, tableInstanceId, periodKey);
 
@@ -194,6 +210,21 @@ public sealed partial class MaterializeCollectedDataJob(
             return;
         }
 
+        // One job for all documents of the table: which there are is read now, not when the job was enqueued. The first one
+        // stands for the table below; the fold is the same for all of them.
+        List<BoundInstance>? instances = null;
+        if (task.TableDefId is { } wholeTable)
+        {
+            instances = await InstancesOfTableAsync(task, wholeTable, ct).ConfigureAwait(false);
+            if (instances.Count == 0)
+            {
+                await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
+                return;
+            }
+
+            task = task with { DocumentId = instances[0].DocumentId, TableInstanceId = instances[0].Id };
+        }
+
         // ✎ D-603: прив'язки комірок до PI — власним шляхом і ДО мапінгів: таблиця може мати лише прив'язки (якір —
         // «сирий» мапінг без адресата), і ранні виходи гілки мапінгів нижче їх не мають зупиняти. Відмова за одиницями
         // прив'язок — разом із відмовою мапінгів (`ThrowIfUnitFailures`), після запису решти.
@@ -249,7 +280,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var maps = rows.Select(r => r.Map).ToList();
         if (maps.Count == 0)
         {
-            ThrowIfUnitFailures(bound.UnitFailures);
+            ThrowIfFailed(bound.Failure, bound.UnitFailures);
             await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
             return;
         }
@@ -279,7 +310,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
             if (maps.Count == 0)
             {
-                ThrowIfUnitFailures(bound.UnitFailures);
+                ThrowIfFailed(bound.Failure, bound.UnitFailures);
                 await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
                 return;
             }
@@ -293,7 +324,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // лишається сирим» — хибний рядок у журналі покриття щопрогону.
         if (state is PeriodState.Scheduled)
         {
-            ThrowIfUnitFailures(bound.UnitFailures);
+            ThrowIfFailed(bound.Failure, bound.UnitFailures);
             await progress
                 .ReportKeyAsync(
                     100,
@@ -320,7 +351,7 @@ public sealed partial class MaterializeCollectedDataJob(
                     .ConfigureAwait(false);
             }
 
-            ThrowIfUnitFailures(bound.UnitFailures);
+            ThrowIfFailed(bound.Failure, bound.UnitFailures);
             await progress.ReportKeyAsync(100, "jobs.materializePeriodClosed", ct).ConfigureAwait(false);
             return;
         }
@@ -357,8 +388,12 @@ public sealed partial class MaterializeCollectedDataJob(
 
         var folded = await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
         await NameDoubleMappingsAsync(task, folded.Doubles, ct).ConfigureAwait(false);
-        var (aggregated, overCeiling, unitFailures, partial, noData, _) =
-            await LeaveSharedToNewestMonthAsync(task, folded, maps, targets, months, zone, ct).ConfigureAwait(false);
+        var shares = await SharedByDocumentAsync(
+                task, instances ?? [new BoundInstance(task.TableInstanceId, task.DocumentId, task.PeriodKey)],
+                folded, maps, targets, months, zone, ct)
+            .ConfigureAwait(false);
+        var (_, overCeiling, unitFailures, _, noData, _) = folded;
+        List<PartialField> partial = [.. shares.SelectMany(s => s.Folded.Partial).DistinctBy(p => p.MapId)];
 
         // ⛔ D2-02 (HU-13 Q2, варіант A): часткове число ЗАПИСАНО, але не мовчки —
         // подія з часткою покриття; поле без придатних точок НЕ записано й не
@@ -393,18 +428,36 @@ public sealed partial class MaterializeCollectedDataJob(
                 .ConfigureAwait(false);
         }
 
-        if (aggregated.Count == 0)
+        if (shares.TrueForAll(s => s.Folded.Values.Count == 0))
         {
-            ThrowIfUnitFailures([.. unitFailures, .. bound.UnitFailures]);
+            ThrowIfFailed(bound.Failure, [.. unitFailures, .. bound.UnitFailures]);
             await progress.ReportKeyAsync(100, "jobs.materializeNoPoints", ct).ConfigureAwait(false);
             return;
         }
 
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
-        var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
-        var (written, rejected) = await WriteAsync(
-            task, periodKey, [.. aggregated.Select(c => c with { Source = source })], ct).ConfigureAwait(false);
+        var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);   // named in the journal of changes, in every document
+        shares = [.. shares.Select(s => (s.Instances, s.Folded with { Values = [.. s.Folded.Values.Select(c => c with { Source = source })] }))];
+
+        if (instances is { Count: > 1 })
+        {
+            await WriteTableAsync(
+                    task, shares, bound.Failure, [.. unitFailures, .. bound.UnitFailures], overCeiling.Count, progress, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        IntegrationWriteResult written;
+        List<RejectedCell> rejected;
+        try
+        {
+            (written, rejected) = await WriteAsync(task, periodKey, shares[0].Folded.Values, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (instances is not null && !ct.IsCancellationRequested)
+        {
+            throw await NotWrittenAsync(task, [(instances[0], ex)], ct).ConfigureAwait(false);
+        }
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,
         // і інтеграція не має права це стерти — але й приховати факт теж.
@@ -469,12 +522,17 @@ public sealed partial class MaterializeCollectedDataJob(
         if (written.Applied > 0 && recalculation is not null)
         {
             await recalculation.RequestAsync(task.DocumentId, periodKey, ct).ConfigureAwait(false);
+            await patcher.RecalculationQueuedAsync(ct).ConfigureAwait(false);
+        }
+        else if (written.Applied == 0)
+        {
+            await RequestOwedAsync(task.ProjectId, [new CalculationTarget(task.DocumentId, periodKey)], ct).ConfigureAwait(false);
         }
 
         // ⛔ Після запису решти: несумісна одиниця одного мапінгу не зупиняє
         // перенесення інших полів, але й не губиться — задача завершується
         // відмовою з переліком (журнал задач, сповіщення `JobFailed`).
-        ThrowIfUnitFailures([.. unitFailures, .. bound.UnitFailures]);
+        ThrowIfFailed(bound.Failure, [.. unitFailures, .. bound.UnitFailures]);
 
         await progress
             .ReportKeyAsync(
@@ -485,6 +543,58 @@ public sealed partial class MaterializeCollectedDataJob(
                     ["applied"] = written.Applied.ToString(CultureInfo.InvariantCulture),
                     ["keptManual"] = written.KeptManual.Count.ToString(CultureInfo.InvariantCulture),
                     ["overCeiling"] = overCeiling.Count.ToString(CultureInfo.InvariantCulture),
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Table instances of all documents of the project and period, sheet originals only (RS, Q5).</summary>
+    private async Task<List<BoundInstance>> InstancesOfTableAsync(MaterializeTask task, int tableDefId, CancellationToken ct)
+        => await (
+                from t in db.TableInstances.AsNoTracking().OriginalOnly()
+                where t.TableDefId == tableDefId && t.PeriodKeyValue == task.PeriodKey
+                join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+                where d.ProjectId == task.ProjectId
+                orderby t.Id
+                select new BoundInstance(t.Id, t.DocumentId, t.PeriodKeyValue))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>Writes the folded values into every document of the table, one document independently of another.</summary>
+    /// <remarks>
+    /// The same write and the same events as for the cell bindings (<see cref="WriteInstancesAsync"/>): a refusal belongs to
+    /// its document, the recalculation is asked for the documents that got new numbers. A failure of one document does not
+    /// lose the others: the job fails at its end with the documents named, and the queue tries again.
+    /// </remarks>
+    private async Task WriteTableAsync(
+        MaterializeTask task,
+        List<(IReadOnlyList<BoundInstance> Instances, Aggregation Folded)> shares,
+        Exception? bindingsFailure,
+        IReadOnlyList<string> unitFailures,
+        int overCeiling,
+        IJobProgress progress,
+        CancellationToken ct)
+    {
+        var (applied, kept, failure) = await WriteInstancesAsync(
+                task,
+                [.. shares.Where(s => s.Folded.Values.Count > 0)
+                    .SelectMany(s => s.Instances.Select(i => new InstanceCells(i, s.Folded.Values)))],
+                ct,
+                [.. shares.Where(s => s.Folded.Values.Count == 0)
+                    .SelectMany(s => s.Instances.Select(i => new CalculationTarget(i.DocumentId, new PeriodKey(i.PeriodKey))))])
+            .ConfigureAwait(false);
+
+        ThrowIfFailed(failure ?? bindingsFailure, unitFailures);
+
+        await progress
+            .ReportKeyAsync(
+                100,
+                "jobs.materializeDone",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["applied"] = applied.ToString(CultureInfo.InvariantCulture),
+                    ["keptManual"] = kept.ToString(CultureInfo.InvariantCulture),
+                    ["overCeiling"] = overCeiling.ToString(CultureInfo.InvariantCulture),
                 },
                 ct)
             .ConfigureAwait(false);
@@ -612,6 +722,17 @@ public sealed partial class MaterializeCollectedDataJob(
     /// зібрати період заново (ручний збір з початку періоду). Мовонейтральний код (Y4-05).
     /// </summary>
     public const string MixedSourceUnitsReason = "mixedSourceUnits";
+
+    /// <summary>Fails the job after everything else is written: documents not written first, then units that do not convert.</summary>
+    private static void ThrowIfFailed(Exception? failure, IReadOnlyList<string> unitFailures)
+    {
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        ThrowIfUnitFailures(unitFailures);
+    }
 
     /// <summary>Відмова задачі, якщо значення хоч одного мапінгу не переводиться в цільову одиницю.</summary>
     /// <param name="unitFailures">Опис кожного такого мапінгу.</param>
@@ -851,6 +972,11 @@ internal static class MaterializePayload
 /// таблицю), решті — <c>false</c>: інакше N задач документів згортали б прив'язки N разів кожна (N²). Payload без поля
 /// (поставлений до D-603) — <c>true</c>: прив'язок тоді ще не було, тож це нуль роботи.
 /// </param>
+/// <param name="TableDefId">
+/// The job writes into this table of EVERY document of the project for the period; <paramref name="DocumentId"/> and
+/// <paramref name="TableInstanceId"/> only name the one it was enqueued by. <c>null</c> (also a job enqueued before this
+/// field) - into its own table instance only.
+/// </param>
 public sealed record MaterializeTask(
     int SourceEntityId,
     int ProjectId,
@@ -859,4 +985,5 @@ public sealed record MaterializeTask(
     int PeriodKey,
     DateTime FromUtc,
     DateTime ToUtc,
-    bool CellBindings = true);
+    bool CellBindings = true,
+    int? TableDefId = null);

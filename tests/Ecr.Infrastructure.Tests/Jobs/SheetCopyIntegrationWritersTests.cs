@@ -37,7 +37,7 @@ public sealed class SheetCopyIntegrationWritersTests(SqlServerFixture sql)
         var (chain, copyInstance, entityId, db) = await ArrangeAsync();
         await using var _ = db;
 
-        var targets = await MaterializationTargets.FindAsync(db, entityId, null, null, null, null, 100, CancellationToken.None);
+        var targets = await MaterializationTargets.FindAsync(db, entityId, null, null, null, null, CancellationToken.None);
 
         var target = Assert.Single(targets);
         Assert.Equal(chain.TableInstanceId, target.TableInstanceId);

@@ -61,7 +61,7 @@ public sealed class RegistryEntriesAsOfValidationTests
         // переліком: (в) нижче доводить фільтрацію РЕЗОЛВЕРОМ, а заглушка, що
         // повертає фіксований список, довела б лише те, що метод не впав.
         _cache.GetOrAddAsync(
-                Arg.Any<string>(),
+                Arg.Any<RegistryEntryListKey>(),
                 Arg.Any<Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(callInfo =>

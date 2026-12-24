@@ -56,15 +56,40 @@ public sealed class RegistryImpactStore(
         }
 
         var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
-        var rows = await QueryAsync(registryDefId, Visible(projectIds), ct, inWindow: inWindow).ConfigureAwait(false);
+        var offered = await OfferedAsync(registryDefId, Visible(projectIds), inWindow, ct).ConfigureAwait(false);
+        return [.. limit is { } top ? offered.Take(top) : offered];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListOfferedForDocumentsAsync(
+        int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
+        var rows = new List<RegistryImpactRow>();
+        foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
+        {
+            rows.AddRange(await OfferedAsync(
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), inWindow, ct)
+                .ConfigureAwait(false));
+        }
+
+        return rows;
+    }
+
+    /// <summary>The affected months that a recalculation would cover, of the given documents.</summary>
+    private async Task<IEnumerable<RegistryImpactRow>> OfferedAsync(
+        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, IReadOnlyList<int> inWindow, CancellationToken ct)
+    {
+        var rows = await QueryAsync(registryDefId, documents, ct, inWindow: inWindow).ConfigureAwait(false);
 
         // The months with every sheet approved go BEFORE the limit: nobody recalculates them, and closed months are mostly approved, so
         // they would fill the list. The rows are read without a limit for that; sorting them costs the same with and without it.
         var approved = await FullyApprovedMonths
             .FindAsync(db, [.. rows.Select(r => (r.DocumentId, r.PeriodKey)).Distinct()], ct)
             .ConfigureAwait(false);
-        var offered = rows.Where(r => !approved.Contains((r.DocumentId, r.PeriodKey)));
-        return [.. limit is { } top ? offered.Take(top) : offered];
+        return rows.Where(r => !approved.Contains((r.DocumentId, r.PeriodKey)));
     }
 
     /// <inheritdoc />
@@ -77,19 +102,22 @@ public sealed class RegistryImpactStore(
     /// <c>CalculationTrigger.WritableAsync</c>, as for the consumers of a source.
     /// </para>
     /// </remarks>
-    public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
         int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documentIds);
 
-        if (documentIds.Count == 0)
+        // In portions: thousands of documents in one list go to the server as JSON, and the read may not end in time. The ids
+        // are sorted, so the rows stay ordered by document across the portions.
+        var rows = new List<RegistryImpactRow>();
+        foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
-            return Task.FromResult<IReadOnlyList<RegistryImpactRow>>([]);
+            rows.AddRange(await QueryAsync(
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true)
+                .ConfigureAwait(false));
         }
 
-        var ids = documentIds.Distinct().ToList();
-        return QueryAsync(
-            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true);
+        return rows;
     }
 
     /// <inheritdoc />

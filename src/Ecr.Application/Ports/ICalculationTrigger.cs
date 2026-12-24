@@ -271,6 +271,12 @@ public interface ICalculationTrigger
     }
 
     /// <summary>
+    /// Whether <see cref="RequestSourceCascadesAsync"/> really is one request. <c>false</c> - it goes document by document (the in-memory
+    /// queue, test fakes), and a caller that has to tell the documents apart when one fails asks for them itself.
+    /// </summary>
+    public bool RequestsCascadesInBatch => false;
+
+    /// <summary>
     /// <see cref="RequestSourceCascadeAsync"/> for many documents: the same jobs with the same months, target, payload and delay. The
     /// number of commands depends on the number of months, not of documents.
     /// </summary>

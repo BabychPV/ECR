@@ -129,9 +129,6 @@ public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore prog
     /// <summary>Стеля кандидатів кожного журналу за прохід.</summary>
     private const int MaxRunsPerSweep = 500;
 
-    /// <summary>Стеля кодів живих задач (їх одиниці — межа від правила 6).</summary>
-    private const int MaxLiveCodes = 1_000;
-
     /// <summary>Суфікс типу задачі збору: і маркер <c>ICollectionJob</c>, і клас <c>CollectionJob</c>.</summary>
     private const string CollectionJobSuffix = "CollectionJob";
 
@@ -336,7 +333,6 @@ public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore prog
             .Select(p => p.JobCode)
             .Distinct()
             .OrderBy(code => code)
-            .Take(MaxLiveCodes)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }

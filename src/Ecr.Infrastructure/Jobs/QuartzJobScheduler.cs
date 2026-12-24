@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
 using Quartz.Impl.Matchers;
@@ -517,7 +518,6 @@ public sealed partial class QuartzJobScheduler(
     internal static string? TargetPrefixOfJobId(string? jobId)
     {
         // Хвіст ідентифікатора задачі з ціллю — Guid "N" (EnqueueExclusiveAsync, CoalesceAsync, MergeAsync).
-        const int GuidLength = 32;
         if (jobId is not { Length: > GuidLength + 2 } || jobId[^(GuidLength + 1)] != TargetSeparator)
         {
             return null;
@@ -1053,7 +1053,32 @@ public sealed partial class QuartzJobScheduler(
     /// </summary>
     private static string TargetPrefixOf<TJob>(string targetKey)
         where TJob : IBackgroundJob
-        => $"{typeof(TJob).Name}{TargetSeparator}{Sanitize(targetKey)}{TargetSeparator}";
+        => TargetPrefixOf(typeof(TJob).Name, targetKey);
+
+    /// <summary>The same by the name of the job type.</summary>
+    /// <remarks>
+    /// The id has a column of its own (<see cref="JobProgress.MaxJobIdLength"/>), shorter than the target's: a target that does
+    /// not fit keeps its beginning, for a person, and the rest is a hash of the whole. The same target always gives the same
+    /// prefix, two targets different ones; without this the row of the job is refused and the work is lost.
+    /// </remarks>
+    /// <param name="jobType">Name of the job type.</param>
+    /// <param name="targetKey">The target.</param>
+    internal static string TargetPrefixOf(string jobType, string targetKey)
+    {
+        const int HashLength = 16;
+        var target = Sanitize(targetKey);
+        var room = JobProgress.MaxJobIdLength - GuidLength - jobType.Length - 2;
+        if (target.Length > room)
+        {
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(target)));
+            target = $"{target[..(room - HashLength - 1)]}-{hash[..HashLength]}";
+        }
+
+        return $"{jobType}{TargetSeparator}{target}{TargetSeparator}";
+    }
+
+    /// <summary>The tail of an id with a target: a <c>Guid</c> in the format N.</summary>
+    private const int GuidLength = 32;
 
     /// <summary>Роздільник між типом задачі, ціллю і хвостом ідентифікатора.</summary>
     /// <remarks>

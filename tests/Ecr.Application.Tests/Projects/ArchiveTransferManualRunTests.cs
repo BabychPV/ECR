@@ -37,7 +37,7 @@ public sealed class ArchiveTransferManualRunTests
         _window.ReadAsync(Arg.Any<CancellationToken>()).Returns((MaintenanceWindowStatus?)null);
         _audit.WriteSecurityEventAsync(Arg.Do<SecurityEventRecord>(e => _recorded = e), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-        _jobs.EnqueueAsync<IArchiveTransferJob>(Arg.Do<object?>(p => _payload = p), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+        _jobs.EnqueueCoalescedAsync<IArchiveTransferJob>(Arg.Any<string>(), Arg.Do<object?>(p => _payload = p), Arg.Any<CancellationToken>(), Arg.Any<int?>())
             .Returns("IArchiveTransferJob-new");
         _jobs.ListRecentAsync(Arg.Any<JobListFilter>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => (IReadOnlyList<JobSummary>)_queue
@@ -72,7 +72,7 @@ public sealed class ArchiveTransferManualRunTests
 
         Assert.False(handler.Enabled);
         await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(CancellationToken.None));
-        await _jobs.DidNotReceiveWithAnyArgs().EnqueueAsync<IArchiveTransferJob>(default, default, default);
+        await _jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IArchiveTransferJob>(default!, default, default, default);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class ArchiveTransferManualRunTests
         var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().HandleAsync(CancellationToken.None));
 
         Assert.Contains("System.RunJob", denied.Message, StringComparison.Ordinal);
-        await _jobs.DidNotReceiveWithAnyArgs().EnqueueAsync<IArchiveTransferJob>(default, default, default);
+        await _jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IArchiveTransferJob>(default!, default, default, default);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class ArchiveTransferManualRunTests
         var jobId = await Handler().HandleAsync(CancellationToken.None);
 
         Assert.Equal("IArchiveTransferJob-new", jobId);
-        await _jobs.Received(1).EnqueueAsync<IArchiveTransferJob>(Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
+        await _jobs.Received(1).EnqueueCoalescedAsync<IArchiveTransferJob>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Operator);
         var request = ArchiveTransferRunRequest.Parse(_payload);
         Assert.True(request.Manual);
         Assert.Equal(Operator, request.RequestedBy);
@@ -122,7 +122,7 @@ public sealed class ArchiveTransferManualRunTests
 
         Assert.Equal(ErrorCodes.JobStateConflict, refused.ErrorCode);
         Assert.Equal("err.ECR-JOB-0409.archiveTransferRunning", refused.Details!["messageKey"]);
-        await _jobs.DidNotReceiveWithAnyArgs().EnqueueAsync<IArchiveTransferJob>(default, default, default);
+        await _jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IArchiveTransferJob>(default!, default, default, default);
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class ArchiveTransferManualRunTests
 
         Assert.Equal(ErrorCodes.JobStateConflict, refused.ErrorCode);
         Assert.Contains("busy-1", refused.Message, StringComparison.Ordinal);
-        await _jobs.DidNotReceiveWithAnyArgs().EnqueueAsync<IArchiveTransferJob>(default, default, default);
+        await _jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<IArchiveTransferJob>(default!, default, default, default);
     }
 
     [Fact]
