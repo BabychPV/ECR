@@ -63,6 +63,7 @@ public static class OutOfDateMarks
         RequireListed(origin);
 
         var marked = 0;
+        var now = clock.UtcNow;
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
@@ -71,7 +72,7 @@ public static class OutOfDateMarks
                     $"""
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
-                    SELECT {clock.UtcNow}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
                       FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
                      CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
                                     FROM doc.TableInstance AS i
@@ -83,6 +84,35 @@ public static class OutOfDateMarks
                                                         AND a.Status = {(byte)DocumentStatus.Approved})
                                    ORDER BY t.Ordinal, i.Id) AS ti
                      WHERE EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                    OPTION (RECOMPILE)
+                    """,
+                    ct)
+                .ConfigureAwait(false);
+
+            // The sheets that found no table in their month (a year template may have none there): ONE more read for what is left, by the
+            // first table of the sheet in the other months of the year. A mark that is not written is the error the marks are there to close.
+            marked += await db.Database
+                .ExecuteSqlAsync(
+                    $"""
+                    INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                          Action, ChangedByUserId, Origin, CorrelationId)
+                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                     CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
+                                    FROM doc.TableInstance AS i
+                                    JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                                   WHERE i.DocumentId = m.d AND i.PeriodKey / 100 = m.p / 100 AND t.SheetDefId = m.s
+                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                                      WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
+                                                        AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
+                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                   ORDER BY t.Ordinal, i.PeriodKey, i.Id) AS ti
+                     WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS own
+                                         JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
+                                        WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
+                       AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
                                       AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
                     OPTION (RECOMPILE)
