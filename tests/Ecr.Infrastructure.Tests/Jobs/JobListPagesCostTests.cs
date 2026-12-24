@@ -16,6 +16,8 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
 {
     private const int Jobs = 100_000;
 
+    private const int Portion = 10_000;
+
     /// <summary>A count reads every matching entry of the index, not more: under a tenth of a page per job.</summary>
     private const long CountCeiling = Jobs / 10;
 
@@ -34,17 +36,23 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
         {
             db.Database.SetCommandTimeout(300);
             // Three jobs of each moment: the order inside a moment is part of the place a page goes on from.
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                 INSERT INTO itg.JobProgress (JobId, JobCode, State, StartedAt, UpdatedAt, CreatedAt, Message)
-                 SELECT TOP ({Jobs}) CONCAT({code}, N'-', RIGHT(CONCAT(N'000000', n.N), 6)), {code}, N'Failed',
-                        DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})),
-                        DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})),
-                        DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})), REPLICATE(N'm', 200)
-                   FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
-                           FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
-                  ORDER BY n.N
-                 """);
+            // In portions with a checkpoint: one statement for all of them grows the log over the ceiling of the test database.
+            for (var from = 0; from < Jobs; from += Portion)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"""
+                     INSERT INTO itg.JobProgress (JobId, JobCode, State, StartedAt, UpdatedAt, CreatedAt)
+                     SELECT CONCAT({code}, N'-', RIGHT(CONCAT(N'000000', n.N), 6)), {code}, N'Failed',
+                            DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})),
+                            DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest})),
+                            DATEADD(second, -(n.N / 3), CONVERT(datetime2(3), {newest}))
+                       FROM (SELECT TOP ({Portion}) {from} + ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
+                               FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+                     CHECKPOINT;
+                     """);
+            }
+
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress WITH FULLSCAN");
         }
 
         try
@@ -84,7 +92,11 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
         {
             await using var db = sql.CreateContext();
             db.Database.SetCommandTimeout(300);
-            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobCode = {code}");
+            for (var from = 0; from < Jobs; from += Portion)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"DELETE TOP ({Portion}) FROM itg.JobProgress WHERE JobCode = {code}; CHECKPOINT;");
+            }
         }
     }
 
@@ -100,6 +112,9 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
             => (await db.Database
                 .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
                 .ToListAsync()).Single();
+
+        // The first call pays for the compilation of the plan, the second one is the price of a page.
+        await call(new JobProgressStore(db));
 
         var before = await SoFarAsync();
         var result = await call(new JobProgressStore(db));
