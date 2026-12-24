@@ -111,7 +111,7 @@ public sealed class DeployLiveScriptTests
     {
         var output = RunLib("\"STEPS $((Get-DeploySteps) -join ' ')\"");
         Assert.Contains(
-            "STEPS Guard Publish MigGen Pre Backup Stop WorkerStop Migrate Upgrade Grants WorkerSwitch Start Account Verify Post LiveSha Sweep Finish",
+            "STEPS Guard Publish MigGen Pre Backup Stop WorkerStop BackupStopped Migrate Upgrade Grants WorkerSwitch Start Account Verify Post LiveSha Sweep Finish",
             output,
             StringComparison.Ordinal);
     }
@@ -185,7 +185,7 @@ public sealed class DeployLiveScriptTests
     {
         const string sha = "1fb9a1589d82b1753d0f98b14f22994548703f16";
         var output = RunLib($$"""
-            foreach ($x in @(@('Migrate'), @('Stop', 'WorkerStop'), @('Backup', 'Stop'), @('Account', 'Verify'), @('Guard', 'Publish'))) { "NEED $($x -join '+') $(Test-DeployNeedsBackupProof $x)" }
+            foreach ($x in @(@('Migrate'), @('BackupStopped'), @('Stop', 'WorkerStop'), @('Backup', 'Stop'), @('Account', 'Verify'), @('Guard', 'Publish'))) { "NEED $($x -join '+') $(Test-DeployNeedsBackupProof $x)" }
             $now = [datetime]'2026-12-13T21:00:00'
             $ok = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA'; at = '2026-12-13T16:30:00' }
             $old = [pscustomobject]@{ sha = '{{sha}}'; file = 'x.bak'; sha256 = 'AA'; at = '2026-12-12T23:00:00' }
@@ -196,6 +196,7 @@ public sealed class DeployLiveScriptTests
             try { Assert-DeployBackupRecord $ok '09d88b4edc2ea90dcec536a2e2bfbf345cd46978' $true 'AA' $now 6; 'REC othersha OK' } catch { 'REC othersha NO' }
             """);
         Assert.Contains("NEED Migrate True", output, StringComparison.Ordinal);
+        Assert.Contains("NEED BackupStopped True", output, StringComparison.Ordinal);
         Assert.Contains("NEED Stop+WorkerStop True", output, StringComparison.Ordinal);
         Assert.Contains("NEED Backup+Stop False", output, StringComparison.Ordinal);
         Assert.Contains("NEED Account+Verify False", output, StringComparison.Ordinal);
@@ -498,7 +499,8 @@ public sealed class DeployLiveScriptTests
             $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
             foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Assert-ReadyToStop', 'Test-StopConditions' }, $true)) {
               foreach ($c in $f.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) { "CALL $($f.Name):$($c.GetCommandName())" } }
-            "GATE $(Select-String -Path '{{deploy}}' -SimpleMatch '(Test-PortListen $W.Port)) { Test-StopConditions }' -Quiet)"
+            $gate = Select-String -Path '{{deploy}}' -SimpleMatch '(Test-PortListen $W.Port)) { Test-StopConditions }' -Quiet
+            "GATE $gate"
             """);
         Assert.Contains("GOOD OK", output, StringComparison.Ordinal);
         Assert.Contains("RAM NO REFUSED: the stand is not stopped: free memory 1.2 GB", output, StringComparison.Ordinal);
@@ -509,6 +511,69 @@ public sealed class DeployLiveScriptTests
         Assert.Contains("CALL Assert-ReadyToStop:Test-StopConditions", output, StringComparison.Ordinal);
         Assert.Contains("CALL Test-StopConditions:Assert-DeployStopConditions", output, StringComparison.Ordinal);
         Assert.Contains("GATE True", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DL_26_звіт_перед_відновленням_прямо_каже_про_зміни_людей()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $r = [pscustomobject]@{ file = 'E:\x.bak'; at = '2026-12-24T04:19:49'; sha256 = 'AB' }
+            "CHANGED $((Format-DeployRestoreReport $r $true $true @('cell values|12', 'rows|0', 'publications|1')) -join ' / ')"
+            "NONE $((Format-DeployRestoreReport $r $true $true @('cell values|0', 'rows|0')) -join ' / ')"
+            "BROKEN $((Format-DeployRestoreReport $r $false $false @()) -join ' / ')"
+            "NOBACKUP $((Format-DeployRestoreReport $null $false $false @()) -join ' / ')"
+            "SQL $(Get-DeployChangesSql ([datetime]'2026-12-24T00:19:49') 'f13-abc-sa')"
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-Rollback' }, $true)
+            "ORDER $($f.Extent.Text.IndexOf('Show-RestoreFacts') -gt 0 -and $f.Extent.Text.IndexOf('Show-RestoreFacts') -lt $f.Extent.Text.IndexOf('throw $rb.Reason'))"
+            """);
+        Assert.Contains("CHANGES BY PEOPLE SINCE THE BACKUP: 13 (cell values 12; publications 1). A restore would LOSE them.", output, StringComparison.Ordinal);
+        Assert.Contains("NONE restore facts", output, StringComparison.Ordinal);
+        Assert.Contains("no change by a person is recorded", output, StringComparison.Ordinal);
+        Assert.Contains("do not use it", output, StringComparison.Ordinal);
+        Assert.Contains("NOT COUNTED", output, StringComparison.Ordinal);
+        Assert.Contains("while people could still work", output, StringComparison.Ordinal);
+        Assert.Contains("there is NO backup", output, StringComparison.Ordinal);
+        Assert.Contains("ChangedAt >= '2026-12-24T00:19:49.000'", output, StringComparison.Ordinal);
+        Assert.Contains("UserName = N'f13-abc-sa'", output, StringComparison.Ordinal);
+        Assert.Contains("ORDER True", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The step itself, with stubs instead of SQL and services. Mutation: drop the restart, or take a new backup over a
+    /// migrated database.
+    /// </summary>
+    [Fact]
+    public void DL_27_невдалий_бекап_на_зупиненому_стенді_повертає_стару_версію()
+    {
+        var deploy = Path.Combine(LiveDir, "Deploy-Live.ps1").Replace("'", "''", StringComparison.Ordinal);
+        var output = RunLib($$"""
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile('{{deploy}}', [ref]$null, [ref]$null)
+            . ([scriptblock]::Create($ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Step-BackupStopped' }, $true).Extent.Text))
+            function Log($m) { }
+            function Assert-AppOff { }
+            function Confirm-WorkerStopped { }
+            function Start-Service($n) { $script:did += "worker;" }
+            function Start-App($dir, $hash) { $script:did += "app $dir $hash;" }
+            function Get-TreeMigrations($sha) { @('20261201000000_A') }
+            function Get-DbMigrations { $script:db }
+            function New-Backup($suffix) { if ($script:fail) { throw 'VERIFYONLY failed' }; $script:did += "backup$suffix;"; Set-Content (Join-Path $W.Out 'backup.json') '{}' }
+            $DryRun = $false
+            $W = [pscustomobject]@{ Target = 'Live'; Db = 'x'; Out = $PSScriptRoot; BackupDir = $PSScriptRoot }
+            $script:cur = [pscustomobject]@{ Sha = 'abcdef0123456789'; App = 'old' }
+            foreach ($case in 'OK', 'FAIL', 'MIGRATED', 'MIGRATEDNONE') {
+              $script:did = ''; $script:downAt = Get-Date; $script:fail = $case -eq 'FAIL'
+              $script:db = @('20261201000000_A'); if ($case -like 'MIGRATED*') { $script:db += '20261202000000_B' }
+              if ($case -eq 'MIGRATED') { Set-Content (Join-Path $PSScriptRoot 'backup-stopped.json') '{}' }
+              if ($case -eq 'MIGRATEDNONE') { Remove-Item (Join-Path $PSScriptRoot 'backup-stopped.json') }
+              try { Step-BackupStopped; "$case OK [$($script:did)] kept=$(Test-Path (Join-Path $PSScriptRoot 'backup-stopped.json'))" }
+              catch { "$case NO [$($script:did)] down=$([bool]$script:downAt) $($_.Exception.Message)" } }
+            """);
+        Assert.Contains("OK OK [backup-stopped;] kept=True", output, StringComparison.Ordinal);
+        Assert.Contains("FAIL NO [worker;app old abcdef012;] down=False", output, StringComparison.Ordinal);
+        Assert.Contains("MIGRATED OK [] kept=True", output, StringComparison.Ordinal);
+        Assert.Contains("MIGRATEDNONE NO [] down=True REFUSED", output, StringComparison.Ordinal);
     }
 
     /// <summary>

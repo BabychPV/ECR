@@ -8,7 +8,7 @@ $script:DeployForbiddenDatabases = @('ECR', 'EcrLandUi', 'FLERT', 'EcrLegacyProd
 
 # The order of the b66-b68 window toolkits (b68-window.md), unchanged: the backup is always before the downtime (Stop)
 # and before Migrate; publishing and generating the migration script happen while live keeps running.
-$script:DeploySteps = @('Guard', 'Publish', 'MigGen', 'Pre', 'Backup', 'Stop', 'WorkerStop', 'Migrate', 'Upgrade', 'Grants',
+$script:DeploySteps = @('Guard', 'Publish', 'MigGen', 'Pre', 'Backup', 'Stop', 'WorkerStop', 'BackupStopped', 'Migrate', 'Upgrade', 'Grants',
     'WorkerSwitch', 'Start', 'Account', 'Verify', 'Post', 'LiveSha', 'Sweep', 'Finish')
 
 function Get-DeploySteps { , $script:DeploySteps }
@@ -137,7 +137,7 @@ function Assert-DeployDowntimeFits([datetime]$Start, [int]$BudgetSec, [string]$W
 # backup of THIS deploy (backup.json written by the Backup step of the same SHA folder).
 function Test-DeployNeedsBackupProof([string[]]$Steps) {
     if ($Steps -contains 'Backup') { return $false }
-    @($Steps | Where-Object { $_ -in @('Stop', 'WorkerStop', 'Migrate', 'Upgrade', 'Grants', 'WorkerSwitch', 'Start') }).Count -gt 0
+    @($Steps | Where-Object { $_ -in @('Stop', 'WorkerStop', 'BackupStopped', 'Migrate', 'Upgrade', 'Grants', 'WorkerSwitch', 'Start') }).Count -gt 0
 }
 
 function Assert-DeployBackupRecord($Record, [string]$Sha, [bool]$FileExists, [string]$ActualSha256, [datetime]$Now = (Get-Date), [int]$MaxAgeHours = 6) {
@@ -318,4 +318,34 @@ function Assert-DeployStopConditions([double]$FreeRamGb, [string[]]$Builders, [i
     if ($BusySlots -gt 0) { $missing.Add("$BusySlots heavy slot(s) taken by agents: wait or ask them to stop") }
     foreach ($place in $FreeDiskGb.Keys) { if ($FreeDiskGb[$place] -lt 5) { $missing.Add("$place has $($FreeDiskGb[$place]) GB free, 5 GB needed for logs and database growth") } }
     if ($missing.Count) { throw "REFUSED: the stand is not stopped: $($missing -join '; ')" }
+}
+
+# What people did since a moment (UTC), by the audit journals. The system user (0), the deploy's temporary account and
+# recalculation results are not counted. Each row is "<what>|<count>".
+function Get-DeployChangesSql([datetime]$SinceUtc, [string]$DeployUser) {
+    $since = $SinceUtc.ToString('yyyy-MM-ddTHH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture)
+    $who = "ChangedAt >= '$since' AND ChangedByUserId NOT IN (0, ISNULL((SELECT Id FROM sec.[User] WHERE UserName = N'$($DeployUser.Replace("'", "''"))'), 0))"
+    @(
+        "SELECT CONCAT(N'cell values|', COUNT_BIG(*)) FROM aud.CellChange WHERE $who AND Origin <> N'Recalculation'"
+        "SELECT CONCAT(N'rows|', COUNT_BIG(*)) FROM aud.RowChange WHERE $who"
+        "SELECT CONCAT(N'documents, templates, registries|', COUNT_BIG(*)) FROM aud.StructureChange WHERE $who"
+        "SELECT CONCAT(N'access and security|', COUNT_BIG(*)) FROM aud.SecurityEvent WHERE $who"
+        "SELECT CONCAT(N'publications|', COUNT_BIG(*)) FROM aud.PublicationEvent WHERE $who"
+    ) -join ' UNION ALL '
+}
+
+# The facts a person needs before deciding on a database restore. Read only; the script never restores.
+function Format-DeployRestoreReport($Record, [bool]$Stopped, [bool]$Intact, [string[]]$Counts) {
+    if (-not $Record) { return @('restore facts: there is NO backup of this deploy') }
+    $lines = New-Object Collections.Generic.List[string]
+    $lines.Add("restore facts: backup $($Record.file)")
+    $lines.Add("  taken $($Record.at) ($(if ($Stopped) { 'with the stand stopped' } else { 'while people could still work' })), sha256 $($Record.sha256)")
+    $lines.Add($(if ($Intact) { '  the file matches its recorded hash and passes VERIFYONLY' } else { '  the file does NOT match its hash or fails VERIFYONLY: do not use it' }))
+    $total = 0L; $parts = @()
+    foreach ($c in @($Counts | Where-Object { "$_" -match '\|\s*\d+\s*$' })) { $what, $n = "$c" -split '\|'; $total += [long]$n; if ([long]$n) { $parts += "$what $(([long]$n))" } }
+    if (@($Counts | Where-Object { "$_" -match '\|' }).Count -eq 0) { $lines.Add('  changes since the backup: NOT COUNTED (the journals could not be read)') }
+    elseif ($total) { $lines.Add("  CHANGES BY PEOPLE SINCE THE BACKUP: $total ($($parts -join '; ')). A restore would LOSE them.") }
+    else { $lines.Add('  no change by a person is recorded in the audit journals since the backup') }
+    $lines.Add('  this script does not restore: by hand, on the word of the person or the coordinator')
+    , $lines.ToArray()
 }

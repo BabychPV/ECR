@@ -17,6 +17,7 @@
   - Stop / WorkerStop : live API/web by PID only (pids file + port owner + command line); queue drained, EcrWorker stopped.
   - Migrate  : 0 pending -> verifies only (nothing executed); else the script x2 (sqlcmd -I -b), 2nd run = 0 output.
   - Upgrade  : tools/setup-dev-db.ps1 -Upgrade (Sql/*.sql + seed). Grants: generated block of 11-install-guide.md.
+  - BackupStopped: after the stop, before the first migration; a failed backup starts the previous version again.
   - WorkerSwitch / Start : EcrWorker -> worker-<h9>; app-<h9> detached (Start-LiveDetached.ps1 + Start-LiveApp.ps1).
   - Account / Verify / Finish : temporary f13-<h9>-sa (random password, ACL file, disabled in Finish); read-only verify.
   - LiveSha  : prepends the line to LIVE-SHA. Sweep: first composition sweep after the start, read-only.
@@ -227,13 +228,14 @@ ORDER BY 1,2,3
 "@
     $f = "$($W.Out)\calc-$Tag.txt"; Sql $q | Set-Content $f -Encoding UTF8; $f
 }
-function New-Backup {
+function New-Backup([string]$Suffix = '') {
     New-Item -ItemType Directory -Force $W.BackupDir | Out-Null
-    $bak = Join-Path $W.BackupDir "$($W.Db)-pre-$h9.bak"; $n = 1; while (Test-Path $bak) { $n++; $bak = Join-Path $W.BackupDir "$($W.Db)-pre-$h9-$n.bak" }
+    $stem = "$($W.Db)-pre-$h9$Suffix"
+    $bak = Join-Path $W.BackupDir "$stem.bak"; $n = 1; while (Test-Path $bak) { $n++; $bak = Join-Path $W.BackupDir "$stem-$n.bak" }
     $t = Get-Date
     sqlcmd -S $W.Server -E -b -Q "BACKUP DATABASE [$($W.Db)] TO DISK=N'$bak' WITH COPY_ONLY, CHECKSUM, COMPRESSION, STATS=100" | Out-Null; if ($LASTEXITCODE) { throw 'backup failed - STOP (nothing changed yet)' }
     sqlcmd -S $W.Server -E -b -Q "RESTORE VERIFYONLY FROM DISK=N'$bak' WITH CHECKSUM" | Out-Null; if ($LASTEXITCODE) { throw 'VERIFYONLY failed - STOP (nothing changed yet)' }
-    [ordered]@{ sha = $script:full; file = $bak; sha256 = (Get-FileHash $bak -Algorithm SHA256).Hash; at = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content "$($W.Out)\backup.json" -Encoding UTF8
+    [ordered]@{ sha = $script:full; file = $bak; sha256 = (Get-FileHash $bak -Algorithm SHA256).Hash; at = (Get-Date).ToString('s'); atUtc = $t.ToUniversalTime().ToString('s') } | ConvertTo-Json | Set-Content "$($W.Out)\backup.json" -Encoding UTF8
     Log "backup ok $bak $([math]::Round((Get-Item $bak).Length/1MB)) MB in $([int]((Get-Date)-$t).TotalSeconds) s (COPY_ONLY, CHECKSUM, VERIFYONLY ok; recorded in backup.json)"; $bak
 }
 function Assert-BackupProof {
@@ -243,6 +245,20 @@ function Assert-BackupProof {
     Assert-DeployBackupRecord $r $script:full $exists $hash
     sqlcmd -S $W.Server -E -b -Q "RESTORE VERIFYONLY FROM DISK=N'$($r.file)' WITH CHECKSUM" | Out-Null; if ($LASTEXITCODE) { throw "REFUSED: VERIFYONLY of $($r.file) failed" }
     Log "backup proof: $($r.file) from $($r.at), sha256 matches, VERIFYONLY ok"
+}
+function Test-BackupIntact($Record) {
+    if (-not $Record -or -not (Test-Path $Record.file) -or (Get-FileHash $Record.file -Algorithm SHA256).Hash -ne $Record.sha256) { return $false }
+    sqlcmd -S $W.Server -E -b -Q "RESTORE VERIFYONLY FROM DISK=N'$($Record.file)' WITH CHECKSUM" | Out-Null
+    -not $LASTEXITCODE
+}
+# Read only, printed when a rollback is refused: which backup, is it whole, and what people did since it was taken.
+function Show-RestoreFacts {
+    $f = "$($W.Out)\backup-stopped.json"; $stopped = Test-Path $f
+    if (-not $stopped) { $f = "$($W.Out)\backup.json" }
+    $r = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { $null }
+    $counts = @()
+    if ($r -and $r.atUtc) { try { $counts = @(Sql (Get-DeployChangesSql ([datetime]$r.atUtc) "f13-$h9-sa")) } catch { Log "restore facts: journals not read: $($_.Exception.Message)" } }
+    Format-DeployRestoreReport $r $stopped (Test-BackupIntact $r) $counts | ForEach-Object { Log $_ }
 }
 function CredPath { Join-Path $W.Sec 'deploy-cred.tsv' }
 function New-RandomPw { $rb = New-Object byte[] 18; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($rb); 'Aa1!' + ([Convert]::ToBase64String($rb) -replace '[+/=]', 'x') }
@@ -423,11 +439,43 @@ function Confirm-WorkerStopped {
     if ($W.Target -ne 'Live') { return }
     if ((Get-Service EcrWorker).Status -ne 'Stopped') { Log 'worker: EcrWorker still running before a schema/seed step - draining and stopping it now'; Stop-Worker }
 }
+# The restore point: the database after the last person's change and before the first migration. A failed or unverified
+# backup starts the previous version again - unless a migration is already committed, then the earlier restore point stays.
+function Step-BackupStopped {
+    if ($DryRun) { Log "backup with the stand stopped: would BACKUP [$($W.Db)] to $($W.BackupDir) + VERIFYONLY"; return }
+    $kept = "$($W.Out)\backup-stopped.json"
+    if ($script:cur.Sha -and -not (Get-DeployRollbackPlan (Get-TreeMigrations $script:cur.Sha) (Get-DbMigrations)).Allowed) {
+        if (-not (Test-Path $kept)) { throw 'REFUSED: migrations are already committed and there is no backup taken with the stand stopped' }
+        Log "backup with the stand stopped: migrations already committed, the earlier restore point is kept ($kept)"; return
+    }
+    Assert-AppOff; Confirm-WorkerStopped
+    try {
+        if (Test-Path $kept) { Remove-Item $kept }    # a record of an earlier attempt: people may have worked since
+        $null = New-Backup '-stopped'
+        Copy-Item "$($W.Out)\backup.json" $kept
+    }
+    catch {
+        $why = $_.Exception.Message
+        if (-not $script:cur.App) { throw "backup with the stand stopped failed: $why" }
+        Log "backup with the stand stopped failed: $why - starting the previous version again"
+        if ($W.Target -eq 'Live') { Start-Service EcrWorker }
+        Start-App $script:cur.App $script:cur.Sha.Substring(0, 9)
+        $script:downAt = $null
+        throw "backup with the stand stopped failed: $why. Nothing was changed; the previous version runs again"
+    }
+}
+function Assert-StoppedBackup {
+    $f = "$($W.Out)\backup-stopped.json"; $r = if (Test-Path $f) { Get-Content $f -Raw | ConvertFrom-Json } else { $null }
+    if (-not $r) { throw 'REFUSED: no backup taken with the stand stopped - run -From BackupStopped' }
+    $exists = Test-Path $r.file
+    Assert-DeployBackupRecord $r $script:full $exists $(if ($exists) { (Get-FileHash $r.file -Algorithm SHA256).Hash } else { '' })
+}
 function Step-Migrate {
     $p = Get-DeployMigrationPlan (Get-TreeMigrations $script:full) (Get-DbMigrations)
     if ($p.Mode -eq 'verify') { Log "migrate: 0 pending (db $($p.Db), last $($p.From)) - verified, nothing executed"; return }
     if ($DryRun) { Log "migrate: would apply [$($p.Pending -join ',')] twice (2nd = 0 changes)"; return }
     Assert-AppOff; Confirm-WorkerStopped
+    Assert-StoppedBackup
     $script:plan = $p; $sp = MigScript; if (-not (Test-Path $sp)) { throw "migration script $sp missing (step MigGen)" }; Test-MigScript $sp
     Assert-AppOff; $q = ActiveJobs; if ($q -ne 0) { if ($W.Target -eq 'Live') { throw "queue not empty ($q)" } else { Log "migrate: copy queue has $q stale rows (in-process queue; recovered at the next start)" } }
     foreach ($i in 1, 2) {
@@ -600,6 +648,7 @@ function Invoke-Rollback {
         if ((Get-Version "$prevWorker\Ecr.Worker.exe") -notlike "*$p9*") { throw "REFUSED: previous worker '$prevWorker' missing or not $p9" }
     }
     $rb = Get-DeployRollbackPlan (Get-TreeMigrations $target.Sha) (Get-DbMigrations)
+    if (-not $rb.Allowed) { try { Show-RestoreFacts } catch { Log "restore facts not available: $($_.Exception.Message)" } }
     if (-not $rb.Allowed) { throw $rb.Reason }
     $pids = if (Test-Path $W.PidsFile) { Get-Content $W.PidsFile -Raw | ConvertFrom-Json } else { $null }
     $running = if ($pids -and (Test-PortListen $W.Port)) { [string]$pids.app } else { '' }
@@ -638,7 +687,7 @@ try {
         $t = Get-Date; Log "-> $s"
         switch ($s) {
             'Guard' { Step-Guard -Downtime:$downtime } 'Publish' { Step-Publish } 'MigGen' { Step-MigGen } 'Pre' { Step-Counters 'pre' } 'Backup' { Step-Backup }
-            'Stop' { Step-Stop } 'WorkerStop' { Step-WorkerStop } 'Migrate' { Step-Migrate } 'Upgrade' { Step-Upgrade } 'Grants' { Step-Grants }
+            'Stop' { Step-Stop } 'WorkerStop' { Step-WorkerStop } 'BackupStopped' { Step-BackupStopped } 'Migrate' { Step-Migrate } 'Upgrade' { Step-Upgrade } 'Grants' { Step-Grants }
             'WorkerSwitch' { Step-WorkerSwitch } 'Start' { Step-Start } 'Account' { Step-Account } 'Verify' { Step-Verify } 'Post' { Step-Counters 'post' }
             'LiveSha' { Step-LiveSha } 'Sweep' { Step-Sweep } 'Finish' { Step-Finish }
         }
