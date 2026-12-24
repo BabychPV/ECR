@@ -325,6 +325,24 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return result;
     }
 
+    /// <summary>The code of the table and the key of archived rows, by their ids; an id the archive does not hold is left out.</summary>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="rowIds">Rows.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<LabelRow>> DescribeArchivedRowsAsync(
+        PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<LabelRow>($"""
+                SELECT r.Id AS RowId, td.Code AS TableCode, r.RowKey
+                FROM arc.TableRow r
+                JOIN arc.TableInstance t ON t.PeriodKey = r.PeriodKey AND t.Id = r.TableInstanceId
+                JOIN cfg.TableDef td ON td.Id = t.TableDefId
+                WHERE r.PeriodKey = {periodKey.Value}
+                  AND r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(rowIds)}) j)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
     /// <summary>Document table instances from the archive for a period.</summary>
     /// <remarks>
     /// ⚠ Raw SQL, not LINQ: <c>arc.*</c> is deliberately not in the EF model (the same
@@ -556,3 +574,6 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// <summary>The row identifier and the orphan flag — a projection of <c>arc.TableRow</c>.</summary>
     private sealed record ArchivedRowOrphanFlag(long Id, bool IsOrphaned);
 }
+
+/// <summary>A row as a person knows it: the code of its table and its key.</summary>
+internal sealed record LabelRow(long RowId, string TableCode, string RowKey);

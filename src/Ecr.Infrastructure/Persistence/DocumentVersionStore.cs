@@ -7,7 +7,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IDocumentVersionStore"/> над <see cref="EcrDbContext"/>.</summary>
 public sealed class DocumentVersionStore(
-    EcrDbContext db, ICellStore? cellStore = null, IMonthColumnRouter? router = null) : IDocumentVersionStore
+    EcrDbContext db, ICellStore? cellStore = null, IMonthColumnRouter? router = null, ArchiveAwareCellReader? archive = null) : IDocumentVersionStore
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<DocumentVersionRecord>> ListAsync(
@@ -54,6 +54,11 @@ public sealed class DocumentVersionStore(
                 .ConfigureAwait(false);
             if (instanceIds.Count == 0)
             {
+                instanceIds = await ArchivedInstanceIdsAsync(documentId, periodKey, ct).ConfigureAwait(false);
+            }
+
+            if (instanceIds.Count == 0)
+            {
                 return [];
             }
 
@@ -82,6 +87,15 @@ public sealed class DocumentVersionStore(
                 cell.ValueDate, cell.ValueBool, cell.ValueRegistryEntryId, cell.ValueUnitId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // A year in the archive has no live cells: without this every value looked removed since the submission.
+        if (cells.Count == 0 && cellStore is not null
+            && await ArchivedInstanceIdsAsync(documentId, periodKey, ct).ConfigureAwait(false) is { Count: > 0 } archived)
+        {
+            var slices = await cellStore.ReadSlicesAsync(archived, periodKey, ct).ConfigureAwait(false);
+            return SubmissionPayload.Read(SubmissionPayload.Write(
+                slices.Values.SelectMany(s => s).Where(c => c.Address.PeriodKey.Value == p)));
+        }
 
         // Той самий запис, що й у зрізі (SubmitSheetHandler): обидві сторони порівняння — одна форма.
         return SubmissionPayload.Read(SubmissionPayload.Write(cells.Select(c => new CellRecord(
@@ -120,14 +134,23 @@ public sealed class DocumentVersionStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        if (rows.Count < ids.Count && archive is not null)
+        {
+            rows.AddRange(await archive.DescribeArchivedRowsAsync(periodKey, [.. ids.Except(rows.Select(r => r.RowId))], ct).ConfigureAwait(false));
+        }
+
         return rows.ToDictionary(r => r.RowId, r => new RowLabel(r.TableCode, r.RowKey));
     }
+
+    /// <summary>The table instances of a document month that lies in the archive; none where there is no archive.</summary>
+    private async Task<List<long>> ArchivedInstanceIdsAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
+        => archive is null
+            ? []
+            : [.. (await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false)).Select(i => i.TableInstanceId)];
 
     private sealed record CellRow(
         long RowId, int ColumnDefId, int TableDefId, decimal? Numeric, string? Text,
         DateTime? Date, bool? Bool, long? RegistryEntryId, int? UnitId);
-
-    private sealed record LabelRow(long RowId, string TableCode, string RowKey);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, string>> ColumnCodesAsync(
