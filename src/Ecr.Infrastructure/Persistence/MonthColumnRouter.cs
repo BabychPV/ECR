@@ -325,13 +325,18 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     private async Task ResolveArchivedAsync(List<long> tableInstanceIds, CancellationToken ct)
     {
         var archived = await new ArchiveAwareCellReader(_db).ReadArchivedTableInstancesByIdAsync(tableInstanceIds, ct).ConfigureAwait(false);
-        foreach (var row in archived.Where(r => r.SheetCopyId is null && RoutesVersion(r.TemplateVersionId)))
+        foreach (var row in archived)
         {
+            if (row.SheetCopyId is not null || row.TemplateVersionId is not { } version || !RoutesVersion(version))
+            {
+                continue;
+            }
+
             var period = new PeriodKey(row.PeriodKey);
             var calendar = await CalendarAsync(row.ProjectId, period.Year, ct).ConfigureAwait(false);
             if (calendar.Monthly)
             {
-                var document = new MonthRoutingDocument(row.DocumentId, row.ProjectId, row.TemplateVersionId);
+                var document = new MonthRoutingDocument(row.DocumentId, row.ProjectId, version);
                 _periodDocuments.TryAdd((row.DocumentId, row.PeriodKey), document);
                 _instances[row.TableInstanceId] = new MonthRoutingInstance(
                     row.TableInstanceId, document, row.TableDefId, period, Archived: true);
