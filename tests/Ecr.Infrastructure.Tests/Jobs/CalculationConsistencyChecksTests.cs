@@ -66,13 +66,16 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
     }
 
     /// <summary>R1 на місяці із затвердженим аркушем — та сама вага 2, але текст про затверджене (повернути в роботу).</summary>
-    [Fact]
-    public async Task R1_затверджений_місяць_вага_2_і_текст_про_затвердження()
+    /// <remarks>The same when only a copy of the sheet is approved: a calculation leaves it as it is, so a person has to return it to work.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task R1_затверджений_місяць_вага_2_і_текст_про_затвердження(bool onlyACopy)
     {
         var world = await World.ArrangeAsync(sql);
         var run = await world.CurrentRunAsync();
         var resultId = await world.InsertResultAsync(run, world.FormulasVersionId, world.RowKeys[0]);
-        await world.ApproveSheetAsync();
+        await (onlyACopy ? world.ApproveCopyAsync() : world.ApproveSheetAsync());
 
         var (findings, _) = await Checks().ResultVersionNotEffectiveAsync(1000, CancellationToken.None);
 
@@ -658,6 +661,27 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
                 ? "ALTER TABLE calc.CalculationIssue NOCHECK CONSTRAINT ALL;\n" + insert
                   + "\nALTER TABLE calc.CalculationIssue WITH NOCHECK CHECK CONSTRAINT ALL;"
                 : insert);
+        }
+
+        public async Task ApproveCopyAsync()
+        {
+            await using var db = _builder.CreateContext();
+            var original = await db.DocumentSheets.SingleOrDefaultAsync(s => s.DocumentId == Doc.DocumentId && s.SheetDefId == Doc.SheetDefId);
+            if (original is null)
+            {
+                original = new Ecr.Domain.Entities.Documents.DocumentSheet(Doc.DocumentId, Doc.SheetDefId);
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+            }
+
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync();
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(Doc.DocumentId, Doc.SheetDefId, Doc.PeriodKey.Value, copy.Id);
+            state.Submit(1, Now);
+            state.Approve(1, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
         }
 
         public Task ApproveSheetAsync()
