@@ -57,6 +57,8 @@ public sealed partial class DocumentStaleResultsStoreTests
 
         public int RegistryFingerprints => Volatile.Read(ref registryFingerprints);
 
+        public CancellationTokenSource? StopOnFailure { get; set; }
+
         public void FailNextMapQuery() => Volatile.Write(ref failMap, 1);
 
         public void FailRegistryQueries(bool on) => Volatile.Write(ref failRegistry, on ? 1 : 0);
@@ -89,6 +91,7 @@ public sealed partial class DocumentStaleResultsStoreTests
 
                 if (Interlocked.Exchange(ref failMap, 0) == 1)
                 {
+                    StopOnFailure?.Cancel();
                     throw new InvalidOperationException("Warm probe: збій запиту карти");
                 }
             }
@@ -620,5 +623,268 @@ public sealed partial class DocumentStaleResultsStoreTests
         Assert.Equal(180, probe.MapQueryTimeout);
         Assert.True(Ecr.Infrastructure.Jobs.RecalcCommandTimeoutPolicy.Default >= 180);
         Assert.Equal(30, Ecr.Infrastructure.Jobs.RecalcCommandTimeoutPolicy.From(1).Seconds);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Прогрів_завантажує_карту_рівно_раз_і_перелік_не_робить_синхронного_запиту_карти()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+
+        var warmed = await w.Warmer.WarmOnceAsync(CancellationToken.None);
+
+        Assert.Contains(w.R.Period, warmed);
+        Assert.Equal(warmed.Count, w.Probe.Maps);
+
+        // Читач: ключ «*» уже в кеші, а епоха й відбиток збігаються - жодного запиту карти.
+        w.Clock.Advance(StaleResultsMapCache.Ttl + TimeSpan.FromMinutes(10));
+        Assert.Equal([w.R.A, w.R.B], (await WarmPageAsync(w)).Order());
+        Assert.Equal(warmed.Count, w.Probe.Maps);
+
+        // Другий прохід у межах TTL - лише попадання.
+        _ = await w.Warmer.WarmOnceAsync(CancellationToken.None);
+        Assert.Equal(warmed.Count, w.Probe.Maps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Прогрів_гріє_період_стенда_навіть_коли_в_базі_є_новіші_актуальні_прогони()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+        var seeded = await SeedCurrentPeriodsAsync(w, 202606, 2);
+        try
+        {
+            var warmed = await w.Warmer.WarmOnceAsync(CancellationToken.None);
+
+            Assert.Contains(w.R.Period, warmed);
+            var maps = w.Probe.Maps;
+            w.Clock.Advance(StaleResultsMapCache.Ttl + TimeSpan.FromMinutes(10));
+        Assert.Equal([w.R.A, w.R.B], (await WarmPageAsync(w)).Order());
+            Assert.Equal(maps, w.Probe.Maps);
+        }
+        finally
+        {
+            // Ретро 375 (F13 AU, P3): новіші Current-прогони цього тесту не лишаються в спільній базі - інакше вони
+            // так само витісняли б період інших тестів «N найновіших» (саме той дефект, який лагодить B86).
+            await SupersedeSeededAsync(w.R.Chain.ProjectId, seeded);
+        }
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Прогрів_після_TTL_оновлює_карту_у_фоновому_проході_а_не_у_читача()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+
+        var warmed = await w.Warmer.WarmOnceAsync(CancellationToken.None);
+        await EditAsync(w.R.Fresh, w.R.Period, w.R.Chain.ColumnDefIds[1], Now.AddHours(1));
+        w.R.Epoch.Bump(w.R.Period);
+        w.Clock.Advance(StaleResultsMapCache.Ttl + TimeSpan.FromSeconds(1));
+
+        var before = w.Probe.Maps;
+        Assert.True(before >= warmed.Count + 1);
+
+        Assert.Equal(new[] { w.R.A, w.R.B, w.R.Fresh }.Order(), (await WarmPageAsync(w)).Order());
+        Assert.Equal(before, w.Probe.Maps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Прогрів_помилка_не_кешується_не_валить_прохід_і_наступний_прохід_довантажує()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+
+        w.Probe.FailNextMapQuery();
+        var first = await w.Warmer.WarmOnceAsync(CancellationToken.None);
+        var attempted = w.Probe.Maps;
+        Assert.Equal(attempted - 1, first.Count);
+        Assert.True(attempted >= 2);
+
+        var second = first;
+
+        // Решта були попаданнями; довантажено лише період, що не вдався.
+        Assert.Equal(attempted, second.Count);
+        Assert.Equal(attempted + 1, w.Probe.Maps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Прогрів_не_дає_чужому_ключу_автора_прогрітий_запис_доступ_не_порушується()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+
+        _ = await w.Warmer.WarmOnceAsync(CancellationToken.None);
+        var mapsAfterWarm = w.Probe.Maps;
+
+        // Проєкт поза доступом читача: порожньо навіть при прогрітій карті.
+        await using (var db = InterceptedContext(w.Probe, w.R.Epoch))
+        {
+            var hidden = await StaleOnPageAsync(WarmStore(w, db), w.R, [w.R.Chain.ProjectId + 1_000_000]);
+            Assert.Empty(hidden);
+        }
+
+        // Фільтр автора - власний запис «автори» (D-432): прогрітий «*» його не обслуговує - один згрупований запит,
+        // а не повний запит «*» (Maps не росте); результат - лише B.
+        await using var db2 = InterceptedContext(w.Probe, w.R.Epoch);
+        var byUser = await WarmStore(w, db2).ListAsync(
+            projectId: null, new PeriodKeyFilter(w.R.Period),
+            new DocumentListFilter(null, null, ResultsStale: true, StaleByUserId: null),
+            new CursorRequest(Limit: 200), [w.R.Chain.ProjectId], CancellationToken.None);
+        Assert.Equal([w.R.B], byUser.Items.Select(d => d.Id));
+        Assert.Equal(mapsAfterWarm, w.Probe.Maps);
+        Assert.Equal(1, w.Probe.AuthorMaps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Кільце_прогріває_усі_Current_періоди_по_одному_разу_і_оновлює_їх_після_TTL()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+        _ = await SeedCurrentPeriodsAsync(w, 202501, 10);
+        var all = await ExpectedWarmAsync(ring: true, hotLimit: 2);
+        var hot = await ExpectedWarmAsync(ring: false, hotLimit: 2);
+        Assert.True(all.Count > hot.Count + 5, "дані мають розрізняти кільце й гарячі");
+
+        var warmed = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: false);
+
+        Assert.Equal(all.Order(), warmed.Order());
+        Assert.Equal(all.Order(), w.Probe.Months.Order());
+
+        // Другий прохід у межах TTL - лише попадання; після TTL - кожен ключ оновлено рівно раз.
+        _ = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: false);
+        Assert.Equal(all.Count, w.Probe.Maps);
+        w.Clock.Advance(StaleResultsMapCache.Ttl + TimeSpan.FromSeconds(1));
+        _ = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: false);
+        Assert.Equal(all.Count * 2, w.Probe.Maps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Кільце_робить_паузу_між_періодами_не_довшу_за_стелю_а_гарячий_прохід_ні()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+        _ = await SeedCurrentPeriodsAsync(w, 202501, 10);
+        var all = await ExpectedWarmAsync(ring: true, hotLimit: 2);
+
+        var pauses = new List<TimeSpan>();
+        var cap = TimeSpan.FromMilliseconds(3);
+        var warmer = new StaleMapWarmer(
+            w.Provider.GetRequiredService<IServiceScopeFactory>(), w.R.Cache, w.Clock, w.R.Epoch, NullLogger<StaleMapWarmer>.Instance)
+        {
+            RingPauseCap = cap,
+            Delay = (pause, _) =>
+            {
+                _ = pause;
+                return Task.CompletedTask;
+            },
+        };
+
+        _ = await warmer.WarmOnceAsync(CancellationToken.None, ring: false);
+        Assert.Empty(pauses);
+
+        w.Clock.Advance(StaleResultsMapCache.Ttl + TimeSpan.FromSeconds(1));
+        var warmed = await warmer.WarmOnceAsync(CancellationToken.None, ring: true);
+        Assert.Equal(all.Count, warmed.Count);
+        Assert.Equal(all.Count - 1, pauses.Count);
+        Assert.All(pauses, pause => Assert.InRange(pause, TimeSpan.Zero, cap));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Кільце_запис_живе_у_вікні_SWR_15_хв_а_запис_гарячого_проходу_через_150_с_ні()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+        var scopes = new FailingScopes();
+
+        async Task<IReadOnlyDictionary<long, DateTime?>?> ReadAsync()
+        {
+            await using var db = InterceptedContext(w.Probe, w.R.Epoch);
+            var maps = await new StaleResultsMapCache(db, w.R.Cache, w.Clock, w.R.Epoch, scopeFactory: scopes)
+                .GetAsync(w.R.Period, [null], CancellationToken.None);
+            return maps[0];
+        }
+
+        // Кільце: запис за 150 с (> TTL + 120 с) ще віддається як SWR - ТОЙ САМИЙ екземпляр карти, не нове завантаження.
+        _ = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: false);
+        var ringMap = await ReadAsync();
+        Assert.NotNull(ringMap);
+        w.Clock.Advance(TimeSpan.FromSeconds(150));
+        Assert.Same(ringMap, await ReadAsync());
+
+        // Гарячий прохід (вікно 120 с): через 150 с запис уже поза вікном - синхронне перезавантаження (інший екземпляр).
+        var w2 = await WarmRigAsync();
+        using var cacheLease2 = w2.R.Cache;
+        await using var providerLease2 = w2.Provider;
+        _ = await w2.Warmer.WarmOnceAsync(CancellationToken.None);
+        var scopes2 = new FailingScopes();
+        await using var db0 = InterceptedContext(w2.Probe, w2.R.Epoch);
+        var hotMap = (await new StaleResultsMapCache(db0, w2.R.Cache, w2.Clock, w2.R.Epoch, scopeFactory: scopes2)
+            .GetAsync(w2.R.Period, [null], CancellationToken.None))[0];
+        w2.Clock.Advance(TimeSpan.FromSeconds(150));
+        await using var db1 = InterceptedContext(w2.Probe, w2.R.Epoch);
+        var after = (await new StaleResultsMapCache(db1, w2.R.Cache, w2.Clock, w2.R.Epoch, scopeFactory: scopes2)
+            .GetAsync(w2.R.Period, [null], CancellationToken.None))[0];
+        Assert.NotSame(hotMap, after);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_HotPeriodLimit_береться_з_параметра_а_не_константи_два()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+        _ = await SeedCurrentPeriodsAsync(w, 202501, 10);
+        var expected = await ExpectedWarmAsync(ring: false, hotLimit: 5);
+
+        var warmed = await w.Warmer.WarmOnceAsync(CancellationToken.None, ring: false, hotLimit: 2);
+
+        Assert.Equal(expected.Order(), warmed.Order());
+        Assert.Equal(expected.Count, w.Probe.Maps);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task FAULT_Кільце_помилка_одного_періоду_не_зупиняє_решту_і_йде_послідовно()
+    {
+        var w = await WarmRigAsync();
+        using var cacheLease = w.R.Cache;
+        await using var providerLease = w.Provider;
+        _ = await SeedCurrentPeriodsAsync(w, 202501, 10);
+        var all = await ExpectedWarmAsync(ring: true, hotLimit: 2);
+
+        using var stop = new CancellationTokenSource();
+        w.Probe.StopOnFailure = stop;
+        w.Probe.FailNextMapQuery();
+        var warmed = await w.Warmer.WarmOnceAsync(stop.Token, ring: true);
+
+        Assert.Equal(all.Count - 1, warmed.Count);
+        Assert.Equal(all.Count, w.Probe.Maps);
     }
 }

@@ -100,6 +100,11 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
         {
             var before = await SessionAsync(db);
             statements.Start();
+            if (_fault && source)
+            {
+                await ReadAllRunsAsync(db, projectId, page == 0 ? await db.Documents.CountAsync(d => d.ProjectId == projectId) : page);
+            }
+
             if (page == 0)
             {
                 _ = await (source ? new DocumentListSummaryStore(db, graph: graph, mentions: mentions) : new DocumentListSummaryStore(db)).SummarizeYearAsync(
@@ -127,6 +132,53 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
 
         return best;
     }
+
+    [Fact]
+    public async Task FAULT_Year_list_costs_the_same_per_document_whatever_the_page_and_the_project_hold()
+    {
+        _fault = true;
+        var small = await MeasureAsync(documents: 20, page: 20);
+        var page = await MeasureAsync(documents: 100, page: 100);
+        var project = await MeasureAsync(documents: 1000, page: 100);
+        var numbers = $"20 of 20: {small}\n100 of 100: {page}\n100 of 1000: {project}";
+        output.WriteLine(numbers);
+
+        Assert.True(small.With.Commands == page.With.Commands && page.With.Commands == project.With.Commands, numbers);
+        Assert.True(page.Added / 100.0 <= small.Added / 20.0 * 1.1, numbers);
+        Assert.True(project.Added <= page.Added * 1.1, numbers);
+    }
+
+    [Fact]
+    public async Task FAULT_Year_counter_costs_the_same_per_document_whatever_the_project_holds()
+    {
+        _fault = true;
+        var small = await MeasureAsync(documents: 100, page: 0);
+        var large = await MeasureAsync(documents: 1000, page: 0);
+        var numbers = $"counter of 100: {small}\ncounter of 1000: {large}";
+        output.WriteLine(numbers);
+
+        Assert.True(small.With.Commands == large.With.Commands, numbers);
+        Assert.True(large.Added / 1000.0 <= small.Added / 100.0 * 1.1, numbers);
+    }
+
+    private bool _fault;
+
+    /// <summary>For each document all runs of the project in each month.</summary>
+    private static Task ReadAllRunsAsync(EcrDbContext db, int projectId, int documents)
+        => db.Database.ExecuteSqlAsync($"""
+            DECLARE @document int = 0, @month int, @last datetime2;
+            WHILE @document < {documents}
+            BEGIN
+                SET @month = 1;
+                WHILE @month <= 12
+                BEGIN
+                    SELECT @last = MAX(FinishedAt) FROM calc.CalculationRun
+                     WHERE ProjectId = {projectId} AND PeriodKey = {Year * 100} + @month AND Status = {CalculationRun.CurrentStatus};
+                    SET @month += 1;
+                END;
+                SET @document += 1;
+            END;
+            """);
 
     private static async Task<(long Reads, long Cpu)> SessionAsync(EcrDbContext db)
     {
