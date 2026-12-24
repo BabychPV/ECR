@@ -1149,6 +1149,7 @@ public sealed class SaveCalculationBindingHandler(
             {
                 ["messageKey"] = "err.ECR-TMPL-4091.lastSourceOfPublishedColumn",
                 ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
                 ["templateVersion"] = version.Version,
             });
     }
@@ -1266,6 +1267,7 @@ public sealed class SaveCalculationBindingHandler(
             {
                 ["messageKey"] = "err.ECR-TMPL-4227.bindingOnManualColumn",
                 ["columnCode"] = column.Code,
+                ["columnName"] = (column.Header ?? new()).Labelled(column.Code),
                 ["dataType"] = column.DataType.ToString(),
             });
     }
