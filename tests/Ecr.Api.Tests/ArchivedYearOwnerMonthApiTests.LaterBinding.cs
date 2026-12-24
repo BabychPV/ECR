@@ -36,6 +36,8 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
     private const string ResultColumn = "K_M01";
     private const decimal LaterRow = 3333.25m;
 
+    private static readonly bool[] BeforeAndAfter = [false, true];
+
     /// <summary>
     /// An approved month shows the result it was approved with. The binding of the column is changed afterwards, the results of the other
     /// output are there, and a row was added: every view of the table, the long view and the data sets give the numbers of the page.
@@ -101,7 +103,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
                     Assert.Equal(expected, page);
 
                     // The views as they were made before the change, and made anew after it, as a start of the application does.
-                    foreach (var anew in new[] { false, true })
+                    foreach (var anew in BeforeAndAfter)
                     {
                         if (anew)
                         {
