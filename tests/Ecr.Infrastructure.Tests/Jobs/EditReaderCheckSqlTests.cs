@@ -108,8 +108,9 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
         await ExecuteAsync(
             $"""
             INSERT INTO calc.MethodologyReadTable (MethodologyVersionId, TableCode)
-            SELECT {version}, t.Code FROM cfg.TableDef AS t WHERE t.Id = {s.Doc.TableDefId};
-            """);
+            SELECT {version}, t.Code FROM cfg.TableDef AS t WHERE t.Id = @id;
+            """,
+            s.Doc.TableDefId);
         Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true));
     }
 
