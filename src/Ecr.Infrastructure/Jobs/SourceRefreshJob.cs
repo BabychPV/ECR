@@ -96,16 +96,19 @@ public sealed class SourceRefreshJob(
         }
 
         await progress.ReportKeyAsync(ReadPercent, WritingKey, ct).ConfigureAwait(false);
-        var writingSince = clock.UtcNow;
         await WriteAsync(feeds, reading, request.PeriodKey, bounds, ct).ConfigureAwait(false);
 
-        // A row window that the source refused ends its own job well: the refusal is only in the record of the window.
+        // A row window that the source refused ends its own job well: the refusal is only in the record of the window. The other codes there
+        // are of the write into the cell, not of the source.
         var tables = feeds.WindowTables.ToList();
         var refused = tables.Count == 0
             ? []
             : await db.RowWindowValues.AsNoTracking()
                 .Where(v => v.PeriodKey == request.PeriodKey && tables.Contains(v.TableInstanceId) && v.IsCurrent
-                            && v.Status == RowWindowValueStatus.SourceError && v.RetrievedAt >= writingSince)
+                            && v.Status == RowWindowValueStatus.SourceError && v.ErrorCode != RowWindowFetchJob.WriteConflictCode
+                            && v.ErrorCode != RowWindowFetchJob.NeedsConfirmationCode && v.ErrorCode != ErrorCodes.AccessDenied
+                            && db.TableRows.Any(r => r.PeriodKeyValue == request.PeriodKey && r.TableInstanceId == v.TableInstanceId
+                                                     && r.RowKeyValue == v.RowKey && !r.IsDeleted))
                 .Select(v => v.SourceEntityId).Distinct().ToListAsync(ct).ConfigureAwait(false);
         reading.Failed.AddRange(refused.Except(reading.Failed));
 
@@ -116,7 +119,7 @@ public sealed class SourceRefreshJob(
             await progress.ReportKeyAsync(ReadPercent, FailedKey, parameters, ct).ConfigureAwait(false);
 
             // A rule, not a passing fault: the person sees it now and decides whether to ask again.
-            throw new BusinessRuleException(
+            throw new SourceRefreshFailedException(
                 ErrorCodes.SourceUnavailable, $"The newest values did not come from: {names}.",
                 new Dictionary<string, object?>(StringComparer.Ordinal) { ["messageKey"] = FailedMessageKey, ["sources"] = names });
         }

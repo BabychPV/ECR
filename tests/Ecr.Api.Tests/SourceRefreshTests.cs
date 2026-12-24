@@ -329,7 +329,7 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         {
             "reader" => await UserAsync(db, w.Doc.ProjectId, GrantLevel.Read),
             "stranger" => await UserAsync(db, projectId: null, GrantLevel.Read),
-            "editor" => await UserAsync(db, w.Doc.ProjectId, GrantLevel.Write),
+            "editor" => await OwnerAsync(db, w),
             _ => w.Approver,
         };
         switch (kind)
@@ -421,10 +421,20 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         }
     }
 
-    /// <summary>Until neither the refresh nor a recalculation of the document waits or runs.</summary>
+    /// <summary>
+    /// Until neither the refresh nor a recalculation of the document waits or runs. The pauses before a failed reading of the source is tried
+    /// again (30, 60 and 120 seconds) are left out.
+    /// </summary>
     private static Task EndedAsync(EcrDbContext db, World w)
-        => UntilAsync(async () => !await db.JobProgresses.AsNoTracking()
-            .AnyAsync(j => j.DocumentId == w.Doc.DocumentId && (j.State == "Queued" || j.State == "Running")));
+        => UntilAsync(async () =>
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE itg.JobProgress SET AvailableAt = SYSUTCDATETIME()
+                WHERE [State] = 'Queued' AND [Message] LIKE '%jobs.retryScheduled%' AND AvailableAt > SYSUTCDATETIME()
+                """);
+            return !await db.JobProgresses.AsNoTracking()
+                .AnyAsync(j => j.DocumentId == w.Doc.DocumentId && (j.State == "Queued" || j.State == "Running"));
+        });
 
     // -- world ------------------------------------------------------------
 
@@ -561,6 +571,15 @@ public sealed class SourceRefreshTests(SourceRefreshTests.OwnDatabase database, 
         state.Submit(1, DateTime.UtcNow);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>Who fills in the document: its owner with the right to write in the project.</summary>
+    private static async Task<string> OwnerAsync(EcrDbContext db, World w)
+    {
+        var name = await UserAsync(db, w.Doc.ProjectId, GrantLevel.Write);
+        var id = await db.Users.Where(u => u.UserName == name).Select(u => u.Id).SingleAsync();
+        await db.Documents.Where(d => d.Id == w.Doc.DocumentId).ExecuteUpdateAsync(d => d.SetProperty(x => x.CreatedByUserId, id));
+        return name;
     }
 
     private static async Task<string> UserAsync(EcrDbContext db, int? projectId, GrantLevel level)

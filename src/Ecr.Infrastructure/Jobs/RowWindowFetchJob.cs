@@ -58,8 +58,8 @@ public sealed partial class RowWindowFetchJob(
     /// <summary>Скільки рядків за один прогін; решту доганяє продовження, поставлене в кінці.</summary>
     public const int MaxRowsPerRun = 500;
 
-    private const string WriteConflictCode = "ECR-CELL-0409";
-    private const string NeedsConfirmationCode = "ECR-CELL-0422";
+    internal const string WriteConflictCode = "ECR-CELL-0409";
+    internal const string NeedsConfirmationCode = "ECR-CELL-0422";
     private const string TransportMissingCode = "ECR-INT-0503";
 
     /// <inheritdoc />
