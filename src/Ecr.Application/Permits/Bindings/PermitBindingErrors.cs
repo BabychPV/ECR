@@ -123,7 +123,7 @@ internal static class PermitBindingErrors
     /// <summary><c>409 ECR-PRM-4101 sheet</c>: таблицю аркуша вже зайняла інша прив'язка версії.</summary>
     /// <param name="sheetTableDefId">Таблиця аркуша.</param>
     /// <param name="takenBy">Код прив'язки, що її зайняла.</param>
-    /// <param name="tableName">Назва таблиці з кодом.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     internal static BusinessRuleException SheetTaken(int sheetTableDefId, string takenBy, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingDuplicate,
@@ -151,7 +151,7 @@ internal static class PermitBindingErrors
     /// <summary><c>409 ECR-PRM-4102 rowMode</c>: таблицю з прив'язкою «рядки» не можна зробити <c>Fixed</c>.</summary>
     /// <param name="tableCode">Код таблиці аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
-    /// <param name="tableName">Назва таблиці з кодом.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     internal static BusinessRuleException SheetRowModeHeld(string tableCode, string bindingCode, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
@@ -167,7 +167,7 @@ internal static class PermitBindingErrors
     /// <summary><c>409 ECR-PRM-4102 table</c>: таблицю з прив'язкою не можна видалити.</summary>
     /// <param name="tableCode">Код таблиці аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
-    /// <param name="tableName">Назва таблиці з кодом.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     internal static BusinessRuleException SheetTableHeld(string tableCode, string bindingCode, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
@@ -183,7 +183,7 @@ internal static class PermitBindingErrors
     /// <summary><c>409 ECR-PRM-4102 column</c>: колонку, зіставлену прив'язкою, не можна видалити.</summary>
     /// <param name="columnCode">Код колонки аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її зіставляє.</param>
-    /// <param name="columnName">Назва колонки з кодом.</param>
+    /// <param name="columnName">Name of the column with its code.</param>
     internal static BusinessRuleException SheetColumnHeld(string columnCode, string bindingCode, LocalizedText columnName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,
@@ -201,7 +201,7 @@ internal static class PermitBindingErrors
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
     /// <param name="previousMax">Стеля до правки; <c>null</c> - без стелі (інший ключ: слова «без стелі» кладе каталог мовою, а не код).</param>
     /// <param name="newMax">Стеля, яку просять.</param>
-    /// <param name="tableName">Назва таблиці з кодом.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     /// <remarks>
     /// ⚠ Ключів два, бо слово «без стелі» не можна вписати параметром: воно потрапило б у ru/kz-текст сирим англійським
     /// літералом. <c>maxRows</c> - були число й нова стеля; <c>maxRowsUnlimited</c> - стелі не було (параметра
@@ -239,8 +239,8 @@ internal static class PermitBindingErrors
     /// <param name="sheetCode">Код аркуша.</param>
     /// <param name="tableCode">Код прив'язаної таблиці аркуша.</param>
     /// <param name="bindingCode">Код прив'язки, що її тримає.</param>
-    /// <param name="sheetName">Назва аркуша з кодом.</param>
-    /// <param name="tableName">Назва таблиці з кодом.</param>
+    /// <param name="sheetName">Name of the sheet with its code.</param>
+    /// <param name="tableName">Name of the table with its code.</param>
     internal static BusinessRuleException SheetHeld(string sheetCode, string tableCode, string bindingCode, LocalizedText sheetName, LocalizedText tableName)
         => new(
             ErrorCodes.PermitBindingBlocksSheetChange,

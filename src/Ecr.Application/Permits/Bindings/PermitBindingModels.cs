@@ -24,7 +24,7 @@ public sealed record SheetColumnInfo(
 public sealed record SheetTableInfo(
     int Id, string Code, TableRowMode RowMode, int? MaxDynamicRows, IReadOnlyList<SheetColumnInfo> Columns)
 {
-    /// <summary>Назва таблиці з кодом - для відмови «таблиця вже прив'язана».</summary>
+    /// <summary>Name of the table with its code, for the refusal "the table is already bound".</summary>
     public Ecr.Domain.ValueObjects.LocalizedText Label { get; init; } = new();
 }
 
