@@ -130,3 +130,25 @@ for (const language of ['en', 'ru', 'kz'] as const) {
     await pictures(page, info, `j8-permits-${language}`);
   });
 }
+
+for (const language of ['en', 'ru', 'kz'] as const) {
+  test(`${language}: a finished file covers no button, and removing a field asks first`, async ({ page }, info) => {
+    await openScene(page, 'readyFile', language);
+    const file = page.getByTestId('ready-file');
+    await expect(file).toBeVisible();
+    const box = (await file.boundingBox())!;
+    for (const button of await page.locator('button.mantine-Button-root').all()) {
+      const own = (await button.boundingBox())!;
+      expect(own.y + own.height <= box.y || own.y >= box.y + box.height).toBe(true);
+      await button.click({ timeout: 2_000 });
+    }
+    await pictures(page, info, `5-ready-file-${language}`);
+
+    await openScene(page, 'removeField', language);
+    await page.getByRole('button', { name: /…$/ }).last().click();
+    const asked = page.getByRole('dialog');
+    await expect(asked).toBeVisible();
+    await expect(asked).toContainText('Place of work');
+    await pictures(page, info, `j5-remove-field-${language}`);
+  });
+}
