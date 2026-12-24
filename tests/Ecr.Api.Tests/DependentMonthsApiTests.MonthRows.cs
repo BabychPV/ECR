@@ -108,7 +108,6 @@ public sealed partial class DependentMonthsApiTests
             Assert.True(before.SequenceEqual([5m, 5m, 5m]), $"{string.Join(", ", before)}; {string.Join("; ", errors)}");
         }
 
-
         await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
@@ -139,6 +138,12 @@ public sealed partial class DependentMonthsApiTests
             .ConfigureAwait(false);
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(int)layout} WHERE Id = {s.Doc.TableDefId}")
             .ConfigureAwait(false);
+        if (months.Length > 0)   // rows of months are rows of the template: only a fixed table lets a formula name one of them
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}")
+                .ConfigureAwait(false);
+        }
+
         for (var row = 0; row < months.Length; row++)
         {
             await db.Database.ExecuteSqlAsync(
