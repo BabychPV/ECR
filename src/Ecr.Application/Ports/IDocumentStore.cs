@@ -251,8 +251,8 @@ public sealed record DocumentSummary(
     public int? TemplateId { get; init; }
 
     /// <summary>
-    /// The document reads a source document, so <c>errorCount + warningCount</c> is «at least»: notes about the source (its month is
-    /// empty, not approved, changed) are only in the document's Issues panel. <c>null</c> — no number. Only the list.
+    /// The number <c>errorCount + warningCount</c> is «at least»: the source document or the results changed after the last check, or the
+    /// source changed after an approval; the document's Issues panel shows all of it. <c>null</c> — no number. Only the list.
     /// </summary>
     public bool? IssuesAtLeast { get; init; }
 }
