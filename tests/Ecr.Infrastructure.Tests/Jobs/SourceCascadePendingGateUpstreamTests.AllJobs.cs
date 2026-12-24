@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
@@ -365,7 +366,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                     if (plan)
                     {
                         lines.Add($"command {text.Length} characters: {text.Trim()[..Math.Min(60, text.Trim().Length)].ReplaceLineEndings(" ")}");
-                        lines.AddRange(Places(System.Xml.Linq.XDocument.Parse(reader.GetString(0))));
+                        lines.AddRange(PlacesOf(XDocument.Parse(reader.GetString(0))));
                     }
                 }
             }
@@ -373,28 +374,28 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         }
 
         return string.Join("\n", lines);
-
-        static IEnumerable<string> Places(System.Xml.Linq.XDocument plan)
-        {
-            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
-            return plan.Descendants(ns + "RelOp")
-                .Select(op => (
-                    Op: op,
-                    Object: op.Elements().Elements(ns + "Object").FirstOrDefault(),
-                    Threads: op.Elements(ns + "RunTimeInformation").Elements().ToList()))
-                .Where(x => x.Object is not null)
-                .Select(x => (
-                    Reads: Sum(x.Threads, "ActualLogicalReads"),
-                    Text: $"{(string?)x.Op.Attribute("PhysicalOp")} {(string?)x.Object!.Attribute("Table")}{(string?)x.Object.Attribute("Index")} "
-                          + $"as {(string?)x.Object.Attribute("Alias")}: executions {Sum(x.Threads, "ActualExecutions")}, rows {Sum(x.Threads, "ActualRows")}, "
-                          + $"read {Sum(x.Threads, "ActualRowsRead")}, expected {(string?)x.Op.Attribute("EstimateRows")}"))
-                .Where(x => x.Reads > 5)
-                .OrderByDescending(x => x.Reads)
-                .Select(x => $"  {x.Reads} pages, {x.Text}");
-        }
-
-        static long Sum(IEnumerable<System.Xml.Linq.XElement> threads, string name) => threads.Sum(t => (long?)t.Attribute(name) ?? 0);
     }
+
+    private static IEnumerable<string> PlacesOf(XDocument plan)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        return plan.Descendants(ns + "RelOp")
+            .Select(op => (
+                Op: op,
+                Object: op.Elements().Elements(ns + "Object").FirstOrDefault(),
+                Threads: op.Elements(ns + "RunTimeInformation").Elements().ToList()))
+            .Where(x => x.Object is not null)
+            .Select(x => (
+                Reads: SumOf(x.Threads, "ActualLogicalReads"),
+                Text: $"{(string?)x.Op.Attribute("PhysicalOp")} {(string?)x.Object!.Attribute("Table")}{(string?)x.Object.Attribute("Index")} "
+                      + $"as {(string?)x.Object.Attribute("Alias")}: executions {SumOf(x.Threads, "ActualExecutions")}, rows {SumOf(x.Threads, "ActualRows")}, "
+                      + $"read {SumOf(x.Threads, "ActualRowsRead")}, expected {(string?)x.Op.Attribute("EstimateRows")}"))
+            .Where(x => x.Reads > 5)
+            .OrderByDescending(x => x.Reads)
+            .Select(x => $"  {x.Reads} pages, {x.Text}");
+    }
+
+    private static long SumOf(IEnumerable<XElement> threads, string name) => threads.Sum(t => (long?)t.Attribute(name) ?? 0);
 
     private sealed class CommandCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
