@@ -1,8 +1,11 @@
+using System.Globalization;
 using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -31,6 +34,58 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal(
             ("001000000000M", (decimal?)20m),
             (entry.GetProperty("errorCode").GetString(), await ShownAsync(writer, w, 4)));
+    }
+
+    /// <summary>
+    /// April is submitted with the approved number of the year and still shows it after the calculation: its approver has nothing to look at
+    /// again. Only the first month, or the months of the year as the button calculates them.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task A_submitted_month_that_keeps_the_approved_number_gets_no_mark(bool newBinding, bool onlyFirstMonth)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await SubmitMarchAsync(app, writer, w);
+        await ApproveMarchAsync(app, approver, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(4), acknowledgeWarnings = true });
+        var before = await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission);
+
+        if (newBinding)
+        {
+            await ChangeBindingAsync(w, BindingChange.OtherMethodology);
+        }
+        else
+        {
+            await PatchMayAsync(app, writer, w, 30m);
+        }
+
+        if (onlyFirstMonth)
+        {
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                _ = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IRecalculationJob>(
+                    $"~doc{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}-{Period(1).ToString(CultureInfo.InvariantCulture)}",
+                    new { w.Doc.DocumentId, PeriodKey = Period(1), SheetDefId = (int?)null, RecalculateSubmitted = true },
+                    CancellationToken.None);
+            }
+
+            await DrainAsync(app, w);
+        }
+        else
+        {
+            await RecalculateAsync(app, writer, w);
+        }
+
+        Assert.Equal(
+            (0, (decimal?)20m, 0),
+            (before, await ShownAsync(writer, w, 4), await JournalAsync(w, 4, RecalculationSkips.AuditRecalculatedAfterSubmission)));
     }
 
     /// <summary>The number changes when March is returned, and that is when the approver of the submitted April is told.</summary>
