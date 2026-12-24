@@ -277,6 +277,108 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// A switch that writes 6,200 cells between 6,200 manual values (every second row) locks as many marks. At about 5,000 locks of one
+    /// statement the server locks the whole table instead, and then no other document can set a manual value until the switch commits.
+    /// </summary>
+    /// <param name="passes">One document with all the rows, or two documents with half of them each (one switch, two passes).</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-461")]
+    public async Task A_switch_over_many_manual_values_does_not_lock_the_marks_of_other_documents(int passes)
+    {
+        const int calculated = 6_200;
+        var documents = new List<TestDocument>();
+        for (var i = 0; i < passes; i++)
+        {
+            documents.Add(await ArrangeEverySecondManualAsync(rows: 2 * calculated / passes));
+        }
+
+        // The last row of each document has a manual value, so the range locks of the switch end inside its own documents.
+        var stranger = await ArrangeAsync();
+        await using var db = CreateContext();
+        var service = Service(db, documents[0]);
+        using var deferral = service.BeginDeferredWrites();
+        foreach (var doc in documents)
+        {
+            await (doc == documents[0] ? service : Service(db, doc)).RecalculateAllAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+        }
+
+        var written = 0;
+        var locks = "";
+        Exception? editError = null;
+        await new UnitOfWork(db).ExecuteInTransactionAsync(
+            async token =>
+            {
+                written = await service.ApplyDeferredAsync(
+                    deferral, stranger.PeriodKey.Value, new FormulaWriteOutputs(), token, _ => Task.CompletedTask);
+                locks = await LocksOnMarksAsync();
+                editError = await Record.ExceptionAsync(EditStrangerAsync);
+            },
+            CancellationToken.None);
+
+        Assert.Equal(calculated, written);
+        Assert.True(editError is null, $"Edit of another document: {editError?.Message}\nLocks on the marks: {locks}");
+        Assert.DoesNotContain("OBJECT", locks, StringComparison.Ordinal);
+        Assert.Equal(Manual, await OutputAsync(stranger, stranger.RowIds[0]));
+
+        async Task EditStrangerAsync()
+        {
+            await using var other = CreateContext();
+            await other.Database.OpenConnectionAsync();
+            await other.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 3000");
+            await using var tx = await other.Database.BeginTransactionAsync();
+            var address = new CellAddress(stranger.PeriodKey, stranger.RowIds[0], stranger.ColumnDefIds[2]);
+            await new FormulaOverrideStore(other).ApplyAsync(
+                [new CellFormulaOverride(address, stranger.TableInstanceId, "race", 1, Now)], [], CancellationToken.None);
+            await new NormalizedCellStore(other).ApplyAsync(
+                new CellChangeSet(
+                    stranger.TableInstanceId,
+                    [new CellRecord(address, stranger.TableDefId, new CellValueData { ValueNumeric = Manual })],
+                    [], [stranger.RowIds[0]], 1, false),
+                CancellationToken.None);
+            await tx.CommitAsync();
+        }
+
+        // The locks of the table of marks by kind; an OBJECT lock other than an intent lock is a lock of the whole table.
+        async Task<string> LocksOnMarksAsync()
+        {
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT COALESCE(STRING_AGG(CONCAT(x.resource_type, ' ', x.request_mode, ' ', x.n), '; '), '')
+                  FROM (SELECT l.resource_type, l.request_mode, COUNT(*) AS n
+                          FROM sys.dm_tran_locks AS l
+                          LEFT JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id AND l.resource_type = 'KEY'
+                         WHERE l.resource_database_id = DB_ID()
+                           AND ((l.resource_type = 'KEY' AND p.object_id = OBJECT_ID('doc.CellFormulaOverride'))
+                             OR (l.resource_type = 'OBJECT' AND l.request_mode NOT IN ('IS', 'IU', 'IX', 'Sch-S')
+                                 AND l.resource_associated_entity_id = OBJECT_ID('doc.CellFormulaOverride')))
+                         GROUP BY l.resource_type, l.request_mode) AS x
+                """;
+            return (string)(await command.ExecuteScalarAsync())!;
+        }
+    }
+
+    private async Task<TestDocument> ArrangeEverySecondManualAsync(int rows)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(columnCount: 3, rowCount: rows, rowMode: TableRowMode.Dynamic, ct: CancellationToken.None);
+        await ExecuteAsync(
+            "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) " +
+            $"SELECT PeriodKey, Id, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 10, 0, 0 FROM doc.TableRow " +
+            $"WHERE PeriodKey = {doc.PeriodKey.Value} AND TableInstanceId = {doc.TableInstanceId}; " +
+            "INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId, SourceKind) " +
+            $"SELECT r.PeriodKey, r.Id, {doc.ColumnDefIds[2]}, r.TableInstanceId, N'race', '2026-02-01', 1, 0 " +
+            "FROM (SELECT PeriodKey, Id, TableInstanceId, ROW_NUMBER() OVER (ORDER BY Id) AS n FROM doc.TableRow " +
+            $"WHERE PeriodKey = {doc.PeriodKey.Value} AND TableInstanceId = {doc.TableInstanceId}) AS r WHERE r.n % 2 = 0;");
+        return doc;
+    }
+
     /// <summary>Сховище, що зупиняє прогін одразу після читання позначок на старті.</summary>
     private sealed class GatedStore : IFormulaOverrideStore
     {
