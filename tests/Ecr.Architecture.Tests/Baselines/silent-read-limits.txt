@@ -156,8 +156,10 @@ told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count s
 told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Take(DocumentsNotWrittenException.Named)|1|only the names in the text of the failure; the count is of all
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
+told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
+told|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|Take(LimitOf(Ceiling, filter) + 1)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver); the read of one run (ReadRunAsync) is refused above one ceiling
 told|src/Ecr.Infrastructure/Persistence/CampaignDocumentStore.cs|Take(MaxNames)|1|the answer has a mark or the total
 told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)|1|coverage of a run; one more is read to say that there are more
 told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|the refusal has the full counts
