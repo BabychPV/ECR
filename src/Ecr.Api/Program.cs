@@ -305,6 +305,7 @@ builder.Services.AddHealthChecks()
     // Вʼюхи rpt.v_* для SSRS: збій генерації (>250 колонок, зіткнення імен) — жовтий, публікацію не відкочує.
     .AddCheck<Ecr.Api.Health.ReportViewsHealthCheck>("reportviews", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.ManualMarksHealthCheck>("manualmarks", tags: ["ready"])
+    .AddCheck<Ecr.Api.Health.ApprovedContentHealthCheck>("approvedcontent", tags: ["ready"])
     // Вʼюхи звітних наборів rpt.ds_*: опублікована редакція без своєї вʼюхи — жовтий (звіт читає попередню або нічого).
     .AddCheck<Ecr.Api.Health.ReportDatasetsHealthCheck>("reportdatasets", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.TimeZoneDatabaseHealthCheck>("tzdata", tags: ["ready"])

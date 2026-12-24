@@ -161,4 +161,29 @@ public sealed class ApprovalStateTests
         Assert.Equal("ECR-DOC-0422", error.ErrorCode);
         Assert.Equal(DocumentStatus.Submitted, state.Status);
     }
+
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void The_approved_content_is_held_until_the_sheet_is_reopened()
+    {
+        var state = Submitted();
+        state.Approve(User, Now);
+        state.HoldApprovedContent(bindingSetId: 31, rowMark: 900);
+        Assert.Equal((31, 900L), (state.ApprovedBindingSetId!.Value, state.ApprovedRowMark!.Value));
+
+        state.Reopen(User, "correction", Now);
+
+        Assert.Null(state.ApprovedBindingSetId);
+        Assert.Null(state.ApprovedRowMark);
+    }
+
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void A_sheet_between_two_approval_steps_holds_no_content()
+    {
+        var state = Sheet();
+        state.Submit(User, Now, firstStepId: 11);
+        state.ApproveStep(userId: 8, Now, nextStepId: 12);
+
+        Assert.Throws<InvalidOperationException>(() => state.HoldApprovedContent(bindingSetId: 31, rowMark: 900));
+        Assert.Null(state.ApprovedBindingSetId);
+    }
 }

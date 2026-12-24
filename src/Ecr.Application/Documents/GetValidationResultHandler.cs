@@ -323,6 +323,8 @@ public sealed class GetValidationResultHandler(
             ? await uiStrings.GetAsync(language, ct).ConfigureAwait(false)
             : null;
 
+        var columnNames = ValidationColumnHeaders.Reader(snapshot, language);
+
         // ✎ D-584: заголовок колонки мовою читача — Issues не показує коду колонки й не міняє вигляду, коли прийде зріз.
         return new StoredValidationResult(
             ValidationColumnHeaders.With(messages
@@ -330,7 +332,7 @@ public sealed class GetValidationResultHandler(
                     ? m with { Message = rule.MessageL10n.Get(language) ?? rule.Code }
                     // Правило видалили/перейменували з часу останньої перевірки —
                     // лишаємо збережений текст (запасний варіант, не виняток).
-                    : ValidationMessageTemplates.Localize(m, language, catalog)), snapshot, language),
+                    : ValidationMessageTemplates.Localize(m, language, catalog, columnNames(m))), snapshot, language),
             summary.RunAt);
     }
 }

@@ -133,6 +133,14 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(document.querySelector('[data-migrate-locked-overrides]')).toBeNull();
   });
 
+  it('names the kinds of an approved month that would change', () => {
+    expect(itemKindText('LockedMonthValue')).toBe('⟦documents.migrateKindLockedMonthValue⟧');
+    expect(itemKindText('DefaultValue')).toBe('⟦documents.migrateKindDefaultValue⟧');
+    expect(itemKindText('LockedMonthRowsAppear')).toBe('⟦documents.migrateKindLockedMonthRowsAppear⟧');
+    expect(itemKindText('LockedMonthRowsDisappear')).toBe('⟦documents.migrateKindLockedMonthRowsDisappear⟧');
+    expect(itemKindText('YearTotalFormula')).toBe('⟦documents.migrateKindYearTotalFormula⟧');
+  });
+
   it('months-by-data: the note and the conflict have their own texts', () => {
     expect(itemKindText('TakenByCode')).toBe('⟦documents.migrateKindTakenByCode⟧');
     expect(itemKindText('MonthLinkConflict')).toBe('⟦documents.migrateKindMonthLinkConflict⟧');
