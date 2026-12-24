@@ -350,6 +350,9 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         var world = await ArrangeAsync();
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
+        // The reader's recorded reads: the X of other months only.
+        await ReadsAsync(world, MethodologyReadField.RecordedMarker, otherMonths: false);
+        await ReadsAsync(world, "X", otherMonths: true);
         await SetInputAsync(world, month: 2, 10m);
         await harness.RunAsync(world, periodKey: null);
         await harness.RunPassesAsync(world);
@@ -368,16 +371,23 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal(0, await ChangedReadMarksAsync(world, 3));
 
         // The reader of March now also reads that input of an earlier month.
-        await using (var db = world.Builder.CreateContext())
-        {
-            var reader = await db.CalculationBindings.Where(b => b.OutputCode == "Z").Select(b => b.MethodologyId).SingleAsync();
-            var version = await db.MethodologyVersions.Where(v => v.MethodologyId == reader).Select(v => v.Id).SingleAsync();
-            db.MethodologyReadFields.Add(new MethodologyReadField(version, "IN", otherMonths: true));
-            await db.SaveChangesAsync();
-        }
+        await ReadsAsync(world, "IN", otherMonths: true);
 
         await harness.RunAsync(world, periodKey: Period(2));
         Assert.Equal(1, await ChangedReadMarksAsync(world, 3));
+    }
+
+    /// <summary>Records a field read of the reader methodology (the one bound with the output Z), as publication does.</summary>
+    private static async Task ReadsAsync(World world, string field, bool otherMonths)
+    {
+        await using var db = world.Builder.CreateContext();
+        var reader = await db.CalculationBindings
+            .Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "Z")
+            .Select(b => b.MethodologyId)
+            .SingleAsync();
+        var version = await db.MethodologyVersions.Where(v => v.MethodologyId == reader).Select(v => v.Id).SingleAsync();
+        db.MethodologyReadFields.Add(new MethodologyReadField(version, field, otherMonths));
+        await db.SaveChangesAsync();
     }
 
     private static async Task ApproveAsync(World world, int month)
