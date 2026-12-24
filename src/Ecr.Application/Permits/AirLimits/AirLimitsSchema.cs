@@ -301,7 +301,7 @@ public static class AirLimitsSchema
             }
 
             var isParent = field.Level == RegistryImport.ImportLevel.Parent;
-            var added = isParent ? AddedSourceColumns(sources) : AddedSubstanceColumns(substances);
+            var added = (isParent ? AddedSourceColumns(sources) : AddedSubstanceColumns(substances)).Where(c => !c.IsRetired).ToList();
             if ((isParent ? ParentColumns : ChildColumns).ContainsKey(field.Name))
             {
                 continue;
@@ -323,7 +323,7 @@ public static class AirLimitsSchema
             {
                 // ✎ D-569: the wizard's «Add field» starts at the level «Substance row»; a field named after a column of the OTHER
                 // table («Цех» is a source column) is that column — read at the column's level, not reported «not saved».
-                var otherLevel = isParent ? AddedSubstanceColumns(substances) : AddedSourceColumns(sources);
+                var otherLevel = (isParent ? AddedSubstanceColumns(substances) : AddedSourceColumns(sources)).Where(c => !c.IsRetired).ToList();
                 if (otherLevel.FirstOrDefault(Named) is { } across && !taken.Contains(across.Code))
                 {
                     column = across;
@@ -396,8 +396,8 @@ public static class AirLimitsSchema
         HashSet<string> taken, Domain.Entities.Configuration.RegistryDef sources, Domain.Entities.Configuration.RegistryDef substances)
         =>
         [
-            .. AddedSourceColumns(sources).Where(c => Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Parent)),
-            .. AddedSubstanceColumns(substances).Where(c => Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Child)),
+            .. AddedSourceColumns(sources).Where(c => !c.IsRetired && Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Parent)),
+            .. AddedSubstanceColumns(substances).Where(c => !c.IsRetired && Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Child)),
         ];
 
     /// <summary>A plain-value column (text, number, date) no field reads: a lookup or a formula is never filled from a header name.</summary>

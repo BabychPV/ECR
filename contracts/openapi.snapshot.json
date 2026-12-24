@@ -361,6 +361,13 @@
             "description": "`String`, `Int`, `Decimal`, `Date`, `Bool` or `Lookup`.",
             "type": "string"
           },
+          "isRetired": {
+            "description": "The field is retired: its values are shown, not edited.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -26117,6 +26124,13 @@
             "description": "`String`, `Int`, `Decimal`, `Date` or `Bool`.",
             "type": "string"
           },
+          "isRetired": {
+            "description": "The field is retired: a new permit doesn't get it, the value of an old one is read only.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -27228,6 +27242,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "isRetired": {
+            "description": "The field is retired: not offered for a new row, the value of an old one is read only. Ignored on input.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "key": {

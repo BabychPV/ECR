@@ -85,6 +85,14 @@ public interface IRegistryFieldReaderStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<UsageItemDto>> ListReportDatasetUsesAsync(string registryCode, string fieldCode, CancellationToken ct);
 
+    /// <summary>
+    /// The refusal key when the program itself writes the field, by its name, into the registry of this system role (a load, an
+    /// import, a setup of its own); <c>null</c> - it doesn't.
+    /// </summary>
+    /// <param name="registryRole">System role of the registry.</param>
+    /// <param name="fieldCode">Field.</param>
+    public string? ProgramWriterKey(string? registryRole, string fieldCode);
+
     /// <summary>Entries that hold a value of the field.</summary>
     /// <param name="registryFieldDefId">Field.</param>
     /// <param name="ct">Cancellation token.</param>

@@ -42257,6 +42257,8 @@ export interface components {
             code: string;
             /** @description `String`, `Int`, `Decimal`, `Date`, `Bool` or `Lookup`. */
             dataType: string;
+            /** @description The field is retired: its values are shown, not edited. */
+            isRetired?: null | boolean;
             /** @description Display name by language. */
             nameL10n: {
                 [key: string]: string;
@@ -54623,6 +54625,8 @@ export interface components {
             code: string;
             /** @description `String`, `Int`, `Decimal`, `Date` or `Bool`. */
             dataType: string;
+            /** @description The field is retired: a new permit doesn't get it, the value of an old one is read only. */
+            isRetired?: null | boolean;
             /** @description Name in the languages of the catalogue. */
             nameL10n: {
                 [key: string]: string;
@@ -55101,6 +55105,8 @@ export interface components {
             dataType: string;
             /** @description Код групи стовпців для показу; `null` — поза групою. */
             group: null | string;
+            /** @description The field is retired: not offered for a new row, the value of an old one is read only. Ignored on input. */
+            isRetired?: null | boolean;
             /** @description Чи входить у складений первинний ключ рядка (разом із дозволом). */
             key: boolean;
             /** @description Код спільного довідника (`SharedRegistry`) або прихованого реєстру списку (`TypeOnly`, у відповіді). */

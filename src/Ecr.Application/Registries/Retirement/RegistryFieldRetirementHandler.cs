@@ -187,6 +187,11 @@ public sealed class RegistryFieldRetirementHandler(
             refusals.Add(Refusal("err.ECR-REG-0422.retireRole", field, ("role", role)));
         }
 
+        if (readerStore.ProgramWriterKey(definition.SystemRole, field.Code) is { } program)
+        {
+            refusals.Add(Refusal(program, field));
+        }
+
         var active = await keys.ListActiveKeysAsync(definition.Id, ct).ConfigureAwait(false);
         foreach (var key in active.Where(k => k.Fields.Any(f => f.RegistryFieldDefId == field.Id)))
         {

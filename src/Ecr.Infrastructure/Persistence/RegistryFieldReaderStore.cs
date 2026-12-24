@@ -3,11 +3,15 @@ using System.Text.Json;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
+using Ecr.Application.Registries.Flert;
+using Ecr.Application.Registries.Nae;
 using Ecr.Application.ReportDatasets;
 using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -455,6 +459,24 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
             .ToListAsync(ct).ConfigureAwait(false);
 
         return [.. streams.Select(s => new UsageItemDto(UsageKinds.CalcStreamRule, Text(s.Id), s.Code, null))];
+    }
+
+    /// <inheritdoc />
+    public string? ProgramWriterKey(string? registryRole, string fieldCode)
+    {
+        // The field lists are the ones the program's own writers create and fill, so a new field of theirs is covered here too.
+        var (key, codes) = registryRole switch
+        {
+            NaeTreeSchema.Role => ("err.ECR-REG-0422.retireProgramNae", NaeTreeSchema.LevelByField.Keys),
+            FlertCompositionSchema.StreamRole or FlertCompositionSchema.CaseRole or FlertCompositionSchema.CompositionRole
+                or FlertCompositionSchema.ComponentRole
+                => ("err.ECR-REG-0422.retireProgramGas", FlertRegistryProvisioner.FieldCodes(registryRole)),
+            FlaringRegistryLock.LocationRole or FlaringRegistryLock.SplitRole or FlaringRegistryLock.PinRole
+                => ("err.ECR-REG-0422.retireProgramFlaring", FlaringRegistryProvisioner.FieldCodes(registryRole)),
+            _ => (null, []),
+        };
+
+        return codes.Contains(fieldCode, StringComparer.OrdinalIgnoreCase) ? key : null;
     }
 
     /// <inheritdoc />
