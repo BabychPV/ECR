@@ -37,22 +37,22 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
     /// other one the column, and both the moment and the number of the record. A change of another sheet or document costs no record of the
     /// journal: with one index alone every change of the document in the month was looked up only to be left out.
     /// </summary>
-    /// <param name="position">From which record on, for <c>i</c>.</param>
+    /// <param name="position">From which record on, for <c>i</c>; the moment of it (<c>@afterAt</c>) bounds the other index too. Empty — from the newest.</param>
     private static string RecordsOfTheColumns(string position) => $"""
         (SELECT DISTINCT PeriodKey FROM @scope) AS m
                  INNER LOOP JOIN aud.CellChange AS i WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                     ON i.DocumentId = @documentId AND i.PeriodKey = m.PeriodKey AND i.ChangedAt > @since
                        AND i.Origin NOT IN (N'CalcError', N'CalcErrorResolved'){position}
                  INNER HASH JOIN aud.CellChange AS k WITH (FORCESEEK (IX_CellChange_Cell (DocumentId)))
-                    ON k.DocumentId = @documentId AND k.ChangedAt > @since AND k.ChangedAt = i.ChangedAt AND k.Id = i.Id
+                    ON k.DocumentId = @documentId AND k.ChangedAt > @since AND k.ChangedAt = i.ChangedAt AND k.Id = i.Id{(position.Length == 0 ? string.Empty : " AND k.ChangedAt <= @afterAt")}
                  INNER HASH JOIN @scope AS s ON s.PeriodKey = i.PeriodKey AND s.ColumnDefId = k.ColumnDefId
         """;
 
     /// <summary>
     /// The newest records of the sheet (<c>@window</c> of them, from the cursor on), one per cell, against the submitted value: the
     /// old one of the first record of the cell. When the window holds everything since the submission, that record is in it and
-    /// nothing else is read; otherwise one seek per cell and month (<c>IX_CellChange_Cell</c>), so a page has the same price
-    /// whatever has changed. The seek looks only for records OLDER than those of the window: a cell without one costs the index
+    /// nothing else is read; otherwise one seek per cell and month (<c>IX_CellChange_Cell</c>), so the records and seeks of a
+    /// page don't grow with the changes; the entries read in the two indexes do, with those of the document in these months. The seek looks only for records OLDER than those of the window: a cell without one costs the index
     /// alone, no record of the journal. ⚠ The cells are taken from the newest on, and the seeks stop as soon as <c>@resolve</c>
     /// cells that differ are found: nested loops over the key of <c>@cell</c>, without a spool or a sort between them; cells that
     /// came back don't count, so a page isn't short because of them. The hints are measured: without <c>FORCESEEK</c> the optimizer
