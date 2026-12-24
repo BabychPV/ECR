@@ -51,7 +51,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
