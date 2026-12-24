@@ -1,0 +1,31 @@
+-- Texts of retiring a registry field (any registry): refusals say what, why and what to do next.
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'err.ECR-REG-0422.retireMapped', N'ru', N'Поле {fieldCode} заполняет сопоставление источника {source}. Отключите сопоставление, затем выведите поле из употребления.'),
+    (N'err.ECR-REG-0422.retireMapped', N'kz', N'{fieldCode} өрісін {source} дереккөзінің сәйкестендіруі толтырады. Алдымен сәйкестендіруді өшіріп, содан кейін өрісті қолданыстан шығарыңыз.'),
+    (N'err.ECR-REG-0422.retireRole', N'ru', N'У поля {fieldCode} есть роль {role}. Передайте роль другому полю, затем выведите это из употребления.'),
+    (N'err.ECR-REG-0422.retireRole', N'kz', N'{fieldCode} өрісінде {role} рөлі бар. Рөлді басқа өріске беріп, содан кейін осы өрісті қолданыстан шығарыңыз.'),
+    (N'err.ECR-REG-0422.retireKey', N'ru', N'Поле {fieldCode} входит в ключ {key}. Уберите его из ключа на вкладке «Ключи», затем выведите из употребления.'),
+    (N'err.ECR-REG-0422.retireKey', N'kz', N'{fieldCode} өрісі {key} кілтіне кіреді. Алдымен оны «Кілттер» қойындысында кілттен алып тастап, содан кейін қолданыстан шығарыңыз.'),
+    (N'err.ECR-REG-0422.retireComposition', N'ru', N'По полю {fieldCode} записи принадлежат родительской записи, поэтому вывести его из употребления нельзя.'),
+    (N'err.ECR-REG-0422.retireComposition', N'kz', N'{fieldCode} өрісі арқылы жазбалар аталық жазбаға тиесілі, сондықтан оны қолданыстан шығаруға болмайды.'),
+    (N'err.ECR-REG-0422.retireRead', N'ru', N'Поле {fieldCode} читает {reader} (всего читающих: {count}). Опубликуйте версию без этого поля, затем выведите его из употребления.'),
+    (N'err.ECR-REG-0422.retireRead', N'kz', N'{fieldCode} өрісін {reader} оқиды (оқитындар саны: {count}). Алдымен бұл өрісі жоқ нұсқаны жариялап, содан кейін оны қолданыстан шығарыңыз.'),
+    (N'err.ECR-REG-0404.fieldCode', N'ru', N'В справочнике {registryCode} нет поля {fieldCode}.'),
+    (N'err.ECR-REG-0404.fieldCode', N'kz', N'{registryCode} анықтамалығында {fieldCode} өрісі жоқ.')
+       ) AS v ([Key], Lang, Val)
+ OPTION (RECOMPILE);
+GO
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'err.ECR-REG-0422.retireMapped', N'en', N'A source mapping of {source} still writes field {fieldCode}. Stop the mapping, then retire the field.', 1),
+    (N'err.ECR-REG-0422.retireRole', N'en', N'Field {fieldCode} holds the role {role}. Give the role to another field, then retire this one.', 1),
+    (N'err.ECR-REG-0422.retireKey', N'en', N'Field {fieldCode} is part of the key {key}. Take it out of the key on the Keys tab, then retire it.', 1),
+    (N'err.ECR-REG-0422.retireComposition', N'en', N'Entries belong to their parent through field {fieldCode}, so it can''t be retired.', 1),
+    (N'err.ECR-REG-0422.retireRead', N'en', N'{reader} still reads field {fieldCode} (readers: {count}). Publish a version that doesn''t, then retire it.', 1),
+    (N'err.ECR-REG-0404.fieldCode', N'en', N'Registry {registryCode} has no field {fieldCode}.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+ OPTION (RECOMPILE);
+GO
