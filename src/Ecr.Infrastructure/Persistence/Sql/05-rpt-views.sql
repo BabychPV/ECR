@@ -3457,6 +3457,27 @@ SELECT mv.MethodologyId, m.Code AS MethodologyCode, mo.MethodologyVersionId, mv.
               WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = mv.MethodologyId
   LEFT JOIN doc.Project        AS pr ON pr.Id = mp.ProjectId;
 GO
+-- R4: the rows hidden in approved months (wf.ApprovedHiddenRow), hot and archived. Their results and statuses are no part of the month.
+-- A table that is filled once per query, on purpose: written into the views, the same condition was worked out again for every result
+-- (240 000 reads for 120 000 results with NOTHING hidden). This way the cost follows the number of hidden rows.
+CREATE OR ALTER FUNCTION rpt.fn_HiddenRows ()
+RETURNS @hidden TABLE (PeriodKey int NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL,
+                       PRIMARY KEY (PeriodKey, TableInstanceId, RowKey))
+AS
+BEGIN
+    INSERT @hidden (PeriodKey, TableInstanceId, RowKey)
+    SELECT r.PeriodKey, r.TableInstanceId, r.RowKey
+      FROM wf.ApprovedHiddenRow AS h
+      JOIN wf.ApprovalState     AS a ON a.Id = h.ApprovalStateId
+      JOIN doc.TableRow         AS r ON r.PeriodKey = a.PeriodKey AND r.Id = h.TableRowId
+    UNION
+    SELECT r.PeriodKey, r.TableInstanceId, r.RowKey
+      FROM wf.ApprovedHiddenRow AS h
+      JOIN wf.ApprovalState     AS a ON a.Id = h.ApprovalStateId
+      JOIN arc.TableRow         AS r ON r.PeriodKey = a.PeriodKey AND r.Id = h.TableRowId;
+    RETURN;
+END;
+GO
 -- ✎ F-11 (рішення власника 17.12): гарячі результати заархівованого періоду прибирає arc.usp_ArchiveYear (після порядкової
 -- звірки зі знімком), тож джерело — «чинні» arc.v_CalcResultEff / arc.v_CalcRunEff (12-archive-tables.sql): період із маркером
 -- знімка — arc.*, інакше живі calc.*, як і в архівних гілках згенерованих вʼюх. Колонки й рядки живого періоду ті самі;
@@ -3478,12 +3499,8 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
  -- R4: a row hidden in an approved month is no part of it, and neither are its numbers; shown again, it has them back.
- WHERE NOT EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow AS h
-                    JOIN doc.TableRow AS hid ON hid.PeriodKey = cr.PeriodKey AND hid.Id = h.TableRowId
-                   WHERE hid.TableInstanceId = cr.TableInstanceId AND hid.RowKey = cr.SourceRowKey)
-   AND NOT EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow AS h
-                    JOIN arc.TableRow AS hid ON hid.PeriodKey = cr.PeriodKey AND hid.Id = h.TableRowId
-                   WHERE hid.TableInstanceId = cr.TableInstanceId AND hid.RowKey = cr.SourceRowKey);
+ WHERE NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                    WHERE h.PeriodKey = cr.PeriodKey AND h.TableInstanceId = cr.TableInstanceId AND h.RowKey = cr.SourceRowKey);
 GO
 -- ✎ integ-flert-ui (DESIGN-pi-composition-methodology §4.6): results of calculations WITHOUT a document (calc subjects,
 -- e.g. the flaring types FLERT_INT_SG…): one row per output of the subject's CURRENT run of the period. Document results
@@ -3713,9 +3730,8 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
             AND EXISTS (SELECT 1 FROM calc.CalculationRun AS own
                          WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
-  AND NOT EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow AS h
-                    JOIN doc.TableRow AS hid ON hid.PeriodKey = g.PeriodKey AND hid.Id = h.TableRowId
-                   WHERE hid.TableInstanceId = g.TableInstanceId AND hid.RowKey = g.RowKey)
+  AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                   WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
 UNION ALL
 SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS DocumentKey, g.PeriodKey,
        g.PeriodKey / 100 AS [Year], CAST(g.PeriodKey % 100 AS tinyint) AS [Month],
@@ -3759,9 +3775,8 @@ SELECT d.ProjectId, pr.Code AS ProjectCode, g.DocumentId, d.BusinessKey AS Docum
             AND EXISTS (SELECT 1 FROM arc.v_CalcRunEff AS own
                          WHERE own.Status = N'Current' AND own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
   -- R4: not the rows hidden in an approved month, as in rpt.v_CalculationResult.
-  AND NOT EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow AS h
-                    JOIN arc.TableRow AS hid ON hid.PeriodKey = g.PeriodKey AND hid.Id = h.TableRowId
-                   WHERE hid.TableInstanceId = g.TableInstanceId AND hid.RowKey = g.RowKey)
+  AND NOT EXISTS (SELECT 1 FROM rpt.fn_HiddenRows() AS h
+                   WHERE h.PeriodKey = g.PeriodKey AND h.TableInstanceId = g.TableInstanceId AND h.RowKey = g.RowKey)
   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id);
 GO
 
