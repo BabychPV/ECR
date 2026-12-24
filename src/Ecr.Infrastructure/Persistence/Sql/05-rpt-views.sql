@@ -3816,7 +3816,7 @@ GO
 CREATE OR ALTER VIEW rpt.v_FlaringResults
 AS
 SELECT sc.ProjectId, sc.ProjectCode,
-       cr.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, cr.PeriodKey,
+       ms.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, ms.PeriodKey,
        CASE ms.IsApproved WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
        cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
        mv.MethodologyId, m.Code AS MethodologyCode, cr.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
@@ -3827,15 +3827,19 @@ SELECT sc.ProjectId, sc.ProjectCode,
   FROM rpt.fn_CalcSubjectMonthState() AS ms
  CROSS APPLY rpt.fn_CalcSubjectMonthScope(ms.CalcSubjectId, ms.PeriodKey) AS sc
   JOIN calc.CalcSubject        AS s   ON s.Id = ms.CalcSubjectId
-  JOIN calc.CalculationResult  AS cr  ON cr.CalculationRunId = ms.CurrentRunId AND cr.CalcSubjectId = ms.CalcSubjectId AND cr.PeriodKey = ms.PeriodKey
+  -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
+  -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
+ CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI') THEN 1 ELSE 0 END AS IsShadow) AS sh
+  -- TOP keeps the order: month first, then its results by the index of the subject. As a plain join SQL Server 2022 started from the results of
+  -- one month and looked the month up again for every row. The conditions on the month stand inside: the results of a month that is not
+  -- reported (project-window 4d: no project under the new rules) are not read at all.
+ CROSS APPLY (SELECT TOP (9223372036854775807) q.CalculationRunId, q.MethodologyVersionId, q.SourceRowKey, q.OutputCode, q.Value, q.UnitId
+                FROM calc.CalculationResult AS q
+               WHERE q.PeriodKey = ms.PeriodKey AND q.CalcSubjectId = ms.CalcSubjectId AND q.CalculationRunId = ms.CurrentRunId AND q.Kind = 0
+                 AND sc.IsReported = 1 AND sh.IsShadow = 0) AS cr
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
-  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
- WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0
-   AND sc.IsReported = 1   -- ✎ project-window 4d: місяць без проєкту під новими правилами — не у звіт
-   -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
-   -- у звіт і експорт не йде: інакше FLERT_INT_SG і FLERT_INT_SG_PI стоять поруч і обсяги подвоюються.
-   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubject AS b WHERE s.Code = b.Code + N'_PI');
+  JOIN uom.Unit                AS u   ON u.Id = cr.UnitId;
 GO
 CREATE OR ALTER VIEW rpt.v_CalculationIssue
 AS
