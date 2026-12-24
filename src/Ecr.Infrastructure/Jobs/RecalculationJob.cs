@@ -197,7 +197,7 @@ public sealed partial class RecalculationJob(
     /// <remarks>⚠ <c>init</c> — лише заради тестів: секунди очікування там не потрібні.</remarks>
     internal TimeSpan CompletionBusyDelay { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <see cref="ScriptFieldReadsAsync"/>.</summary>
+    /// <summary>✎ D-568 (огляд b9, п. 3): стеля версій/імпортів у <c>ScriptFieldReadsAsync</c>.</summary>
     /// <remarks>⚠ <c>init</c> — лише заради тестів (стеля 5 000 у тесті недосяжна).</remarks>
     internal int ReadFieldsCap { get; init; } = DefaultReadFieldsCap;
 

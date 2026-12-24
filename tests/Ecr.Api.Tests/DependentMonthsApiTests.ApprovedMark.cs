@@ -72,12 +72,8 @@ public sealed partial class DependentMonthsApiTests
     public async Task The_mark_goes_when_the_month_is_returned_and_calculated()
     {
         var s = await YearSheetAsync().ConfigureAwait(true);
-        using var app = Boot();
-        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
-        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
-        Assert.Single(await MarksAsync(s).ConfigureAwait(true));
 
-        // The action of a person, and nothing else: the return itself queues the calculation.
+        // Granted before the sign-in: a session keeps the permissions it was opened with.
         await AllowAsync(s, "Document.Reopen").ConfigureAwait(true);
         await using (var db = s.Builder.CreateContext())
         {
@@ -86,6 +82,12 @@ public sealed partial class DependentMonthsApiTests
                 .ExecuteUpdateAsync(set => set.SetProperty(g => g.Level, GrantLevel.Manage)).ConfigureAwait(true);
         }
 
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+        Assert.Single(await MarksAsync(s).ConfigureAwait(true));
+
+        // The action of a person, and nothing else: the return itself queues the calculation.
         await ExpectAsync(app, HttpStatusCode.NoContent, client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/reopen", UriKind.Relative),
             new { sheetDefId = s.Doc.SheetDefId, periodKey = November, reason = "correction" })).ConfigureAwait(true);
