@@ -315,6 +315,25 @@ public sealed class RowWindowFetchTests
         Assert.False(RowWindowFetch.NeedsFetch(Stored(RowWindowValueStatus.KeptManual), Span, 7, Now));
     }
 
+    /// <summary>
+    /// A number that was read and not written because the row was being changed is asked for again whatever the age of the window, but not in the
+    /// pass that has just tried it; an error of the source keeps the limit of days.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "fx-source-refresh-button-and-hold")]
+    public void A_number_not_written_because_of_a_changed_row_is_asked_for_again_whatever_the_age_of_the_window()
+    {
+        var stored = Stored(RowWindowValueStatus.SourceError);
+        stored.Record(RowWindowValueStatus.SourceError, RowWindowComputedBy.Local, 1m, "Sm3", 1m, 1m, 3, 100m, "ECR-CELL-0409");
+
+        Assert.True(RowWindowFetch.NeedsFetch(stored, Span, 0, Now));
+        Assert.False(RowWindowFetch.NeedsFetch(stored, Span, 0, Now, triedSince: stored.RetrievedAt));
+
+        stored.Record(RowWindowValueStatus.SourceError, RowWindowComputedBy.Local, 1m, "Sm3", 1m, 1m, 3, 100m, "ECR-INT-0503");
+        Assert.False(RowWindowFetch.NeedsFetch(stored, Span, 0, Now));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Directive", "HSE301-A1")]

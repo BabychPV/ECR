@@ -116,7 +116,19 @@ public sealed class SourceRefreshJob(
 
         reading.Failed.AddRange(unread.Except(reading.Failed));
         await progress.ReportKeyAsync(ReadPercent, WritingKey, ct).ConfigureAwait(false);
+
+        // A value that met a row being changed at every attempt comes with a repeat of its job: the refresh is not over before that. The first
+        // look is for the repeats of an earlier step, so nothing is written again while they wait.
+        if (!nobodyWaits && await RepeatsAsync(feeds, bounds, lookup, ct).ConfigureAwait(false))
+        {
+            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
+        }
+
         await WriteAsync(feeds, reading, bounds, ct).ConfigureAwait(false);
+        if (!nobodyWaits && await RepeatsAsync(feeds, bounds, lookup, ct).ConfigureAwait(false))
+        {
+            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
+        }
 
         // A row window that the source refused ends its own job well: the refusal is only in the record of the window. The other codes there
         // are of the write into the cell, not of the source.
@@ -286,6 +298,29 @@ public sealed class SourceRefreshJob(
         return [];
     }
 
+    /// <summary>Whether a repeat of the write into a row that was being changed waits or runs.</summary>
+    private async Task<bool> RepeatsAsync(SourceFeeds feeds, Period.UtcRange bounds, SourceJobLookup lookup, CancellationToken ct)
+    {
+        var keys = feeds.WindowTables.Select(t => DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(t)))
+            .Concat(feeds.Targets.Select(t => DbBackgroundJobScheduler.TargetKeyOf<IMaterializeCollectedDataJob>(
+                MaterializeCollectedDataJob.ConflictTarget(TaskOf(t, bounds, fold: false)))))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var key in keys)
+        {
+            if (await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { IsLive: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static MaterializeTask TaskOf(MaterializationTarget target, Period.UtcRange bounds, bool fold)
+        => new(
+            target.SourceEntityId, target.ProjectId, target.DocumentId, target.TableInstanceId, target.PeriodKey, bounds.StartUtc, bounds.EndUtc,
+            CellBindings: fold);
+
     private async Task WriteAsync(SourceFeeds feeds, Reading reading, Period.UtcRange bounds, CancellationToken ct)
     {
         foreach (var target in feeds.Targets.Where(t => reading.ReadAt.ContainsKey(t.SourceEntityId)))
@@ -293,11 +328,7 @@ public sealed class SourceRefreshJob(
             // The bindings of a table are folded for all documents of the project at once: somebody may have done it for this reading already.
             var fold = target.HasBindings && !await FoldedAsync(target, reading.ReadAt[target.SourceEntityId], ct).ConfigureAwait(false);
             await materialize
-                .ExecuteAsync(
-                    new MaterializeTask(
-                        target.SourceEntityId, target.ProjectId, target.DocumentId, target.TableInstanceId, target.PeriodKey, bounds.StartUtc,
-                        bounds.EndUtc, CellBindings: fold),
-                    Silent.Instance, ct)
+                .ExecuteAsync(TaskOf(target, bounds, fold), Silent.Instance, ct)
                 .ConfigureAwait(false);
             db.ChangeTracker.Clear();
         }

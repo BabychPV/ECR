@@ -459,6 +459,9 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:End` | ні | `EndTime` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
+| `Integration:SourceRefresh:MaxHoldMinutes` | ні | — | Ціле число, не менше 1. |
+| `Integration:SourceRefresh:MaxReadingMinutes` | ні | — | Ціле число, не менше 1. |
+| `Integration:SourceRefresh:ReuseMinutes` | ні | — | Ціле число, не менше 0. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:ConsistencyCheck:OverdueAfterHours` | ні | — | Ціле число, не менше 1. |
 | `Jobs:DeploymentWindows` | ні | *порожньо* | Значення на старті не перевіряється. |

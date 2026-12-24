@@ -2148,6 +2148,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const range = { fromRow: anchor.rowIndex, toRow: anchor.rowIndex, fromColumn: anchor.columnIndex, toColumn: anchor.columnIndex };
     const one = { anchor, range };
     selection.current = one;
+    totalsSelection.current = null;
     publishSelection(tableInstanceId, periodKey, range);
     void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false).then((revealed) => {
       if (revealed && selection.current === one) publishFocus(tableInstanceId, periodKey, anchor);

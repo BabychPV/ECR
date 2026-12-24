@@ -53,6 +53,7 @@ internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
                 """);
         var jobs = await query.ToListAsync(ct).ConfigureAwait(false);
         return jobs
+            .Select(j => j with { StartedAt = DateTime.SpecifyKind(j.StartedAt, DateTimeKind.Utc) })
             .OrderBy(j => j.State == "Running" ? 0 : j.State == "Queued" ? 1 : 2)
             .ThenByDescending(j => j.StartedAt)
             .FirstOrDefault();

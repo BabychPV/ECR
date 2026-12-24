@@ -10,6 +10,7 @@ import {
   type TableTreeItem,
 } from './tableTreeModel';
 import { Icon, tableName, type TableNavigatorProps } from './tableNavigatorParts';
+import './tableNavigatorList.css';
 
 /**
  * Sheet table tree (`UI-22`, mockup `docs/design/hybrid/screen-document.js`, `renderTree`).

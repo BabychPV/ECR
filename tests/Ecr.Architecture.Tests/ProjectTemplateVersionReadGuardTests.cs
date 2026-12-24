@@ -74,6 +74,12 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         // ОСТАННЬОГО кроку маршруту (повернення затвердженого) тепер, як і поточний крок, - версія ПЕРІОДУ шаблону
         // документа (RouteScopeAsync), тож читання чинної версії тут стало на одне менше.
         ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = (7, Kind.Current),
+
+        // Months in rows ask for the TEMPLATE of a document that has none written down yet, not for the version of a month: it is that of the
+        // project's main version, a move stays within a template, and the start fills the empty ones by the same rule (99-epilogue.sql).
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFill.cs"] = (1, Kind.Current),
+        ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (1, Kind.Current),
+        ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = (2, Kind.Current),
     };
 
     [Fact]

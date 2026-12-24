@@ -235,6 +235,7 @@ public sealed class SaveRegistryHierarchyHandler(
                 }
 
                 definition.UseHierarchy(request.IsHierarchical);
+                _ = Nae.NaeTreeNodePolicy.GiveNumberItsRole(definition);
                 definition.BumpDataRevision();
                 definition.MarkDefinitionUpdated(userId, clock.UtcNow);
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
