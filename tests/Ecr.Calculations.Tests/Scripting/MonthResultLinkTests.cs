@@ -123,6 +123,23 @@ public sealed class MonthResultLinkTests
         Assert.Equal((Source, instance), Assert.Single(reads));
     }
 
+    /// <summary>
+    /// ms-script-alias-month-result: the refusal of <c>G.Res</c> without a month belongs to the publication. A version already
+    /// published with it runs as before: the step says that there is no such value, it is not a silent zero.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-script-alias-month-result")]
+    public async Task A_published_script_without_the_month_still_runs_and_says_so()
+    {
+        var stand = AliasStand("output Y: kg = Sum(G.Res);", "Res_M02", 2, out _);
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        Assert.Empty(output.Values);
+        Assert.Equal("#ARG", output.StepError!.ErrorCode);
+    }
+
     private static ScriptStand AliasStand(string output, string column, byte? month, out long instance)
     {
         var stand = new ScriptStand("rows from T1;\ntable G = T2;\n" + output, NumericMode.Strict);
