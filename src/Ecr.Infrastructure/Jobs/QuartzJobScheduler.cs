@@ -1195,7 +1195,7 @@ public sealed partial class QuartzJobScheduler(
     private static (JobKey Key, string Json) RecurringJob<TJob>(object? payload)
         where TJob : IBackgroundJob
     {
-        var json = JsonSerializer.Serialize(payload, PayloadOptions);
+        var json = RecurringPayload(payload);
 
         // ⚠ Ключ СТАЛИЙ — ім'я типу плюс відбиток payload. Сталість робить
         // розклад ідемпотентним: повторний старт застосунку не плодить
@@ -1210,8 +1210,19 @@ public sealed partial class QuartzJobScheduler(
         // ⛔ Відбиток — SHA-256, а не GetHashCode: той рандомізований на
         // кожен запуск процесу, і «сталий» ключ мінявся б при кожному
         // рестарті, накопичуючи задачі-двійники.
-        return (new JobKey($"{typeof(TJob).Name}:{Fingerprint(json)}"), json);
+        return (new JobKey(RecurringJobId<TJob>(payload)), json);
     }
+
+    /// <summary>Id of a scheduled job, the same in <c>itg.JobProgress</c>: its type and a fingerprint of its payload.</summary>
+    /// <typeparam name="TJob">Job.</typeparam>
+    /// <param name="payload">Payload of the schedule.</param>
+    internal static string RecurringJobId<TJob>(object? payload)
+        where TJob : IBackgroundJob
+        => $"{typeof(TJob).Name}:{Fingerprint(RecurringPayload(payload))}";
+
+    /// <summary>The payload of a schedule as text.</summary>
+    /// <param name="payload">Payload of the schedule.</param>
+    internal static string RecurringPayload(object? payload) => JsonSerializer.Serialize(payload, PayloadOptions);
 
     /// <inheritdoc />
     public async Task CancelAsync(string jobId, CancellationToken ct)
@@ -1483,7 +1494,7 @@ public sealed partial class QuartzJobScheduler(
     /// розкладів неможлива практично, а повний хеш зробив би ключ довшим за
     /// обмеження імені задачі й нечитабельним у журналі.
     /// </remarks>
-    private const int FingerprintLength = 16;
+    internal const int FingerprintLength = 16;
 
     /// <summary>Сталий відбиток payload.</summary>
     private static string Fingerprint(string json)

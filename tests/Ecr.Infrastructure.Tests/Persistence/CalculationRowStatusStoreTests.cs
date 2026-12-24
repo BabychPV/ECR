@@ -155,6 +155,13 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
             run, [new RowStatusInput(doc, f.Document.TableInstanceId, "R1", f.MethodologyId, RowCalculationReason.Counted)],
             [f.Document.TableInstanceId], [], CancellationToken.None);
         Assert.True(await db.CalculationRowStatuses.AnyAsync(s => s.DocumentId == doc));
+
+        // R4: an approval with a hidden row; the key between them has no cascade.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            VALUES ({doc}, {f.Document.SheetDefId}, {f.Period}, 2, '2026-12-01');
+            INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId) VALUES (SCOPE_IDENTITY(), {f.Document.RowIds[0]});
+            """);
         db.ChangeTracker.Clear();
 
         await using (var tx = await db.Database.BeginTransactionAsync())
@@ -164,6 +171,7 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
         }
 
         Assert.False(await db.CalculationRowStatuses.AnyAsync(s => s.DocumentId == doc));
+        Assert.False(await db.ApprovedHiddenRows.AnyAsync(h => h.TableRowId == f.Document.RowIds[0]));
         Assert.True(await db.CalculationRuns.AnyAsync(r => r.Id == run));
     }
 

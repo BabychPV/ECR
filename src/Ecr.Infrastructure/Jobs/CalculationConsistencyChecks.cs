@@ -916,21 +916,44 @@ internal sealed class CalculationConsistencyChecks(
             ? db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.Id)
             : db.Documents.AsNoTracking().Where(d => d.ProjectId == run.ProjectId).Select(d => d.Id);
 
-        var pairs = await (
-                from i in db.TableInstances.AsNoTracking()
-                join b in db.CalculationBindings.AsNoTracking() on i.TableDefId equals b.TableDefId
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                where i.PeriodKeyValue == period && documents.Contains(i.DocumentId) && b.IsActive
-                select new
-                {
-                    InstanceId = i.Id,
-                    i.DocumentId,
-                    i.TableDefId,
-                    i.SheetCopyId,
-                    t.SheetDefId,
-                    b.MethodologyId,
-                    Filtered = b.MatchJson != "{}",
-                })
+        // R4: a month approved with its own bindings is checked against those, not against the present ones.
+        var held = db.ApprovalStates.AsNoTracking()
+            .ExceptWorkflowNone(db)
+            .Where(a => a.PeriodKey == period && a.Status == DocumentStatus.Approved && a.ApprovedBindingSetId != null);
+        var live =
+            from i in db.TableInstances.AsNoTracking()
+            join b in db.CalculationBindings.AsNoTracking() on i.TableDefId equals b.TableDefId
+            join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+            where i.PeriodKeyValue == period && documents.Contains(i.DocumentId) && b.IsActive
+                  && !held.Any(a => a.DocumentId == i.DocumentId && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId)
+            select new
+            {
+                InstanceId = i.Id,
+                i.DocumentId,
+                i.TableDefId,
+                i.SheetCopyId,
+                t.SheetDefId,
+                b.MethodologyId,
+                Filtered = b.MatchJson != "{}",
+            };
+        var heldPairs =
+            from i in db.TableInstances.AsNoTracking()
+            join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+            from a in held.Where(a => a.DocumentId == i.DocumentId && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId)
+            join f in db.ApprovedBindingSetItems.AsNoTracking()
+                on new { SetId = a.ApprovedBindingSetId!.Value, i.TableDefId } equals new { f.SetId, f.TableDefId }
+            where i.PeriodKeyValue == period && documents.Contains(i.DocumentId)
+            select new
+            {
+                InstanceId = i.Id,
+                i.DocumentId,
+                i.TableDefId,
+                i.SheetCopyId,
+                t.SheetDefId,
+                f.MethodologyId,
+                Filtered = f.MatchJson != "{}",
+            };
+        var pairs = await live.Concat(heldPairs)
             .Distinct()
             .OrderBy(p => p.InstanceId).ThenBy(p => p.MethodologyId)
             .ToListAsync(ct)

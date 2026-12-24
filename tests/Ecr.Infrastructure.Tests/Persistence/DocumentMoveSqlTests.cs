@@ -42,6 +42,10 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     /// <inheritdoc />
     public async Task DisposeAsync()
     {
+        // The move needs an administrator and the tests make user 1 one. In this database user 1 is svc-integration, and other tests
+        // prove that it writes WITHOUT any role: what is given here is taken back.
+        await ExecAsync("DELETE ra FROM sec.RoleAssignment ra JOIN sec.Role r ON r.Id = ra.RoleId WHERE ra.UserId = 1 AND r.Code = N'SystemAdministrator';");
+
         foreach (var db in _preImages)
         {
             await ExecAsync($"IF DB_ID(N'{db}') IS NOT NULL BEGIN ALTER DATABASE [{db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{db}]; END", master: true);
@@ -826,6 +830,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // integ-recalc-coalesce: позначка «змінено під час перерахунку» — ключ DocumentId; Move відмовляє при живих задачах, тож
         // позначка лишається лише від упалого процесу, і прибиральник доробляє перерахунок документа вже в цільовому проєкті.
         ["doc.DocumentHeaderValue"] = "Follows", ["doc.DocumentIndexValue"] = "Follows", ["doc.TableDiscussionRead"] = "Follows",
+        // R4: hidden rows of an approved month hang on the approval and the row, both keep their ids; empty until part 3 writes them.
+        ["wf.ApprovedHiddenRow"] = "Follows",
         ["wf.ValidationResult"] = "Follows", ["ext.SourceEventMap"] = "Follows", ["ext.SourceEventFieldMap"] = "Follows", ["ext.SourceEventValueMap"] = "Follows",
         ["doc.SheetPeriodWaiver"] = "Follows", ["itg.JobProgress"] = "Follows", ["itg.JobRunHistory"] = "Follows", ["itg.DocumentRecalcMark"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
 

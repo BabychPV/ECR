@@ -513,6 +513,10 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         await db.DocumentIndexValues.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.ValidationResults.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.DocumentHeaderValues.Where(v => v.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // R4: the hidden rows of an approval go before it (foreign key without cascade).
+        await db.ApprovedHiddenRows
+            .Where(h => db.ApprovalStates.Any(s => s.Id == h.ApprovalStateId && s.DocumentId == documentId))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.ApprovalStates.Where(s => s.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // EA-C (аудит P2): рядок документа — під UPDLOCK ДО видалення передач. Створення/зміна передачі бере
