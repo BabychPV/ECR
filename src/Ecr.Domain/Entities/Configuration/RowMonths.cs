@@ -19,6 +19,14 @@ public static class RowMonths
     private static readonly ConditionalWeakTable<
         IReadOnlyDictionary<(int TableDefId, string RowKey), RowDef>, FrozenDictionary<(int TableDefId, string RowKey), byte>> Maps = [];
 
+    /// <summary>Whether the table holds its months in rows.</summary>
+    /// <param name="table">Table with its rows.</param>
+    public static bool Has(TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return table.LayoutKind == Enums.TableLayoutKind.PerPeriodInstance && table.Rows.Any(r => !r.IsDeleted && r.MonthNumber is not null);
+    }
+
     /// <summary>The month of a row; <c>null</c> - it belongs to every month.</summary>
     /// <param name="snapshot">Version.</param>
     /// <param name="tableDefId">Table.</param>

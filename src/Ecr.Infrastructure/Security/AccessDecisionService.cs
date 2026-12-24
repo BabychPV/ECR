@@ -3099,12 +3099,10 @@ public sealed class AccessDecisionService(
                 var instanceTable = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
                 // ✎ b14 P2 (H4): «річна» таблиця — за предикатом роутера (MonthsInColumns АБО «екземпляр на період» версії
                 // «рік + місячні колонки», D-474: одна копія на рік у якорі), а не лише за LayoutKind.
-                // Months in rows are routed too, when the rows name them; a copy of the sheet stays out of it and keeps the lock of its month.
-                var hasRowMonths = instanceTable is { LayoutKind: TableLayoutKind.Static or TableLayoutKind.MonthsInRows };
-                var isYearTable = instanceTable is not null
-                    && !(hasRowMonths && sheetKey.SheetCopyId is not null)
-                    && monthRouter?.AppliesToTable(instanceTable) == true;
-                hasRowMonths &= isYearTable;
+                var isYearTable = instanceTable is not null && monthRouter?.AppliesToTable(instanceTable) == true;
+
+                // A copy of the sheet keeps its months apart: its rows have no month of their own.
+                var hasRowMonths = isYearTable && sheetKey.SheetCopyId is null && RowMonths.Has(instanceTable!);
                 // ✎ D-474 (6): місячна колонка належить СВОЄМУ періоду в будь-якій таблиці, не лише MonthsInColumns —
                 // січнева колонка таблиці PerPeriodInstance так само замкнена, коли січень закрито.
                 var hasOtherMonthColumn = !profile.IsIntegrationWriter

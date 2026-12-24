@@ -2160,8 +2160,7 @@ public sealed class RecalculationService(
 
     /// <summary>Whether the table is kept once for the year and holds its months in rows.</summary>
     private bool HoldsMonthsInRows(Domain.Entities.Configuration.TableDef table)
-        => table.LayoutKind is Domain.Enums.TableLayoutKind.Static or Domain.Enums.TableLayoutKind.MonthsInRows
-           && monthRouter?.AppliesToTable(table) == true;
+        => Domain.Entities.Configuration.RowMonths.Has(table) && monthRouter?.AppliesToTable(table) == true;
 
     private static Errors.ConcurrencyConflictException StateChanged(long documentId, int periodKey, int sheetDefId)
         => new(
