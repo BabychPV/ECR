@@ -466,7 +466,8 @@ public sealed partial class RecalculationJob(
     /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
     /// replaced served the mark too, therefore not only the current one.
     /// </summary>
-    private async Task<bool> OtherSheetIsMarkedAsync(int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
+    internal static async Task<bool> OtherSheetIsMarkedAsync(
+        EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
     {
         var (first, last) = request switch
         {
@@ -621,7 +622,7 @@ public sealed partial class RecalculationJob(
         // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
         // calculated, whatever sheet was asked for.
         if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
-            && await OtherSheetIsMarkedAsync(projectId, request, onlySheet, ct).ConfigureAwait(false))
+            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
         {
             request = request with { SheetDefId = null };
         }
