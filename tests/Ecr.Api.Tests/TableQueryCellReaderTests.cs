@@ -108,21 +108,24 @@ public sealed class TableQueryCellReaderTests(PagingDatabase database) : IClassF
         var sent = new ConcurrentQueue<string>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
         {
-            sent.Enqueue(command.CommandText);
+            sent.Enqueue(Lines(command.CommandText));
             return true;
         });
         await scope.ServiceProvider.GetRequiredService<ICellStore>()
             .ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None).ConfigureAwait(true);
-        Assert.Contains(MonthRoutedCellStore.OwnerCellsSql, sent);
-        Assert.Contains(MonthRoutedCellStore.OwnerComputedCellsSql, sent);
+        Assert.Contains(Lines(MonthRoutedCellStore.OwnerCellsSql), sent);
+        Assert.Contains(Lines(MonthRoutedCellStore.OwnerComputedCellsSql), sent);
         Assert.DoesNotContain(sent, FiltersOwnersByColumn);
 
         sent.Clear();
         await scope.ServiceProvider.GetRequiredService<ITableQueryCellReader>()
             .OverlayOwnersAsync(doc.TableInstanceId, doc.PeriodKey, [], [doc.MonthColumnDefIds[10]], CancellationToken.None).ConfigureAwait(true);
-        Assert.DoesNotContain(MonthRoutedCellStore.OwnerCellsSql, sent);
+        Assert.DoesNotContain(Lines(MonthRoutedCellStore.OwnerCellsSql), sent);
         Assert.Contains(sent, FiltersOwnersByColumn);
     }
+
+    /// <summary>EF writes a statement line by line, so only the line ends may differ from the text in the code.</summary>
+    private static string Lines(string text) => text.ReplaceLineEndings("\n").Trim();
 
     private static bool FiltersOwnersByColumn(string text)
         => text.Contains("[OwnerPeriodKey]", StringComparison.Ordinal) && text.Contains("ColumnDefId] =", StringComparison.Ordinal);
