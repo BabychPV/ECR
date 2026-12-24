@@ -116,6 +116,22 @@ public sealed class TemplateConnectionStore(EcrDbContext db) : ITemplateConnecti
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public Task<string> FindTemplateCodeAsync(int templateVersionId, CancellationToken ct)
+        => db.TemplateVersions.AsNoTracking()
+            .Where(v => v.Id == templateVersionId)
+            .Join(db.Templates.AsNoTracking(), v => v.TemplateId, t => t.Id, (_, t) => t.Code)
+            .SingleAsync(ct);
+
+    /// <inheritdoc />
+    /// <remarks>Deleted at once: the new link may have the same table, name and month, and one save does not promise the order.</remarks>
+    public async Task ReplaceColumnLinksAsync(
+        IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> links, CancellationToken ct)
+    {
+        await db.MonthInputAliases.Where(a => columnDefIds.Contains(a.ColumnDefId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        db.MonthInputAliases.AddRange(links);
+    }
+
     /// <summary>The one meaning of "nothing fills the column", as in the nightly check <c>UNBOUND_CALCULATED_COLUMN</c>.</summary>
     private IQueryable<ColumnDef> Unconnected(int templateVersionId)
         => from column in db.ColumnDefs.AsNoTracking()

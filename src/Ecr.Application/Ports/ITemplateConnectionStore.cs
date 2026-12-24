@@ -1,4 +1,5 @@
 // src/Ecr.Application/Ports/ITemplateConnectionStore.cs
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -40,6 +41,17 @@ public interface ITemplateConnectionStore
     /// <param name="templateVersionId">Template version.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<long>> ListDocumentIdsAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>Code of the template of a version: a script may name a table together with it.</summary>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<string> FindTemplateCodeAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>Removes the links of the columns at once and adds the new ones to the unit of work; the other links stay as they are.</summary>
+    /// <param name="columnDefIds">Columns.</param>
+    /// <param name="links">New links of these columns.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task ReplaceColumnLinksAsync(IReadOnlyCollection<int> columnDefIds, IReadOnlyList<MonthInputAlias> links, CancellationToken ct);
 }
 
 /// <summary>A calculated column without a source.</summary>

@@ -5553,6 +5553,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/template-versions/{id}/clone` | `Template.Edit` | 1 |
 | `POST` | `/api/v1/template-versions/{id}/publish` | `Template.Publish` | 1 |
 | `GET` | `/api/v1/template-versions/{id}/publish-connections` | `Template.Publish` | 7 |
+| `GET` | `/api/v1/template-versions/{id}/tables/{tableId}/results` | `Template.Edit` | 7 |
+| `PUT` | `/api/v1/template-versions/{id}/tables/{tableId}/columns/{code}/result` | `Template.Edit` | 7 |
 | `POST` | `/api/v1/template-versions/{id}/deprecate` | `Template.Publish` | 1 |
 | `DELETE` | `/api/v1/template-versions/{id}` | `Template.Publish` | 7 |
 | `GET` | `/api/v1/template-versions/{id}/diff/{otherId}` | `Template.View` | 1 |

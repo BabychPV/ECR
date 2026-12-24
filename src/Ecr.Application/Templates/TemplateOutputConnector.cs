@@ -5,11 +5,8 @@ using Ecr.Application.DocumentDependencies;
 using Ecr.Application.Ports;
 using Ecr.Application.Templates.Dto;
 using Ecr.Domain.Abstractions;
-using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
-using Ecr.Scripting;
 
 namespace Ecr.Application.Templates;
 
@@ -113,7 +110,7 @@ public sealed class TemplateOutputConnector(
             var own = plan.Versions.Where(v => v.MethodologyId == methodologyId).ToList();
             var calculated = await bindings
                 .ListBoundDocumentPeriodsAsync(methodologyId, DateOnly.MinValue, null, documents, ct).ConfigureAwait(false);
-            foreach (var month in calculated.Where(m => InForce(own, m.PeriodEnd) is not null))
+            foreach (var month in calculated.Where(m => PublishedScripts.InForce(own, m.PeriodEnd) is not null))
             {
                 months.TryAdd((month.DocumentId, month.PeriodKey), methodologyId);
             }
@@ -145,41 +142,18 @@ public sealed class TemplateOutputConnector(
             .Select(t => (Table: t, Names: t.MonthNames(monthCodes)))
             .ToList();
 
-        // In force today, or published for a later day: what the last publication of the methodology would have connected.
-        var today = DateOnly.FromDateTime(clock.UtcNow);
-        var current = versions
-            .GroupBy(v => v.MethodologyId)
-            .SelectMany(g => g.Where(v => v.EffectiveFrom > today).Cast<MethodologyVersionInfo?>().Append(InForce(g, today)))
-            .OfType<MethodologyVersionInfo>()
-            .Where(v => v is { Status: TemplateVersionStatus.Published, Engine: MethodologyEngine.Script })
-            .ToList();
-        if (asked.Count == 0 || current.Count == 0)
-        {
-            return [];
-        }
-
-        var texts = await methodologies.GetScriptsAsync([.. current.Select(v => v.VersionId)], ct).ConfigureAwait(false);
+        var scripts = await PublishedScripts
+            .ReadAsync(versions, [.. asked.Select(t => t.Table.TableCode).Distinct(StringComparer.OrdinalIgnoreCase)], methodologies, clock, ct)
+            .ConfigureAwait(false);
         var fits = new Dictionary<(int ColumnDefId, int MethodologyId, string Output), ColumnFit>();
-        foreach (var version in current)
+        foreach (var (version, script) in scripts)
         {
-            // A script that calculates a table names it: the others are not compiled.
-            if (!texts.TryGetValue(version.VersionId, out var text)
-                || !asked.Any(t => text.Text.Contains(t.Table.TableCode, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
-            // Tables and outputs do not need the libraries: an import that is not resolved is a diagnostic, the script is still built.
-            var script = ScriptCompiler.Compile(
-                    text.Text,
-                    new ScriptCompileOptions(text.NumericMode, IsLibrary: false, IsModuleLevel: version.Level == CalculationLevel.Module))
-                .Script;
-            var named = script is null ? [] : ScriptOutputColumns.RowTables(script).ToList();
+            var named = ScriptOutputColumns.RowTables(script).ToList();
             foreach (var (table, names) in asked.Where(t => ScriptOutputColumns.NamesTable(named, t.Table.TemplateCode, t.Table.TableCode)))
             {
                 var withTemplate = ScriptOutputColumns.NamesTable(
                     named.Where(r => r.TemplateCode is not null), table.TemplateCode, table.TableCode);
-                foreach (var output in script!.Outputs)
+                foreach (var output in script.Outputs)
                 {
                     foreach (var column in ScriptOutputColumns.Of(table, output.Code, names).Where(c => free.Contains(c.Id)))
                     {
@@ -281,10 +255,4 @@ public sealed class TemplateOutputConnector(
             }),
         ];
     }
-
-    /// <summary>The choice of <see cref="Methodology.VersionOn"/> without the entity.</summary>
-    private static MethodologyVersionInfo? InForce(IEnumerable<MethodologyVersionInfo> versions, DateOnly on)
-        => versions
-            .Where(v => v.EffectiveFrom <= on)
-            .MaxBy(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.VersionId), MethodologyVersionKey.Currency);
 }
