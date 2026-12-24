@@ -20,10 +20,7 @@ public sealed class RegistryFieldRetirementController(RegistryFieldRetirementHan
     public async Task<ActionResult<RegistryFieldUsageDto>> Usage(string code, string fieldCode, CancellationToken ct)
         => Ok(await retirement.UsageAsync(code, fieldCode, ct).ConfigureAwait(false));
 
-    /// <summary>
-    /// Retires the field: no value is changed, new entries don't have it. Rights <c>Registry.EditDefinition</c> and
-    /// <c>Registry.Publish</c>; <c>If-Match</c> = <c>definitionVersion</c>.
-    /// </summary>
+    /// <summary>Retires the field: no value is changed and new entries are made without it. Rights <c>Registry.EditDefinition</c> and <c>Registry.Publish</c>; <c>If-Match</c> = <c>definitionVersion</c>.</summary>
     /// <param name="code">Registry code.</param>
     /// <param name="fieldCode">Field code.</param>
     /// <param name="request">Reason.</param>

@@ -114,7 +114,8 @@ public sealed class GetRegistryDefinitionHandler(
                     f.LevelId,
                     f.LevelId is { } levelId ? levelCodes.GetValueOrDefault(levelId) : null,
                     naeTree && Nae.NaeTreeSchema.ReadOnlyFields.Contains(f.Code),
-                    f.SystemRole))
+                    f.SystemRole,
+                    f.IsRetired))
                 .ToList(),
             Relations(definition, fields, byId, linkKinds, profile),
             rules

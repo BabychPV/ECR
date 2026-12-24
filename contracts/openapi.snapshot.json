@@ -32279,6 +32279,13 @@
             "description": "Обов'язковість.",
             "type": "boolean"
           },
+          "isRetired": {
+            "description": "The field is retired: not offered for new values, its stored values stay.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "isScopeField": {
             "description": "Чи можна звужувати доступ за цим полем. Саме ці поля бере\n`RoleAssignment.ScopeJson`; решта для звуження недоступна.",
             "type": "boolean"
@@ -32335,6 +32342,27 @@
           "isScopeField",
           "lookupRegistryDefId",
           "unitId"
+        ],
+        "type": "object"
+      },
+      "RegistryFieldRefusalDto": {
+        "description": "One reason why a field cannot be retired.",
+        "properties": {
+          "messageKey": {
+            "description": "Key of the text: what, why and what to do next.",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Parameters of the text.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "messageKey",
+          "params"
         ],
         "type": "object"
       },
@@ -32437,6 +32465,56 @@
           "isKey",
           "lookupRegistryDefId",
           "unitId"
+        ],
+        "type": "object"
+      },
+      "RegistryFieldUsageDto": {
+        "description": "Who uses a field and whether it can be retired.",
+        "properties": {
+          "definitionVersion": {
+            "description": "Version of the definition: `If-Match` of retire and bring back.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "entriesWithValue": {
+            "description": "Entries that hold a value of it.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "fieldCode": {
+            "description": "Field.",
+            "type": "string"
+          },
+          "refusals": {
+            "description": "Why it cannot be retired; empty - it can.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryFieldRefusalDto"
+            },
+            "type": "array"
+          },
+          "retiredAt": {
+            "description": "When it was retired; `null` - in use.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "uses": {
+            "description": "What uses the field.",
+            "items": {
+              "$ref": "#/components/schemas/UsageItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fieldCode",
+          "retiredAt",
+          "entriesWithValue",
+          "definitionVersion",
+          "uses",
+          "refusals"
         ],
         "type": "object"
       },
@@ -34892,6 +34970,19 @@
         "required": [
           "retiredIds",
           "affectedRows"
+        ],
+        "type": "object"
+      },
+      "RetireRegistryFieldRequest": {
+        "description": "Body of retiring a field and of bringing it back.",
+        "properties": {
+          "reason": {
+            "description": "Reason for the journal.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -89759,6 +89850,318 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/fields/{fieldCode}/bring-back": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field code.",
+            "in": "path",
+            "name": "fieldCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Brings a retired field back; it returns as optional. Rights and `If-Match` as for retiring.",
+        "tags": [
+          "RegistryFieldRetirement"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/fields/{fieldCode}/retire": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field code.",
+            "in": "path",
+            "name": "fieldCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Retires the field: no value is changed and new entries are made without it. Rights `Registry.EditDefinition` and `Registry.Publish`; `If-Match` = `definitionVersion`.",
+        "tags": [
+          "RegistryFieldRetirement"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/fields/{fieldCode}/usage": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field code.",
+            "in": "path",
+            "name": "fieldCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryFieldUsageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryFieldUsageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryFieldUsageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "What uses the field and why it cannot be retired. Right `Registry.EditDefinition`.",
+        "tags": [
+          "RegistryFieldRetirement"
+        ]
+      }
+    },
     "/api/v1/registries/{code}/hierarchy": {
       "get": {
         "parameters": [
@@ -108003,6 +108406,9 @@
     },
     {
       "name": "RegistryExternalKeys"
+    },
+    {
+      "name": "RegistryFieldRetirement"
     },
     {
       "name": "RegistryHierarchy"
