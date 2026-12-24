@@ -158,7 +158,7 @@ describe('permit header in the type editor', () => {
     expect((await saved()).map((field) => field.code)).toEqual(['Ref_No', 'Closed', 'Extended']);
   }, 15_000);
 
-  it('publishing with a moved role says what changes and that the validity stays', async () => {
+  it('publishing with a moved role says what changes, that the validity stays and that reports follow the date', async () => {
     const moved = fields.map((field) =>
       field.code === 'Closed' ? { ...field, systemRole: null } : field.code === 'Extended' ? { ...field, systemRole: 'permit.actualEnd' } : field,
     );
@@ -166,7 +166,7 @@ describe('permit header in the type editor', () => {
     const dialog = await screen.findByRole('dialog', { name: /^Publish/ });
     expect(within(dialog).getByText('Role “Actual end date” moves from “Closed on” to “Extended until”.')).toBeTruthy();
     expect(await within(dialog).findByText(/take the actual end date of all 42 permits from the new field/)).toBeTruthy();
-    expect(within(dialog).getByText('The validity period of the permits doesn’t change.')).toBeTruthy();
+    expect(within(dialog).getByText(/^The validity period of the permits doesn’t change, but reports decide by this date/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeTruthy();
   });
 
