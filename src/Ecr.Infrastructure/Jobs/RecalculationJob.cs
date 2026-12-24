@@ -103,6 +103,12 @@ public sealed partial class RecalculationJob(
     private static partial void LogMarkFailedFailed(ILogger logger, long documentId, int runs, Exception exception);
 
     [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "RecalculationJob: document {DocumentId}: the state of its sources could not be read after {ElapsedMs} ms, so it is recorded as "
+                  + "unknown and the document is marked. {Reason}")]
+    private static partial void LogSourceStatesUnknown(ILogger logger, long documentId, long elapsedMs, string reason);
+
+    [LoggerMessage(
         Level = LogLevel.Information,
         Message = "RecalculationJob: документ {DocumentId}: пропущено затверджені аркуші (пар аркуш×період: {Count}).")]
     private static partial void LogSkippedSheets(ILogger logger, long documentId, int count);
@@ -5129,6 +5135,7 @@ public sealed partial class RecalculationJob(
             return DocumentSourceIssues.UnknownState;
         }
 
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             IReadOnlyCollection<int> years = request.PeriodKey is { } named ? [named / 100]
@@ -5166,6 +5173,14 @@ public sealed partial class RecalculationJob(
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
+            // A cancelled command may end in an error of the server.
+            ct.ThrowIfCancellationRequested();
+            if (logger is not null)
+            {
+                LogSourceStatesUnknown(
+                    logger, request.DocumentId, (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, FailureWithoutItsText.Of(ex));
+            }
+
             return DocumentSourceIssues.UnknownState;
         }
     }
