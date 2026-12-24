@@ -368,38 +368,4 @@ public sealed class ColumnDefaultSet
 
         return result;
     }
-
-    /// <summary>
-    /// The same for the tables of a file: an exported cell nobody filled holds what the grid shows and the calculation takes.
-    /// </summary>
-    /// <param name="slices">Cells by table instance.</param>
-    /// <param name="instances">Table instances of the file.</param>
-    /// <param name="rowIds">Rows by table instance.</param>
-    /// <param name="period">Period of the file.</param>
-    public IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> Complete(
-        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices,
-        IReadOnlyList<TableInstanceRef> instances,
-        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
-        PeriodKey period)
-    {
-        ArgumentNullException.ThrowIfNull(slices);
-        ArgumentNullException.ThrowIfNull(instances);
-        ArgumentNullException.ThrowIfNull(rowIds);
-        if (IsEmpty)
-        {
-            return slices;
-        }
-
-        var all = new Dictionary<long, IReadOnlyList<CellRecord>>(slices);
-        foreach (var instance in instances)
-        {
-            if (rowIds.TryGetValue(instance.TableInstanceId, out var rows))
-            {
-                all[instance.TableInstanceId] = Complete(
-                    slices.GetValueOrDefault(instance.TableInstanceId) ?? [], instance.TableDefId, rows, period);
-            }
-        }
-
-        return all;
-    }
 }
