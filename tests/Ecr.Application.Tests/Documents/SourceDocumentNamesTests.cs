@@ -24,7 +24,6 @@ public sealed class SourceDocumentNamesTests
     /// One document with two sources, each open to another reader: the source month, the waiting publish and Issues agree about each of
     /// them, in one month and in the whole year.
     /// </summary>
-    /// <remarks>MUTATION: another decision in one of the checks (<c>maySeeSource</c> always true, or <c>OfAsync</c> gives all) - red.</remarks>
     [Theory]
     [InlineData(First, false)]
     [InlineData(First, true)]

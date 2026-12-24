@@ -18,10 +18,6 @@ public sealed partial class SheetReturnMaterializationTests
     /// month. The returned sheet gets its months again; a sheet of the same version that its formulas do not read, and a document of
     /// another template with the same layout, are not asked for.
     /// </summary>
-    /// <remarks>
-    /// MUTATIONS: all year sheets instead of <c>sheets.Contains(t.SheetDefId)</c> in <c>YearSheetsHeldBackByAsync</c> - the neighbour is asked for,
-    /// red; <c>allMonthTables</c> passed as <c>false</c> - the flag case is red.
-    /// </remarks>
     [Theory]
     [InlineData(TemplateLayout.YearWithMonthColumns, false, true)]
     [InlineData(TemplateLayout.PerMonthCopies, true, true)]

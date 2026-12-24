@@ -19,7 +19,6 @@ public sealed partial class DocumentPermitHistoryTests
     /// A permit of a row added, undone and refused both ways: the same number of SQL commands in a document with one row and one approved
     /// month and in one with 301 rows and five approved months.
     /// </summary>
-    /// <remarks>MUTATION: the states of the months read one by one in <c>EnsureNoApprovedMonthAsync</c> - the refusals and the undo are red.</remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-row-permit-undo-approved-months")]
