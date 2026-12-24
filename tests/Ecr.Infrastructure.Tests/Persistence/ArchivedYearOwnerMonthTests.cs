@@ -240,6 +240,88 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
         }
     }
 
+    [Fact]
+    public async Task Probe_the_price_of_a_page()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, First, Last);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var d = await builder.BuildAsync(May, columnCount: 3, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        foreach (var month in Enumerable.Range(1, 12).Where(m => m != 5))
+        {
+            await builder.AddPeriodInstanceAsync(d, new PeriodKey(205500 + month));
+        }
+
+        await using (var db = sql.CreateContext())
+        {
+            await db.TemplateVersions.Where(v => v.Id == d.TemplateVersionId).ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        }
+
+        await ArchiveAsync(new Scene(d, "", 0, new Dictionary<int, (long, long)>(), ""));
+        var columns = string.Join(",", d.ColumnDefIds.Concat(d.MonthColumnDefIds).Select(c => $"({c})"));
+        await ExecuteAsync($"""
+            INSERT arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT i.PeriodKey, i.Id + 7000000000 + k.n * 1000000, i.DocumentId + 1000000 * k.n, i.TableDefId + 1000000 * k.n, i.CreatedAt, i.ModifiedAt
+              FROM arc.TableInstance AS i CROSS JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9)) AS k(n) WHERE i.DocumentId = {d.DocumentId};
+            INSERT arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT PeriodKey - 100, Id + 500000000, DocumentId, TableDefId, CreatedAt, ModifiedAt FROM arc.TableInstance WHERE PeriodKey BETWEEN {First} AND {Last};
+            INSERT arc.TableRow WITH (TABLOCK) (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, ModifiedAt)
+            SELECT i.PeriodKey, 80000000000 + i.Id * 1000 + n.n, i.Id, CONCAT(N'B', n.n), n.n, 0, '2026-01-15'
+              FROM arc.TableInstance AS i CROSS JOIN (SELECT TOP (400) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_columns) AS n;
+            INSERT arc.CellValue WITH (TABLOCK) (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            SELECT r.PeriodKey, r.Id, c.c + i.TableDefId - {d.TableDefId}, i.TableDefId, r.Ordinal, 0, 0
+              FROM arc.TableRow AS r JOIN arc.TableInstance AS i ON i.Id = r.TableInstanceId AND i.PeriodKey = r.PeriodKey
+             CROSS JOIN (VALUES {columns}) AS c(c) WHERE r.RowKey LIKE N'B%';
+            ALTER INDEX CCI_arc_TableRow ON arc.TableRow REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
+            ALTER INDEX CCI_arc_CellValue ON arc.CellValue REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
+            """);
+
+        var report = new List<string> { await ScalarAsync("SELECT CONCAT(COUNT_BIG(*), ' cells, ', (SELECT COUNT(*) FROM arc.TableRow), ' rows') FROM arc.CellValue") };
+        var page = Enumerable.Range(1, 50).Select(n => 80000000000 + (d.TableInstanceId * 1000) + n).ToHashSet();
+        IReadOnlyList<CellRecord> cells = [];
+        foreach (var whole in new[] { true, false })
+        {
+            var sent = await SentAsync(async store => cells = whole
+                ? await store.ReadSliceAsync(d.TableInstanceId, new PeriodKey(May), CancellationToken.None)
+                : await store.ReadSliceOfRowsAsync(d.TableInstanceId, new PeriodKey(May), page, CancellationToken.None));
+            report.Add($"== {(whole ? "table" : "page of 50")}: {cells.Count} cells");
+            foreach (var (text, parameters) in sent.Where(x => x.Text.Contains("arc.", StringComparison.Ordinal)))
+            {
+                await AddAsync(text.Contains("@columns", StringComparison.Ordinal) ? "OWNER CELLS" : text.Contains("@from", StringComparison.Ordinal) ? "VIEW ROWS" : Regex.Replace(text, @"\s+", " ")[..70], text, parameters);
+                if (!text.Contains("@columns", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var select = text[..text.IndexOf("FROM OPENJSON(@columns)", StringComparison.Ordinal)];
+                var filter = whole ? "" : " AND r.RowKey IN (SELECT CAST(j.[value] AS nvarchar(100)) COLLATE DATABASE_DEFAULT FROM OPENJSON(@rowKeys) AS j)";
+                foreach (var (name, rows) in new[] { ("rows free, cells seek", "HASH JOIN arc.TableRow AS r"), ("rows seek, cells seek", "LOOP JOIN arc.TableRow AS r WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId)))") })
+                {
+                    await AddAsync(name, select + $"""
+                        FROM arc.TableInstance AS i
+                        INNER {rows} ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 {filter}
+                        INNER HASH JOIN (SELECT p, c FROM OPENJSON(@columns) WITH (p int '$.p', c int '$.c')) AS k ON k.p = r.PeriodKey
+                        INNER LOOP JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId, ColumnDefId)))
+                           ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ColumnDefId = k.c
+                        WHERE i.PeriodKey BETWEEN @from AND @to AND r.PeriodKey BETWEEN @from AND @to AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
+                        """, parameters);
+                }
+            }
+        }
+
+        Assert.Fail("PROBE\n" + string.Join("\n", report));
+
+        async Task AddAsync(string name, string text, List<SqlParameter> parameters)
+        {
+            var best = "";
+            for (var i = 0; i < 3; i++)
+            {
+                best = await ReadsAsync(text, [.. parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+            }
+
+            report.Add($"{name}: {best}");
+        }
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     /// <summary>The commands that a read by a new store sends.</summary>
@@ -303,13 +385,17 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
         var messages = new List<string>();
         connection.InfoMessage += (_, args) => messages.Add(args.Message);
         await using var command = connection.CreateCommand();
-        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{text};\nSET STATISTICS IO OFF;";
+        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO, TIME ON;\n{text};\nSET STATISTICS IO, TIME OFF;";
         command.Parameters.AddRange([.. parameters]);
+        command.CommandTimeout = 300;
         await command.ExecuteNonQueryAsync();
         return string.Join(", ", messages
             .SelectMany(m => Regex.Matches(
                 m, @"Table '(\w+)'\. Scan count \d+, logical reads (\d+).*?lob logical reads (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5)))
-            .Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}+{m.Groups[3].Value}"));
+            .Select(m => $"{m.Groups[1].Value} {m.Groups[2].Value}+{m.Groups[3].Value}"))
+            + " | " + string.Join(" ", messages.SelectMany(m => Regex.Matches(m, @"CPU time = (\d+) ms,\s+elapsed time = (\d+) ms", RegexOptions.None, TimeSpan.FromSeconds(5)))
+                .Select(m => (Cpu: int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), Ms: int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)))
+                .Where(m => m.Cpu + m.Ms > 0).Select(m => $"cpu {m.Cpu} ms {m.Ms}"));
     }
 
     private sealed record Scene(
@@ -480,7 +566,7 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = text;
-        command.CommandTimeout = 300;
+        command.CommandTimeout = 1200;
         await command.ExecuteNonQueryAsync();
     }
 
