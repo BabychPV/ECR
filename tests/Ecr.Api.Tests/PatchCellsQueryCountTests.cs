@@ -811,7 +811,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         HttpClient client,
         Uri patchUri,
         Scenario scenario,
-        IReadOnlyList<string> columnCodes,
+        List<string> columnCodes,
         IReadOnlyDictionary<string, string> versions,
         int round,
         EcrApiFactory app)
