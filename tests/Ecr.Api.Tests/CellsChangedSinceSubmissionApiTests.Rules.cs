@@ -1,5 +1,7 @@
 // tests/Ecr.Api.Tests/CellsChangedSinceSubmissionApiTests.Rules.cs
 using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -278,8 +280,9 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
     }
 
     /// <summary>
-    /// The value a rule asks for is changed in January and nothing has been calculated yet: the next reader of November sees the answer
-    /// for the new value, not the one that was kept. This reader doesn't see January.
+    /// The value a rule asks for is changed in January and nothing has been calculated yet: the next reader of November isn't shown the
+    /// answer that was kept. Which number the cell showed at the submission isn't known for certain any more: it is said, not guessed. With
+    /// the old value back the frame is back. This reader doesn't see January.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -307,7 +310,20 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
                 s.Builder, s.Doc.DocumentId,
                 Change(Jan, s.Doc.RowIds[0], s.Rows[0], s.Doc.ColumnDefIds[0], NovSubmitted.AddDays(5), "A", "B"));
 
-            Assert.Empty(Results(await ReadAsync(app, s, user), Nov));
+            AssertNotCompared(1, await ReadAsync(app, s, user), Nov);
+
+            await using (var db = s.Builder.CreateContext())
+            {
+                await SetTypeAsync(db, s, s.Doc.RowIds[0], "A");
+            }
+
+            await JournalAsync(
+                s.Builder, s.Doc.DocumentId,
+                Change(Jan, s.Doc.RowIds[0], s.Rows[0], s.Doc.ColumnDefIds[0], NovSubmitted.AddDays(6), "B", "A"));
+
+            var back = await ReadAsync(app, s, user);
+            Assert.Equal([$"{Nov} {s.Rows[0]} {s.Codes["CC11"]} 44 result"], Results(back, Nov));
+            Assert.Equal(0, back.GetProperty("resultsNotCompared").GetInt32());
         }
         finally
         {
@@ -316,16 +332,18 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
     }
 
     /// <summary>
-    /// A binding is switched off, or gets another rule, and nothing is calculated: the grid shows no number there at once, and no frame may
-    /// stay from the kept answer. Back as it was, the frame is back.
+    /// A binding is switched off, or gets another rule, and nothing is calculated: the grid shows no number there at once, no frame may stay
+    /// from the kept answer, and the cell is counted as not compared. Back as it was, the frame is back. A binding switched off without a
+    /// record of its change is recognised by its number in the run of the submission; another rule without a record isn't.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-source-changed-cells-in-grid")]
-    public async Task A_changed_binding_is_seen_by_the_next_reader(bool anotherRule)
+    public async Task A_changed_binding_is_seen_by_the_next_reader(bool anotherRule, bool recorded)
     {
         var s = await ArrangeAsync();
         try
@@ -339,11 +357,13 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
             var user = await AddUserAsync(s, Jan, Nov);
             Assert.Equal(frame, Results(await ReadAsync(app, s, user), Nov));
 
-            await UpdateBindingAsync(s, "CC11", RuleOf(s.Doc, anotherRule ? "B" : "A"), isActive: anotherRule);
-            Assert.Empty(Results(await ReadAsync(app, s, user), Nov));
+            await UpdateBindingAsync(s, "CC11", RuleOf(s.Doc, anotherRule ? "B" : "A"), isActive: anotherRule, recorded ? NovSubmitted.AddDays(5) : null);
+            AssertNotCompared(1, await ReadAsync(app, s, user), Nov);
 
-            await UpdateBindingAsync(s, "CC11", RuleOf(s.Doc, "A"), isActive: true);
-            Assert.Equal(frame, Results(await ReadAsync(app, s, user), Nov));
+            await UpdateBindingAsync(s, "CC11", RuleOf(s.Doc, "A"), isActive: true, recorded ? NovSubmitted.AddDays(6) : null);
+            var back = await ReadAsync(app, s, user);
+            Assert.Equal(frame, Results(back, Nov));
+            Assert.Equal(0, back.GetProperty("resultsNotCompared").GetInt32());
         }
         finally
         {
@@ -351,12 +371,166 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
         }
     }
 
-    private static async Task UpdateBindingAsync(Scenario s, string columnCode, string rule, bool isActive)
+    /// <summary>
+    /// What the cell showed at the submission was chosen by the row and the bindings of that moment. Now another number is shown: by another
+    /// value in the row, or by a binding that replaced the old one. The submitted run has a number for the new choice too, one that was
+    /// never on the screen; it isn't given out as the submitted one.
+    /// </summary>
+    [Theory]
+    [InlineData("value")]
+    [InlineData("binding")]
+    [InlineData("binding without a record")]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_number_that_was_never_shown_is_not_given_out_as_the_submitted_one(string changed)
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var nov = s.Instances[Nov];
+            var recorded = changed == "binding";
+            await using (var db = s.Builder.CreateContext())
+            {
+                if (changed == "value")
+                {
+                    await BindAsync(db, s, 11, Newer, RuleOf(s.Doc, "B"));
+                    await SetTypeAsync(db, s, s.Doc.RowIds[0], "B");
+                }
+                else
+                {
+                    var older = await BindAsync(db, s, 11, Newer, "{}");
+                    if (recorded)
+                    {
+                        var newer = await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == older.ColumnDefId && b.Id != older.Id);
+                        await RecordAsync(db, newer.Id, NovSubmitted.AddDays(2), null, (newer.MatchJson, true));
+                        await RecordAsync(db, older.Id, NovSubmitted.AddDays(2), (older.MatchJson, true), (older.MatchJson, false));
+                    }
+
+                    older.Update(older.MatchJson, isActive: false);
+                    await db.SaveChangesAsync();
+                }
+            }
+
+            if (changed == "value")
+            {
+                await JournalAsync(
+                    s.Builder, s.Doc.DocumentId,
+                    Change(Jan, s.Doc.RowIds[0], s.Rows[0], s.Doc.ColumnDefIds[0], NovSubmitted.AddDays(2), "A", "B"));
+            }
+
+            // Without a record only a cell that would be «submitted: empty» is recognised.
+            await RunAsync(
+                s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false,
+                changed == "binding without a record" ? [Of(s, nov, 0, Output, 44m)] : [Of(s, nov, 0, Output, 44m), Of(s, nov, 0, Newer, 77m)]);
+            await RunAsync(
+                s.Builder, s.Doc, Nov, NovSubmitted.AddDays(4), current: true, wholeProject: false,
+                Of(s, nov, 0, Output, 55m), Of(s, nov, 0, Newer, 88m));
+
+            using var app = Boot();
+            AssertNotCompared(1, await ReadAsync(app, s, await AddUserAsync(s, Nov, Nov)), Nov);
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    /// <summary>Nothing has been calculated since the submission, the binding was replaced all the same: the cell shows another number.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_replaced_binding_is_said_in_a_month_without_a_new_run()
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            var may = s.Instances[May];
+            await RunAsync(
+                s.Builder, s.Doc, May, NovSubmitted.AddHours(-1), current: true, wholeProject: false,
+                Of(s, may, 0, Output, 100m), Of(s, may, 0, Newer, 5m), Of(s, may, 1, Output, 100m));
+            await using (var db = s.Builder.CreateContext())
+            {
+                var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, May);
+                state.Submit(1, NovSubmitted);
+                db.ApprovalStates.Add(state);
+                await db.SaveChangesAsync();
+            }
+
+            using var app = Boot();
+            var user = await AddUserAsync(s, May, May);
+            AssertNotCompared(0, await ReadAsync(app, s, user), May);
+
+            await using (var db = s.Builder.CreateContext())
+            {
+                var older = await BindAsync(db, s, 5, Newer, "{}");
+                var newer = await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == older.ColumnDefId && b.Id != older.Id);
+                await RecordAsync(db, newer.Id, NovSubmitted.AddDays(1), null, ("{}", true));
+                await RecordAsync(db, older.Id, NovSubmitted.AddDays(1), ("{}", true), ("{}", false));
+                older.Update("{}", isActive: false);
+                await db.SaveChangesAsync();
+            }
+
+            AssertNotCompared(2, await ReadAsync(app, s, user), May);
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    /// <summary>The purge was stopped between the results and the row of the run: what is left of the run says nothing about the submission.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task A_run_of_the_submission_without_results_is_not_an_empty_submission()
+    {
+        var s = await ArrangeAsync();
+        try
+        {
+            await RunAsync(s.Builder, s.Doc, Nov, NovSubmitted.AddHours(-1), current: false, wholeProject: false);
+
+            using var app = Boot();
+            AssertNotCompared(1, await ReadAsync(app, s, await AddUserAsync(s, Nov, Nov)), Nov);
+        }
+        finally
+        {
+            await CleanAsync(s);
+        }
+    }
+
+    /// <summary>No frame with a submitted number in the month, and that many cells are said not to be compared.</summary>
+    private static void AssertNotCompared(int expected, JsonElement answer, int period)
+    {
+        Assert.Empty(Results(answer, period));
+        Assert.Equal(expected, answer.GetProperty("resultsNotCompared").GetInt32());
+    }
+
+    /// <summary>The record that a change of a binding on its page leaves.</summary>
+    private static Task RecordAsync(
+        EcrDbContext db, int bindingId, DateTime at, (string Rule, bool IsActive)? before, (string Rule, bool IsActive) after)
+        => new AuditWriter(db).WriteStructureChangeAsync(
+            new StructureChangeRecord(
+                at, TemplateVersionId: 0, "cfg.CalculationBinding", bindingId, ChangeClass.Guarded, before is null ? "Create" : "Update",
+                before is { } old ? JsonSerializer.Serialize(new { matchJson = old.Rule, isActive = old.IsActive }) : null,
+                JsonSerializer.Serialize(new { matchJson = after.Rule, isActive = after.IsActive }),
+                ChangeReason: null, ChangedByUserId: 1, CorrelationId: null),
+            CancellationToken.None);
+
+    private static async Task UpdateBindingAsync(Scenario s, string columnCode, string rule, bool isActive, DateTime? recordedAt)
     {
         await using var db = s.Builder.CreateContext();
         var code = s.Codes[columnCode];
         var column = await db.ColumnDefs.SingleAsync(c => c.TableDefId == s.Doc.TableDefId && c.Code == code);
-        (await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == column.Id)).Update(rule, isActive);
+        var binding = await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == column.Id);
+        if (recordedAt is { } at)
+        {
+            await RecordAsync(db, binding.Id, at, (binding.MatchJson, binding.IsActive), (rule, isActive));
+        }
+
+        binding.Update(rule, isActive);
         await db.SaveChangesAsync();
     }
 
@@ -377,7 +551,7 @@ public sealed partial class CellsChangedSinceSubmissionApiTests
 
     private static Number Of(Scenario s, long instance, int row, string code, decimal value) => new(s.VersionId, instance, s.Rows[row], code, value);
 
-    private static List<string> Results(System.Text.Json.JsonElement answer, int period)
+    private static List<string> Results(JsonElement answer, int period)
         => [.. Cells(answer)
             .Where(c => c.StartsWith($"{period} ", StringComparison.Ordinal) && c.EndsWith(" result", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)];
