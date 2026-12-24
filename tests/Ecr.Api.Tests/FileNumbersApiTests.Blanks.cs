@@ -20,14 +20,14 @@ public sealed partial class FileNumbersApiTests
     private const string Default = "DEF", Typed = "typed";
 
     /// <summary>
-    /// Clearing in the grid, only spaces, a blank and a cell of spaces in Excel all erase the cell: the default is back in the grid, in
-    /// the calculation and in the files. Only <c>isEmpty</c> leaves the cell empty, and then it is empty in all of them. The report view
-    /// holds what is stored: none of these cells.
+    /// Clearing in the grid, only spaces, a blank and a cell of spaces in Excel all erase the cell: the default is back in the grid and in
+    /// the calculation (R-B4). Only <c>isEmpty</c> leaves the cell empty, and then it is empty in both. The files and the report view hold
+    /// what is stored: none of these cells.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_blank_cell_of_a_column_with_a_default_is_the_same_everywhere(bool year)
+    public async Task A_blank_cell_of_a_column_with_a_default_is_the_same_in_the_grid_and_in_the_calculation(bool year)
     {
         var s = await ArrangeAsync(year).ConfigureAwait(true);
         var column = await AddTextColumnAsync(s).ConfigureAwait(true);
@@ -70,7 +70,9 @@ public sealed partial class FileNumbersApiTests
             Assert.True(expected == taken[row], $"{row}: calculation {taken[row] ?? "-"}");
         }
 
-        await AssertFilesAsync(app, client, s, grid).ConfigureAwait(true);
+        var stored = await GridAsync(app, client, s, defaults: false).ConfigureAwait(true);
+        Assert.All(rows, r => Assert.DoesNotContain((r, column), stored.Keys));
+        await AssertFilesAsync(app, client, s, stored).ConfigureAwait(true);
         Assert.Empty(await ReportedAsync(s, column).ConfigureAwait(true));
     }
 
