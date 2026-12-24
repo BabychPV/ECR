@@ -857,7 +857,6 @@ public static class DependencyInjection
         // стан картки `reportviews` — singleton у тому самому процесі).
         services.AddScoped<IReportViewsJob, Jobs.ReportViewsJob>();
         services.AddScoped<IRegistryUseCompletionJob, Jobs.RegistryUseCompletionJob>();
-        services.AddScoped<IRowMonthFillJob, Jobs.RowMonthFillJob>();
         services.AddSingleton<ISecretProvider, ConfigurationSecretProvider>();
         services.AddSingleton<Ecr.Application.Ports.IEndpointNetwork, Integration.EndpointNetwork>();
 

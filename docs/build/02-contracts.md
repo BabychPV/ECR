@@ -3940,17 +3940,6 @@ public interface IReportViewsJob : IBackgroundJob;
 public sealed record ReportViewsTask(int TemplateId);
 ```
 
-#### `IRowMonthFillJob`
-
-fx-month-rows-two-numbers: одна фонова задача після оновлення записує місяць верхніх рядків річних таблиць із місяцями в рядках
-(`cfg.RowDef.MonthNumber`), лише де таблиця це доводить (`RowMonthProof`) і де ніхто не вводив значень поза першим місяцем року.
-Такій таблиці ставиться розкладка `PerPeriodInstance` (у річному аркуші - одна копія на рік). Чисел не змінює й перерахунку не
-ставить, лише перегенерацію вʼюх звітів. Стан - `Template.RowMonthsFilled` у `sys_ecr.SystemSetting`.
-
-```csharp
-public interface IRowMonthFillJob : IBackgroundJob; // Target = "row-months"
-```
-
 #### `IRegistryUseCompletionJob`
 
 fx-registry-use-complete: одна фонова задача після старту дописує, які довідники читають версії, опубліковані до цього правила
@@ -7700,7 +7689,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`minutes`: at most so long, `intentId`). After that it holds nothing; `POST /documents/{id}/validate` returns the warning
   **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how long it waits, `intentId`), unless the refusal `staleMethodologyResults` is already there. The
   nightly check names every record that cannot be read: rule **`RECALCULATION_UNREADABLE`** (weight 2, entity `itg.RecalcOutbox`), text
-  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). A part of a publish (`MethodologyDocument`) that
+  `consistency.finding.RECALCULATION_UNREADABLE` (`intentId`, `key`). Rule **`MONTHS_IN_ROWS`** (weight 2) names a year table whose rows are the
+  months of the year while every month keeps a copy (`…MONTHS_IN_ROWS_NOT_RECORDED`: `table`, `sheet`, `versionId`) and a typed value in a copy
+  that is not read (`…MONTHS_IN_ROWS_NOT_SHOWN`: `documentId`, `period`, `table`). A part of a publish (`MethodologyDocument`) that
   cannot be read holds its own document the same way. Stored recalculations that can be read have no limit (see below). Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу

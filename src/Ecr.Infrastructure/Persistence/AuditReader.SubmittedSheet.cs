@@ -25,6 +25,29 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
 
         """;
 
+    /// <summary>
+    /// Rows of the document that belong to another month (<see cref="SubmittedSheetScope.OtherMonths"/>), found once: at most the rows of a few
+    /// tables of the template, whatever has changed. Without such tables the commands stay as they are.
+    /// </summary>
+    private const string OtherMonthsPrelude = """
+        DECLARE @other TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, PRIMARY KEY (PeriodKey, TableRowId));
+        INSERT INTO @other (PeriodKey, TableRowId)
+        SELECT DISTINCT r.PeriodKey, r.Id
+          FROM (SELECT DISTINCT t, k FROM OPENJSON(@otherMonths) WITH (t int, k nvarchar(100))) AS o
+          JOIN doc.TableInstance AS i ON i.DocumentId = @documentId AND i.TableDefId = o.t AND i.SheetCopyId IS NULL
+                                     AND i.PeriodKey IN (SELECT PeriodKey FROM @scope)
+          JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = o.k;
+
+        """;
+
+    /// <summary>The condition that leaves those rows out.</summary>
+    private static string NotOfAnotherMonth(SubmittedSheetScope scope, string row) => scope.OtherMonths is { Count: > 0 }
+        ? $" AND NOT EXISTS (SELECT 1 FROM @other AS om WHERE om.PeriodKey = {row}.PeriodKey AND om.TableRowId = {row}.TableRowId)"
+        : string.Empty;
+
+    private static string Prelude(SubmittedSheetScope scope)
+        => scope.OtherMonths is { Count: > 0 } ? ScopePrelude + OtherMonthsPrelude : ScopePrelude;
+
     /// <summary>A record that counts: of this sheet, of a value, after the submission.</summary>
     private static string OfTheSheet(string c) => $"""
         {c}.DocumentId = @documentId AND {c}.ChangedAt > @since
@@ -43,7 +66,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
     /// asked for the first record of EVERY change of the month (and took the window by the index of a cell, a seek per column and month),
     /// without the inner <c>TOP</c>, which fixes the order before the columns are looked at, it read all records of the month and sorted, and without <c>FORCE ORDER</c> for every table of the month.
     /// </summary>
-    private static string NetCells(string position, string newerThanTheWindow) => $"""
+    private static string NetCells(string position, string newerThanTheWindow, string ofThisMonth) => $"""
         DECLARE @w TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
                           ColumnDefId int NOT NULL, OldValue nvarchar(max) NULL, NewValue nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
         INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, OldValue, NewValue)
@@ -70,7 +93,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
           FROM (SELECT DISTINCT PeriodKey, TableRowId FROM @w) AS w
           JOIN doc.TableRow AS lr ON lr.PeriodKey = w.PeriodKey AND lr.Id = w.TableRowId AND lr.IsDeleted = 0
           JOIN doc.TableInstance AS li ON li.PeriodKey = lr.PeriodKey AND li.Id = lr.TableInstanceId
-         WHERE li.SheetCopyId = @copy OR (li.SheetCopyId IS NULL AND @copy IS NULL)
+         WHERE (li.SheetCopyId = @copy OR (li.SheetCopyId IS NULL AND @copy IS NULL)){ofThisMonth}
         OPTION (LOOP JOIN, FORCE ORDER);
 
         -- One line per cell: its newest record, and what the oldest one of the window had replaced.
@@ -185,7 +208,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
               FROM aud.CellChange AS c
              WHERE {OfTheSheet("c")}
                AND c.PeriodKey IN (SELECT PeriodKey FROM @scope)
-               AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId);
+               AND EXISTS (SELECT 1 FROM @scope AS s WHERE s.PeriodKey = c.PeriodKey AND s.ColumnDefId = c.ColumnDefId){NotOfAnotherMonth(scope, "c")};
             """,
             ct);
 
@@ -225,7 +248,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
             command.Parameters.Add("@afterId", SqlDbType.BigInt).Value = a.Id;
         }
 
-        command.CommandText = ScopePrelude + NetCells(position, newer) + PageWithNames(
+        command.CommandText = Prelude(scope) + NetCells(position, newer, NotOfAnotherMonth(scope, "w")) + PageWithNames(
             $"""
             SELECT {string.Join(", ", CellChangeColumns.Split(',', StringSplitOptions.TrimEntries).Select(c => c == "OldValue" ? "t.FirstOld AS OldValue" : "c." + c))}
               FROM (SELECT TOP (@take) * FROM @changed ORDER BY ChangedAt DESC, Id DESC) AS t
@@ -254,7 +277,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         await using var command = connection.CreateCommand();
         AddScope(scope, command);
         AddColumns(scope, command);
-        command.CommandText = ScopePrelude + text;
+        command.CommandText = Prelude(scope) + text;
         return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
@@ -275,6 +298,11 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
             visible.Select(c => new { p = scope.PeriodKey, c })
                 .Concat((scope.SharedColumns ?? [])
                     .SelectMany(o => o.ColumnDefIds.Where(visible.Contains).Select(c => new { p = o.PeriodKey, c }))));
+        if (scope.OtherMonths is { Count: > 0 } others)
+        {
+            command.Parameters.Add("@otherMonths", SqlDbType.NVarChar, -1).Value =
+                JsonSerializer.Serialize(others.Select(o => new { t = o.TableDefId, k = o.RowKey }));
+        }
     }
 
     /// <summary>The width of <c>ChangedAt</c>: another one would stop the partitions from being cut off.</summary>

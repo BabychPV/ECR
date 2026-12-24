@@ -4,9 +4,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -76,30 +80,20 @@ public sealed partial class DependentMonthsApiTests
     /// Opening stocks: November takes over October, December takes over November. November is approved, then October changes: November keeps
     /// its number, and December calculates with THAT number, not with the one November would have today.
     /// </summary>
-    [Fact]
+    /// <param name="monthColumns">The template also has columns of months; without them nothing else asks for the states of the months.</param>
+    /// <param name="approved">The approved month: 1 has no row here, and is the month the table is kept in.</param>
+    /// <param name="expected">The numbers of October, November and December afterwards.</param>
+    [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-month-rows-two-numbers")]
-    public async Task A_later_row_reads_the_approved_number_of_the_row_before()
+    [InlineData(true, 11, "7, 5, 5")]
+    [InlineData(false, 11, "7, 5, 5")]
+    [InlineData(false, 1, "7, 7, 7")]
+    public async Task A_later_row_reads_the_approved_number_of_the_row_before(bool monthColumns, int approved, string expected)
     {
         var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
         await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [10, 11, 12]).ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            foreach (var row in new[] { 1, 2 })
-            {
-                var formula = new FormulaDef(
-                    s.Doc.TableDefId, FormulaScope.Cell,
-                    $"[{s.TableCode}].[{s.RowKeys[row - 1]}].[{s.ColumnCodes[Free]}]", ExpressionDialect.Template);
-                formula.AssignCell(s.Doc.RowDefIds[row], s.ColumnIds[Free]);
-                db.FormulaDefs.Add(formula);
-                await db.SaveChangesAsync().ConfigureAwait(true);
-                db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-                    formula.Id, dependsOnKind: 0, s.Doc.TableDefId, s.RowKeys[row - 1], s.ColumnIds[Free],
-                    filterJson: null, periodOffset: null, sortOrder: 0));
-                await db.SaveChangesAsync().ConfigureAwait(true);
-            }
-        }
-
+        await TakeOverAsync(s, monthColumns).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
@@ -112,11 +106,185 @@ public sealed partial class DependentMonthsApiTests
             Assert.True(before.SequenceEqual([5m, 5m, 5m]), $"{string.Join(", ", before)}; {string.Join("; ", errors)}");
         }
 
-        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        await SetStatusAsync(s, approved, DocumentStatus.Approved).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
 
-        Assert.Equal([7m, 5m, 5m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+        Assert.Equal(expected, string.Join(", ", (await FreeOfRowsAsync(client, s).ConfigureAwait(true)).Select(n => $"{n:0}")));
+    }
+
+    /// <summary>
+    /// The recalculation of the whole document. The table is kept in January, and January is approved: its row stays as it was approved, and the
+    /// rows of the open months are calculated all the same.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task An_approved_first_month_does_not_stop_the_rows_of_the_open_months()
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [12, 1, 11]).ConfigureAwait(true);
+        await TakeOverAsync(s, monthColumns: false).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([5m, 5m, 5m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+
+        // Both calculated numbers are wrong. The one of January is approved and stays; the open one is put right from what January holds.
+        await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            foreach (var (row, number) in new[] { (1, 9m), (2, 3m) })
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"""
+                    UPDATE c SET ValueNumeric = {number}
+                      FROM doc.CellValue AS c
+                      JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                      JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                     WHERE i.DocumentId = {s.Doc.DocumentId} AND c.ColumnDefId = {s.ColumnIds[Free]} AND r.RowKey = {s.RowKeys[row]}
+                    """).ConfigureAwait(true);
+            }
+        }
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IRecalculationJob>().ExecuteAsync(
+                new RecalculationRequest(s.Doc.ProjectId, s.Doc.DocumentId, PeriodKey: null, TriggeredByUserId: null, ForceFull: true),
+                new NoProgress(), CancellationToken.None).ConfigureAwait(true);
+        }
+
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([5m, 9m, 9m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A number typed in place of a formula. While November is open the person may change it; once November is approved he may neither change nor
+    /// remove it, the calculation leaves it, and December takes it over.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task A_manual_number_of_an_approved_month_stays()
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [10, 11, 12]).ConfigureAwait(true);
+        await TakeOverAsync(s, monthColumns: false).ConfigureAwait(true);
+        await AllowAsync(s, EditRules.OverrideFormulaPermission).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchManualAsync(client, s, row: 1, "6", "5")).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([5m, 6m, 6m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.Forbidden, PatchManualAsync(client, s, row: 1, "8", "6")).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.Forbidden, PatchManualAsync(client, s, row: 1, null, "6")).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([7m, 6m, 6m], await FreeOfRowsAsync(client, s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// November waits for its approval. What changed since: the rows of November and the shared ones. A change of December is not listed, not
+    /// counted, and does not send the person who approves back to read the list again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task Changes_since_submission_are_those_of_the_month_and_of_the_shared_rows()
+    {
+        var s = await ArrangeAsync(rows: 3).ConfigureAwait(true);
+        await MakeYearTableAsync(s, TableLayoutKind.PerPeriodInstance, [11, 12]).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 5m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 2, (Free, 7m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+
+        // The moment of the submission is before these edits: they count as made after it.
+        await SetStatusAsync(s, 11, DocumentStatus.Submitted).ConfigureAwait(true);
+        var before = await SinceSubmissionAsync(client, s).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 1, (Free, 6m))).ConfigureAwait(true);
+        await SettledAsync(app, s).ConfigureAwait(true);
+        var after = await SinceSubmissionAsync(client, s).ConfigureAwait(true);
+
+        string[] expected = [s.RowKeys[0], s.RowKeys[2]];
+        Assert.Equal(expected.Order(StringComparer.Ordinal), RowsOf(before));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), RowsOf(after));
+
+        // The token: moment of the submission - records of the document - records of the sheet - results. December is in the second one only.
+        Assert.Equal(Records(before), Records(after));
+
+        static IEnumerable<string?> RowsOf(JsonElement page) => page.GetProperty("items").EnumerateArray()
+            .Select(i => i.GetProperty("rowKey").GetString()).Distinct().Order(StringComparer.Ordinal);
+        static string Records(JsonElement page) => page.GetProperty("token").GetString()!.Split('-')[2];
+    }
+
+    private static async Task<JsonElement> SinceSubmissionAsync(HttpClient client, Scenario s)
+        => await client.GetFromJsonAsync<JsonElement>(new Uri(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/changes-since-submission?periodKey={November}"),
+                UriKind.Relative)).ConfigureAwait(false);
+
+    /// <summary>Every row after the first takes over the number of the row before.</summary>
+    private static async Task TakeOverAsync(Scenario s, bool monthColumns)
+    {
+        await using var db = s.Builder.CreateContext();
+        if (!monthColumns)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.ColumnDef SET IsMonthColumn = 0, MonthNumber = NULL WHERE TableDefId = {s.Doc.TableDefId}").ConfigureAwait(false);
+        }
+
+        for (var row = 1; row < s.RowKeys.Count; row++)
+        {
+            var formula = new FormulaDef(
+                s.Doc.TableDefId, FormulaScope.Cell,
+                $"[{s.TableCode}].[{s.RowKeys[row - 1]}].[{s.ColumnCodes[Free]}]", ExpressionDialect.Template);
+            formula.AssignCell(s.Doc.RowDefIds[row], s.ColumnIds[Free]);
+            formula.SetAllowManualOverride(true);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, s.Doc.TableDefId, s.RowKeys[row - 1], s.ColumnIds[Free],
+                filterJson: null, periodOffset: null, sortOrder: 0));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Types a number in place of the formula of FREE, or removes it (<paramref name="value"/> is <c>null</c>).</summary>
+    private static async Task<HttpResponseMessage> PatchManualAsync(HttpClient client, Scenario s, int row, string? value, string seen)
+    {
+        var shown = JsonDocument.Parse(await RowTextAsync(client, s, s.Doc.TableInstanceId, row).ConfigureAwait(false)).RootElement;
+        return await client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = s.Doc.TableInstanceId,
+                periodKey = View,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new
+                    {
+                        rowKey = s.RowKeys[row],
+                        baseVersion = shown.GetProperty("rowVersion").GetString(),
+                        cells = new[]
+                        {
+                            new
+                            {
+                                columnCode = s.ColumnCodes[Free], value, overrideReason = value is null ? null : "measured",
+                                expected = new { value = (object)seen },
+                            },
+                        },
+                    },
+                },
+            }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -128,22 +296,10 @@ public sealed partial class DependentMonthsApiTests
     [Trait("Requirement", "fx-month-rows-two-numbers")]
     public async Task An_old_table_that_names_its_months_becomes_one_table_of_the_year()
     {
-        var s = await ArrangeAsync(rows: 12).ConfigureAwait(true);
-        var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(true);
-        await MakeYearTableAsync(s, TableLayoutKind.Static, []).ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(true);
-            for (var month = 1; month <= 12; month++)
-            {
-                var label = JsonSerializer.Serialize(new { en = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.GetMonthName(month) });
-                await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {label} WHERE Id = {s.Doc.RowDefIds[month - 1]}").ConfigureAwait(true);
-            }
-        }
-
+        var (s, november) = await OldTableAsync().ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
-        var key = $"Test.RowMonths.{s.Doc.TemplateVersionId.ToString(CultureInfo.InvariantCulture)}";
+        var key = FillKeyOf(s);
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 0, (Free, 3m))).ConfigureAwait(true);
         await SettledAsync(app, s).ConfigureAwait(true);
         Assert.Null(NumberIn(await RowTextAsync(client, s, november.TableInstanceId, 0).ConfigureAwait(true), s, Free));
@@ -167,17 +323,178 @@ public sealed partial class DependentMonthsApiTests
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, row: 1, (Free, 8m))).ConfigureAwait(true);
     }
 
-    private static async Task<int> FillAsync(EcrApiFactory app, Scenario s, string key)
+    /// <summary>
+    /// The fill makes January's numbers those of the whole year. A table stays as it is when an approved month would then show anything else than
+    /// it shows now: a calculated number, a number typed in place of a formula, the results of a methodology.
+    /// </summary>
+    /// <param name="approved">November is approved.</param>
+    /// <param name="november">Calculated number November shows; January shows 5.</param>
+    /// <param name="also">What else is different.</param>
+    /// <param name="filled">Tables that became one table of the year.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    [InlineData(true, 6, null, 0)]
+    [InlineData(true, null, null, 0)]
+    [InlineData(true, 5, null, 1)]
+    [InlineData(false, 6, null, 1)]
+    [InlineData(true, 5, "manual", 0)]
+    [InlineData(false, 5, "methodology", 0)]
+    public async Task The_fill_does_not_change_what_an_approved_month_shows(bool approved, int? november, string? also, int filled)
+    {
+        var (s, other) = await OldTableAsync().ConfigureAwait(true);
+        var january = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Anchor)).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            void Show(TestPeriodInstance month, int period, decimal number) => db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(period), month.RowIds[0], s.ColumnIds[Free]), s.Doc.TableDefId,
+                new CellValueData { ValueNumeric = number, IsCalculated = true }));
+
+            Show(january, Anchor, 5m);
+            if (november is { } shown)
+            {
+                Show(other, November, shown);
+            }
+
+            if (also == "manual")
+            {
+                db.Set<CellFormulaOverride>().Add(new CellFormulaOverride(
+                    new CellAddress(new PeriodKey(November), other.RowIds[0], s.ColumnIds[Free]), other.TableInstanceId, "measured", s.WriterId, Now));
+            }
+            else if (also == "methodology")
+            {
+                var methodology = new Methodology(
+                    EcrCode.Create($"MR{Guid.NewGuid():N}"[..16].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "Rows" }));
+                db.Methodologies.Add(methodology);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, s.ColumnIds[Free], methodology.Id, "E", "{}"));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        if (approved)
+        {
+            await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        Assert.Equal(filled, await FillAsync(app, s, FillKeyOf(s)).ConfigureAwait(true));
+        await using var check = s.Builder.CreateContext();
+        Assert.Equal(filled == 1, await check.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+    }
+
+    /// <summary>A person saves a value in November while the fill decides: the fill waits for the save, sees the value and leaves the table.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_fill_waits_for_a_save_that_has_begun()
+    {
+        var (s, november) = await OldTableAsync().ConfigureAwait(true);
+        using var app = Boot();
+        await using var db = s.Builder.CreateContext();
+        Task<int> fill;
+        await using (var save = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+        {
+            await new SheetEditGate(db).EnterStructureAsync(s.Doc.DocumentId, exclusive: false, CancellationToken.None).ConfigureAwait(true);
+            db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(November), november.RowIds[0], s.ColumnIds[Free]), s.Doc.TableDefId, new CellValueData { ValueNumeric = 4m }));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            fill = FillAsync(app, s, FillKeyOf(s));
+            await Task.WhenAny(fill, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
+            await save.CommitAsync().ConfigureAwait(true);
+        }
+
+        Assert.Equal(0, await fill.ConfigureAwait(true));
+        Assert.False(await db.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// An update stops every process, a later start of one does not. So a build decides once: the first process of it works, the others wait for
+    /// it, and a start later leaves the layout alone even when a table still waits. The next build goes on.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-month-rows-two-numbers")]
+    public async Task The_fill_has_one_turn_per_build_and_a_limited_time()
+    {
+        var (s, _) = await OldTableAsync().ConfigureAwait(true);
+        using var app = Boot();
+        Assert.Equal(0, await FillOnceAsync(app, s, "one", TimeSpan.Zero).ConfigureAwait(true));   // out of time
+        Assert.Null(await FillOnceAsync(app, s, "one", TimeSpan.FromMinutes(1)).ConfigureAwait(true));   // one process starts again
+        await using var check = s.Builder.CreateContext();
+        Assert.False(await check.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+
+        // Two processes of the next build: the second one waits at the lock, then finds the work done.
+        await using var scope = app.Services.CreateAsyncScope();
+        var held = Fill(scope.ServiceProvider, s, FillKeyOf(s), TimeSpan.FromMinutes(1)).LockName;
+        var first = await SqlDistributedLock.TryAcquireAsync(sql.ConnectionString, held, CancellationToken.None).ConfigureAwait(true);
+        Assert.NotNull(first);
+        var both = new[]
+        {
+            FillOnceAsync(app, s, "two", TimeSpan.FromMinutes(1)), FillOnceAsync(app, s, "two", TimeSpan.FromMinutes(1)),
+        };
+        await Task.WhenAny(Task.WhenAny(both), Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(true);
+        Assert.DoesNotContain(both, t => t.IsCompleted);
+        await first.DisposeAsync().ConfigureAwait(true);
+
+        var filled = await Task.WhenAll(both).ConfigureAwait(true);
+        Assert.Equal(1, Assert.Single(filled, f => f is not null));
+        Assert.True(await check.RowDefs.AnyAsync(r => r.TableDefId == s.Doc.TableDefId && r.MonthNumber != null).ConfigureAwait(true));
+    }
+
+    private static async Task<int?> FillOnceAsync(EcrApiFactory app, Scenario s, string build, TimeSpan budget)
     {
         await using var scope = app.Services.CreateAsyncScope();
-        return await new RowMonthFill(
-                scope.ServiceProvider.GetRequiredService<EcrDbContext>(), scope.ServiceProvider.GetRequiredService<IMetadataCache>(),
-                scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>(), NullLogger.Instance)
-        {
-            Key = key,
-            OnlyVersions = [s.Doc.TemplateVersionId],
-        }.RunAsync(CancellationToken.None).ConfigureAwait(false);
+        return await Fill(scope.ServiceProvider, s, FillKeyOf(s), budget, build).RunOnceAsync(CancellationToken.None).ConfigureAwait(false);
     }
+
+    /// <summary>A table of a version made before rows could have a month: twelve rows named by the months, a copy in October and in November.</summary>
+    private async Task<(Scenario S, TestPeriodInstance November)> OldTableAsync()
+    {
+        // The first start on a database fills the versions it finds: it has to be over before this version exists.
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            if (await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys_ecr.SystemSetting WHERE [Key] = {RowMonthFill.DoneKey}")
+                    .SingleAsync().ConfigureAwait(false) == 0)
+            {
+                using var first = Boot();
+                _ = first.Services;
+            }
+        }
+
+        var s = await ArrangeAsync(rows: 12).ConfigureAwait(false);
+        var november = await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(November)).ConfigureAwait(false);
+        await MakeYearTableAsync(s, TableLayoutKind.Static, []).ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET RowMode = {(int)TableRowMode.Fixed} WHERE Id = {s.Doc.TableDefId}").ConfigureAwait(false);
+        for (var month = 1; month <= 12; month++)
+        {
+            var label = JsonSerializer.Serialize(new { en = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.GetMonthName(month) });
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.RowDef SET LabelL10n = {label} WHERE Id = {s.Doc.RowDefIds[month - 1]}").ConfigureAwait(false);
+        }
+
+        return (s, november);
+    }
+
+    private static string FillKeyOf(Scenario s) => $"Test.RowMonths.{s.Doc.TemplateVersionId.ToString(CultureInfo.InvariantCulture)}";
+
+    private static async Task<int> FillAsync(EcrApiFactory app, Scenario s, string key, TimeSpan? budget = null)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        return await Fill(scope.ServiceProvider, s, key, budget ?? TimeSpan.FromMinutes(1)).RunAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static RowMonthFill Fill(IServiceProvider services, Scenario s, string key, TimeSpan budget, string build = "test") => new(
+        services.GetRequiredService<EcrDbContext>(), services.GetRequiredService<IMetadataCache>(),
+        services.GetRequiredService<IBackgroundJobScheduler>(), NullLogger.Instance)
+    {
+        Key = key,
+        OnlyVersions = [s.Doc.TemplateVersionId],
+        Budget = budget,
+        Build = build,
+    };
 
     private static async Task<decimal?[]> FreeOfRowsAsync(HttpClient client, Scenario s)
     {
