@@ -1357,6 +1357,7 @@ public sealed class SaveRegistryDefinitionHandler(
             changed = true;
         }
 
+        changed |= Nae.NaeTreeNodePolicy.GiveNumberItsRole(definition);
         if (definition.Fields.Where(f => f.SystemRole is not null).GroupBy(f => f.SystemRole!, StringComparer.Ordinal)
                 .FirstOrDefault(g => g.Count() > 1) is { } twice)
         {

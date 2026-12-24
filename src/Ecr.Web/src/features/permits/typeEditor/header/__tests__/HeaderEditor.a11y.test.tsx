@@ -31,7 +31,7 @@ describe('HeaderEditor — accessibility', { timeout: 180_000 }, () => {
     it(`${colorScheme}: edit — strip closed, table, inspector of a key field`, async () => {
       const { container } = render(
         <Shell colorScheme={colorScheme}>
-          <Harness initial={nineFields()} selectedCode="Ref_No" />
+          <Harness initial={nineFields()} selectedCode="Ref_No" onRetype={() => undefined} typeHint={() => fakeT('permits.editor.header.values.some', { count: 9, total: 42 })} />
         </Shell>,
       );
       await scan(container);

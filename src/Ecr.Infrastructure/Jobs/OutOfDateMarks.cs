@@ -20,7 +20,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// the job: the list is the only place to add it (test <c>OutOfDateMarksTests</c>).
 /// </para>
 /// <para>
-/// Not marked: an approved sheet (no calculation would touch it) and a month without a current run.
+/// Not marked: an approved sheet (no calculation would touch it) and a month without a current run. A version without approval has no
+/// approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
 /// </para>
 /// </remarks>
 public static class OutOfDateMarks
@@ -80,6 +81,9 @@ public static class OutOfDateMarks
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
                                      AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                                       JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
+                                                       JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                                                                                    AND v.WorkflowMode <> {(byte)WorkflowMode.None}
                                                       WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
                                                         AND a.Status = {(byte)DocumentStatus.Approved})
@@ -115,6 +119,9 @@ public static class OutOfDateMarks
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE t.SheetDefId = m.s
                                      AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                                       JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
+                                                       JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                                                                                    AND v.WorkflowMode <> {(byte)WorkflowMode.None}
                                                       WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
                                                         AND a.Status = {(byte)DocumentStatus.Approved})

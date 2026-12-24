@@ -145,6 +145,7 @@ internal static class NightlyInputChangeQuery
         var versions = JsonSerializer.Serialize(probe.TemplateVersionIds);
         var sources = JsonSerializer.Serialize(probe.SourceDocumentIds);
         var approved = (byte)DocumentStatus.Approved;
+        var changesNothing = (byte)Ecr.Domain.Entities.Workflow.ApprovalEvent.ChangesNothing;
 
         // ⚠ Переліки рядків — окремими параметрами, а не OPENJSON: значення OPENJSON мають колацію бази, і порівняння з
         // колонкою іншої колації дало б 468 замість відповіді.
@@ -191,7 +192,8 @@ internal static class NightlyInputChangeQuery
                                   AND (dr.OpenedAt >= {since} OR dr.ClosedAt >= {since}))
                     THEN 6
                   WHEN EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
-                                WHERE e.DocumentId = {probe.DocumentId} AND e.At >= {since} AND e.FromStatus = {approved})
+                                WHERE e.DocumentId = {probe.DocumentId} AND e.At >= {since} AND e.FromStatus = {approved}
+                                  AND e.Action <> {changesNothing})
                     THEN 7
                   WHEN EXISTS (SELECT 1
                                  FROM OPENJSON({sources}) AS s
@@ -203,7 +205,7 @@ internal static class NightlyInputChangeQuery
                                                WHERE sr.ProjectId = sd.ProjectId AND sr.DocumentId = sd.Id
                                                  AND sr.Status = N'Current' AND COALESCE(sr.FinishedAt, sr.StartedAt) >= {since})
                                    OR EXISTS (SELECT 1 FROM wf.ApprovalEvent AS se
-                                               WHERE se.DocumentId = sd.Id AND se.At >= {since}))
+                                               WHERE se.DocumentId = sd.Id AND se.At >= {since} AND se.Action <> {changesNothing}))
                     THEN 8
                   WHEN EXISTS (SELECT 1 FROM doc.Document AS dm
                                 WHERE dm.Id = {probe.DocumentId} AND dm.ModifiedAt >= {since})

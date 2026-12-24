@@ -7,6 +7,7 @@ import { HeaderEditor } from './HeaderEditor';
 import { HeaderFieldRefusal } from './HeaderFieldRefusal';
 import { headerRoleDefs, headerRoleGroups, publishedRolesOf } from './headerRoleDefs';
 import { sameCode } from './headerRoles';
+import { headerTypeHint } from './headerTypeHint';
 import { useHeaderUsage } from './useHeaderUsage';
 
 export interface HeaderPanelProps {
@@ -44,6 +45,7 @@ export function HeaderPanel({ editable, selectedCode, onSelect, adding, onAdding
         selectedCode={selectedCode}
         readOnly={!editable}
         isNew={(code) => usage.publishedUse(code) === undefined && editable}
+        typeHint={(column) => headerTypeHint(column.dataType, usage.publishedUse(column.code), usage.permitCount)}
         onSelect={onSelect}
         onChange={change}
         onRemove={(code) => {

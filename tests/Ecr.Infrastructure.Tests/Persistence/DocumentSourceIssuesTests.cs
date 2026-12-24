@@ -197,6 +197,23 @@ public sealed class DocumentSourceIssuesTests(SqlServerFixture sql)
         Assert.Equal(T1, finding.Row.SourceApprovedAt);
     }
 
+    /// <summary>
+    /// The original sheet is approved, its copy is only submitted, the source is not approved: the month stays in the list. Its line speaks
+    /// of the approved original, and the same source month is what the copy waits for.
+    /// </summary>
+    [Fact]
+    public async Task A_month_with_an_open_copy_beside_an_approved_sheet_still_names_the_source_that_is_not_approved()
+    {
+        var world = await ArrangeAsync(DocumentSourceState.ApprovedOnly);
+        await AddStateAsync(world.Source.DocumentId, world.Source.SheetDefId, March, submittedAt: T0);
+        await AddStateAsync(world.Land.DocumentId, world.Land.SheetDefId, March, submittedAt: T0, approvedAt: T1);
+        await SourceIssueWorld.AddCopyStateAsync(sql, world.Land.DocumentId, world.Land.SheetDefId, March, T0);
+
+        var finding = Assert.Single(await FindingsAsync(world.Land.DocumentId, March));
+        Assert.Equal((March, world.Source.DocumentId), (finding.Row.SourcePeriodKey, finding.Row.SourceDocumentId));
+        Assert.Equal(DocumentSourceIssues.ReasonNotApproved, finding.Reason);
+    }
+
     private async Task<IReadOnlyList<SourceIssueRow>> ListAsync(long documentId, params int[] periodKeys)
     {
         await using var db = sql.CreateContext();

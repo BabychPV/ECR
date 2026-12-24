@@ -597,6 +597,8 @@ public static class DependencyInjection
         services.AddScoped<Documents.CalculationYear.ExportCalculationYearHandler>();
         services.AddScoped<Documents.GetCalculationRunStatusHandler>();
         services.AddScoped<Documents.GetCalculationIssuesHandler>();
+        services.AddScoped<Documents.Waiting.WaitingIssues>();
+        services.AddScoped<Documents.Waiting.LeaveAsApprovedHandler>();
         services.AddScoped<Documents.GetCalculationStepsHandler>();
         services.AddScoped<Documents.RowStatusVisibility>(); // ✎ R3 F2: narrowed readers of row statuses
         services.AddScoped<Documents.GetRowCalculationStatusHandler>(); // ✎ R3 F2 (AC-8)
@@ -642,6 +644,7 @@ public static class DependencyInjection
         services.AddScoped<Integration.GetJobStatusHandler>();
         services.AddScoped<Integration.ListJobsHandler>();
         services.AddScoped<Integration.GetJobsSummaryHandler>();
+        services.AddScoped<Integration.CountJobsHandler>();
         services.AddScoped<Integration.GetJobStatisticsHandler>();
         services.AddScoped<Integration.RestartJobHandler>();
         services.AddScoped<Integration.CancelJobHandler>();

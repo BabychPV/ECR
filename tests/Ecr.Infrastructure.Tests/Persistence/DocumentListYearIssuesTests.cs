@@ -139,6 +139,24 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         Assert.Equal((0, 2), await RowAsync(f, year: 2026));
     }
 
+    /// <summary>A value of the whole year that an approved month holds is one warning per column, also in a row with another problem.</summary>
+    [Fact]
+    public async Task Held_result_of_the_year_is_one_warning_per_column()
+    {
+        var f = await ArrangeAsync(202801, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, EmptyRequiredCell, "R1")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(Held("R1", "Z1"), Held("R2", "Z1"), Held("R1", "Z2"));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((1, 2), await RowAsync(f, year: 2028));
+
+        CalculationIssue Held(string row, string column)
+            => new(f.Document.DocumentId, f.Period, f.Document.TableDefId, null, row, 0, f.MethodologyId, run, T0,
+                CalculationIssue.YearResultHeldKind, column, "001000000000", 1);
+    }
+
     /// <summary>A rule of a table relation is saved as <c>REL-</c> and the code of the relation, which may be long.</summary>
     [Fact]
     public async Task Finding_with_a_long_rule_code_is_counted()
@@ -232,6 +250,22 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
 
         Assert.Equal((0, 0), await RowAsync(f, year: 2026));
         Assert.Equal(0, await YearSummaryAsync(f, 2026));
+    }
+
+    /// <summary>fx-approved-month-mark: a warning for each cell - also next to a cell that waits for the same source, and to an error in that source.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-approved-month-mark")]
+    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell()
+    {
+        var f = await ArrangeAsync(202603, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        db.FormulaErrors.AddRange(
+            Approved(f, 21, (f.Period, "F1", 11)), Approved(f, 22, (f.Period - 1, "F9", 11)), Approved(f, 23, (f.Period - 1, "F9", 11)),
+            Error(f, f.Period, "F1", 11), Waiting(f, f.Period, "F1", 24, (f.Period - 1, "F9", 11)));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((2, 3), await RowAsync(f, year: 2026));
+        Assert.Equal(1, await YearSummaryAsync(f, 2026));
     }
 
     [Fact]
@@ -362,6 +396,10 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
     private static FormulaError Waiting(PurgeStand f, int period, string row, int column, (int Period, string Row, int Column) source)
         => new(f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
             column, 1, FormulaError.BlockedKind, "#DIV/0", null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
+
+    private static FormulaError Approved(PurgeStand f, int column, (int Period, string Row, int Column) source)
+        => new(f.Document.DocumentId, f.Period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], "F1",
+            column, 1, FormulaError.BlockedKind, FormulaError.ApprovedCode, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
     private async Task<(int Errors, int Warnings)?> RowAsync(
         PurgeStand f, PeriodKeyFilter period = default, int? year = null, long? document = null)

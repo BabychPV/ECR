@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeSharedValueNewestMonthTests.cs
+using Ecr.Application.Documents.Waiting;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
@@ -8,6 +9,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -212,6 +214,97 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         Assert.InRange(year - month, 0, 2);
     }
 
+    /// <summary>
+    /// The shared number waits for the return of an approved month, and January has no data. It goes on waiting while another month of
+    /// the year has data for it, and is settled when the source has none in the whole year.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task A_shared_number_waits_while_any_month_of_the_year_has_data(bool data)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        if (data)
+        {
+            await PointsAsync(stand, (2, 20m));
+        }
+
+        var chain = stand.Chain;
+        await stand.Db.Database.ExecuteSqlAsync($"""
+            INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
+                                         BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
+            SELECT 202601, {chain.TableInstanceId}, m.TargetRowKey, m.TargetColumnDefId, 1, {chain.DocumentId}, {chain.TableDefId}, N'20', 1,
+                   N'[]', CAST(HASHBYTES('SHA2_256', N'[]') AS binary(32)), m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
+              FROM ext.EntityFieldMap AS m WHERE m.SourceEntityId = {stand.EntityId}
+            """);
+
+        _ = await RunAsync(stand, "202601");
+        Assert.Equal(data ? 1 : 0, await stand.Db.WaitingCellValues.CountAsync(w => w.DocumentId == chain.DocumentId));
+    }
+
+    /// <summary>
+    /// One job writes the table of all documents: a cell without data any more stops waiting in each of them, and a conflict in several
+    /// documents brings the same job for the table once, not for one document.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-held-back-values")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_job_for_a_table_settles_and_comes_again_for_every_document(bool conflict)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: false);
+        var chain = stand.Chain;
+        _ = await SecondDocumentAsync(stand);
+        if (conflict)
+        {
+            await PointsAsync(stand, (1, 10m));
+        }
+
+        await stand.Db.Database.ExecuteSqlAsync($"""
+            INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
+                                         BlockersJson, BlockersHash, SourceEntityId, MapId, Since, LastSeenAt)
+            SELECT i.PeriodKey, i.Id, m.TargetRowKey, m.TargetColumnDefId, 1, i.DocumentId, i.TableDefId, N'20', 1,
+                   N'[]', CAST(HASHBYTES('SHA2_256', N'[]') AS binary(32)), m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
+              FROM ext.EntityFieldMap AS m
+              JOIN doc.TableInstance AS i ON i.TableDefId = {chain.TableDefId} AND i.PeriodKey = 202601
+             WHERE m.SourceEntityId = {stand.EntityId}
+            """);
+        var before = await stand.Db.WaitingCellValues.CountAsync(w => w.SourceEntityId == stand.EntityId);
+        Assert.True(before >= 2, $"{before} waiting");
+
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher.ApplyIntegrationBatchAsync(Arg.Any<IReadOnlyList<IntegrationInstanceWrite>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<IntegrationBatchOutcome>)[.. ((IReadOnlyList<IntegrationInstanceWrite>)call[0])
+                .Select(_ => new IntegrationBatchOutcome(new IntegrationWriteResult(0, [], WriteConflicts: ["ROW:C"]), null))]);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var job = new MaterializeCollectedDataJob(
+            db, patcher, Substitute.For<ICoverageJournal>(), new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
+            recalculation: null, clock: new TestClock(Now),
+            waiting: new WaitingValueRecorder(
+                new WaitingValueStore(db), Substitute.For<ISheetEditGate>(), new UnitOfWork(db), new TestClock(Now)),
+            jobs: jobs);
+        await job.ExecuteAsync(
+            new MaterializeTask(
+                stand.EntityId, chain.ProjectId, chain.DocumentId, chain.TableInstanceId, 202601,
+                new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc),
+                TableDefId: chain.TableDefId),
+            Substitute.For<IJobProgress>(),
+            CancellationToken.None);
+
+        Assert.Equal(conflict ? before : 0, await stand.Db.WaitingCellValues.CountAsync(w => w.SourceEntityId == stand.EntityId));
+        await jobs.Received(conflict ? 1 : 0).EnqueueCoalescedDelayedAsync<IMaterializeCollectedDataJob>(
+            Arg.Is<string>(k => k.Contains($"-t{chain.TableDefId}-", StringComparison.Ordinal)),
+            Arg.Is<object?>(p => p is MaterializeTask && ((MaterializeTask)p).TableDefId == chain.TableDefId),
+            Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+        Assert.Equal(conflict ? 1 : 0, jobs.ReceivedCalls().Count());
+    }
+
     private static DateTime At(int month) => new(2026, month, 10, 0, 0, 0, DateTimeKind.Utc);
 
     private static async Task PointsAsync(Stand stand, params (int Month, decimal Value)[] values)
@@ -221,6 +314,45 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         await store.UpsertRawPointsAsync(
             run, stand.EntityId, [.. values.Select(v => new SourceDataPoint(stand.Field, At(v.Month), v.Value, null, null, "Good"))],
             CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The row of a mapped cell was changed at every attempt of the write: the same job comes again later. Without that a refresh a person asked
+    /// for ended well and the number did not come; an ordinary collection brings only the months of its own window.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-refresh-button-and-hold")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_mapped_cell_changed_at_every_attempt_is_written_by_a_later_job(bool conflict)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: false);
+        await PointsAsync(stand, (1, 10m));
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher
+            .ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(conflict ? new IntegrationWriteResult(0, [], WriteConflicts: ["ROW:C"]) : new IntegrationWriteResult(1, []));
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var services = new ServiceCollection();
+        services.AddSingleton(jobs);
+        await using var provider = services.BuildServiceProvider();
+        var job = ActivatorUtilities.CreateInstance<MaterializeCollectedDataJob>(
+            provider, db, patcher, Substitute.For<ICoverageJournal>(), new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
+            new TestClock(Now));
+        var task = new MaterializeTask(
+            stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Instances[202601], 202601,
+            new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc));
+        await job.ExecuteAsync(task, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        _ = await patcher.Received(1).ApplyIntegrationAsync(
+            Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>());
+        await jobs.Received(conflict ? 1 : 0).EnqueueCoalescedDelayedAsync<IMaterializeCollectedDataJob>(
+            Arg.Any<string>(), Arg.Is<object?>(p => p is MaterializeTask && ((MaterializeTask)p).TableInstanceId == task.TableInstanceId), Arg.Is<TimeSpan>(d => d > TimeSpan.Zero), Arg.Any<CancellationToken>(),
+            Arg.Any<int?>());
     }
 
     /// <summary>Runs the jobs of the months one after another; the last value written into the cell is the one that stays.</summary>
@@ -253,7 +385,9 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
             var job = new MaterializeCollectedDataJob(
                 db, patcher, journal,
                 new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
-                recalculation: null, clock: new TestClock(Now));
+                recalculation: null, clock: new TestClock(Now),
+                waiting: new WaitingValueRecorder(
+                    new WaitingValueStore(db), Substitute.For<ISheetEditGate>(), new UnitOfWork(db), new TestClock(Now)));
             await job.ExecuteAsync(
                 new MaterializeTask(
                     stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Instances[month], month,

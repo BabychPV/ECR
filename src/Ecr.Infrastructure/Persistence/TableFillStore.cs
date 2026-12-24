@@ -33,7 +33,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// обидва агрегати рахуються над декартовим добутком рядків і комірок, і
 /// <c>COUNT(DISTINCT)</c> коштує дорожче за другий похід.
 /// </remarks>
-public sealed class TableFillStore(
+public sealed partial class TableFillStore(
     EcrDbContext db,
     IMonthColumnRouter? router = null,
     IMetadataCache? metadata = null) : ITableFillStore
@@ -76,6 +76,17 @@ public sealed class TableFillStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // Only a month without a single live row asks further, so a live document never reads the archive.
+        var archived = rowCounts.Count == 0;
+        if (archived)
+        {
+            rowCounts = await ArchivedRowCountsAsync(documentId, key, ct).ConfigureAwait(false);
+            if (rowCounts.Count == 0)
+            {
+                return [];
+            }
+        }
+
         // R4: the counters are those of the page: an approved month counts the rows it was approved with.
         var late = await LateRowReader
             .OfInstancesAsync(
@@ -97,7 +108,7 @@ public sealed class TableFillStore(
         // груп) — і ще окремий план на кожну довжину списку.
         //
         // ⛔ PeriodKey — у предикаті КОЖНОЇ з трьох таблиць (WR-05).
-        var filledByColumn = await db.Database
+        var filledByColumn = await (archived ? ArchivedFillAsync(documentId, key, lateJson, ct) : db.Database
             .SqlQuery<ColumnFillRow>($"""
                 SELECT t.TableDefId, c.ColumnDefId, COUNT(*) AS FilledCells
                 FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -110,7 +121,7 @@ public sealed class TableFillStore(
                 GROUP BY t.TableDefId, c.ColumnDefId
                 OPTION (RECOMPILE)
                 """)
-            .ToListAsync(ct)
+            .ToListAsync(ct))
             .ConfigureAwait(false);
 
         var excluded = computedColumnDefIds.ToHashSet();
@@ -120,7 +131,7 @@ public sealed class TableFillStore(
         // Фізичні (застарілі) копії таких колонок у перегляді НЕ рахуються — замість них рахуються непорожні комірки
         // власників, приєднані до живих рядків перегляду за RowKey, інакше відсоток заповнення падав би.
         var foreignFilled = await ForeignFilledAsync(
-                documentId, periodKey, excluded, [.. rowCounts.Select(r => r.TableDefId)], lateIds, ct)
+                documentId, periodKey, excluded, [.. rowCounts.Select(r => r.TableDefId)], lateIds, archived, ct)
             .ConfigureAwait(false);
 
         var filledByTable = filledByColumn
@@ -210,6 +221,7 @@ public sealed class TableFillStore(
         HashSet<int> excluded,
         IReadOnlyCollection<int> liveTableDefIds,
         IReadOnlyCollection<long> lateRowIds,
+        bool archived,
         CancellationToken ct)
     {
         if (router is not { Enabled: true } || metadata is null || liveTableDefIds.Count == 0)
@@ -248,13 +260,11 @@ public sealed class TableFillStore(
         }
 
         // One statement for all owner periods. Which column belongs to which period is decided here, in memory.
-        var rows = await ForeignFillAsync(
-                db,
-                documentId,
-                periodKey,
-                [.. owners.Where(o => o.Value != periodKey.Value).Select(o => (o.Key.TableDefId, o.Value)).Distinct()],
-                lateRowIds,
-                ct)
+        List<(int TableDefId, int PeriodKey)> ownerMonths =
+            [.. owners.Where(o => o.Value != periodKey.Value).Select(o => (o.Key.TableDefId, o.Value)).Distinct()];
+        var rows = await (archived
+                ? ArchivedForeignFillAsync(documentId, periodKey.Value, ownerMonths, lateRowIds, ct)
+                : ForeignFillAsync(db, documentId, periodKey, ownerMonths, lateRowIds, ct))
             .ConfigureAwait(false);
 
         var filled = rows

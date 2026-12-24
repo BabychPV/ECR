@@ -61,7 +61,10 @@ public sealed partial class MaterializeCollectedDataJob
 
         public void Add(EntityFieldMap map, int columnDefId, decimal? value)
         {
-            var cell = new IntegrationCellValue(map.TargetRowKey!, columnDefId, value);
+            var cell = new IntegrationCellValue(map.TargetRowKey!, columnDefId, value)
+            {
+                Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, map.SourceEntityId, map.Id),
+            };
             if (!_cells.TryGetValue((cell.RowKey, columnDefId), out var known))
             {
                 _cells[(cell.RowKey, columnDefId)] = (_values.Count, new SortedList<int, string> { [map.Id] = map.SourceField });

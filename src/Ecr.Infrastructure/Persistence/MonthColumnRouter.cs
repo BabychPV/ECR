@@ -231,6 +231,22 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
     }
 
     /// <inheritdoc />
+    public void RememberUnrouted(IEnumerable<TableInstanceRef> instances)
+    {
+        ArgumentNullException.ThrowIfNull(instances);
+        if (!Enabled)
+        {
+            return;
+        }
+
+        foreach (var instance in instances.Where(i => !RoutesVersion(i.TemplateVersionId)))
+        {
+            _ = _instances.TryAdd(instance.TableInstanceId, null);
+            _ = _periodDocuments.TryAdd((instance.DocumentId, instance.PeriodKey), null);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, MonthRoutingInstance>> ResolveInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey? periodKey, CancellationToken ct)
     {

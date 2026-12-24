@@ -300,7 +300,7 @@ public sealed class ExcelImporter(
 
         // The defaults the export wrote into cells nobody filled. Beside the slices, not in them: those are what is stored.
         var defaults = await new Ecr.Application.Recalculation.ColumnDefaultValues(metadata, registries)
-            .ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
+            .ForSnapshotAsync(snapshot, ct).ConfigureAwait(false);
 
         // ⚠ The access decision is BATCHED per slice. A per-item check of
         // thousands of import cells fits no budget and that is exactly why

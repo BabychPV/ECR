@@ -289,7 +289,8 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
 
     private RegistryUseCompletionBackfill Backfill(
         EcrDbContext db, IReadOnlyCollection<int> templates, IReadOnlyCollection<int> methodologies, Func<Task>? afterRead = null,
-        int? revision = null, Microsoft.Extensions.Logging.ILogger? logger = null, Func<int, CancellationToken, Task>? report = null)
+        int? revision = null, Microsoft.Extensions.Logging.ILogger? logger = null, Func<int, CancellationToken, Task>? report = null,
+        string? build = null)
     {
         var store = new MethodologyStore(db);
         var reader = new PublishedRegistryUseReader(
@@ -301,6 +302,7 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
             Revision = revision ?? RegistryUseCompletionBackfill.CurrentRevision,
             OnlyTemplates = templates,
             OnlyMethodologies = methodologies,
+            Build = build ?? RegistryUseCompletionBackfill.CurrentBuild,
             AfterRead = afterRead,
             Report = report,
         };

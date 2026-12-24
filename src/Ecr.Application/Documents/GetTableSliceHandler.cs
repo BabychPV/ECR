@@ -511,6 +511,8 @@ public sealed class GetTableSliceHandler(
         // ✎ perf-open (all1217): сторінка — той самий прохід зрізу з мемо класу рядка (`SliceRowsDecisionsAsync`: запис і
         // фарбування з ОДНОГО контексту зрізу), а не
         // поштучний `Decide` на кожну адресу (`CanEditCellsAsync`: 2 000 рядків × 45 колонок = 90 тис. викликів на сторінку).
+        // The whole table is asked twice, "may be edited" here and "may be coloured" below: one reading serves both.
+        using var oneReading = headRowIds is null ? access.ReuseSliceContexts(rowsStayAsTheyAre: true) : null;
         var pageDecisions = headRowIds is null
             ? null
             // The rows just read as live need no second look by id; otherwise the decision service finds them itself.
@@ -782,9 +784,16 @@ public sealed class GetTableSliceHandler(
                 anyPeriodScope.ProjectId, ct)
             .ConfigureAwait(false);
 
-        // ✎ C-1 (D-475): позначки помилок формул — лише коли екземпляр їх має (прапорець із запиту екземпляра).
-        var calcErrors = instance.HasFormulaErrors && formulaErrors is not null
-            ? await CalcErrorsAsync(documentId, tableInstanceId, instance.PeriodKey, mask, anyPeriodScope, snapshot, ct)
+        // ✎ C-1 (D-475): marks of formula errors. The flag of the instance knows only its own cells; a year sheet also shows cells of other
+        // months, and a wrong number next to them must not look right - one command then.
+        var ownerOfComputed = formulaErrors is null || instance.SheetCopyId is not null
+            ? null
+            : await FormulaOverride.ComputedColumnOwners.ForAsync(
+                    monthRouter, anyPeriodScope.ProjectId, table, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
+        var calcErrors = formulaErrors is not null && (instance.HasFormulaErrors || ownerOfComputed is { Count: > 0 })
+            ? await CalcErrorsAsync(
+                    documentId, tableInstanceId, table.Id, instance.PeriodKey, ownerOfComputed, mask, anyPeriodScope, snapshot, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -833,12 +842,16 @@ public sealed class GetTableSliceHandler(
     /// таблицю й колонку (S6). ОДИН запит, лише з прапорцем екземпляра.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, CellCalcErrorDto>?> CalcErrorsAsync(
-        long documentId, long tableInstanceId, int periodKey, SliceCellMask mask,
+        long documentId, long tableInstanceId, int tableDefId, int periodKey, IReadOnlyDictionary<int, int>? owners, SliceCellMask mask,
         DocumentReadScope anyPeriod, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
     {
-        var rows = await formulaErrors!
-            .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
-            .ConfigureAwait(false);
+        // A copy left in the opened month is no longer worked out: the state of a cell is the one in the month of its number.
+        var rows = owners is { Count: > 0 }
+            ? [.. (await formulaErrors!.ReadTableAsync(documentId, tableDefId, [periodKey, .. owners.Values], ct).ConfigureAwait(false))
+                .Where(r => r.PeriodKey == owners.GetValueOrDefault(r.ColumnDefId, periodKey))]
+            : await formulaErrors!
+                .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
+                .ConfigureAwait(false);
         var result = new Dictionary<string, CellCalcErrorDto>(StringComparer.Ordinal);
 
         // The source of a mark lies in its own period (Q-17: and its column in its own month), as in the list of calculation issues.
@@ -867,7 +880,7 @@ public sealed class GetTableSliceHandler(
 
         foreach (var row in rows)
         {
-            if (mask.KeyOf(row.TableRowId, row.ColumnDefId) is not { } cell)
+            if ((row.PeriodKey == periodKey ? mask.KeyOf(row.TableRowId, row.ColumnDefId) : mask.KeyOf(row.RowKey, row.ColumnDefId)) is not { } cell)
             {
                 continue;
             }
