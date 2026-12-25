@@ -271,15 +271,24 @@ public sealed class CellBindingHandlersTests
         Assert.Equal("FLARE_99", refusal.Details!["rowKey"] as string);
         await _store.Received(1).TemplateRowExistsAsync(TableId, "FLARE_99", Arg.Any<CancellationToken>());
 
-        // Рядок шаблону є — прив'язка проходить; динамічна таблиця шаблон рядків не питає (рядки додає документ).
         var created = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
         Assert.Equal(12, created.Bindings.Count);
+    }
 
-        _table = Table(TableLayoutKind.PerPeriodInstance);
-        _store.ClearReceivedCalls();
-        var dynamic = await Create().HandleAsync(Command([101]) with { RowKey = "FLARE_99", DryRun = true }, CancellationToken.None);
-        Assert.Single(dynamic.Bindings);
-        await _store.DidNotReceive().TemplateRowExistsAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    /// <summary>A row that is not in the template was added in one document; the binding would bring it to all of them. The check says so too.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Decision", "D-603")]
+    [InlineData(TableRowMode.Dynamic, true)]
+    [InlineData(TableRowMode.Dynamic, false)]
+    [InlineData(TableRowMode.Mixed, true)]
+    [InlineData(TableRowMode.Mixed, false)]
+    public async Task Row_of_one_document_is_refused(TableRowMode mode, bool dryRun)
+    {
+        _table = Table(TableLayoutKind.PerPeriodInstance, mode);
+
+        await ExpectRefusalAsync<BusinessRuleException>(
+            Command([101]) with { RowKey = "FLARE_99", DryRun = dryRun }, "ECR-INT-0422", "err.ECR-INT-0422.bindingDocumentRow");
     }
 
     [Fact]

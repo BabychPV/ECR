@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -554,10 +555,17 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, monthColumns: 12, ct: CancellationToken.None);
+            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Mixed, monthColumns: 12, ct: CancellationToken.None);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
         await using var db = Db();
+
+        // The rows that are bound here are rows of the template.
+        string[] templateRows = [$"ROW_{tag}", $"ROW_{tag}_2"];
+        db.RowDefs.AddRange(templateRows.Select((key, i) => new RowDef(
+            doc.TableDefId, RowKey.Create(key), i + 1, new LocalizedText(new Dictionary<string, string> { ["en"] = key }), RowKind.Item)));
+        await db.SaveChangesAsync();
+
         var draftId = await new TemplateVersionStore(db).CloneAsync(
             doc.TemplateVersionId, $"7.{tag.GetHashCode() & 0xFFF}.0.1", 1,
             new DateTime(2026, 12, 19, 8, 0, 0, DateTimeKind.Utc), CancellationToken.None);
