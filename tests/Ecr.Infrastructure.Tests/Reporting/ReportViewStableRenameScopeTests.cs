@@ -571,6 +571,11 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
         await GenerateAsync(v2.VersionId, routing: false);
         var (first, second) = (Sanitise($"v_{code}_S_T1"), Sanitise($"v_{code}_S_T2"));
         await RenameAsync(v1.Tables["T2"].Cols["C"], v2.Tables["T2"].Cols["W"], legacy: false, moves.ProjectId);
+
+        // A project that comes now with the renames all the views know already: nothing of it has to wait for the broken table.
+        var comes = await NewProjectAsync(v1.VersionId, 209901);
+        await SeedAsync(comes, 209901, v1.Tables["T1"], ("A", "a"), ("B", "b"));
+        await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, comes.ProjectId);
         await ExecAsync($"""
             EXEC sys.sp_executesql N'CREATE TRIGGER StopOneTable ON DATABASE FOR ALTER_VIEW AS
             IF CAST(EVENTDATA() AS nvarchar(max)) LIKE N''%<ObjectName>{first}</ObjectName>%'' THROW 51000, N''no'', 1;';
@@ -580,6 +585,7 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
             Assert.Equal(50422, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
             Assert.Equal("b", await ScalarStringAsync(first, moves.ProjectId, 209901, "Z", "R1"));
             Assert.Equal("b", await ScalarStringAsync(first, stays.ProjectId, 209901, "Z", "R1"));
+            Assert.Equal("b", await ScalarStringAsync(first, comes.ProjectId, 209901, "Z", "R1"));
         }
         finally
         {
