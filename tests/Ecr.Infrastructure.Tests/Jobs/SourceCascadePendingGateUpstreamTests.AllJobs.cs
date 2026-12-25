@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
@@ -276,7 +276,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             await on.ExecuteNonQueryAsync();
         }
 
-        System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var found = new List<(string Name, long Pages, long Rows, bool OfDocument)>();
         for (var number = 0; number < _lastCommands.Count; number++)
         {
@@ -294,7 +294,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                     }
 
                     statement++;
-                    foreach (var step in System.Xml.Linq.XDocument.Parse(plan).Descendants(ns + "RelOp"))
+                    foreach (var step in XDocument.Parse(plan).Descendants(ns + "RelOp"))
                     {
                         var threads = step.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread").ToList();
                         var pages = threads.Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0);
