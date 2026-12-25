@@ -83,6 +83,10 @@ internal static class StaleResultsByIdsQuery
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";
 
     /// <summary>Документи всього періоду: <c>dd</c> - кожен документ (пари з прогонами-кандидатами відсікають решту).</summary>
+    /// <remarks>
+    /// It only says that the whole month is meant and is not read as it stands: each part has a text of its own for the month that starts
+    /// from the runs or the projects of the month, not from every document.
+    /// </remarks>
     private const string PeriodSource = "doc.Document AS dd";
 
     /// <summary>Документи набору із застарілими результатами (будь-який автор правки + довідники).</summary>
@@ -166,7 +170,7 @@ internal static class StaleResultsByIdsQuery
                 UNION ALL
                 {{(documents == PeriodSource ? StaleFormulaRegistries.BranchOfMonth("{0}") : StaleFormulaRegistries.BranchOfDocuments(documents, "{0}"))}}
                 UNION ALL
-                {{StaleFormulaRegistries.Runless(documents, "{0}")}}
+                {{(documents == PeriodSource ? StaleFormulaRegistries.RunlessOfMonth("{0}") : StaleFormulaRegistries.Runless(documents, "{0}"))}}
                ) AS t
          GROUP BY t.DocumentId
         """;
