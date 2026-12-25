@@ -134,7 +134,7 @@ public sealed class GetAirLimitsPermitHandler(
             .ToList();
 
         AirAddedColumnDto Column(string table, Domain.Entities.Configuration.RegistryFieldDef f)
-            => new(table, f.Code, new Dictionary<string, string>(f.NameL10n.Values, StringComparer.Ordinal), f.DataType.ToString());
+            => new(table, f.Code, new Dictionary<string, string>(f.NameL10n.Values, StringComparer.Ordinal), f.DataType.ToString(), f.IsRetired);
 
         return new AirLimitsPermitDto(
             permitId, number, type.Code, entry.ValidFrom, entry.ValidTo, list, totals, list.Sum(s => s.Substances.Count),

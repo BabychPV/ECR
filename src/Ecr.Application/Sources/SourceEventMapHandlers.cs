@@ -10,6 +10,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Sources;
 
@@ -279,14 +280,24 @@ internal static class SourceEventMapSupport
         }
     }
 
+    private static LocalizedText NameIn(ColumnDef column, int tableDefId)
+        => column.TableDefId == tableDefId ? column.HeaderL10n.Labelled(column.Code) : new LocalizedText();
+
     /// <summary>
     /// Перевіряє поля й будує їхній домен: колонки існують, одиниці є в довіднику, а записи відповідностей
     /// належать довіднику своєї Lookup-колонки.
     /// </summary>
+    /// <param name="store">Event maps.</param>
+    /// <param name="sources">Sources and units.</param>
+    /// <param name="fields">Fields of the request.</param>
+    /// <param name="tableDefId">Table of the map: only its columns are called by name in a refusal.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="groups">Groups of permits.</param>
     public static async Task<List<(SourceEventFieldSpec Spec, IReadOnlyList<SourceEventValueInput> Values)>> BuildSpecsAsync(
         ISourceEventMapStore store,
         ICollectionStore sources,
         IReadOnlyList<SourceEventFieldInput> fields,
+        int tableDefId,
         CancellationToken ct,
         Permits.Groups.ILookupTargetResolver? groups = null)
     {
@@ -337,6 +348,7 @@ internal static class SourceEventMapSupport
                     {
                         ["messageKey"] = "err.ECR-INT-0422.eventMapMonthColumn",
                         ["targetColumn"] = column.Code,
+                        ["targetColumnName"] = NameIn(column, tableDefId),
                         ["columnDefId"] = field.TargetColumnDefId.ToString(CultureInfo.InvariantCulture),
                     });
             }
@@ -370,6 +382,7 @@ internal static class SourceEventMapSupport
                             ["messageKey"] = "err.ECR-INT-0405.registryEntry",
                             ["registryEntryId"] = value.RegistryEntryId.ToString(CultureInfo.InvariantCulture),
                             ["targetColumn"] = column.Code,
+                            ["targetColumnName"] = NameIn(column, tableDefId),
                         });
                 }
             }
@@ -549,6 +562,10 @@ public sealed class CreateSourceEventMapHandler(
                 {
                     ["messageKey"] = "err.ECR-INT-0422.eventMapTableNotInDocument",
                     ["tableDefId"] = command.TableDefId.ToString(CultureInfo.InvariantCulture),
+                    // The table is of another template: its name is for those who may read templates.
+                    ["tableName"] = PermissionCheck.IsGranted(profile, Templates.GetConditionalFormatsHandler.Permission)
+                        ? target.Table.NameL10n.Labelled(target.Table.Code)
+                        : new LocalizedText(),
                     ["documentId"] = command.DocumentId.ToString(CultureInfo.InvariantCulture),
                 });
         }
@@ -558,7 +575,7 @@ public sealed class CreateSourceEventMapHandler(
             throw MapExists(command.SourceEntityId);
         }
 
-        var built = await SourceEventMapSupport.BuildSpecsAsync(store, sources, command.Fields, ct, groups).ConfigureAwait(false);
+        var built = await SourceEventMapSupport.BuildSpecsAsync(store, sources, command.Fields, target.Table.Id, ct, groups).ConfigureAwait(false);
 
         var map = SourceEventMap.Create(
             command.SourceEntityId, command.DocumentId, target.Table, built.Select(b => b.Spec), command.VolumeMode);

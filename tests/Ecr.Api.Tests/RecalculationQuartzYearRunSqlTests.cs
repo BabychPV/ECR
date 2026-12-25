@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Application;
 using Ecr.Application.Calculations;
+using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
@@ -43,6 +44,8 @@ namespace Ecr.Api.Tests;
 /// approvals, bindings, owner year prefetch, S1 comparison) - 1431.
 /// The template metadata cache is pinned (<see cref="Ecr.Infrastructure.Caching.CacheLifetimes"/>): with the default 5 s
 /// revision window the count followed the wall clock (+-33 on a loaded machine).
+/// The scripts have their reads recorded, as every published one has: <c>F</c> of a month, no result (<c>X</c>). So a run has no
+/// reason to compare its results for the months that read them.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -340,6 +343,11 @@ public sealed partial class RecalculationQuartzYearRunSqlTests(ITestOutputHelper
         {
             db.MethodologyReadTables.Add(new MethodologyReadTable(version.Id, code));
         }
+
+        // As publication does: a version without a record of its reads may read anything, and no published one is without it.
+        db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+        db.MethodologyReadFields.AddRange(
+            ScriptReadFields.Of(compiled.Script!).Select(f => new MethodologyReadField(version.Id, f.FieldCode, f.OtherMonths)));
 
         await db.SaveChangesAsync();
     }

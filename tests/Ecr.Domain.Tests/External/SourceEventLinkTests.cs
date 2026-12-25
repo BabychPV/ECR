@@ -246,6 +246,30 @@ public sealed class SourceEventLinkTests
         Assert.Equal(SourceEventLink.MaxPrimaryElementLength, SourceEventLink.NormalizeElement(new string('a', 300))!.Length);
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-source-event-identifier")]
+    public void Link_taken_over_by_another_mapping_leads_to_the_same_row_and_can_be_written_on()
+    {
+        var from = SourceEventLink.FirstSeenWritten(
+            Map, Closed() with { PrimaryElement = "Unit A" }, Row, keptManualJson: "[\"VOL\"]", unmappedJson: null, Now);
+        from.RekeyTo("new-id");
+
+        var taken = SourceEventLink.TakenOver(Map + 1, from);
+
+        Assert.Equal((Map + 1, "new-id", "EF-9b1c", "UNIT A"), (taken.SourceEventMapId, taken.SourceEventId, taken.RowKey, taken.PrimaryElement));
+        Assert.Equal((SourceEventLinkStatus.Synced, "[\"VOL\"]", Now), (taken.Status, taken.KeptManualJson, taken.LastSyncAt));
+        Assert.Equal((Map, "new-id"), (from.SourceEventMapId, from.SourceEventId));
+
+        taken.RecordWritten(Closed() with { SourceEventId = "new-id" }, Row, null, null, Now.AddHours(1));
+        Assert.Equal((Now, Now.AddHours(1)), (taken.FirstSeenAt, taken.LastSeenAt));
+
+        taken.ForgetElement();
+        Assert.Null(taken.PrimaryElement);
+        Assert.Throws<ArgumentException>(() => SourceEventLink.TakenOver(
+            Map, SourceEventLink.FirstSeenUnwritten(Map, Open(), SourceEventLinkStatus.Open, Now)));
+    }
+
     private static SourceEventLink Written()
         => SourceEventLink.FirstSeenWritten(Map, Closed(), Row, keptManualJson: null, unmappedJson: null, Now);
 

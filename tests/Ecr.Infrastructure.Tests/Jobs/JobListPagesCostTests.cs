@@ -11,8 +11,9 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <summary>
 /// What the job list costs with 100,000 failed jobs: the total, the newest page and the twentieth one, in logical reads.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Jobs = 100_000;
 

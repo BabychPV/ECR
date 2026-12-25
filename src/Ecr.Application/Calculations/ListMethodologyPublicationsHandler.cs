@@ -29,7 +29,7 @@ public sealed class ListMethodologyPublicationsHandler(
     /// <param name="methodologyId">Методологія.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Публікації, найновіші першими; порожньо — жодної ще не було.</returns>
-    public async Task<IReadOnlyList<MethodologyPublicationEntry>> HandleAsync(
+    public async Task<MethodologyPublicationsDto> HandleAsync(
         int methodologyId, CancellationToken ct)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);

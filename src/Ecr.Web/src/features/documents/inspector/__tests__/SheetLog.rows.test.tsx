@@ -118,6 +118,7 @@ describe('SheetLog: додавання й видалення рядків', () =
   });
 
   it.each([
+    ['FormulasNotWorkedOut', 'inspector.resultsOutOfDateFormulasHint'],
     ['SheetReturned', 'inspector.resultsOutOfDateReturnedHint'],
     ['MethodologyPublished', 'inspector.resultsOutOfDateMethodologyHint'],
     ['CalculationSettings', 'inspector.resultsOutOfDateSettingsHint'],

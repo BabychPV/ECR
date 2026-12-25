@@ -361,6 +361,13 @@
             "description": "`String`, `Int`, `Decimal`, `Date`, `Bool` or `Lookup`.",
             "type": "string"
           },
+          "isRetired": {
+            "description": "The field is retired: its values are shown, not edited.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -4127,6 +4134,17 @@
             },
             "type": "array"
           },
+          "optionsPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Options are a part; `null` - whole."
+              }
+            ]
+          },
           "sheetCopyId": {
             "description": "Копія аркуша; `null` — оригінал.",
             "format": "int64",
@@ -6854,6 +6872,17 @@
             },
             "type": "array"
           },
+          "eventsPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "`Events` are a part; `null` - whole."
+              }
+            ]
+          },
           "fold": {
             "oneOf": [
               {
@@ -7035,6 +7064,17 @@
             },
             "type": "array"
           },
+          "eventSourcesPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "`EventSources` are a part; `null` - whole."
+              }
+            ]
+          },
           "periodFromUtc": {
             "description": "Початок вікна згортки (UTC); `null` — колонка місяця поза періодом без власника.",
             "format": "date-time",
@@ -7082,6 +7122,17 @@
               "$ref": "#/components/schemas/CellSourceItem"
             },
             "type": "array"
+          },
+          "sourcesPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "`Sources` are a part; `null` - whole."
+              }
+            ]
           },
           "windowMonth": {
             "description": "Місяць колонки місяця (1..12): вікно — лише цей місяць періоду (D-462); `null` — увесь період.",
@@ -8701,6 +8752,34 @@
           "lookupRegistryDefId",
           "lookupFilter",
           "unitId"
+        ],
+        "type": "object"
+      },
+      "ColumnDefSearchResponse": {
+        "description": "Found columns.",
+        "properties": {
+          "items": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnDefSearchResultDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "They are a part, a longer text narrows them; `null` - whole."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "part"
         ],
         "type": "object"
       },
@@ -13482,6 +13561,17 @@
               "$ref": "#/components/schemas/DocumentOwnerOption"
             },
             "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The list is a part, the search narrows it; `null` - whole."
+              }
+            ]
           }
         },
         "required": [
@@ -15070,6 +15160,34 @@
         "required": [
           "userId",
           "displayName"
+        ],
+        "type": "object"
+      },
+      "EditAssignmentCandidatesDto": {
+        "description": "People found by a part of the name.",
+        "properties": {
+          "items": {
+            "description": "The first of them by name.",
+            "items": {
+              "$ref": "#/components/schemas/EditAssignmentCandidateDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Says that more people fit; `null` - these are all."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "part"
         ],
         "type": "object"
       },
@@ -20427,6 +20545,29 @@
         ],
         "type": "object"
       },
+      "ListPart": {
+        "description": "Says that a list in an answer is a part of what there is: how many are shown and how many there are. `null` in its\nplace - the list is whole. One shape for every list that has a limit.",
+        "properties": {
+          "shown": {
+            "description": "How many items the list has.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many there are; `null` - more than shown, not counted.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "shown",
+          "total"
+        ],
+        "type": "object"
+      },
       "LocalLoginRequest": {
         "description": "Запит локального входу.",
         "properties": {
@@ -20539,6 +20680,17 @@
               "$ref": "#/components/schemas/LookupRemapNotUsable"
             },
             "type": "array"
+          },
+          "targetNotUsablePart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "TargetNotUsable is a part; `null` - whole."
+              }
+            ]
           },
           "unmappedEntries": {
             "description": "Скільки різних старих записів його не має.",
@@ -20920,6 +21072,17 @@
               "$ref": "#/components/schemas/MappingPreviewRow"
             },
             "type": "array"
+          },
+          "rowsPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Rows are a part; `null` - whole."
+              }
+            ]
           },
           "sourceEntityId": {
             "description": "Сутність джерела.",
@@ -21999,6 +22162,33 @@
           "changedByUserId",
           "changedByName",
           "resultDiffJson"
+        ],
+        "type": "object"
+      },
+      "MethodologyPublicationsDto": {
+        "description": "The publications of the versions of a methodology, the newest first.",
+        "properties": {
+          "items": {
+            "description": "The publications.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPublicationEntry"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Only the newest are here, of how many; `null` - all."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -23391,6 +23581,17 @@
               "$ref": "#/components/schemas/NaeAfIssueDto"
             },
             "type": "array"
+          },
+          "issuesPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Issues are a part; `null` - whole."
+              }
+            ]
           },
           "levels": {
             "description": "Per level: created and existing nodes (levels with no nodes are present with zeros).",
@@ -26362,6 +26563,13 @@
             "description": "`String`, `Int`, `Decimal`, `Date` or `Bool`.",
             "type": "string"
           },
+          "isRetired": {
+            "description": "The field is retired: a new permit doesn't get it, the value of an old one is read only.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "nameL10n": {
             "additionalProperties": {
               "type": "string"
@@ -27473,6 +27681,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "isRetired": {
+            "description": "The field is retired: not offered for a new row, the value of an old one is read only. Ignored on input.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "key": {
@@ -30223,6 +30438,28 @@
       "ProjectTasksDto": {
         "description": "Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом.",
         "properties": {
+          "activationPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Drafts of the next year whose recipients were checked, of all of them; `null` - every one."
+              }
+            ]
+          },
+          "archivePart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Ended projects whose readiness was checked, of all of them; `null` - every one."
+              }
+            ]
+          },
           "items": {
             "description": "Завдання.",
             "items": {
@@ -32936,6 +33173,48 @@
         ],
         "type": "object"
       },
+      "RegistryEntryNameDto": {
+        "description": "The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date.",
+        "properties": {
+          "code": {
+            "description": "Stable code.",
+            "type": "string"
+          },
+          "displayL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Name in all languages of the catalogue."
+          },
+          "id": {
+            "description": "Entry id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "validFrom": {
+            "description": "First day of validity; `null`: no limit.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validTo": {
+            "description": "Last day of validity; `null`: no limit.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "displayL10n",
+          "validFrom",
+          "validTo"
+        ],
+        "type": "object"
+      },
       "RegistryEntryReferenceDto": {
         "description": "One place where a registry entry is used (the \"where used\" panel of the NAE tree).",
         "properties": {
@@ -33171,6 +33450,13 @@
             "description": "Обов'язковість.",
             "type": "boolean"
           },
+          "isRetired": {
+            "description": "The field is retired: not offered for new values, its stored values stay.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "isScopeField": {
             "description": "Чи можна звужувати доступ за цим полем. Саме ці поля бере\n`RoleAssignment.ScopeJson`; решта для звуження недоступна.",
             "type": "boolean"
@@ -33227,6 +33513,27 @@
           "isScopeField",
           "lookupRegistryDefId",
           "unitId"
+        ],
+        "type": "object"
+      },
+      "RegistryFieldRefusalDto": {
+        "description": "One reason why a field cannot be retired.",
+        "properties": {
+          "messageKey": {
+            "description": "Key of the text: what, why and what to do next.",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Parameters of the text.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "messageKey",
+          "params"
         ],
         "type": "object"
       },
@@ -33332,6 +33639,56 @@
         ],
         "type": "object"
       },
+      "RegistryFieldUsageDto": {
+        "description": "Who uses a field and whether it can be retired.",
+        "properties": {
+          "definitionVersion": {
+            "description": "Version of the definition: `If-Match` of retire and bring back.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "entriesWithValue": {
+            "description": "Entries that hold a value of it.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "fieldCode": {
+            "description": "Field.",
+            "type": "string"
+          },
+          "refusals": {
+            "description": "Why it cannot be retired; empty - it can.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryFieldRefusalDto"
+            },
+            "type": "array"
+          },
+          "retiredAt": {
+            "description": "When it was retired; `null` - in use.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "uses": {
+            "description": "What uses the field.",
+            "items": {
+              "$ref": "#/components/schemas/UsageItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fieldCode",
+          "retiredAt",
+          "entriesWithValue",
+          "definitionVersion",
+          "uses",
+          "refusals"
+        ],
+        "type": "object"
+      },
       "RegistryHierarchyDto": {
         "description": "Hierarchy settings of a registry.",
         "properties": {
@@ -33361,6 +33718,33 @@
           "isHierarchical",
           "levels",
           "maxDepth"
+        ],
+        "type": "object"
+      },
+      "RegistryHistoryDto": {
+        "description": "Changes of a registry description, the newest first.",
+        "properties": {
+          "items": {
+            "description": "The changes.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryHistoryEntryDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The list is a part; `null` - whole."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -35794,6 +36178,19 @@
         "required": [
           "retiredIds",
           "affectedRows"
+        ],
+        "type": "object"
+      },
+      "RetireRegistryFieldRequest": {
+        "description": "Body of retiring a field and of bringing it back.",
+        "properties": {
+          "reason": {
+            "description": "Reason for the journal.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -42965,6 +43362,13 @@
             },
             "type": "array"
           },
+          "catalogCut": {
+            "description": "`true` - the reading of the catalogue ended at this template: it may have more attributes, and there may be more templates.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "templateName": {
             "description": "Ім'я шаблону.",
             "type": "string"
@@ -44711,6 +45115,33 @@
         ],
         "type": "object"
       },
+      "TableDiscussionMentionCandidatesDto": {
+        "description": "People who can be mentioned.",
+        "properties": {
+          "items": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The list is a part, a longer name narrows it; `null` - whole."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "TableDiscussionMentionDto": {
         "description": "Згадка в повідомленні: лише користувач, який сам бачить таблицю.",
         "properties": {
@@ -44807,6 +45238,17 @@
               "$ref": "#/components/schemas/TableDiscussionMentionTaskDto"
             },
             "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "There are more unread mentions than listed; `null` - all are here."
+              }
+            ]
           }
         },
         "required": [
@@ -58043,26 +58485,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ColumnDefSearchResultDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ColumnDefSearchResponse"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ColumnDefSearchResultDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ColumnDefSearchResponse"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ColumnDefSearchResultDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ColumnDefSearchResponse"
                 }
               }
             },
@@ -61780,26 +62213,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EditAssignmentCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EditAssignmentCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EditAssignmentCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
                 }
               }
             },
@@ -61866,7 +62290,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID).",
+        "summary": "Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20 і ознака «є ще»; без email і SID).",
         "tags": [
           "DocumentEditAssignments"
         ]
@@ -64373,26 +64797,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TableDiscussionMentionCandidatesDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TableDiscussionMentionCandidatesDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TableDiscussionMentionCandidatesDto"
                 }
               }
             },
@@ -77435,26 +77850,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MethodologyPublicationEntry"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MethodologyPublicationsDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MethodologyPublicationEntry"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MethodologyPublicationsDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MethodologyPublicationEntry"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MethodologyPublicationsDto"
                 }
               }
             },
@@ -91514,6 +91920,97 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/entries/names": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries, at most 200. An entry that is not there is left out of the answer.",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Document in which the names are shown: `Registry.View` also counts from a role on its project. A document that is not visible: 404.",
+            "in": "query",
+            "name": "accessDocumentId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegistryEntryNameDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegistryEntryNameDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegistryEntryNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Names of several registry entries, closed ones too, without field values. Permission `Registry.View`.",
+        "tags": [
+          "Registries"
+        ]
+      }
+    },
     "/api/v1/registries/{code}/entries/{entryId}/usage": {
       "get": {
         "description": "Один рядок на документ (вид `document`), перші `20`; `total` — усі видимі документи.\nЧужий або неіснуючий запис — `404 ECR-REG-0404`, а не «нуль документів».",
@@ -92960,6 +93457,318 @@
         ]
       }
     },
+    "/api/v1/registries/{code}/fields/{fieldCode}/bring-back": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field code.",
+            "in": "path",
+            "name": "fieldCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Brings a retired field back; it returns as optional. Rights and `If-Match` as for retiring.",
+        "tags": [
+          "RegistryFieldRetirement"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/fields/{fieldCode}/retire": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field code.",
+            "in": "path",
+            "name": "fieldCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireRegistryFieldRequest"
+              }
+            }
+          },
+          "description": "Cancellation token.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDefinitionVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Retires the field: no value is changed and new entries are made without it. Rights `Registry.EditDefinition` and `Registry.Publish`; `If-Match` = `definitionVersion`.",
+        "tags": [
+          "RegistryFieldRetirement"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/fields/{fieldCode}/usage": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Field code.",
+            "in": "path",
+            "name": "fieldCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryFieldUsageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryFieldUsageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryFieldUsageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "What uses the field and why it cannot be retired. Right `Registry.EditDefinition`.",
+        "tags": [
+          "RegistryFieldRetirement"
+        ]
+      }
+    },
     "/api/v1/registries/{code}/hierarchy": {
       "get": {
         "parameters": [
@@ -93161,26 +93970,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryHistoryEntryDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistryHistoryDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryHistoryEntryDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistryHistoryDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryHistoryEntryDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistryHistoryDto"
                 }
               }
             },
@@ -111473,6 +112273,9 @@
     },
     {
       "name": "RegistryExternalKeys"
+    },
+    {
+      "name": "RegistryFieldRetirement"
     },
     {
       "name": "RegistryHierarchy"

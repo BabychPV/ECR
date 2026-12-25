@@ -286,6 +286,29 @@ public sealed class PiSqlClientEventTests
         ];
         Assert.Equal(expected, templates[0].Attributes.Select(a => (a.Name, a.Scope, a.SourceUnitSymbol)));
         Assert.Empty(templates[1].Attributes);
+        Assert.All(templates, t => Assert.Null(t.CatalogCut));
+    }
+
+    [Theory]
+    [InlineData(PiSqlClientDataSource.MaxCatalogRows, null)]
+    [InlineData(PiSqlClientDataSource.MaxCatalogRows + 1, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-list-says-it-is-a-part")]
+    public async Task A_catalogue_of_events_beyond_the_limit_says_where_it_was_cut(int rows, bool? cut)
+    {
+        using var table = new DataTable();
+        table.Columns.Add("Template", typeof(string));
+        for (var n = 1; n <= rows; n++)
+        {
+            table.Rows.Add($"T{n}");
+        }
+
+        using var reader = table.CreateDataReader();
+        var templates = await PiSqlClientDataSource.ReadEventTemplatesAsync(reader, CancellationToken.None);
+
+        Assert.Equal(PiSqlClientDataSource.MaxCatalogRows, templates.Count);
+        Assert.Equal(cut, templates[^1].CatalogCut);
+        Assert.All(templates.SkipLast(1), t => Assert.Null(t.CatalogCut));
     }
 
     [Fact]

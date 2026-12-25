@@ -55,6 +55,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     private const int LockDeadlockVictim = -3;
 
     private readonly TimeSpan _lockTimeout = (policy ?? SheetEditGatePolicy.Default).LockTimeout;
+    private readonly TimeSpan _otherMonthsTimeout = (policy ?? SheetEditGatePolicy.Default).OtherMonthsTimeout;
 
     /// <summary>
     /// Документи, яких під блокуванням структури вже не було (<see cref="EnterStructureAsync"/>
@@ -430,9 +431,22 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, CancellationToken ct)
         => EnterSheetsAsync(documentId, sheets, exclusive, _lockTimeout, _lockTimeout, ct);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DocumentStatus>> EnterOtherMonthsAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, CancellationToken ct)
+        => EnterSheetsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty,
+            _otherMonthsTimeout, _otherMonthsTimeout, ct, together: true);
+
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheets">Sheets in the order of locking.</param>
+    /// <param name="exclusive">Those to lock exclusively.</param>
+    /// <param name="first">How long to wait for the first.</param>
+    /// <param name="others">How long to wait for each of the others.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="together"><paramref name="first"/> is the limit for all of them together, and the refusal is one of <see cref="OtherMonthBusy"/>.</param>
     private async Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
         long documentId, IReadOnlyList<SheetPeriod> sheets, IReadOnlySet<SheetPeriod> exclusive, TimeSpan first, TimeSpan others,
-        CancellationToken ct)
+        CancellationToken ct, bool together = false)
     {
         ArgumentNullException.ThrowIfNull(sheets);
         ArgumentNullException.ThrowIfNull(exclusive);
@@ -461,13 +475,16 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                   FROM OPENJSON(@Resources) AS j
                   LEFT JOIN OPENJSON(@Exclusive) AS x ON x.value = j.value;
                 DECLARE @ord int = 0, @count int = (SELECT COUNT(*) FROM @t), @resource nvarchar(255), @mode varchar(9), @code int = 0;
+                DECLARE @until datetime2 = DATEADD(MILLISECOND, @LockTimeout, SYSUTCDATETIME());
                 WHILE @ord < @count AND @code >= 0
                 BEGIN
                     SET @ord += 1;
                     SELECT @resource = Resource, @mode = Mode FROM @t WHERE Ord = @ord;
                     EXEC @code = sp_getapplock @Resource = @resource, @LockMode = @mode,
                                                @LockOwner = 'Transaction', @LockTimeout = @LockTimeout;
-                    SET @LockTimeout = @OtherTimeout;
+                    SET @LockTimeout = CASE WHEN @Together = 0 THEN @OtherTimeout
+                                            WHEN SYSUTCDATETIME() >= @until THEN 0
+                                            ELSE DATEDIFF(MILLISECOND, SYSUTCDATETIME(), @until) END;
                 END;
                 SELECT @ord, @code;
                 """;
@@ -489,6 +506,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             {
                 Value = (int)Math.Min(int.MaxValue, others.TotalMilliseconds),
             });
+            command.Parameters.Add(new SqlParameter("@Together", SqlDbType.Bit) { Value = together });
             command.CommandTimeout = (int)Math.Min(
                 int.MaxValue / 2, Math.Ceiling(first.TotalSeconds) + (Math.Ceiling(others.TotalSeconds) * sheets.Count) + 15);
 
@@ -503,7 +521,9 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         var mode = exclusive.Contains(sheet) ? ExclusiveMode : SharedMode;
         ThrowIfRefused(
             code, ResourceOf(documentId, sheet.SheetDefId, sheet.PeriodKey, sheet.SheetCopyId), mode,
-            () => Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), mode, code));
+            () => together
+                ? OtherMonthBusy(documentId, sheet, code)
+                : Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), mode, code));
 
         // The states are read by statements that begin after the last lock (see EnterSharedAsync).
         var periods = sheets.Select(s => s.PeriodKey).Distinct().ToList();
@@ -631,6 +651,24 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
             });
     }
+
+    /// <summary>
+    /// A submission waited for another month of its sheet in vain. The sheet of the refusal is the person's own; what is busy is the month, so it
+    /// is named.
+    /// </summary>
+    private static ConcurrencyConflictException OtherMonthBusy(long documentId, SheetPeriod sheet, int code)
+        => new(
+            ErrorCodes.SheetBusy,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Month {sheet.PeriodKey} of sheet {sheet.SheetDefId} of document {documentId} is busy (sp_getapplock = {code})."),
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-4091.otherMonthBusy",
+                ["month"] = string.Create(CultureInfo.InvariantCulture, $"{sheet.PeriodKey % 100:00}.{sheet.PeriodKey / 100}"),
+                ["sheetDefId"] = sheet.SheetDefId.ToString(CultureInfo.InvariantCulture),
+                ["periodKey"] = sheet.PeriodKey.ToString(CultureInfo.InvariantCulture),
+            });
 
     /// <summary>Від'ємний код <c>sp_getapplock</c> — виняток; 0 і 1 — блокування взято.</summary>
     private static void ThrowIfRefused(int code, string resource, string mode, Func<Exception> busy)
@@ -790,6 +828,15 @@ public sealed record SheetEditGatePolicy(TimeSpan LockTimeout)
 {
     /// <summary>Типове очікування, секунд.</summary>
     public const int DefaultLockTimeoutSeconds = 30;
+
+    /// <summary>Default of <see cref="OtherMonthsTimeout"/>, seconds.</summary>
+    public const int DefaultOtherMonthsTimeoutSeconds = 3;
+
+    /// <summary>
+    /// How long a submission that holds its month waits for the other months of the sheet, all together
+    /// (<c>Database:SheetOtherMonthsTimeoutSeconds</c>). Short: edits of the held month wait for it meanwhile.
+    /// </summary>
+    public TimeSpan OtherMonthsTimeout { get; init; } = TimeSpan.FromSeconds(DefaultOtherMonthsTimeoutSeconds);
 
     /// <summary>Типові налаштування.</summary>
     public static SheetEditGatePolicy Default { get; } = new(TimeSpan.FromSeconds(DefaultLockTimeoutSeconds));

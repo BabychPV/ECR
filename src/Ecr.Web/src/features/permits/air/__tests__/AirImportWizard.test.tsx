@@ -390,8 +390,8 @@ describe('крок 3: перегляд, відсутні НАЕ, заміна ч
 
   it('чужі дозволи перелічені, підтвердження - явний прапорець', async () => {
     await toPreview();
-    expect(screen.getByText('KZ05TST00000005: 12 NAE · 96 rows')).toBeTruthy();
-    expect(screen.getByText('KZ08TST00000008: 3 NAE · 24 rows')).toBeTruthy();
+    expect(screen.getByText('KZ05TST00000005: 12 NAE · rows: 96')).toBeTruthy();
+    expect(screen.getByText('KZ08TST00000008: 3 NAE · rows: 24')).toBeTruthy();
     const confirm = screen.getByRole('checkbox', { name: text('permits.air.import.replace.confirm') });
     expect((confirm as HTMLInputElement).checked).toBe(false);
   });
@@ -536,7 +536,7 @@ describe('крок 4: результат', () => {
     const stats = await screen.findByTestId('air-import-result');
     expect(stats.textContent).toContain('373');
     expect(stats.textContent).toContain('2,624');
-    expect(screen.getByText('KZ05TST00000005: 12 NAE · 96 rows')).toBeTruthy();
+    expect(screen.getByText('KZ05TST00000005: 12 NAE · rows: 96')).toBeTruthy();
     expect(screen.getByRole('link', { name: text('permits.air.import.done.open') }).getAttribute('href')).toBe('/admin/permits/5?tab=air');
   });
 });

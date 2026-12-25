@@ -223,7 +223,11 @@ public static class DependencyInjection
         services.AddScoped<ISheetEditGate, SheetEditGate>();
         services.AddSingleton(new SheetEditGatePolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Database:SheetLockTimeoutSeconds", SheetEditGatePolicy.DefaultLockTimeoutSeconds),
-            1, 300))));
+            1, 300)))
+        {
+            OtherMonthsTimeout = TimeSpan.FromSeconds(Math.Clamp(
+                ReadInt(configuration, "Database:SheetOtherMonthsTimeoutSeconds", SheetEditGatePolicy.DefaultOtherMonthsTimeoutSeconds), 0, 300)),
+        });
         services.AddScoped<IDocumentVersionStore, DocumentVersionStore>();
         services.AddScoped<IDocumentVersionMigrationStore, DocumentVersionMigrationStore>();
         services.AddScoped<IPeriodStore, PeriodStore>();
@@ -284,6 +288,7 @@ public static class DependencyInjection
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.NaeReferenceResolver>();
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.SubstanceReferenceResolver>();
         services.AddScoped<IRegistryUseStore, RegistryUseStore>(); // RT-23b
+        services.AddScoped<IRegistryFieldReaderStore, RegistryFieldReaderStore>(); // registry-retire-field
         services.AddScoped<IMethodologySourceReadStore, MethodologySourceReadStore>(); // no-hardcode PR3
         services.AddScoped<IRegistryImpactStore, RegistryImpactStore>(); // RT-25
         services.AddScoped<IMethodologyRegistryEdges, DocumentDependencies.MethodologyRegistryEdges>(); // B179 L1: єдиний читач методологій графа
@@ -580,6 +585,7 @@ public static class DependencyInjection
         services.AddScoped<Jobs.RecalcOutbox>();
         services.AddScoped<IRecalcOutbox>(sp => sp.GetRequiredService<Jobs.RecalcOutbox>());
         services.AddHostedService<Jobs.RecalcOutboxService>();
+        services.AddScoped<Jobs.LostRecalculations>();
         services.AddScoped<IRecalcIntentHandler, Jobs.MigrationRecalcIntentHandler>(); // A1
         services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
         services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3

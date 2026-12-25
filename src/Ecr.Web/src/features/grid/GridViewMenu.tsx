@@ -4,6 +4,7 @@ import { ActionIcon, Badge, Button, Group, Stack } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
+import { columnTitles, titleText } from './columnTitle';
 import { FrozenColumnsSelect } from './FrozenColumnsSelect';
 import { manualIndexOf } from './manualIndex';
 import { stepLocal, stepManual, type ManualCell } from './paging/manualCells';
@@ -14,7 +15,11 @@ import { manualCountOptions } from './paging/manualCount';
  * values only", reset widths — ✎ AC-5 item 3) is a LAZY module: the dropdown draws it only when open.
  */
 export interface GridViewMenuProps {
-  readonly columnNames: readonly string[];
+  /** The columns of the grid as they stand, the row names first when there are any. */
+  readonly columns: readonly { readonly prop: unknown; readonly name?: unknown }[];
+  /** Their groups and months: told beside a name in the choice of frozen columns. */
+  readonly titlesOf: Pick<TableSliceDto, 'columns' | 'headerGroups'> | undefined;
+  readonly months: ReadonlyMap<string, { readonly monthNumber: number }>;
   readonly frozenOverride: number | undefined;
   readonly onFrozenChange: (override: number | undefined) => void;
   /** ✎ D-461: the manual-values filter — only for tables with column/cell formulas (`formulaOverride`). */
@@ -33,7 +38,9 @@ export interface GridViewMenuProps {
 }
 
 export default function GridViewMenu({
-  columnNames,
+  columns,
+  titlesOf,
+  months,
   frozenOverride,
   onFrozenChange,
   manualFilter,
@@ -48,6 +55,11 @@ export default function GridViewMenu({
   onResetWidths,
 }: GridViewMenuProps): JSX.Element {
   const client = useQueryClient();
+  const columnNames = useMemo(() => {
+    const titles = columnTitles(titlesOf?.columns ?? [], titlesOf?.headerGroups, months);
+
+    return columns.map((column) => titleText(titles.get(String(column.prop))) || String(column.name ?? ''));
+  }, [columns, titlesOf, months]);
   const manualCells = useMemo(() => (slice === null ? null : manualIndexOf(slice).cells), [slice]);
   const { documentId, tableInstanceId, periodKey } = table;
   const counted = useQuery({ ...manualCountOptions(documentId, tableInstanceId, periodKey), enabled: manualFilter && manualCells === null });

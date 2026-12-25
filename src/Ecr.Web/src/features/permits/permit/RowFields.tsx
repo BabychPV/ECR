@@ -36,8 +36,11 @@ function scopeHint(field: PermitField, scope: PickerScope): string {
   }
 }
 
-function Field({ field, form, errors, onChange, readOnly, picker, pickerPending, addValue }: RowFieldsProps & { field: PermitField }): JSX.Element {
-  const { column } = field;
+function Field(props: RowFieldsProps & { field: PermitField }): JSX.Element {
+  const { field, form, errors, onChange, picker, pickerPending, addValue } = props;
+  const retired = field.source.isRetired === true;
+  const column = retired ? { ...field.column, label: `${field.column.label} (${t('registries.field.retired')})` } : field.column;
+  const readOnly = props.readOnly || retired;
   const value = form[column.code] ?? '';
   const error = errors[column.code];
   const required = column.required === true;

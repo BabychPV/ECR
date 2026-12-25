@@ -125,6 +125,54 @@ public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>A hundred failures fit into one mail; with one more the mail says that there were more.</summary>
+    [Theory]
+    [InlineData(NotificationJob.MaxDigestItems, false)]
+    [InlineData(NotificationJob.MaxDigestItems + 1, true)]
+    public async Task A_mail_with_a_part_of_the_failures_says_so(int failures, bool cut)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var kind = NotificationJob.AlertedJobKinds.First().Key;
+        try
+        {
+            await using (var setup = CreateContext())
+            {
+                await CleanAsync(setup, tag);
+                for (var i = 0; i < failures; i++)
+                {
+                    var failed = new JobProgress($"f{i}-{tag}", kind, Now.AddMinutes(-10));
+                    failed.Finish("Failed", "Failure.", Now.AddMinutes(-5));
+                    setup.JobProgresses.Add(failed);
+                }
+
+                await setup.SaveChangesAsync(CancellationToken.None);
+            }
+
+            var clock = new TestClock(Now);
+            await using var db = CreateContext();
+            var sender = Substitute.For<INotificationSender>();
+            sender.IsConfigured.Returns(false);
+            var channels = Substitute.For<INotificationDispatchStore>();
+            channels.GetPlanAsync(Arg.Any<CancellationToken>()).Returns(new NotificationDispatchPlan("none", [], []));
+
+            await new NotificationJob(
+                    db, clock, new OutboxDispatcher(db, clock, sender), new NotificationDispatcher(channels, [], clock),
+                    Substitute.For<IUiStringCatalog>())
+                .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            var body = (await db.NotificationOutbox
+                .Where(n => n.EventCode == "maintenance.failures" && n.Body.Contains(tag)).SingleAsync()).Body;
+            Assert.Equal(cut, body.Contains("Only the first 100 are listed here, there were more.", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await using var cleanup = CreateContext();
+            await CleanAsync(cleanup, tag);
+            await cleanup.MaintenanceRuns.Where(r => r.JobCode == NotificationJob.Code && r.StartedAt == Now).ExecuteDeleteAsync();
+            await cleanup.NotificationOutbox.Where(n => n.Body.Contains(tag)).ExecuteDeleteAsync();
+        }
+    }
+
     private static async Task CleanAsync(EcrDbContext db, string tag)
     {
         // Без попередніх прогонів зведення вікно = «доба до Now» (FirstRunLookback).
