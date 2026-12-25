@@ -80,8 +80,9 @@ public sealed partial class MonthMirrorRowsApiTests
         async Task<List<string>> NumbersAsync()
         {
             await using var db = s.Builder.CreateContext();
-            return await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == total).OrderBy(c => c.PeriodKeyValue)
-                .Select(c => $"{c.PeriodKeyValue}: {c.ValueNumeric:0.##}").ToListAsync().ConfigureAwait(false);
+            var cells = await db.CellValues.AsNoTracking().Where(c => c.ColumnDefId == total).OrderBy(c => c.PeriodKeyValue)
+                .Select(c => new { c.PeriodKeyValue, c.ValueNumeric }).ToListAsync().ConfigureAwait(false);
+            return [.. cells.Select(c => FormattableString.Invariant($"{c.PeriodKeyValue}: {c.ValueNumeric:0.##}"))];
         }
 
         await UntilAsync(async () => (await NumbersAsync().ConfigureAwait(false)).Contains($"{Jan}: 5")).ConfigureAwait(false);

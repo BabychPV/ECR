@@ -374,13 +374,13 @@ public sealed class RecalculationJobFanOutTests(SqlServerFixture sql)
     private static List<string> Expected(decimal label, PeriodKey period)
         =>
         [
-            $"R-1|W_COMP|{label + period.Sequence:0.####}",
-            $"R-1|tons|{label + period.Sequence:0.####}",
+            FormattableString.Invariant($"R-1|W_COMP|{label + period.Sequence:0.####}"),
+            FormattableString.Invariant($"R-1|tons|{label + period.Sequence:0.####}"),
         ];
 
     private static List<string> Shape(IReadOnlyList<CalculationResultRow> rows)
         => [.. rows
-            .Select(r => $"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}")
+            .Select(r => FormattableString.Invariant($"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}"))
             .Order(StringComparer.Ordinal)];
 
     private static async Task<List<long>> DocumentIdsAsync(TestDocumentBuilder builder, int projectId)

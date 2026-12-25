@@ -847,7 +847,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             return $"{output}×{z.Count}";
         }
 
-        return $"{output}|{z[0].Value:0.####}";
+        return FormattableString.Invariant($"{output}|{z[0].Value:0.####}");
     }
 
     private static async Task<int> SkippedMarksAsync(World world, int month)
