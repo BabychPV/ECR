@@ -247,6 +247,30 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         Assert.Equal(unknown ? 0 : 200 + doc.ColumnDefIds.Count, found.Cells.Count);
     }
 
+    /// <summary>The numbers the calculation writes each time are no reason to give up: nobody asks for such a column.</summary>
+    [Fact]
+    public async Task The_records_of_the_calculation_do_not_count_against_the_limit()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], SharedReadChangesReader.MaxRecords + 1, CellChangeOrigins.Recalculation);
+        await CellAsync(doc, 0, 1, "5", "6", minutes: 1);
+
+        var found = await FindAsync(doc, columns: [doc.ColumnDefIds[1]]);
+
+        Assert.False(found.Unknown);
+        Assert.Equal([(RowKeyOf(doc, 0), doc.ColumnDefIds[1])], found.Cells);
+    }
+
+    /// <summary>The text of a formula names a registry, and nothing is recorded about which one: nobody knows whether it changed.</summary>
+    [Fact]
+    public async Task A_formula_whose_registry_is_not_recorded_counts()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_150_000_000 + doc.TableDefId;
+
+        Assert.Equal([formula], (await FindAsync(doc, formulas: [formula])).Formulas);
+    }
+
     /// <summary>Whole months of the journal go to the archive; a change there would be missed.</summary>
     [Theory]
     [InlineData(-1, false)]
@@ -323,13 +347,13 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     }
 
     /// <summary>Records of one cell for each document, one per second after the approval, each with another value.</summary>
-    private async Task ManyCellsAsync(IReadOnlyCollection<long> documents, long rowId, int column, int count)
+    private async Task ManyCellsAsync(IReadOnlyCollection<long> documents, long rowId, int column, int count, string origin = CellChangeOrigins.UserEdit)
     {
         await using var db = _builder.CreateContext();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-            SELECT DATEADD(SECOND, n.N, {Approved}), {Period}, d.Id, {rowId} + n.N % 200, CONCAT(N'M', n.N % 200), {column}, CONCAT(n.N, N'.5'), CONCAT(n.N + 1, N'.5'), 1, {CellChangeOrigins.UserEdit}
+            SELECT DATEADD(SECOND, n.N, {Approved}), {Period}, d.Id, {rowId} + n.N % 200, CONCAT(N'M', n.N % 200), {column}, CONCAT(n.N, N'.5'), CONCAT(n.N + 1, N'.5'), 1, {origin}
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
              CROSS JOIN (SELECT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(documents)}) AS j) AS d
             """);

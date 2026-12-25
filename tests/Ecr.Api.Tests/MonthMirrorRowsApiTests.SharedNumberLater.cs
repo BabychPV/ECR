@@ -17,20 +17,26 @@ public sealed partial class MonthMirrorRowsApiTests
     /// approval is later than the change, but it was given to the 10.
     /// </summary>
     /// <param name="ofMonths">The number is (January + October) * factor; otherwise a shared value * factor.</param>
+    /// <param name="calculated">Somebody calculates before February is approved, so the number has its mark; otherwise nothing says yet that it is old.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", Kept)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task A_kept_number_stays_for_a_month_that_was_approved_with_it(bool ofMonths)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public Task A_kept_number_stays_for_a_month_that_was_approved_with_it(bool ofMonths, bool calculated)
         => OnSharedNumberAsync(
             OnlyJanuary, total: ofMonths, expected: 10, registry: true,
             async (s, app, client, page) =>
             {
                 await AddEntryAsync(s, app, client).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
-                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                if (calculated)
+                {
+                    await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                }
+
                 await ApproveNowAsync(s, 2).ConfigureAwait(false);
                 await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 1)).ConfigureAwait(false);
             },
@@ -41,8 +47,8 @@ public sealed partial class MonthMirrorRowsApiTests
     /// October's edit after it brings the changed registry into the approved months as little as one from after the approval.
     /// </summary>
     /// <remarks>
-    /// January was submitted before the change: a submission calculates the sheet, so the number is of that moment. Without a submission of
-    /// January nobody knows of which moment it is.
+    /// January was submitted before the change: a submission calculates the sheet, so the number is of that moment. Without a submission and
+    /// without a calculation of January nobody knows of which moment it is.
     /// </remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -70,7 +76,8 @@ public sealed partial class MonthMirrorRowsApiTests
             factor: true, marks: true);
 
     /// <summary>
-    /// The factor becomes 2, and the 10 stays with its mark. Then October becomes 0: (5 + 0) * 2 is 10 again, so there is nothing to say any more.
+    /// The factor becomes 2 by a registry, and the 10 stays with its mark. Then October becomes 0: (5 + 0) * 2 is 10 again, so there is nothing to
+    /// say any more.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -78,11 +85,12 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait("Requirement", Kept)]
     public Task A_number_that_would_be_the_same_today_has_no_mark()
         => OnSharedNumberAsync(
-            OnlyJanuary, total: true, expected: 10, registry: false,
+            OnlyJanuary, total: true, expected: 10, registry: true,
             async (s, app, client, page) =>
             {
-                await TypeAsync(app, client, page, ("PLAIN", "2")).ConfigureAwait(false);
+                await AddEntryAsync(s, app, client).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
                 Assert.Single(await EntriesAsync(client, s, SharedNumber).ConfigureAwait(false));
                 await TypeAsync(app, client, page, ("M10", "0")).ConfigureAwait(false);
             },
@@ -103,6 +111,7 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 await AddEntryAsync(s, app, client).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
                 Assert.Single(await EntriesAsync(client, s, SharedNumber).ConfigureAwait(false));
 
                 await Task.Delay(20).ConfigureAwait(false);     // the journal has whole milliseconds

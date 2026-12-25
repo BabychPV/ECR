@@ -246,14 +246,21 @@ public sealed class VersionMigrationSharedColumnsTests
         var one = Table(TableOne, "T1", layout, [(A, "A", CellDataType.Decimal), (B, "B", CellDataType.Formula), (M, "M", CellDataType.Decimal), (M2, "M2", CellDataType.Decimal), (K, "K", CellDataType.Calculated)]);
         one.Columns.Single(c => c.Id == M).SetMonth(true, 1);
         one.Columns.Single(c => c.Id == M2).SetMonth(true, 2);
-        AddFormula(one, FormulaOfB, B);
+        AddFormula(one, FormulaOfB, B, SumOf(FormulaOfB));
         var two = Table(TableTwo, "T2", layout, [(C, "C", CellDataType.Formula)]);
-        AddFormula(two, FormulaOfC, C);
+        AddFormula(two, FormulaOfC, C, SumOf(FormulaOfC));
         return new SharedColumnGraph(
             new TemplateVersionSnapshot(
                 2, PresentationRevision: 0, Sheets: [Sheet(SheetOne, "S1", one), Sheet(SheetTwo, "S2", two)],
                 ColumnsById: new Dictionary<int, ColumnDef>(), RowsByKey: new Dictionary<(int, string), RowDef>()),
             dependencies, methodologies);
+
+        // The text says the same as the dependencies: a total is told by both.
+        string SumOf(int formula)
+        {
+            var read = dependencies.Where(d => d.FormulaDefId == formula).Select(d => one.Columns.FirstOrDefault(c => c.Id == d.ColumnDefId)?.Code.ToString());
+            return string.Join(" + ", read.OfType<string>().Select(code => $"[T1].[{code}]").DefaultIfEmpty("1"));
+        }
     }
 
     private static SheetDef Sheet(int id, string code, TableDef table)
@@ -278,9 +285,9 @@ public sealed class VersionMigrationSharedColumnsTests
         return table;
     }
 
-    private static void AddFormula(TableDef table, int id, int columnId)
+    private static void AddFormula(TableDef table, int id, int columnId, string text)
     {
-        var formula = new FormulaDef(table.Id, FormulaScope.Column, "1", ExpressionDialect.Template);
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, text, ExpressionDialect.Template);
         formula.AssignColumn(columnId);
         SetId(formula, id);
         table.AddFormula(formula);

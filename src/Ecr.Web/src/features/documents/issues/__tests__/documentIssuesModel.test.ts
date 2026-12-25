@@ -124,6 +124,15 @@ describe('buildDocumentIssues', () => {
     expect(issues.items[0]!.why).toContain('inspector.issues.calc.yearNumber.why');
   });
 
+  it('a number all months share names no month: the first one is only where it is stored', () => {
+    const shared: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#YEARAPPROVED', sourceTemplateCode: null };
+    const issues = buildDocumentIssues(
+      sources({ yearLayout: true, calc: [{ periodKey: Period, rows: rows({ formulaErrors: [shared], formulaErrorTotal: 1 }) }] }),
+    );
+
+    expect(issues.items[0]!.periods).toEqual([]);
+  });
+
   it('numbers an approved month never had — a warning of their own, not "approved numbers" and not an error', () => {
     const empty: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#NOTCALCULATED', sourceTemplateCode: null };
     const issues = buildDocumentIssues(

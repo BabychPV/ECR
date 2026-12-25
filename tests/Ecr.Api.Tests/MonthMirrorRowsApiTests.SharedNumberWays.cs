@@ -126,19 +126,28 @@ public sealed partial class MonthMirrorRowsApiTests
     /// </summary>
     /// <remarks>The later approval of October has seen the changed registry, and those of the other months have not: they decide.</remarks>
     /// <param name="ofMonths">The number is (January + October) * factor; otherwise a shared value * factor.</param>
+    /// <param name="calculated">Somebody has everything calculated while all twelve months are approved, so nothing is written.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-shared-number-of-approved-months")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task A_kept_number_stays_when_a_returned_month_is_approved_again(bool ofMonths)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task A_kept_number_stays_when_a_returned_month_is_approved_again(bool ofMonths, bool calculated)
         => OnSharedNumberAsync(
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], total: ofMonths, expected: 10, registry: true,
             async (s, app, client, page) =>
             {
                 await AddEntryAsync(s, app, client).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                if (calculated)
+                {
+                    using var answer = await WorkflowStepAsync(client, s, "recalculate", new { periodKey = 202612, full = true }).ConfigureAwait(false);
+                    output.WriteLine($"AGAIN-FACT the calculation of a year that is approved as a whole answered {(int)answer.StatusCode}");
+                    await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                }
+
                 var approved = await SharedAsync(client, page).ConfigureAwait(false);
 
                 await ReturnAndCalculateAsync(10).ConfigureAwait(false);
@@ -368,15 +377,12 @@ public sealed partial class MonthMirrorRowsApiTests
                     }
 
                     await AddYearFormulaAsync(s, SharedNumber, readsRegistry: false, monthFormula: false, source: "M10").ConfigureAwait(false);
-                    (target, user) = await NextVersionAsync(s, "PLAIN", "2", "3", 2m).ConfigureAwait(false);
+                    (target, user) = await NextVersionAsync(
+                        s, [], "2", "3", 2m,
+                        both: (version, id) => SetFormulaAsync(
+                            version, s, id, SharedNumber, $"{october} * [{MovedColumn}]", [new FormulaRead("M10"), new FormulaRead(MovedColumn)])).ConfigureAwait(false);
                     var january = (await RowAsync(s, Jan, s.RowKey).ConfigureAwait(false)).Id;
                     await using var db = s.Builder.CreateContext();
-                    foreach (var version in new[] { s.Doc.TemplateVersionId, target })
-                    {
-                        await SetFormulaAsync(
-                            db, s, version, SharedNumber, $"{october} * [{MovedColumn}]", [new FormulaRead("M10"), new FormulaRead(MovedColumn)]).ConfigureAwait(false);
-                    }
-
                     var column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.Code == SharedNumber)
                         .Select(c => c.Id).SingleAsync().ConfigureAwait(false);
                     await db.Database.ExecuteSqlAsync($"""

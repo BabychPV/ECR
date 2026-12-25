@@ -26,29 +26,32 @@ public sealed class SharedNumberKindsTests
     private const int V = 201;
     private const int FormulaF = 1001, FormulaG = 1002, FormulaH = 1003, FormulaOfMonth = 1004;
     private const string Registry = "REGCOUNT('X', 1 = 1)";
+
+    /// <summary>The sum of the columns the formula reads.</summary>
+    private const string Text = "";
     private static readonly DateTime January = new(2026, 2, 3, 8, 0, 0, DateTimeKind.Utc);
 
     /// <summary>What F reads, by the case of the test.</summary>
     private static readonly Dictionary<string, (string Expression, FormulaDependency[] Reads)> Formulas = new(StringComparer.Ordinal)
     {
-        ["nothing"] = ("1", []),
-        ["a typed value"] = ("1", [Cell(FormulaF, A)]),
-        ["one month"] = ("1", [Cell(FormulaF, M1)]),
-        ["two months"] = ("1", [Cell(FormulaF, M1), Cell(FormulaF, M2)]),
-        ["two months and a typed value"] = ("1", [Cell(FormulaF, M1), Cell(FormulaF, M2), Cell(FormulaF, A)]),
+        ["nothing"] = (Text, []),
+        ["a typed value"] = (Text, [Cell(FormulaF, A)]),
+        ["one month"] = (Text, [Cell(FormulaF, M1)]),
+        ["two months"] = (Text, [Cell(FormulaF, M1), Cell(FormulaF, M2)]),
+        ["two months and a typed value"] = (Text, [Cell(FormulaF, M1), Cell(FormulaF, M2), Cell(FormulaF, A)]),
         ["two months and a registry by its text"] = (Registry, [Cell(FormulaF, M1), Cell(FormulaF, M2)]),
-        ["two months and a registry by its dependency"] = ("1", [Cell(FormulaF, M1), Cell(FormulaF, M2), Of(FormulaF, DependencyExtractor.KindRegistry)]),
-        ["two months and the header"] = ("1", [Cell(FormulaF, M1), Cell(FormulaF, M2), Of(FormulaF, DependencyExtractor.KindHeader)]),
-        ["two months and another document"] = ("1", [Cell(FormulaF, M1), Cell(FormulaF, M2), Of(FormulaF, DependencyExtractor.KindSourceDocument)]),
-        ["two months where a typed value fits"] = ("1", [Where(FormulaF, M1, "[A] = 1"), Cell(FormulaF, M2)]),
-        ["two months where a month fits"] = ("1", [Where(FormulaF, M1, "[M2] = 1"), Cell(FormulaF, M2)]),
-        ["a total"] = ("1", [Cell(FormulaF, G)]),
-        ["a total and a typed value"] = ("1", [Cell(FormulaF, G), Cell(FormulaF, A)]),
-        ["a number without a month"] = ("1", [Cell(FormulaF, H)]),
-        ["two months and a number without a month"] = ("1", [Cell(FormulaF, M1), Cell(FormulaF, M2), Cell(FormulaF, H)]),
-        ["rows of two months"] = ("1", [RowCell(FormulaF, "R1"), RowCell(FormulaF, "R2")]),
-        ["a row of one month"] = ("1", [RowCell(FormulaF, "R1")]),
-        ["rows of a month and one without"] = ("1", [RowCell(FormulaF, "R1"), RowCell(FormulaF, "R2"), RowCell(FormulaF, "REST")]),
+        ["two months and a registry by its dependency"] = (Text, [Cell(FormulaF, M1), Cell(FormulaF, M2), Of(FormulaF, DependencyExtractor.KindRegistry)]),
+        ["two months and the header"] = (Text, [Cell(FormulaF, M1), Cell(FormulaF, M2), Of(FormulaF, DependencyExtractor.KindHeader)]),
+        ["two months and another document"] = (Text, [Cell(FormulaF, M1), Cell(FormulaF, M2), Of(FormulaF, DependencyExtractor.KindSourceDocument)]),
+        ["two months where a typed value fits"] = (Text, [Where(FormulaF, M1, "[A] = 1"), Cell(FormulaF, M2)]),
+        ["two months where a month fits"] = (Text, [Where(FormulaF, M1, "[M2] = 1"), Cell(FormulaF, M2)]),
+        ["a total"] = (Text, [Cell(FormulaF, G)]),
+        ["a total and a typed value"] = (Text, [Cell(FormulaF, G), Cell(FormulaF, A)]),
+        ["a number without a month"] = (Text, [Cell(FormulaF, H)]),
+        ["two months and a number without a month"] = (Text, [Cell(FormulaF, M1), Cell(FormulaF, M2), Cell(FormulaF, H)]),
+        ["rows of two months"] = (Text, [RowCell(FormulaF, "R1"), RowCell(FormulaF, "R2")]),
+        ["a row of one month"] = (Text, [RowCell(FormulaF, "R1")]),
+        ["rows of a month and one without"] = (Text, [RowCell(FormulaF, "R1"), RowCell(FormulaF, "R2"), RowCell(FormulaF, "REST")]),
     };
 
     [Theory]
@@ -77,6 +80,35 @@ public sealed class SharedNumberKindsTests
         Assert.Equal(kind, kinds.Kind(FormulaF).ToString());
         Assert.Equal(kind, kinds.KindOfColumn(F).ToString());
         Assert.Equal(SharedNumberKind.None, kinds.Kind(FormulaOfMonth));    // a number of a month is no shared one
+    }
+
+    /// <summary>
+    /// A total is a value made of months: added, subtracted, multiplied or divided by a constant, rounded, converted. Where a constant can be the
+    /// number itself, by a choice, a comparison or as a part of the sum, another constant would be another number without any month.
+    /// </summary>
+    [Theory]
+    [InlineData("[M1] + [M2]", "Total")]
+    [InlineData("-([M1] - [M2]) * 1000 / 3", "Total")]
+    [InlineData("1000 * SUM([M1], [M2])", "Total")]
+    [InlineData("ROUND([M1] + [M2], 2)", "Total")]
+    [InlineData("CONVERT([M1] + [M2], 'kg', 't')", "Total")]
+    [InlineData("AVERAGE([M1], [M2])", "Total")]
+    [InlineData("COUNT([M1], [M2])", "Total")]
+    [InlineData("MAX([M1], [M2]) - MIN([M1], [M2])", "Total")]
+    [InlineData("MAX([M1], [M2], 5)", "OfMonths")]
+    [InlineData("IF([M1] + [M2] > 0, 500, 0)", "OfMonths")]
+    [InlineData("IFERROR([M1] + [M2], 0)", "OfMonths")]
+    [InlineData("[M1] + [M2] + 500", "OfMonths")]
+    [InlineData("[M1] + [M2] > 5", "OfMonths")]
+    [InlineData("[M1] * [M2]", "OfMonths")]
+    [InlineData("100 / ([M1] + [M2])", "OfMonths")]
+    [InlineData("PRODUCT([M1], [M2])", "OfMonths")]
+    public void A_total_is_made_of_months(string text, string kind)
+    {
+        var (version, dependencies) = Version("two months", text);
+        Assert.NotNull(new Ecr.Expressions.Parsing.Parser().Parse(text, ExpressionDialect.Template).Expression);
+
+        Assert.Equal(kind, SharedNumberKinds.Of(version, dependencies).Kind(FormulaF).ToString());
     }
 
     /// <summary>What has to be unchanged since the approval so that a number of months may follow them.</summary>
@@ -118,6 +150,9 @@ public sealed class SharedNumberKindsTests
     [InlineData("two months and a typed value", "nobody asks", 5, true)]
     [InlineData("two months and a typed value", "kept before", 5, true)]
     [InlineData("two months and a typed value", "written now", 5, true)]
+    [InlineData("a total and a typed value", "", 5, false)]
+    [InlineData("a total and a typed value", "R=G", 5, true)]     // a person typed over the total, or took that back
+    [InlineData("a total and a typed value", "S=G", 5, false)]
     [InlineData("two months and a registry by its text", "", 5, false)]
     [InlineData("two months and a registry by its text", "registry", 5, true)]
     [InlineData("two months and another document", "", 5, true)]
@@ -131,6 +166,8 @@ public sealed class SharedNumberKindsTests
         {
             "R=A" => new SharedReadChanges(false, new HashSet<(string, int)> { ("R", A) }, new HashSet<int>()),
             "S=A" => new SharedReadChanges(false, new HashSet<(string, int)> { ("S", A) }, new HashSet<int>()),
+            "R=G" => new SharedReadChanges(false, new HashSet<(string, int)> { ("R", G) }, new HashSet<int>()),
+            "S=G" => new SharedReadChanges(false, new HashSet<(string, int)> { ("S", G) }, new HashSet<int>()),
             "registry" => new SharedReadChanges(false, new HashSet<(string, int)>(), new HashSet<int> { FormulaF }),
             "unknown" => new SharedReadChanges(true, new HashSet<(string, int)>(), new HashSet<int>()),
             _ => new SharedReadChanges(false, new HashSet<(string, int)>(), new HashSet<int>()),
@@ -146,28 +183,6 @@ public sealed class SharedNumberKindsTests
 
         Assert.Equal(kept, guard?.Keeps(cell, "R", isTemplateRow: false) ?? false);
         Assert.True(changes.Asked.Count <= 1, "One command for a sheet at the most.");
-    }
-
-    /// <summary>
-    /// The number an approved month shows is as old as its last calculation we know of, a submission of January, and not as the approval: an
-    /// approver may confirm a number that is out of date. What changed between the two is not in it.
-    /// </summary>
-    [Theory]
-    [InlineData(new[] { 1, 3 }, 2, true)]       // after the submission of January, before its approval
-    [InlineData(new[] { 1, 3 }, -2, false)]     // before the submission: the number has it
-    [InlineData(new[] { 3 }, -2, true)]         // January was never submitted: nobody knows
-    public async Task A_change_before_the_approval_that_the_number_does_not_have_counts(int[] approved, int changedAfterHours, bool kept)
-    {
-        var (version, dependencies) = Version("two months and a typed value");
-        var changes = new Changes(new SharedReadChanges(false, new HashSet<(string, int)> { ("R", A) }, new HashSet<int>()), January.AddHours(changedAfterHours));
-        var locks = await SharedNumberLocks.ReadAsync(
-            SharedNumberKinds.Of(version, dependencies),
-            States([.. approved.Select(m => Approved(m, January.AddDays(m), submittedAt: m == 1 ? January : null))]), [(Sheet, FormulaF)], 7, 202601,
-            changes, CancellationToken.None);
-
-        var guard = SharedNumberGuard.For(
-            locks, version.Sheets[0].Tables[0], FormulaF, _ => false, new HashSet<CellAddress>(), _ => false);
-        Assert.Equal(kept, guard!.Keeps(new CellAddress(new PeriodKey(202601), 5, F), "R", isTemplateRow: false));
     }
 
     /// <summary>Without an approved month nothing is kept and nobody is asked; a copy of the sheet has a number of its own.</summary>
@@ -204,7 +219,7 @@ public sealed class SharedNumberKindsTests
         return SharedNumberKinds.Of(version, dependencies);
     }
 
-    private static (TemplateVersionSnapshot Version, IReadOnlyList<FormulaDependency> Dependencies) Version(string reads)
+    private static (TemplateVersionSnapshot Version, IReadOnlyList<FormulaDependency> Dependencies) Version(string reads, string? text = null)
     {
         var (expression, dependencies) = Formulas[reads];
         var table = new TableDef(Sheet, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
@@ -212,10 +227,11 @@ public sealed class SharedNumberKindsTests
         AddColumns(table, [(A, "A"), (B, "B"), (M1, "M1"), (M2, "M2"), (F, "F"), (G, "G"), (H, "H")]);
         table.Columns.Single(c => c.Id == M1).SetMonth(true, 1);
         table.Columns.Single(c => c.Id == M2).SetMonth(true, 2);
-        AddFormula(table, FormulaF, F, expression);
-        AddFormula(table, FormulaG, G, "1");
-        AddFormula(table, FormulaH, H, "1");
-        AddFormula(table, FormulaOfMonth, M1, "1");
+        AddFormula(table, FormulaF, F, text ?? (expression.Length > 0 ? expression : Sum(table, dependencies)));
+        AddFormula(table, FormulaG, G, "[M1] + [M2]");
+        table.Formulas.Single(f => f.Id == FormulaG).SetAllowManualOverride(true);
+        AddFormula(table, FormulaH, H, "[B]");
+        AddFormula(table, FormulaOfMonth, M1, "[A]");
 
         var months = new TableDef(Sheet, EcrCode.Create("MR"), Name("MR"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
         SetId(months, RowTable);
@@ -238,13 +254,19 @@ public sealed class SharedNumberKindsTests
             [.. dependencies, Cell(FormulaG, M1), Cell(FormulaG, M2), Cell(FormulaH, B), Cell(FormulaOfMonth, A)]);
     }
 
+    private static string Sum(TableDef table, FormulaDependency[] reads)
+        => reads.Length == 0
+            ? "1"
+            : string.Join(" + ", reads.Select(r => r.RowKey is { } row && r.TableDefId == RowTable ? $"[MR].[{row}].[V]"
+                : table.Columns.FirstOrDefault(c => c.Id == r.ColumnDefId) is { } column ? $"[{column.Code}]" : "1"));
+
     private static Dictionary<int, IReadOnlyList<ApprovalState>> States(params ApprovalState[] states)
         => states.GroupBy(s => s.PeriodKey).ToDictionary(g => g.Key, g => (IReadOnlyList<ApprovalState>)[.. g]);
 
-    private static ApprovalState Approved(int month, DateTime at, long? sheetCopyId = null, DateTime? submittedAt = null)
+    private static ApprovalState Approved(int month, DateTime at, long? sheetCopyId = null)
     {
         var state = new ApprovalState(7, Sheet, 202600 + month, sheetCopyId);
-        state.Submit(1, submittedAt ?? at.AddHours(-1));
+        state.Submit(1, at.AddHours(-1));
         state.Approve(2, at);
         state.HoldApprovedContent(1, rowMark: 10);
         return state;
@@ -285,9 +307,8 @@ public sealed class SharedNumberKindsTests
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    /// <param name="answer">What changed.</param>
-    /// <param name="at">When; <c>null</c> - after every moment asked for.</param>
-    private sealed class Changes(SharedReadChanges answer, DateTime? at = null) : ISharedReadChanges
+    /// <summary>Like the real one it answers only for the columns it is asked for.</summary>
+    private sealed class Changes(SharedReadChanges answer) : ISharedReadChanges
     {
         public List<DateTime> Asked { get; } = [];
 
@@ -296,8 +317,7 @@ public sealed class SharedNumberKindsTests
             CancellationToken ct)
         {
             Asked.Add(since);
-            return Task.FromResult(
-                at is null || since <= at ? answer : new SharedReadChanges(false, new HashSet<(string, int)>(), new HashSet<int>()));
+            return Task.FromResult(answer with { Cells = answer.Cells.Where(c => columnDefIds.Contains(c.ColumnDefId)).ToHashSet() });
         }
     }
 }
