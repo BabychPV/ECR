@@ -543,7 +543,7 @@ internal sealed class SharedNumberKinds
         };
 
     private static bool IsConstant(AstNode node)
-        => node switch
+        => RuntimeHelpers.TryEnsureSufficientExecutionStack() && node switch
         {
             LiteralNode or PeriodPropertyNode => true,
             UnaryNode unary => IsConstant(unary.Operand),
