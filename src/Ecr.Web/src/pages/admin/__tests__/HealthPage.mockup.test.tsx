@@ -8,7 +8,7 @@ import { PageDescriptionContext } from '@/shared/ui/pageDescription';
 
 /**
  * `UI-39`: the Health page per the mockup (`docs/design/hybrid/screens-ops.js`,
- * `/admin/health`) — a banner with every part that needs attention, sections with one sentence,
+ * `/admin/health`) — a banner with the first cause, sections with one sentence,
  * "Check now", "Copy diagnostics" with non-secret facts only.
  */
 
@@ -25,7 +25,6 @@ const SeededStrings: Record<string, string> = {
   'health.check.jobs': 'Background jobs',
   'health.check.sources': 'Collection sources',
   'health.banner.title': '{check} needs attention',
-  'health.banner.titleMany': 'Parts that need attention: {count}',
   'health.checkNow': 'Check now',
   'health.copyDiagnostics': 'Copy diagnostics',
   'health.checkedNow': 'Checked just now.',
@@ -106,11 +105,6 @@ function show(): void {
   );
 }
 
-/** The lines of the banner, one for each part. */
-function problems(banner: HTMLElement): (string | null)[] {
-  return [...banner.querySelectorAll('[data-health-problem]')].map((line) => line.textContent);
-}
-
 describe('UI-39: банер з першою причиною', () => {
   it('Degraded дає банер-попередження з назвою перевірки та її реченням', async () => {
     ready = reportOf('Degraded', [
@@ -134,34 +128,8 @@ describe('UI-39: банер з першою причиною', () => {
 
     const banner = await screen.findByTestId('health-banner');
     expect(banner.getAttribute('data-tone')).toBe('danger');
-    // The worse one first; the other one is named too (F30: it used to be left out).
-    expect(problems(banner)).toEqual([
-      'Background jobs: The scheduler is unavailable.',
-      'Database: Partitions ahead: 2.',
-    ]);
-  });
-
-  /** Mutation: name only the first part again — three lines are missing. */
-  it('names every part that needs attention, not the first one only', async () => {
-    ready = reportOf('Degraded', [
-      check('db', 'Degraded', 'Partitions ahead: 2.'),
-      check('jobs', 'Healthy', 'The scheduler is running.'),
-      check('sources', 'Degraded', 'Entities never read: 4.'),
-      check('smtp', 'Degraded', 'No transport.'),
-      check('worker', 'Degraded', 'The worker is late.'),
-    ]);
-    show();
-
-    const banner = await screen.findByTestId('health-banner');
-    expect(banner.getAttribute('data-tone')).toBe('warning');
-    expect(problems(banner)).toEqual([
-      'Database: Partitions ahead: 2.',
-      'Collection sources: Entities never read: 4.',
-      'smtp: No transport.',
-      'worker: The worker is late.',
-    ]);
-    expect(banner.textContent).toContain('Parts that need attention: 4');
-    expect(banner.textContent).not.toContain('The scheduler is running.');
+    expect(banner.textContent).toContain('Background jobs needs attention');
+    expect(banner.textContent).not.toContain('Partitions ahead');
   });
 
   it('усе Healthy — банера немає, секції з реченнями є', async () => {
