@@ -1822,6 +1822,21 @@ describe('F65: keys typed right after a double click', () => {
     grid.dispose();
   });
 
+  it('a window of the page opens instead of the editor: keys typed before it has the focus do not go to the cell behind it', () => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true });
+    const lost = vi.fn();
+    grid.dispose();
+    const dispose = installKeyCommitGate(grid.container, lost);
+    grid.container.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
+    document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
+    type(grid, ['7', 'Enter'], 0);
+
+    expect(grid.values).toEqual(['', '', '']);
+    expect(grid.container.querySelector('.edit-input-wrapper')).toBeNull();
+    expect(lost).toHaveBeenCalledExactlyOnceWith('late');
+    dispose();
+  });
+
   it('Esc typed as early closes the editor and changes nothing', () => {
     const grid = mountGrid(3, 0, true, false, { revoEvents: true, openFocusMs: 120 });
     grid.values[0] = '11';

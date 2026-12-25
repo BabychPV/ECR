@@ -482,6 +482,11 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    // A window of the page has opened instead of the field (the split of a shared month): these keys are not for the cell behind it.
+    if (holding === 'open' && editRequested && !editorSeen && editorClosed() && queue.length > 0 && doc.querySelector(ModalSelector) !== null) {
+      if (typedWaits()) onTypedLost('late');
+      queue = [];
+    }
     holding = null;
     staleSteps = 0;
     if (drawingLate() === 'field') {
@@ -866,8 +871,9 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   };
 
   /**
-   * ⛔ F65: a double click (or the wait for a shared month) opens an editor too, and there was no window for it: what was typed between the
-   * drawing of the field and its focus went to the grid, which ignores it, and the Enter after it saved the old text again.
+   * ⛔ F65: a double click opens an editor too, and there was no window for it: what was typed between the drawing of the field and its
+   * focus went to the grid, which ignores it, and the Enter after it saved the old text again.
+   * The wait for a shared month (`useEditAfterMarks`, up to 2 s) is inside this window for its first `MaxHoldMs`.
    */
   const onSetEdit = (): void => {
     if (holding === null) hold('open');
