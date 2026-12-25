@@ -41,7 +41,7 @@ public sealed class OutOfDateRecordTests
     [Fact]
     public void A_reader_with_fewer_rights_gets_a_number_instead_of_a_name()
     {
-        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(Facts(2, hidden: 1)), id => id == 2, _ => true)!);
+        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(Facts(2, hidden: 1)), id => id == 2, (_, _) => true)!);
 
         Assert.Equal((1, 3), (record.GetProperty("n").GetInt32(), record.GetProperty("h").GetInt32()));
         Assert.Equal(2, Assert.Single(record.GetProperty("s").EnumerateArray()).GetProperty("i").GetInt32());
@@ -51,7 +51,7 @@ public sealed class OutOfDateRecordTests
     public void Of_a_sheet_seen_in_part_the_reader_gets_no_person_and_no_time()
     {
         var facts = Facts(2, hidden: 0) with { Registries = [new OutOfDateRegistry("FUEL", Name("Fuels"), At)] };
-        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(facts), _ => true, id => id == 2)!);
+        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(facts), _ => true, (id, _) => id == 2)!);
 
         Assert.Equal((4, 0), (record.GetProperty("n").GetInt32(), record.GetProperty("h").GetInt32()));
         Assert.Equal(
@@ -60,10 +60,23 @@ public sealed class OutOfDateRecordTests
     }
 
     [Fact]
+    public void The_month_of_the_change_is_asked_too_and_an_unknown_one_as_unknown()
+    {
+        var facts = Facts(3, hidden: 0);
+        var months = new int?[] { 202601, 202602, null };
+        facts = facts with { Changes = [.. facts.Changes.Select((c, i) => c with { PeriodKey = months[i] })] };
+        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(facts), _ => true, (_, month) => month == 202602)!);
+
+        Assert.Equal(
+            [2],
+            record.GetProperty("s").EnumerateArray().Where(e => e.TryGetProperty("at", out _) || e.TryGetProperty("by", out _)).Select(e => e.GetProperty("i").GetInt32()));
+    }
+
+    [Fact]
     public void A_registry_is_named_to_every_reader()
     {
         var facts = Facts(1, hidden: 0) with { Registries = [new OutOfDateRegistry("FUEL", Name("Fuels"), At)] };
-        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(facts), _ => false, _ => false)!);
+        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(facts), _ => false, (_, _) => false)!);
 
         Assert.Equal((1, 2), (record.GetProperty("n").GetInt32(), record.GetProperty("h").GetInt32()));
         var entry = Assert.Single(record.GetProperty("s").EnumerateArray());
@@ -77,7 +90,7 @@ public sealed class OutOfDateRecordTests
     [InlineData("outOfDate={not json")]
     [InlineData("outOfDate={}")]
     public void The_text_of_a_person_comes_back_as_it_is(string? reason)
-        => Assert.Equal(reason, OutOfDateRecord.ForReader(reason, _ => false, _ => false));
+        => Assert.Equal(reason, OutOfDateRecord.ForReader(reason, _ => false, (_, _) => false));
 
     private static OutOfDateFacts Facts(int sheets, int hidden)
         => new(

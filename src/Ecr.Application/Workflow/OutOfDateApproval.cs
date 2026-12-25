@@ -16,7 +16,7 @@ namespace Ecr.Application.Workflow;
 /// <param name="SheetCode">Its code.</param>
 /// <param name="SheetName">Its name.</param>
 /// <param name="PeriodKey">Month the changed value is kept under; <c>null</c> - another month, not known which.</param>
-/// <param name="ChangedAt">Last change, UTC; <c>null</c> - kept back: the person sees only a part of the sheet, and the change may lie in the rest.</param>
+/// <param name="ChangedAt">Last change, UTC; <c>null</c> - kept back: the person sees only a part of the sheet, in the month approved or in that of the change, and the change may lie in the rest.</param>
 /// <param name="ChangedBy">Who made it; <c>null</c> - the system, or kept back together with the time.</param>
 /// <param name="Cause">Origin of the change, as in the history of the sheet.</param>
 public sealed record OutOfDateChange(
@@ -207,7 +207,7 @@ public sealed class OutOfDateApproval(
         bool Sees(int id) => names.ContainsKey(id) && readable.CanReadSheet(id);
         // Newest first, those without a time at the end: their place in the order would tell it.
         var changes = changed.Where(c => Sees(c.SheetDefId))
-            .Select(c => (Change: c, Whole: readable.SeesWholeSheet(c.SheetDefId)))
+            .Select(c => (Change: c, Whole: readable.SeesWholeSheet(c.SheetDefId, c.PeriodKey)))
             .OrderBy(c => c.Whole ? 0 : 1).ThenBy(c => c.Whole ? 0 : c.Change.SheetDefId)
             .Select(c => new OutOfDateChange(
                 c.Change.SheetDefId, names[c.Change.SheetDefId].Code, names[c.Change.SheetDefId].NameL10n, c.Change.PeriodKey,

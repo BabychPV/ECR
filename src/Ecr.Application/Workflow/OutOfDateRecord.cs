@@ -54,8 +54,8 @@ public static class OutOfDateRecord
     /// </summary>
     /// <param name="reason">Reason of a history row; any other text comes back as it is.</param>
     /// <param name="canRead">Whether the reader sees the sheet.</param>
-    /// <param name="seesWhole">Whether the reader sees every table and column of it.</param>
-    public static string? ForReader(string? reason, Func<int, bool> canRead, Func<int, bool> seesWhole)
+    /// <param name="seesWhole">Whether the reader sees every table and column of it, also in the month of the change (<c>null</c> - not known which).</param>
+    public static string? ForReader(string? reason, Func<int, bool> canRead, Func<int, int?, bool> seesWhole)
     {
         ArgumentNullException.ThrowIfNull(canRead);
         ArgumentNullException.ThrowIfNull(seesWhole);
@@ -66,7 +66,7 @@ public static class OutOfDateRecord
 
         var seen = content.Sheets.Where(e => e.Cause == Registry || canRead(e.Id)).ToList();
         var hidden = content.Sheets.Count - seen.Count;
-        var parts = seen.Where(e => e.Cause != Registry && (e.At is not null || e.By is not null) && !seesWhole(e.Id)).ToList();
+        var parts = seen.Where(e => e.Cause != Registry && (e.At is not null || e.By is not null) && !seesWhole(e.Id, e.PeriodKey)).ToList();
         if (hidden == 0 && parts.Count == 0)
         {
             return reason;

@@ -149,8 +149,8 @@ public sealed record SheetActivityScope(
     /// </summary>
     public Func<int, bool> CanReadSheet { get; init; } = static _ => false;
 
-    /// <summary>Whether the reader sees every table and column of a sheet in that month: else who changed it and when is not told.</summary>
-    public Func<int, bool> SeesWholeSheet { get; init; } = static _ => false;
+    /// <summary>Whether the reader sees every table and column of a sheet in that month and in the month of a change: else who changed it and when is not told.</summary>
+    public Func<int, int?, bool> SeesWholeSheet { get; init; } = static (_, _) => false;
 }
 
 /// <summary>✎ LAND-YEAR L6: місяць річного журналу аркуша з його межами.</summary>
@@ -162,7 +162,7 @@ public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> Visib
     public Func<int, bool> CanReadSheet { get; init; } = static _ => false;
 
     /// <summary>As <see cref="SheetActivityScope.SeesWholeSheet"/>, in this month.</summary>
-    public Func<int, bool> SeesWholeSheet { get; init; } = static _ => false;
+    public Func<int, int?, bool> SeesWholeSheet { get; init; } = static (_, _) => false;
 }
 
 /// <summary>
@@ -289,7 +289,7 @@ public sealed class SheetActivityQuery(
     }
 
     private async Task<IReadOnlyList<Row>> ReadWorkflowOfAsync(
-        SheetActivityScope scope, int periodKey, Func<int, bool> canReadSheet, Func<int, bool> seesWholeSheet, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
+        SheetActivityScope scope, int periodKey, Func<int, bool> canReadSheet, Func<int, int?, bool> seesWholeSheet, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
     {
         var events = await workflow.GetHistoryAsync(
             scope.DocumentId, new PeriodKey(periodKey), int.MaxValue, ct).ConfigureAwait(false);
