@@ -20,14 +20,14 @@ import '../pastePlan';
 const refresh = vi.hoisted(() => ({ fails: true }));
 const refusal = vi.hoisted(() => vi.fn());
 
-vi.mock('../requiredInputsServer', async (importOriginal) => ({
+vi.mock('@/features/grid/requiredInputsServer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../requiredInputsServer')>()),
   refreshRequiredInputsAfterSave: (): void => {
     if (refresh.fails) throw new TypeError('refresh failed');
   },
 }));
 
-vi.mock('../refreshAfterDataChange', () => ({
+vi.mock('@/features/grid/refreshAfterDataChange', () => ({
   refreshAfterDataChange: (): never => {
     throw new TypeError('refresh failed');
   },

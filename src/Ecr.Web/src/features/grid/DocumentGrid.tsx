@@ -984,27 +984,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           () => {
             setOverrides((prev) => discardRows(prev, touchedRowKeys, (key) => rowKeyOfCellKey(key)));
 
-            // Success means that among the rows of this patch there is no Block:
-            // otherwise the server would have rejected the whole batch (ECR-CALC-0437) and not returned
-            // 200. Warn, on the contrary, comes EXACTLY in a successful response.
-            setRequiredInputBlocked((prev) => prev.filter((c) => !touchedRowKeys.has(c.rowKey)));
-            setRequiredInputWarnings((prev) => dedupeRequiredInputs([
-              ...prev.filter((c) => !touchedRowKeys.has(c.rowKey)),
-              ...response.validation
-                .filter(
-                  (m): m is typeof m & { rowKey: string; columnCode: string } =>
-                    m.ruleCode === 'ECR-CALC-0437' && m.rowKey !== null && m.columnCode !== null,
-                )
-                .map((m) => ({
-                  rowKey: m.rowKey,
-                  columnCode: m.columnCode,
-                  ruleCode: m.ruleCode,
-                  message: m.message,
-                  methodologies: m.methodologies ?? null,
-                })),
-            ]));
-            setPatchNotices((prev) => mergePatchNotices(prev, touchedRowKeys, response.validation));
-
             // ⚠ The success of THIS patch removes the banner. Markers of rejected cells live in the
             // store (`V-01`) and are removed there, exactly with the cells the
             // server has just accepted (`discardPendingRows` above): a rejected cell
@@ -1014,6 +993,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               setSaveError(null);
               setSaveErrorReasons([]);
             }
+          },
+          () => {
+            // Success means that among the rows of this patch there is no Block:
+            // otherwise the server would have rejected the whole batch (ECR-CALC-0437) and not returned
+            // 200. Warn, on the contrary, comes EXACTLY in a successful response.
+            setRequiredInputBlocked((prev) => prev.filter((c) => !touchedRowKeys.has(c.rowKey)));
+            // ⚠ Read here and not inside the state update: an error there would take the whole table off the screen.
+            const missing = response.validation
+              .filter(
+                (m): m is typeof m & { rowKey: string; columnCode: string } =>
+                  m.ruleCode === 'ECR-CALC-0437' && m.rowKey !== null && m.columnCode !== null,
+              )
+              .map((m) => ({
+                rowKey: m.rowKey,
+                columnCode: m.columnCode,
+                ruleCode: m.ruleCode,
+                message: m.message,
+                methodologies: m.methodologies ?? null,
+              }));
+            setRequiredInputWarnings((prev) => dedupeRequiredInputs([...prev.filter((c) => !touchedRowKeys.has(c.rowKey)), ...missing]));
+            setPatchNotices((prev) => mergePatchNotices(prev, touchedRowKeys, response.validation));
           },
           // ⚠ AN-123: the save went through — the "waiting for data to free up" state is cleared.
           // ⛔ Y8-04: only for THIS slice — the retry of another slice is not cancelled.

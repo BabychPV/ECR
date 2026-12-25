@@ -43,16 +43,19 @@ afterEach(() => {
 });
 
 describe('required-inputs сервера', () => {
-  it('fx-save-after-add-copy: a table the document list does not know yet (a sheet copy just added) - saving its row is not an error', async () => {
+  it.each([
+    ['a sheet copy just added', 9],
+    ['a table of another template version the document was moved to', 21],
+  ])('F58: a table the document list does not know yet (%s) - saving its row is not an error', async (_case, added) => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ periodKey: 202606, tables: [{ tableInstanceId: 7, total: 0, truncated: false, cells: [] }] })));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    // The list of the document was read before the copy was added; table 9 is the copy's.
+    // The list of the document was read before the table was there.
     await client.fetchQuery({ queryKey: requiredInputsKey(1, 7), queryFn: () => getRequiredInputsFromDocument(client, 1, 202606, 7) });
-    await client.fetchQuery({ queryKey: requiredInputsKey(1, 9), queryFn: () => getRequiredInputsFromDocument(client, 1, 202606, 9) });
-    expect(client.getQueryData(requiredInputsKey(1, 9))).toBeNull();
+    await client.fetchQuery({ queryKey: requiredInputsKey(1, added), queryFn: () => getRequiredInputsFromDocument(client, 1, 202606, added) });
+    expect(client.getQueryData(requiredInputsKey(1, added))).toBeNull();
 
     // Runs inside the save, after the server's 200: a throw here is shown as "The server rejected this change".
-    expect(() => refreshRequiredInputsAfterSave(client, 1, 9, ['r1'], ['A'])).not.toThrow();
+    expect(() => refreshRequiredInputsAfterSave(client, 1, added, ['r1'], ['A'])).not.toThrow();
   });
 
   it('незмонтовані таблиці аркуша — їхні порожні обов’язкові входи в обході аркуша (Submit, F8); обрізаний перелік — «не перевірено до кінця»', async () => {

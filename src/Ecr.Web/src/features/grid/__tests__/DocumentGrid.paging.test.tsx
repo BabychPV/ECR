@@ -77,9 +77,11 @@ function stubPagingServer(total: number, totals: () => Promise<Response> = () =>
   const requested: string[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       requested.push(url);
+      // A save on its way: these tests look at what the paste put into the store, before the server has it.
+      if (init?.method === 'PATCH') return new Promise<Response>(() => undefined);
       const open = /\/tables\/1\/compact\?rows=(\d+)$/.exec(url);
       if (open !== null) {
         const rows = Math.min(total, Number(open[1]), PageRows);
