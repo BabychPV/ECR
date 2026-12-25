@@ -26,6 +26,9 @@ told|src/Ecr.Web/src/features/jobs/MyTasksDrawer.tsx|MyTasksLimit|1|ListPartNote
 told|src/Ecr.Web/src/features/jobs/useStaleDocuments.ts|MaxPeriods|1|a line says how many months were checked
 told|src/Ecr.Web/src/features/jobs/useStaleDocuments.ts|MaxProjects|1|a line says how many projects were checked
 told|src/Ecr.Web/src/features/methodologies/BindingOverview.tsx|NamesShown|1|the number of the others stands after the names
+told|src/Ecr.Web/src/features/methodologies/NotCalculatedReasons.tsx|RowsShown|1|the number of the others stands after the rows
+told|src/Ecr.Web/src/features/methodologies/NotCalculatedReasons.tsx|TablesShown|1|a line below names the number of the others
+told|src/Ecr.Web/src/features/methodologies/NotCalculatedReasons.tsx|ValuesShown|1|the number of the others stands after the values
 bounded|src/Ecr.Web/src/features/methodologyScript/scriptInputTables.ts|MaxScriptTableCodes|1|tables of one script asked for hints while typing; the check of the script reads all
 bounded|src/Ecr.Web/src/features/permits/air/import/xlsxSamples.ts|SampleLength|1|a text, not a list; it ends with "..."
 told|src/Ecr.Web/src/features/permits/bindings/BindingPreview.tsx|PreviewRowLimit|1|a line says how many rows of how many

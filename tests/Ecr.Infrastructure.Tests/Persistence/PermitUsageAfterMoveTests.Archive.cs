@@ -1,0 +1,120 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/PermitUsageAfterMoveTests.Archive.cs
+using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// The month before the move goes to the archive with the ids of the old version, the permit history stays with those of the new one:
+/// the archived month is found by the same codes as a live one.
+/// </summary>
+public sealed partial class PermitUsageAfterMoveTests
+{
+    private const int ArchivedJune = 202706;
+    private const int LiveJuly = 202707;
+
+    /// <summary>One transfer for all questions, as in <see cref="ArchivedEntryUsageTests"/>.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task An_archived_month_on_the_old_version_answers_as_it_did_live(bool renamed)
+    {
+        var permits = await PermitsAsync(6);
+        var world = await MoveAsync([], first: ArchivedJune, last: LiveJuly);
+        if (renamed)
+        {
+            await RenameAsync(world, Renamed.Column);
+        }
+
+        var project = world.Old.ProjectId;
+        int addedColumn;
+        await using (var arrange = world.Builder.CreateContext())
+        {
+            var added = new ColumnDef(world.NewTableId, EcrCode.Create("ADDED"), Text("Added"), 90, CellDataType.Decimal);
+            arrange.ColumnDefs.Add(added);
+            arrange.CellPermitParts.AddRange(
+                JunePart(world, world.Old.TableDefId, world.Old.ColumnDefIds[1], permits.Ids[2]),
+                JunePart(world, world.NewTableId, world.NewColumns[1], permits.Ids[3]));
+            await arrange.SaveChangesAsync();
+            addedColumn = added.Id;
+        }
+
+        // The last pair is on a column that June does not have: it is no use there, archived or not.
+        await AddSegmentsAsync(world, world.NewColumns[1], null, (new(2027, 6, 10), permits.Ids[0]), (new(2027, 7, 1), permits.Ids[1]));
+        await AddSegmentsAsync(world, addedColumn, null, 1, (new(2027, 6, 10), permits.Ids[4]), (new(2027, 7, 1), permits.Ids[5]));
+
+        string[] expected = ["202706: 1", "202707: 1", "202706: 1", "202706: 1", ": 0", "202707: 1"];
+        Assert.Equal(expected, await MonthsAsync(world, permits.Ids));
+        var before = await AnswersAsync(world, permits);
+
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
+             WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {ArchivedJune});
+            EXEC arc.usp_ArchiveYear @ProjectId = {project}, @FromPeriodKey = {ArchivedJune}, @ToPeriodKey = {ArchivedJune};
+            """);
+        try
+        {
+            Assert.Equal(
+                [LiveJuly], await db.TableInstances.Where(i => i.DocumentId == world.Old.DocumentId).Select(i => i.PeriodKeyValue).ToListAsync());
+            Assert.Equal(expected, await MonthsAsync(world, permits.Ids));
+            Assert.Equal(before, await AnswersAsync(world, permits));
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"EXEC arc.usp_RestoreYear @ProjectId = {project}, @FromPeriodKey = {ArchivedJune}, @ToPeriodKey = {ArchivedJune};");
+        }
+    }
+
+    /// <summary>For each permit the months of the list and the number of the documents.</summary>
+    private static async Task<List<string>> MonthsAsync(MovedDocument world, IReadOnlyList<long> permits)
+    {
+        await using var db = world.Builder.CreateContext();
+        var found = new List<string>();
+        foreach (var permit in permits)
+        {
+            var page = await new PermitStore(db).FindUsagesAsync(permit, [world.Old.ProjectId], null, 10, CancellationToken.None);
+            found.Add($"{string.Join(",", page.ItemPeriods.SelectMany(p => p ?? []).Order())}: {page.Usage.DocumentCount}");
+        }
+
+        return found;
+    }
+
+    /// <summary>The other questions about the same permits: a month, the number of the documents of a permit, of its type, of an entry.</summary>
+    private static async Task<List<string>> AnswersAsync(MovedDocument world, (int RegistryId, List<long> Ids) permits)
+    {
+        int[] projects = [world.Old.ProjectId];
+        await using var db = world.Builder.CreateContext();
+        var store = new PermitStore(db);
+        var registries = new RegistryStore(db);
+        var counts = await store.CountUsedInDocumentsAsync(permits.Ids, projects, CancellationToken.None);
+        var types = await store.CountTypeUsedInDocumentsAsync([permits.RegistryId], projects, CancellationToken.None);
+        var answers = new List<string> { $"type {types.GetValueOrDefault(permits.RegistryId)}" };
+        foreach (var permit in permits.Ids)
+        {
+            foreach (var month in new[] { ArchivedJune, LiveJuly })
+            {
+                var page = await store.FindUsagesAsync(permit, projects, month, 10, CancellationToken.None);
+                answers.Add($"{permit} {month} {JsonSerializer.Serialize(page)}");
+            }
+
+            var documents = await registries.FindEntryDocumentsAsync(permit, projects, 10, CancellationToken.None);
+            answers.Add($"{permit} documents {counts.GetValueOrDefault(permit)}, of the entry {documents.Total}");
+        }
+
+        return answers;
+    }
+
+    private static CellPermitPart JunePart(MovedDocument world, int tableId, int columnId, long permitId)
+        => new(ArchivedJune, world.Old.DocumentId, tableId, null, world.RowKeys[0], columnId, 1, permitId, new(2027, 6, 1), new(2027, 6, 12), 3m);
+}

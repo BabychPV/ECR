@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/PausedMappingCollectionPathTests.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -165,6 +166,51 @@ public sealed class PausedMappingCollectionPathTests(SqlServerFixture sql)
             Assert.False(field.IsActive);
             Assert.Equal(
                 new Ecr.Application.Sources.PendingSourceUnitChange("t", null, Now), field.PendingSourceUnitChange);
+        }
+        finally
+        {
+            var entity = await db.SourceEntities.SingleAsync(e => e.Id == stand.SourceEntityId);
+            entity.Deactivate();
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>The screen of a source lists the columns that nothing fills. A column that a formula writes is not one of them.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "row-formula-readers")]
+    [InlineData(FormulaScope.Cell, false, true)]
+    [InlineData(FormulaScope.Row, false, false)]
+    [InlineData(FormulaScope.Row, true, true)]
+    public async Task A_column_written_by_formulas_of_cells_or_of_every_row_has_a_formula_in_the_preview(FormulaScope scope, bool everyRow, bool filled)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        foreach (var row in everyRow ? chain.RowDefIds : [chain.RowDefIds[0]])
+        {
+            var formula = new FormulaDef(chain.TableDefId, scope, "1", ExpressionDialect.Template);
+            if (scope == FormulaScope.Cell)
+            {
+                formula.AssignCell(row, chain.ColumnDefIds[2]);
+            }
+            else
+            {
+                formula.AssignRow(row);
+            }
+
+            db.FormulaDefs.Add(formula);
+        }
+
+        await db.SaveChangesAsync(CancellationToken.None);
+        var stand = await ArrangeAsync(db, chain, keepEntityActive: true);
+        try
+        {
+            var data = await new MappingPreviewStore(db).LoadAsync(
+                stand.SourceEntityId, FromUtc, ToUtc, maxPoints: 100, CancellationToken.None);
+
+            Assert.Equal(filled, Assert.Single(data!.Columns, c => c.ColumnDefId == chain.ColumnDefIds[2]).HasFormula);
         }
         finally
         {

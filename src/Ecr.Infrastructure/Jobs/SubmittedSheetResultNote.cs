@@ -20,8 +20,18 @@ internal static class SubmittedSheetResultNote
     /// <param name="period">Month.</param>
     /// <param name="numbers">How many numbers changed, per document, sheet and copy (<c>0</c> — the original).</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task WriteAsync(
+    public static Task WriteAsync(
         EcrDbContext db, DateTime now, int period, IReadOnlyDictionary<(long DocumentId, int SheetDefId, long CopyKey), int> numbers,
+        CancellationToken ct)
+        => WriteAsync(db, now, [.. numbers.Select(n => (n.Key.DocumentId, period, n.Key.SheetDefId, n.Key.CopyKey, n.Value))], ct);
+
+    /// <summary>The same for sheets of any months, one command too.</summary>
+    /// <param name="db">Context whose transaction changes what is shown.</param>
+    /// <param name="now">Moment, UTC.</param>
+    /// <param name="numbers">How many numbers changed, per sheet and month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task WriteAsync(
+        EcrDbContext db, DateTime now, IReadOnlyCollection<(long DocumentId, int PeriodKey, int SheetDefId, long CopyKey, int Numbers)> numbers,
         CancellationToken ct)
     {
         if (numbers.Count == 0)
@@ -35,15 +45,15 @@ internal static class SubmittedSheetResultNote
                    (DocumentId, SheetDefId, PeriodKey, SheetCopyId, FromStatus, ToStatus, Action, ByUserId, [At], Reason)
             SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, a.SheetCopyId, a.Status, a.Status, {0}, NULL,
                    CASE WHEN {1} <= a.SubmittedAt THEN DATEADD(MILLISECOND, 1, a.SubmittedAt) ELSE {1} END, CONCAT({2}, N'=', m.n)
-              FROM OPENJSON({3}) WITH (d bigint, s int, k bigint, n int) AS m
+              FROM OPENJSON({3}) WITH (d bigint, p int, s int, k bigint, n int) AS m
               JOIN wf.ApprovalState AS a
-                ON a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = {4} AND ISNULL(a.SheetCopyId, 0) = m.k
-             WHERE a.Status = {5};
+                ON a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p AND ISNULL(a.SheetCopyId, 0) = m.k
+             WHERE a.Status = {4};
             """,
             [
                 (byte)ApprovalAction.SourceRefreshed, now, SourceRefreshWords.Results,
-                JsonSerializer.Serialize(numbers.Select(n => new { d = n.Key.DocumentId, s = n.Key.SheetDefId, k = n.Key.CopyKey, n = n.Value })),
-                period, (byte)DocumentStatus.Submitted,
+                JsonSerializer.Serialize(numbers.Select(n => new { d = n.DocumentId, p = n.PeriodKey, s = n.SheetDefId, k = n.CopyKey, n = n.Numbers })),
+                (byte)DocumentStatus.Submitted,
             ],
             ct).ConfigureAwait(false);
     }

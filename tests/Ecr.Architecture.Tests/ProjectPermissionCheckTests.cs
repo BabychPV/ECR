@@ -79,6 +79,8 @@ public sealed class ProjectPermissionCheckTests
         ("Ecr.Application.Documents.DocumentVisibility", "RequireVisibleAsync", 5, CheckKind.Project),
         // ✎ b30: те саме з періодом даних (роль, звужена місяцями, — лише у своїх місяцях); право — у проєкті документа.
         ("Ecr.Application.Documents.DocumentVisibility", "RequireVisibleInPeriodAsync", 6, CheckKind.Project),
+        // The gate of the card without reading the card: visible in the period, and the right in the project of the document (or 404).
+        ("Ecr.Application.Documents.DocumentVisibility", "RequireCardAsync", 6, CheckKind.Project),
         // D-443: право в проєкті документа АБО надання учасника саме в цьому документі (лише Document.View).
         ("Ecr.Application.Documents.DocumentVisibility", "RequireInDocumentAsync", 6, CheckKind.Project),
         ("Ecr.Application.Registries.RegistryAccess", "RequireAsync", AnyArity, CheckKind.Global),

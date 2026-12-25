@@ -140,7 +140,7 @@ public sealed class SheetRecordsCountedBeforeTheLockTests
     }
 
     private static SheetChangesSinceSubmission Changes(ISubmittedSheetChangeStore store)
-        => new(null!, Substitute.For<IAccessDecisionService>(), Substitute.For<ICurrentUser>(), Substitute.For<IWorkflowStore>(), store);
+        => new(Substitute.For<IAccessDecisionService>(), Substitute.For<ICurrentUser>(), Substitute.For<IWorkflowStore>(), store);
 
     private static ApprovalState State()
     {

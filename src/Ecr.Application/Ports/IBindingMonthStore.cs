@@ -38,6 +38,18 @@ public interface IBindingMonthStore
     public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
     /// <summary>
+    /// The binding was switched on or off while the methodology fills another column of the table: its results stay the same, so no calculation
+    /// finds a change, but a cell of a submitted sheet is empty now or has a number. Writes the row of the history that counts them, in the
+    /// caller's transaction, after the binding is saved.
+    /// </summary>
+    /// <remarks>Without another column the calculation finds the change itself, and nothing is returned here.</remarks>
+    /// <param name="change">The switched binding.</param>
+    /// <param name="now">Moment of the change (UTC).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The submitted sheets and months with such cells, for the entries of the journal behind their mark.</returns>
+    public Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct);
+
+    /// <summary>
     /// A calculation of a document that has one of the tables ran while a change was being saved: it may have read the settings from before the
     /// change, although it looks newer than the moment of the change.
     /// </summary>
@@ -74,3 +86,14 @@ public sealed record BindingNumbersQuestion(
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
 public sealed record ApprovedSheetNumbers(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId);
+
+/// <summary>A submitted sheet in a month whose cells are filled or emptied by a switched binding.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+/// <param name="SheetCode">Code of the sheet.</param>
+/// <param name="TemplateVersionId">Its version.</param>
+/// <param name="Numbers">How many cells.</param>
+public sealed record SubmittedSheetNumbers(
+    long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, string SheetCode, int TemplateVersionId, int Numbers);

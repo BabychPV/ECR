@@ -70,6 +70,7 @@ import { isRequiredInputsRefusal, refreshAllRequiredInputs } from '@/features/gr
  * background job fails, and `SheetActions` sits inside the `DocumentPage`/`PeriodsPage` budget.
  */
 const LazyJobFailureView = lazy(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }));
+const RetiredReadsNotice = lazy(() => import('@/features/documents/retiredReads/RetiredReadsNotice'));
 
 /** The same props as `JobFailure`: the toast carries the code and correlation (`X-04`), while the component code appears only on failure. */
 function JobFailure(props: ComponentProps<typeof LazyJobFailureView>): JSX.Element {
@@ -2041,7 +2042,13 @@ export function useSheetActions({
           ).catch(() => undefined);
         }}
         onClose={() => setAsking(null)}
-      />
+      >
+        {asking === 'reopen' && (
+          <Suspense fallback={null}>
+            <RetiredReadsNotice documentId={documentId} periodKey={askedPeriod} />
+          </Suspense>
+        )}
+      </LazyReasonModal>
 
       <LazySourceImpactModal
         opened={editNotice !== null}
