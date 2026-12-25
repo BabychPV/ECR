@@ -511,6 +511,16 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
             "LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey",
             await DefinitionAsync(Sanitize($"v_{tpl}_S_T") + "_v1"),
             StringComparison.Ordinal);
+
+        // Without routing a row has its own month only: no owner results are asked for, so none can be left out.
+        if (entered + calculated <= 242)   // with the service tables that is the limit of 250
+        {
+            await SetLayoutAsync(v.VersionId, 0);   // a year layout is routed always
+            await GenerateAsync(v.VersionId, routing: false);
+            var own = await DefinitionAsync(Sanitize($"v_{tpl}_S_T") + "_v1");
+            Assert.Contains("CalculationResult", own, StringComparison.Ordinal);
+            Assert.DoesNotContain("orv", own, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>Too little of it is numbers, and only they go in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
