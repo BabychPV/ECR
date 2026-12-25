@@ -120,6 +120,8 @@ public sealed class ExportCalculationYearHandler(
 /// <summary>Книга огляду року: аркуш значень (місяці колонками або довгий перелік) і аркуш місяців.</summary>
 public static class CalculationYearWorkbook
 {
+    private const string ApprovedBefore = "Approved before the column was added";
+
     private static readonly string[] MonthNames =
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -172,15 +174,27 @@ public static class CalculationYearWorkbook
                 new RegistryWorkbookColumn("Month", CellDataType.String),
                 new RegistryWorkbookColumn("Month state", CellDataType.String),
                 new RegistryWorkbookColumn("Value", CellDataType.Decimal)]).ToList();
+
+            // A month approved before the column was added has a line too, or nobody would see that the year lacks it.
+            static bool WithoutColumn(CalculationYearRowDto r, int m) => r.States[m] == CalculationYearViewBuilder.WithoutColumn;
+            var names = rows.Exists(r => Enumerable.Range(0, 12).Any(m => WithoutColumn(r, m)));
+            if (names)
+            {
+                columns.Add(new RegistryWorkbookColumn("Note", CellDataType.String));
+            }
+
             var lines = new List<IReadOnlyList<string?>>();
             foreach (var r in rows)
             {
                 var d = Describe(r);
                 for (var m = 0; m < 12; m++)
                 {
-                    if (r.Values[m] is { } v)
+                    var without = WithoutColumn(r, m);
+                    if (without || r.Values[m] is not null)
                     {
-                        lines.Add([.. d, $"{view.Year}-{m + 1:00}", view.Months[m].RunState, N(v)]);
+                        lines.Add([
+                            .. d, $"{view.Year}-{m + 1:00}", view.Months[m].RunState, without ? null : N(r.Values[m]),
+                            .. names ? new[] { without ? ApprovedBefore : null } : []]);
                     }
                 }
             }
@@ -206,7 +220,7 @@ public static class CalculationYearWorkbook
                 .ToList();
             if (names)
             {
-                columns.Add(new RegistryWorkbookColumn("Approved before the column was added", CellDataType.String));
+                columns.Add(new RegistryWorkbookColumn(ApprovedBefore, CellDataType.String));
             }
 
             values = new RegistryWorkbook(

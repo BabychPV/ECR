@@ -541,7 +541,12 @@ public sealed class GetTableSliceHandler(
         // A column the template got after the approval of this month: empty here, after every number was put in and before anything looks.
         var lateCells = await Security.LateRows.CellsOfPageAsync(rowStore, table, instance, ct).ConfigureAwait(false);
         cells = lateCells.Empty(cells, rowIds);
-        var approvedWithout = lateCells.Columns.ToDictionary(c => c.ColumnDefId, c => c.Months);
+        // Only the months whose cells of the column the reader may see.
+        var approvedWithout = lateCells.Columns
+            .Select(c => (c.ColumnDefId, Months: (IReadOnlyList<int>)
+                [.. c.Months.Where(m => anyPeriodScope.InPeriod(new Domain.ValueObjects.PeriodKey(m)).CanReadColumn(c.ColumnDefId))]))
+            .Where(c => c.Months.Count > 0)
+            .ToDictionary(c => c.ColumnDefId, c => c.Months);
 
         var monthColumns = Calculations.MonthRowResultOverlay.MonthColumns(table);
         if (monthColumns.Count > 0)

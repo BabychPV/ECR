@@ -79,8 +79,7 @@ public static class LateRows
         }
 
         var columns = await rows.GetLateColumnsAsync([.. rowIds.Keys], periodKey, view, ct).ConfigureAwait(false);
-        return new MonthContent(
-            rowIds, WithoutColumns(cells, columns, periodKey, rowIds, structure), [.. columns.Where(c => c.IsLeftOut)]);
+        return new MonthContent(rowIds, WithoutColumns(cells, columns, periodKey, rowIds, structure), columns);
     }
 
     /// <summary>The cells of several tables with the late ones empty (<see cref="LateCells"/>).</summary>
@@ -179,18 +178,18 @@ public sealed record PageRows(IReadOnlyDictionary<string, long> Shown, int Live,
 /// <summary>What a month or its page consists of: without the late rows, with the late columns empty.</summary>
 /// <param name="RowIds">Rows by instance.</param>
 /// <param name="Cells">Cells by instance.</param>
-/// <param name="LeftOut">The columns that are empty because they came after the approval.</param>
+/// <param name="Late">The columns that came after an approval; the page of a year may keep their value for the open months.</param>
 public sealed record MonthContent(
     IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> RowIds,
     IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> Cells,
-    IReadOnlyList<LateColumn> LeftOut)
+    IReadOnlyList<LateColumn> Late)
 {
     /// <summary>The columns of an instance the month was approved without.</summary>
     /// <param name="tableInstanceId">Table instance.</param>
     public IReadOnlySet<int> LateColumnsOf(long tableInstanceId)
-        => LeftOut.Count == 0
+        => Late.Count == 0
             ? NoColumns
-            : LeftOut.Where(c => c.TableInstanceId == tableInstanceId).Select(c => c.ColumnDefId).ToHashSet();
+            : Late.Where(c => c.IsLeftOut && c.TableInstanceId == tableInstanceId).Select(c => c.ColumnDefId).ToHashSet();
 
     private static readonly IReadOnlySet<int> NoColumns = new HashSet<int>();
 }
