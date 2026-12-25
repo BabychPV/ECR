@@ -554,7 +554,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
 
         public int Month(int month) => chain.MonthColumnDefIds[month - 1];
 
-        public string Field => field;
+        public string Field => @field;
 
         public Task<CellSourceBinding> BindAsync(int month, AggregationKind kind, CellWindowSpec window)
             => BindColumnAsync(Month(month), kind, window);
