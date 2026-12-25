@@ -14,6 +14,7 @@ public sealed class ReportViewStatus : IReportViewStatus
     private readonly Dictionary<int, long> _pending = [];
     // ✎ P-4b P2: шаблон → версії, що чекають _vN (переживає злиття задач; забирає задача на старті).
     private readonly Dictionary<int, SortedSet<int>> _waiting = [];
+    private readonly SortedDictionary<string, string> _tooWide = new(StringComparer.Ordinal);
     private long _sequence;
 
     /// <inheritdoc />
@@ -119,6 +120,31 @@ public sealed class ReportViewStatus : IReportViewStatus
         lock (_gate)
         {
             _failures.Remove((true, templateId));
+        }
+    }
+
+    /// <inheritdoc />
+    public void RowWidth(string viewName, string? tooWide)
+    {
+        lock (_gate)
+        {
+            if (tooWide is null)
+            {
+                _tooWide.Remove(viewName);
+            }
+            else
+            {
+                _tooWide[viewName] = tooWide;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> TooWide()
+    {
+        lock (_gate)
+        {
+            return [.. _tooWide.Values];
         }
     }
 
