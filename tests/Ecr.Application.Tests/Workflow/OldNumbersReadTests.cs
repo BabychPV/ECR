@@ -410,6 +410,71 @@ public sealed class OldNumbersReadTests
                 .CausesAsync(_a.Sheet, CancellationToken.None);
     }
 
+    /// <summary>
+    /// A table with a formula in each row, each reading the column of the table and another sheet: twice the rows cost twice the steps, not four times.
+    /// Asked by the submission with nothing old, by the submission after a lost job, and by the approval after a lost job.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Cost_grows_with_the_rows_not_with_their_square(bool lost, bool approval)
+    {
+        var small = await StepsOfRowsAsync(100, lost, approval, readsTheMonthBefore: false);
+        var large = await StepsOfRowsAsync(200, lost, approval, readsTheMonthBefore: false);
+
+        Assert.InRange(small, 100, 1000);
+        Assert.InRange(large, small + 1, 2 * small);
+    }
+
+    /// <summary>With nothing old the other eleven months cost one command, no steps for each of them.</summary>
+    [Fact]
+    public async Task Months_that_may_be_read_cost_no_steps_while_nothing_is_old()
+    {
+        var one = await StepsOfRowsAsync(100, lost: false, approval: false, readsTheMonthBefore: false);
+        var all = await StepsOfRowsAsync(100, lost: false, approval: false, readsTheMonthBefore: true);
+
+        Assert.InRange(all, one, one + 100); // The rows of the month before are read too: once, as those of this month.
+    }
+
+    private async Task<long> StepsOfRowsAsync(int rows, bool lost, bool approval, bool readsTheMonthBefore)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        var (read, large) = (builder.Sheet("READ"), builder.Sheet("LARGE"));
+        var (readTable, table) = (Table(read, "T1"), Table(large, "T2"));
+        var (readColumn, column) = (builder.Column(readTable, "OUT", CellDataType.Formula), builder.Column(table, "OUT", CellDataType.Formula));
+        builder.Formula(readTable, "1", FormulaScope.Column, readColumn);
+        _reads.Clear();
+        for (var row = 0; row < rows; row++)
+        {
+            var id = builder.Formula(table, "1", FormulaScope.Column, column).Id;
+            Read(id, Cell, readTable.Id, readColumn.Id, row, null);
+            Read(id, Cell, table.Id, column.Id, row, null);
+            if (readsTheMonthBefore)
+            {
+                Read(id, CrossPeriod, table.Id, column.Id, row, -1);
+            }
+        }
+
+        _months[March] = lost ? Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [table.Id] = Found } } : Fresh();
+        var question = new OldNumbersRead(
+            _methodologies, _versions, builder.Build(), Version, Document, March, _periods, asked: _months[March], workflow: _workflow);
+        if (approval)
+        {
+            Assert.Single((await question.CausesAsync(large.Id, CancellationToken.None)).Lost);
+        }
+        else
+        {
+            Assert.Empty(await question.MonthsBehindAsync(large.Id, CancellationToken.None));
+        }
+
+        return question.Steps;
+
+        TableDef Table(SheetDef sheet, string code) => builder.Table(sheet, code, TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        void Read(int reader, byte kind, int tableId, int columnId, int row, short? month)
+            => _reads.Add(FormulaDependency.ForFormula(reader, kind, tableId, $"r{row}", columnId, filterJson: null, month, _reads.Count));
+    }
+
     private static SubmissionMoments At(DateTime at) => new(at, at);
 
     private static CalculationFreshness Fresh() => new(null, null);
