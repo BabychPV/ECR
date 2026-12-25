@@ -72,7 +72,7 @@ public sealed class RegistryDefinitionUsageCountTests(SqlServerFixture sql)
 
         var usage = await UsageAsync(db, registry);
 
-        Assert.Equal(1, usage.Total);
+        Assert.Equal((1, 1), (await InTemplatesAsync(db, registry), usage.Total));
         Assert.EndsWith("." + kept.Code, Assert.Single(usage.Items).Label, StringComparison.Ordinal);
     }
 
