@@ -22,8 +22,8 @@ public sealed class TraceOfTwoPassesTests
         ofYear.Step("Z", "Sum(Src.V) * 3", value: 90m);
 
         var joined = new TraceRecorder(TraceLevel.Full);
-        joined.Take(ofMonth, code => code != "Z");
-        joined.Take(ofYear, code => code == "Z");
+        joined.TakeOver(ofMonth, code => code != "Z");
+        joined.TakeOver(ofYear, code => code == "Z");
 
         Assert.Equal(["OutputNotApplicable M", "Z Sum(Src.V) * 3"], joined.Steps.Select(s => $"{s.Code} {s.Expression}"));
     }
