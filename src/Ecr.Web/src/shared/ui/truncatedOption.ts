@@ -4,7 +4,7 @@ import { t } from '@/shared/i18n';
 /** A list read through all pages (`fetchAllPages`): `nextCursor` is not `null` — the safety limit was hit. */
 export interface ReadList {
   readonly items: readonly unknown[];
-  readonly nextCursor: string | null;
+  readonly nextCursor?: string | null | undefined;
 }
 
 /** Value of the note item in a select; the user cannot choose it (`disabled`). */
@@ -12,7 +12,7 @@ export const TruncatedOptionValue = '__list-truncated__';
 
 /** Whether the list was read only up to the safety limit. */
 export function isTruncated(list: ReadList | undefined): list is ReadList {
-  return list !== undefined && list.nextCursor !== null;
+  return list !== undefined && (list.nextCursor ?? null) !== null;
 }
 
 /**

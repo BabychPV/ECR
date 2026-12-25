@@ -4,11 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import type { components } from '@/api/schema';
 import { allUsersQuery } from '@/features/security/allUsers';
 import type {
   RegistryDefDto,
   RegistryDefinitionDto,
-  RegistryHistoryEntryDto,
   SaveRegistryDefinitionDto,
   UnitRef,
 } from '@/api/types';
@@ -157,7 +157,7 @@ export function RegistryConstructorPage(): JSX.Element {
   const history = useQuery({
     queryKey: queryKeys.registries.history(code),
     queryFn: () =>
-      apiFetch<RegistryHistoryEntryDto[]>(
+      apiFetch<components['schemas']['RegistryHistoryDto']>(
         `/api/v1/registries/${encodeURIComponent(code)}/history`,
       ),
   });
@@ -515,7 +515,8 @@ export function RegistryConstructorPage(): JSX.Element {
 
                 {history.error === null && !history.isPending && (
                   <RegistryHistory
-                    entries={history.data}
+                    entries={history.data.items}
+                    part={history.data.part}
                     userNames={userNames}
                     usersResolved={!users.isPending}
                   />
