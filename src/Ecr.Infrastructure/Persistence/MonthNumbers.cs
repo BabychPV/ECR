@@ -36,6 +36,7 @@ internal static class MonthNumbers
     /// <summary>
     /// The results of both runs are read once into a table of lines, then glued per column with FOR XML PATH: the oldest server is 2016 (D-101).
     /// Without TYPE, so that a character XML doesn't allow is written as its code and doesn't stop the run: the text is only hashed.
+    /// The braces of the JSON are NCHAR(123) and NCHAR(125): EF reads a brace in a raw statement as a place for a parameter.
     /// </summary>
     private const string WriteSql = """
         DECLARE @cols TABLE (C int NOT NULL, M int NOT NULL, O nvarchar(200) NULL);
@@ -58,7 +59,8 @@ internal static class MonthNumbers
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
                                     ChangedByUserId, CorrelationId)
         SELECT @now, @version, @entityType, k.C, @safe, @operation,
-               N'{"numbers":"' + CONVERT(nvarchar(64), f.Was, 2) + N'"}', N'{"numbers":"' + CONVERT(nvarchar(64), f.IsNow, 2) + N'"}',
+               NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.Was, 2) + N'"' + NCHAR(125),
+               NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.IsNow, 2) + N'"' + NCHAR(125),
                N'recalc-numbers-read-by-other-month', @user, CONCAT(@head, @periodKey, N':', k.C)
           FROM (SELECT DISTINCT C FROM @lines) AS k
          CROSS APPLY (
@@ -114,12 +116,8 @@ internal static class MonthNumbers
             new SqlParameter("@runs", JsonSerializer.Serialize(current.Append(runId))),
             new SqlParameter("@approved", (byte)DocumentStatus.Approved),
         ];
-        await db.Database.ExecuteSqlRawAsync(EscapedWriteSql, parameters, ct).ConfigureAwait(false);
+        await db.Database.ExecuteSqlRawAsync(WriteSql, parameters, ct).ConfigureAwait(false);
     }
-
-    /// <summary>EF reads a brace in a raw statement as a place for a parameter.</summary>
-    private static readonly string EscapedWriteSql =
-        WriteSql.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
 
     /// <summary>A row of the journal.</summary>
     internal sealed record Row(string CorrelationId, DateTime At, long Id, string? Was, string? IsNow);

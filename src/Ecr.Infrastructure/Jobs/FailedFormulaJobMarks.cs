@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Not at a failed attempt that is repeated, nor when the host stops: the job runs again and writes its numbers.
+/// Not at a failed attempt that is repeated, nor when a worker of the queue in the database stops: the job runs again and writes its numbers.
 /// </para>
 /// <para>
 /// ⛔ Doesn't throw, except when it is cancelled itself: the job is over, and a mark that cannot be written must not hide why. Nobody repeats
