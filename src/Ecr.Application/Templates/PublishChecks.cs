@@ -1706,7 +1706,7 @@ public static class PublishChecks
     private static void CheckComputedColumns(
         TableDef table, IReadOnlySet<int>? boundColumnIds, List<ExpressionDiagnostic> diagnostics)
     {
-        var computed = Recalculation.FormulaOutputs.ColumnsOf(table);
+        var computed = Recalculation.FormulaOutputs.SourcedColumnsOf(table);
 
         // ⛔ ЛИШЕ `Formula`, а НЕ будь-яка обчислювана (`IsComputed`). Спершу
         // тут стояло `IsComputed`, і це виявилося занадто суворо: воно

@@ -100,6 +100,40 @@ public static class FormulaOutputs
     }
 
     /// <summary>
+    /// The columns that have a source of numbers in the formulas of the table: a formula names the column, or every row has a formula of its own
+    /// (<see cref="EveryRowHasOwn"/>). Not <see cref="ColumnsOf"/>: a formula of the total alone writes into the column and leaves the other rows empty.
+    /// </summary>
+    /// <param name="table">Table with its formulas and rows.</param>
+    public static HashSet<int> SourcedColumnsOf(TableDef table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        return EveryRowHasOwn(table)
+            ? ColumnsOf(table)
+            : [.. table.Formulas.Where(f => !f.IsDeleted).Select(f => f.ColumnDefId).OfType<int>()];
+    }
+
+    /// <summary>
+    /// Every row of data has a formula that names no column, and people add no rows. Headings and notes need none. The same rule for a query is
+    /// <c>RowFormulaTables.EveryRowHasOwn</c>.
+    /// </summary>
+    /// <param name="table">Table with its formulas and rows.</param>
+    private static bool EveryRowHasOwn(TableDef table)
+    {
+        if (table.RowMode != TableRowMode.Fixed)
+        {
+            return false;
+        }
+
+        var withFormula = table.Formulas
+            .Where(f => f is { IsDeleted: false, Scope: FormulaScope.Row, ColumnDefId: null })
+            .Select(f => f.RowDefId)
+            .OfType<int>()
+            .ToHashSet();
+        var rows = table.Rows.Where(r => r is { IsDeleted: false, RowKind: RowKind.Item or RowKind.Balance }).ToList();
+        return rows.Count > 0 && rows.TrueForAll(r => withFormula.Contains(r.Id));
+    }
+
+    /// <summary>
     /// The cells that the formulas of the rows fill: such a formula, when it names no column, writes every column of its row that takes a number.
     /// It makes a total. One that makes a text or a date is not known before it is worked out (<see cref="FormulaTargetTypes"/>); its cells do not
     /// count here.

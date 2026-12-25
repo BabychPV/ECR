@@ -197,16 +197,15 @@ public sealed class MappingPreviewStore(EcrDbContext db) : IMappingPreviewStore
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var ofEveryRow = RowFormulaTables.EveryRowHasOwn(db);
         var computed = await db.FormulaDefs
             .AsNoTracking()
             .Where(f => !f.IsDeleted && f.ColumnDefId != null && ofTables.Contains(f.ColumnDefId!.Value))
             .Select(f => f.ColumnDefId!.Value)
             .Concat(
-                // A formula of a row without a column (FormulaOutputs.TotalsOfRows).
-                from f in db.FormulaDefs
-                join c in db.ColumnDefs on f.TableDefId equals c.TableDefId
-                where tableDefIds.Contains(f.TableDefId) && !f.IsDeleted && f.ColumnDefId == null && f.Scope == Domain.Enums.FormulaScope.Row
-                      && !c.IsDeleted
+                // Formulas of rows, when every row has one (FormulaOutputs.SourcedColumnsOf).
+                from c in db.ColumnDefs
+                where tableDefIds.Contains(c.TableDefId) && ofEveryRow.Contains(c.TableDefId) && !c.IsDeleted
                       && (c.DataType == Domain.Enums.CellDataType.Formula || c.DataType == Domain.Enums.CellDataType.Decimal
                           || c.DataType == Domain.Enums.CellDataType.Int)
                 select c.Id)
