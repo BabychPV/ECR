@@ -287,17 +287,15 @@ public sealed partial class RowWindowFetchJob(
         Message = "RowWindowFetchJob: прив'язка {MapId} не має колонок у версії шаблону періоду {PeriodKey} екземпляра {TableInstanceId} (B2, перенос «з місяця»): цьому періоду не підтягується.")]
     private static partial void LogMapNotInPeriodVersion(ILogger logger, int mapId, long tableInstanceId, int periodKey);
 
-    /// <summary>The rows there are: all of the table, or those with these keys.</summary>
-    private IQueryable<TableRow> RowsOf(long tableInstanceId, int periodKey, List<string>? rowKeys)
-    {
-        var rows = db.TableRows.AsNoTracking().Where(r => r.TableInstanceId == tableInstanceId && r.PeriodKeyValue == periodKey && !r.IsDeleted);
-        return rowKeys is null ? rows : rows.Where(r => rowKeys.Contains(r.RowKeyValue));
-    }
-
     /// <summary>Cells of these columns in the rows there are.</summary>
     private IQueryable<CellRead> CellsOf(long tableInstanceId, int periodKey, List<int> columnIds, List<string>? rowKeys = null)
     {
-        var rows = RowsOf(tableInstanceId, periodKey, rowKeys);
+        var rows = db.TableRows.AsNoTracking().Where(r => r.TableInstanceId == tableInstanceId && r.PeriodKeyValue == periodKey && !r.IsDeleted);
+        if (rowKeys is not null)
+        {
+            rows = rows.Where(r => rowKeys.Contains(r.RowKeyValue));
+        }
+
         return from c in db.CellValues.AsNoTracking()
                join r in rows on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
                where columnIds.Contains(c.ColumnDefId)
@@ -353,19 +351,6 @@ public sealed partial class RowWindowFetchJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // A row whose window and selector are all cleared has no cells here, but it still has the record of its last window. It is looked at too, or
-        // nobody would take that record off, and a failure in it would hold every refresh. A deleted row needs no record.
-        var filled = cells.Select(c => c.RowKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var emptied = current
-            .Where(v => v.Status != RowWindowValueStatus.InvalidWindow && !filled.Contains(v.RowKey))
-            .Select(v => v.RowKey)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (emptied.Count > 0)
-        {
-            emptied = await RowsOf(tableInstanceId, periodKey, emptied).Select(r => r.RowKeyValue).ToListAsync(ct).ConfigureAwait(false);
-        }
-
         // ⛔ B2: перенос «з місяця» переписав провенанс і СТАРИХ періодів на колонку-ціль нової версії; для екземпляра
         // періоду «до X» такий запис — чинний запис колонки ЙОГО версії (інакше рядок вважався б не підтягнутим, а
         // «чинних» на комірку ставало б два). На звичайному шляху псевдонімів немає — ключ той самий, що й доти.
@@ -378,8 +363,7 @@ public sealed partial class RowWindowFetchJob(
             [.. cells.GroupBy(c => c.RowKey, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (Key: g.Key, Cells: g.ToDictionary(c => c.ColumnId)))
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
-                .Select(g => new RowCells(g.Key, g.Cells))
-                .Concat(emptied.Select(key => new RowCells(key, [])))],
+                .Select(g => new RowCells(g.Key, g.Cells))],
             entryCodes,
             alias.Count == 0
                 ? current.ToDictionary(v => (v.RowKey.ToUpperInvariant(), v.ColumnDefId))
@@ -427,22 +411,15 @@ public sealed partial class RowWindowFetchJob(
             row.Cells.TryGetValue(view.Start, out var startCell);
             row.Cells.TryGetValue(view.End, out var endCell);
             context.Current.TryGetValue((row.Key.ToUpperInvariant(), view.Target), out var current);
-            if (row.Cells.Count == 0 && current is null)
-            {
-                // The row is here for the record of another column.
-                continue;
-            }
 
             var valid = RowWindowFetch.TryResolveWindow(startCell?.Date, endCell?.Date, zone, out var span);
             var source = PickSource(view, row, context);
 
             if (!valid)
             {
-                // Without a source of its own the row may still have the record of one: it is taken off like any other.
-                var (sourceId, path) = (source?.SourceEntityId ?? current?.SourceEntityId, source?.SourceField ?? current?.SourceField);
-                if (sourceId is { } id && path is not null && !IsSameInvalid(current, startCell?.Date, endCell?.Date))
+                if (source is not null && !IsSameInvalid(current, startCell?.Date, endCell?.Date))
                 {
-                    var invalid = Item.Invalid(row.Key, id, path, startCell?.Date, endCell?.Date);
+                    var invalid = Item.Invalid(row.Key, source, startCell?.Date, endCell?.Date);
                     invalid.Previous = current;
                     items.Add(invalid);
                 }
@@ -919,9 +896,8 @@ public sealed partial class RowWindowFetchJob(
                             token)
                         .ConfigureAwait(false);
 
-                    // Another run has been here since this one looked, for another window, source or way to count, or the source has answered it
-                    // differently: it cannot be known whose number the cell has, so the row is read once more. The next run finds this record and
-                    // compares it with the row as it is.
+                    // Another run has been here since this one looked, for another window, source or way to count: it cannot be known whose number
+                    // the cell has, so the row is read once more. The next run finds this record and compares it with the row as it is.
                     var others = await db.RowWindowValues.AsNoTracking()
                         .Where(v => v.PeriodKey == instance.PeriodKeyValue && v.TableInstanceId == instance.Id && v.IsCurrent
                                     && v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey) && !superseded.Contains(v.Id))
@@ -929,8 +905,7 @@ public sealed partial class RowWindowFetchJob(
                         .ConfigureAwait(false);
                     foreach (var (item, value) in values)
                     {
-                        if (others.Exists(o => string.Equals(o.RowKey, item.RowKey, StringComparison.OrdinalIgnoreCase)
-                                               && (!IsOfTheSame(o, value) || HasAnotherNumber(o, value))))
+                        if (others.Exists(o => string.Equals(o.RowKey, item.RowKey, StringComparison.OrdinalIgnoreCase) && !IsOfTheSame(o, value)))
                         {
                             AskAgain(item);
                             Fill(item, value);
@@ -968,11 +943,6 @@ public sealed partial class RowWindowFetchJob(
             => one.FromUtc == two.FromUtc && one.ToUtc == two.ToUtc && one.RowWindowMapId == two.RowWindowMapId
                && one.SourceEntityId == two.SourceEntityId && string.Equals(one.SourceField, two.SourceField, StringComparison.OrdinalIgnoreCase)
                && one.Summary == two.Summary && one.TargetUnitId == two.TargetUnitId;
-
-        // A number of a person stays whatever the source has answered to either of them.
-        static bool HasAnotherNumber(RowWindowValue other, RowWindowValue own)
-            => other.Status is RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial
-               && own.Status != RowWindowValueStatus.KeptManual && other.ValueTarget != own.ValueTarget;
     }
 
     /// <summary>As a number that met a row being changed: the row is read again by a job of its own, and a refresh is not over until then.</summary>
@@ -1068,8 +1038,8 @@ public sealed partial class RowWindowFetchJob(
             => new(rowKey, source.SourceEntityId, source.SourceField, span.FromUtc, span.ToUtc,
                 new RowWindowFold(RowWindowValueStatus.SourceError, null, null, null, null, code), null);
 
-        public static Item Invalid(string rowKey, int sourceEntityId, string sourceField, DateTime? start, DateTime? end)
-            => new(rowKey, sourceEntityId, sourceField, start ?? end ?? Placeholder, end ?? start ?? Placeholder, null, null);
+        public static Item Invalid(string rowKey, RowWindowSource source, DateTime? start, DateTime? end)
+            => new(rowKey, source.SourceEntityId, source.SourceField, start ?? end ?? Placeholder, end ?? start ?? Placeholder, null, null);
 
         /// <summary>Для значення селектора джерела немає; провенанс — на джерело попереднього запису.</summary>
         public static Item NotApplicable(string rowKey, RowWindowValue previous, RowWindowSpan span)

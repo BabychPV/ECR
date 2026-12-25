@@ -107,13 +107,6 @@ public sealed class SourceRefreshJob(
             throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
         }
 
-        // The job of a table asks the source for the same windows: beside it every row would be read twice, and the older answer could be written
-        // last. It is waited for like any other reading.
-        if (!nobodyWaits && await WindowsAreReadAsync(feeds, lookup, ct).ConfigureAwait(false))
-        {
-            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
-        }
-
         // Row windows are read in portions, one in a step: the refresh is not over while a row has not been asked for.
         var unread = await WindowsAsync(feeds, request, ct).ConfigureAwait(false);
         if (unread.Count > 0 && !nobodyWaits)
@@ -351,22 +344,6 @@ public sealed class SourceRefreshJob(
 
         /// <summary>It answered somebody who had asked earlier: ask again.</summary>
         TooEarly = 2,
-    }
-
-    /// <summary>Whether the job of a table is reading the windows of its rows now; one that takes too long is not waited for.</summary>
-    private async Task<bool> WindowsAreReadAsync(SourceFeeds feeds, SourceJobLookup lookup, CancellationToken ct)
-    {
-        foreach (var table in feeds.WindowTables)
-        {
-            var key = DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(table));
-            if (await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { State: "Running" } job
-                && clock.UtcNow - job.StartedAt <= settings.MaxReading)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>Reads the next portion of the rows with a time window; returns the sources of the rows that are still to be read.</summary>
