@@ -589,18 +589,20 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // Id як текст у предикатах (`MethodologyRuleMatcher.Text`: Lookup порівнюється текстом id). Таблиці конфігурації —
         // малі; збіг шукається з лапками, щоб «12» не знаходило «123». ⚠ Свідомо обережно: число-поріг, що збігся з id, теж
         // блокує — хибна відмова безпечна, хибний дозвіл — ні.
+        // The keys of the rules are numbers of columns: a column with the number of the entry is not a use of it.
         var quoted = "\"" + id.ToString(CultureInfo.InvariantCulture) + "\"";
+        var asKey = quoted + ":";
         await AddAsync(
             RegistryEntryHardReferences.MatchRules,
-            db.MethodologyRules.AsNoTracking().Where(r => r.MatchJson.Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
+            db.MethodologyRules.AsNoTracking().Where(r => r.MatchJson.Replace(asKey, "").Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
             .ConfigureAwait(false);
         await AddAsync(
             RegistryEntryHardReferences.MatchRules,
-            db.CalculationBindings.AsNoTracking().Where(b => b.MatchJson.Contains(quoted)).OrderBy(b => b.Id).Take(HardReferenceCap).CountAsync(ct))
+            db.CalculationBindings.AsNoTracking().Where(b => b.MatchJson.Replace(asKey, "").Contains(quoted)).OrderBy(b => b.Id).Take(HardReferenceCap).CountAsync(ct))
             .ConfigureAwait(false);
         await AddAsync(
             RegistryEntryHardReferences.MatchRules,
-            db.TableRelations.AsNoTracking().Where(r => r.MatchJson.Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
+            db.TableRelations.AsNoTracking().Where(r => r.MatchJson.Replace(asKey, "").Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
             .ConfigureAwait(false);
 
         // ── Звужене конфігурацією: поля шапки й колонки шаблонів, що дивляться на довідник запису ──
