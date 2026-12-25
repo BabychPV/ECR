@@ -3048,6 +3048,12 @@ public interface IMethodologyVersionDeletionStore
 }
 ```
 
+#### `IMethodologyRuleTexts`
+
+The category rule and the formulas of many methodology versions and dates together, for a reader that explains the open issues of a year. The
+number of commands does not depend on how many versions and dates are asked for. The store behind `IMethodologyStore` implements it; a store
+without it is asked version by version.
+
 #### `ITemplateConnectionStore`
 
 What the publication of a template version needs to connect its result columns to the published methodologies: the columns nobody fills,

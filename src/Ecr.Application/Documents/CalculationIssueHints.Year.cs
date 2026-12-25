@@ -150,7 +150,7 @@ internal sealed partial class CalculationIssueHints
 
     /// <summary>
     /// The present values of all months: the rows by their keys in one command and the cells by their addresses in another. A column
-    /// that belongs to another month takes its value from there, by the rule of the logical slice (see <see cref="LogicalOf"/>).
+    /// that belongs to another month takes its value from there, by the rule of the logical slice (see <see cref="ValueInMonth"/>).
     /// </summary>
     private async Task<Dictionary<int, IReadOnlyDictionary<(int TableDefId, string RowKey), IReadOnlyList<string>>>> ValuesOfYearAsync(
         long documentId, long? sheetCopyId, List<HintedMonth> months, CalculationReasonsReadCache shared, CancellationToken ct)
@@ -255,7 +255,7 @@ internal sealed partial class CalculationIssueHints
                 values[(plan.TableDefId, rowKey)] =
                 [
                     .. cells.Select(c =>
-                        LogicalOf(c.Column, c.Foreign, read.GetValueOrDefault(c.Own), c.Owner is { } owner ? read.GetValueOrDefault(owner) : null)
+                        ValueInMonth(c.Column, c.Foreign, read.GetValueOrDefault(c.Own), c.Owner is { } owner ? read.GetValueOrDefault(owner) : null)
                             is { } value
                             ? MethodologyRuleMatcher.Text(value) ?? string.Empty
                             : string.Empty),
@@ -298,7 +298,7 @@ internal sealed partial class CalculationIssueHints
     /// The value a person sees in the opened month. A calculated column of another month: only what stands there. An entered one: the
     /// calculated value of the opened month when it holds one, otherwise what was entered in the owner month.
     /// </summary>
-    private static CellValueData? LogicalOf(ColumnDef column, ForeignColumn? foreign, CellValueData? own, CellValueData? owner)
+    private static CellValueData? ValueInMonth(ColumnDef column, ForeignColumn? foreign, CellValueData? own, CellValueData? owner)
     {
         if (foreign is null)
         {

@@ -683,7 +683,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         for (var i = 0; i < wanted.Count; i++)
         {
             var at = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            parts.Add(SourceChangeSql.Replace("{i}", at, StringComparison.Ordinal));
+            parts.Add(SourceChangeSql.Replace("#i", at, StringComparison.Ordinal));
             parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@period" + at, wanted[i].PeriodKey));
             parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@since" + at, System.Data.SqlDbType.DateTime2) { Value = wanted[i].Since });
             parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@consumerPeriod" + at, wanted[i].ConsumerPeriod));
@@ -700,19 +700,19 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         return changes[key];
     }
 
-    /// <summary>One month of <see cref="SourceChangedAtAsync"/>; <c>{i}</c> is its number in the command.</summary>
+    /// <summary>One month of <see cref="SourceChangedAtAsync"/>; <c>#i</c> is its number in the command.</summary>
     /// <remarks>
     /// The run of the consumer is named with its project: the index of the current runs begins with it, and without it the runs of all
     /// documents are walked. A run belongs to the project of its document (<see cref="LoadRecordedAsync"/> relies on the same).
     /// </remarks>
     private const string SourceChangeSql = """
-        SELECT {i} AS Ordinal, MAX(c.ChangedAt) AS ChangedAt
+        SELECT #i AS Ordinal, MAX(c.ChangedAt) AS ChangedAt
           FROM aud.CellChange AS c
-         WHERE c.DocumentId = @doc AND c.PeriodKey = @period{i} AND c.ChangedAt > @since{i}
+         WHERE c.DocumentId = @doc AND c.PeriodKey = @period#i AND c.ChangedAt > @since#i
            AND c.Id > ISNULL((SELECT MAX(r.InputsCellChangeWatermark)
                                 FROM doc.Document AS d
                                 JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId AND r.DocumentId = d.Id
-                               WHERE d.Id = @consumer AND r.PeriodKey = @consumerPeriod{i} AND r.Status = N'Current'), 0)
+                               WHERE d.Id = @consumer AND r.PeriodKey = @consumerPeriod#i AND r.Status = N'Current'), 0)
            AND c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
            AND c.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@columns) AS j)
         """;
