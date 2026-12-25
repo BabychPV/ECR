@@ -24,8 +24,11 @@ export interface UnlistedLookupRequest {
   readonly ids: readonly number[];
 }
 
-/** The server gives at most this many names at a time (`GetRegistryEntryHandler.MaxNames`). */
-const NamesPerRequest = 200;
+/** Names in one request: a web server in front takes an address of about 2,000 characters by default. The server itself allows 200. */
+const NamesPerRequest = 100;
+
+/** Pause before the one more try. */
+const RetryPauseMs = 1_000;
 
 const StaleTimeMs = 5 * 60_000;
 
@@ -64,11 +67,25 @@ function nameOf(code: string, id: number, accessDocumentId: number | null): Prom
   });
 }
 
+function isRefusal(error: unknown): boolean {
+  const status = (error as { problem?: { status: number } } | null)?.problem?.status;
+
+  return status !== undefined && status >= 400 && status < 500;
+}
+
 async function readNames(code: string, asked: readonly Waiting[], accessDocumentId: number | null): Promise<void> {
   const query = asked.map(({ id }) => `ids=${String(id)}`);
   if (accessDocumentId !== null) query.push(`accessDocumentId=${String(accessDocumentId)}`);
+  const read = () =>
+    apiFetch<RegistryEntryNameDto[]>(`/api/v1/registries/${encodeURIComponent(code)}/entries/names?${query.join('&')}`);
   try {
-    const names = await apiFetch<RegistryEntryNameDto[]>(`/api/v1/registries/${encodeURIComponent(code)}/entries/names?${query.join('&')}`);
+    // One failure would take the names of a whole screen, so it is tried once more; a refusal (4xx) stays one.
+    const names = await read().catch(async (error: unknown) => {
+      if (isRefusal(error)) throw error;
+      await new Promise((done) => setTimeout(done, RetryPauseMs));
+
+      return read();
+    });
     const byId = new Map(names.map((name) => [name.id, name]));
     for (const { id, resolve } of asked) resolve(byId.get(id) ?? null);
   } catch (error) {

@@ -172,11 +172,11 @@ describe('useUnlistedLookupLabels', () => {
 
   it('asks the names of a screen in one request; an entry that is not given is told in words', async () => {
     answerNames();
-    const requests = [{ registryId: 7, code: 'COUNTRY', ids: [...idsUpTo(100), 5000] }];
+    const requests = [{ registryId: 7, code: 'COUNTRY', ids: [...idsUpTo(99), 5000] }];
 
     const { result } = renderHook(() => useUnlistedLookupLabels(requests), { wrapper });
 
-    await waitFor(() => expect(result.current.get(7)?.get(100)).toBe('⟦grid.lookupClosedEntry (name=Entry 100)⟧'));
+    await waitFor(() => expect(result.current.get(7)?.get(99)).toBe('⟦grid.lookupClosedEntry (name=Entry 99)⟧'));
     expect(result.current.get(7)?.get(5000)).toBe('⟦grid.nameUnknown⟧');
     expect(apiFetch).toHaveBeenCalledTimes(1);
   });

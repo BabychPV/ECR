@@ -114,7 +114,7 @@ export function MyTasksDrawer({
       <AsyncBoundary<readonly JobSummary[]>
         isPending={isPending}
         error={error}
-        data={jobs?.slice(0, MyTasksLimit).filter(isShownInMyTasks)}
+        data={jobs?.filter(isShownInMyTasks).slice(0, MyTasksLimit)}
         isEmpty={(list) => list.length === 0}
         emptyTitle={t('jobs.recentEmpty')}
         emptyHint={t('jobs.myTasksHint')}

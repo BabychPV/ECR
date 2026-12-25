@@ -24,8 +24,11 @@ export function useRegistryChoice(
 
   const typed = search.trim();
   const [term] = useDebouncedValue(typed, 300);
-  const found = useLookupOptions(wide && term !== '' ? code : null, term, asOf, LookupWholePage);
-  const answer = wide && term !== '' && term === typed ? found.data : undefined;
+  // The field shows the name of the chosen entry: that is not a search.
+  const chosen = [...(picked === null ? [] : [picked]), ...(all.data?.items ?? [])].find((row) => valueOf(row) === value);
+  const searching = wide && term !== '' && term === typed && !(chosen !== undefined && lookupLabel(chosen) === term);
+  const found = useLookupOptions(searching ? code : null, term, asOf, LookupWholePage);
+  const answer = searching ? found.data : undefined;
 
   const rows = useMemo(() => {
     const byValue = new Map<string, RegistryRow>();
