@@ -583,7 +583,8 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
         Func<ICellStore, ICellStore>? cells = null,
         Func<ISheetEditGate, ISheetEditGate>? gate = null,
         IBackgroundJobScheduler? jobs = null,
-        IRowWindowTrigger? rowWindows = null)
+        IRowWindowTrigger? rowWindows = null,
+        Func<CellAddress, EditDecision, EditDecision>? decide = null)
     {
         var clock = new TestClock(Now);
         var metadata = new MetadataCache(_memory, db);
@@ -598,17 +599,20 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
         access.CanEditCellsAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
                 Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
-            .Returns(c => real.CanEditCellsAsync(
-                c.ArgAt<AccessProfile>(0), c.ArgAt<long>(1), c.ArgAt<PeriodKey>(2),
-                c.ArgAt<IReadOnlyCollection<CellAddress>>(3), c.ArgAt<CancellationToken>(4)));
+            .Returns(async c => Decided(
+                await real.CanEditCellsAsync(
+                    c.ArgAt<AccessProfile>(0), c.ArgAt<long>(1), c.ArgAt<PeriodKey>(2),
+                    c.ArgAt<IReadOnlyCollection<CellAddress>>(3), c.ArgAt<CancellationToken>(4)),
+                decide));
         access.CanCreateRowsAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(c => real.CanCreateRowsAsync(
                 c.ArgAt<AccessProfile>(0), c.ArgAt<long>(1), c.ArgAt<IReadOnlyCollection<string>>(2), c.ArgAt<CancellationToken>(3)));
         access.CanEditCellsBatchAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<CellsAccessRequest>>(), Arg.Any<CancellationToken>())
-            .Returns(c => real.CanEditCellsBatchAsync(
-                c.ArgAt<AccessProfile>(0), c.ArgAt<IReadOnlyCollection<CellsAccessRequest>>(1), c.ArgAt<CancellationToken>(2)));
+            .Returns(async c => (IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>)(await real.CanEditCellsBatchAsync(
+                    c.ArgAt<AccessProfile>(0), c.ArgAt<IReadOnlyCollection<CellsAccessRequest>>(1), c.ArgAt<CancellationToken>(2)))
+                .ToDictionary(t => t.Key, t => Decided(t.Value, decide)));
         access.CanCreateRowsBatchAsync(
                 Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyDictionary<long, IReadOnlyCollection<string>>>(), Arg.Any<CancellationToken>())
             .Returns(c => real.CanCreateRowsBatchAsync(
@@ -648,6 +652,11 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
             rowWindows,
             rowAudit: new RowChangeAudit(db));
     }
+
+    /// <summary>The decisions of the real service, as <paramref name="decide"/> completes them.</summary>
+    private static IReadOnlyDictionary<CellAddress, EditDecision> Decided(
+        IReadOnlyDictionary<CellAddress, EditDecision> decisions, Func<CellAddress, EditDecision, EditDecision>? decide)
+        => decide is null ? decisions : decisions.ToDictionary(d => d.Key, d => decide(d.Key, d.Value));
 
     private RowStore Rows(EcrDbContext db, IClock? clock = null)
         => new(db, new BulkCellLoader(sql.ConnectionString, 1000), clock ?? new TestClock(Now));
