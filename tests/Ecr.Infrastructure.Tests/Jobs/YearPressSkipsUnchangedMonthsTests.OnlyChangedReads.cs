@@ -991,7 +991,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// </summary>
     [Theory]
     [InlineData("WITH used AS")]
-    [InlineData("SELECT DISTINCT TOP (@p0) c.ColumnDefId AS Value")]
+    [InlineData("c.ColumnDefId AS Id")]
     [Trait("Requirement", OnlyChangedReads)]
     public async Task A_timeout_of_a_statement_of_the_watching_fails_no_month(string statement)
     {
