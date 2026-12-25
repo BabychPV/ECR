@@ -201,7 +201,7 @@ public sealed class OldNumbersRead(
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
         var known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
-        var suspects = known.Where(m => m.Value.ChangedRegistryCodes.Any(c => c.Length > 0) || m.Value.LostFormulaTables.Count > 0)
+        var suspects = known.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.LostFormulaTables.Count > 0)
             .Select(m => m.Key).ToHashSet();
         if (suspects.Count == 0)
         {
@@ -215,9 +215,9 @@ public sealed class OldNumbersRead(
             return [];
         }
 
-        // One question for all months: with several registries a month may count as behind for one that only another month has not seen. Its own
+        // One question for all months: with several registries a table may count as behind for one that it has not seen in another month only. Its own
         // recalculation takes that away.
-        _codes = [.. suspects.SelectMany(m => known[m].ChangedRegistryCodes).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        _codes = [.. suspects.SelectMany(m => known[m].FormulaRegistries).Select(r => r.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         var reading = _codes.Length == 0
             ? new Dictionary<int, DateTime>()
             : await versions.ListFormulasReadingRegistriesAsync(templateVersionId, _codes, ct).ConfigureAwait(false);
@@ -233,11 +233,12 @@ public sealed class OldNumbersRead(
                 _lost[(sheetOfTable[table], month)] = at;
             }
 
-            var changed = known[month].ChangedRegistryCodes.Any(c => c.Length > 0);
+            // Only the tables that have not been calculated since: the month stays marked for an approved sheet whatever is calculated.
+            var changed = known[month].FormulaRegistries.Select(r => (r.TableDefId, r.SheetCopyId)).ToHashSet();
             foreach (var formula in _formulasByTable!.SelectMany(t => t))
             {
                 var bit = 1L << _months.IndexOf(month);
-                if (changed && reading.TryGetValue(formula.FormulaId, out var changedAt))
+                if (NotCalculatedSince(changed, formula) && reading.TryGetValue(formula.FormulaId, out var changedAt))
                 {
                     _ofRegistries[(formula.FormulaId, month)] = changedAt;
                     Add(formula, month, bit, changedAt);
@@ -284,6 +285,14 @@ public sealed class OldNumbersRead(
             }
         }
     }
+
+    /// <summary>
+    /// Whether the numbers of the formula that are read are among those not calculated since a registry changed. The original is read, and of the
+    /// copy that is asked about its own sheet. A month without a run names no table: then every formula that reads the registry counts.
+    /// </summary>
+    private bool NotCalculatedSince(HashSet<(int? TableDefId, long? SheetCopyId)> changed, Node formula)
+        => changed.Contains((null, null))
+           || changed.Contains((formula.TableDefId, formula.SheetDefId == readerCopy?.SheetDefId ? readerCopy?.SheetCopyId : null));
 
     /// <summary>The one rule: the submission of the sheet in the month began to calculate its formulas after that moment.</summary>
     private bool SubmittedSince((int SheetDefId, int Month) sheet, DateTime at) => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at;

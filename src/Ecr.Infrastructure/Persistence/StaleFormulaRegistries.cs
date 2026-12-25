@@ -87,15 +87,16 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
-    /// The changed registries of one document as one value (JSON of <c>MethodologyStore.RegistryChangeRow</c>): it is a column
-    /// of a statement that runs anyway.
+    /// The changed registries of one document as one value (JSON of <c>MethodologyStore.FormulaRegistryRow</c>), each with the tables whose
+    /// formulas read it and have not been calculated since: it is a column of a statement that runs anyway. Without the table one approved sheet
+    /// would hold every sheet that reads any reader of the registry.
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
-        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId
            FROM {ChangedOf(One(document), period)}
-          ORDER BY rd.Code
+          ORDER BY rd.Code, reads.TableDefId, reads.SheetCopyId
             FOR JSON PATH)
         """;
 
@@ -112,7 +113,7 @@ internal static class StaleFormulaRegistries
     private static string One(string document) => $"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd";
 
     /// <summary>
-    /// The marks of <see cref="Runless"/> for one document as one value, in the shape of <see cref="Json"/>: a column of a statement that
+    /// The marks of <see cref="Runless"/> for one document as one value, in the shape of <see cref="Json"/> without the table: a column of a statement that
     /// runs anyway. As a statement of its own it was one command more for each month without a run.
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
