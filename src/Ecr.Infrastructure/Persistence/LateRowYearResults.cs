@@ -140,6 +140,7 @@ internal static class LateRowYearResults
                     f.Rows)
                 {
                     HeldColumn = new CalculationIssueColumn(f.ColumnDefId, f.ColumnCode, headers[f.ColumnDefId]),
+                    RowKeys = f.RowKeys,
                 });
 
         static string Digits(int month) => string.Concat(Enumerable.Range(1, 12).Select(m => m == month ? '1' : '0'));
@@ -186,12 +187,23 @@ internal static class LateRowYearResults
 
         using var own = exclusion is null ? RowExclusionFactory.ForDatabase(db) : null;
         var rules = await RulesAsync(db, exclusion ?? own!.Provider, found, ct).ConfigureAwait(false);
-        if (rules.Count == 0)
+
+        // The cells are marked in the grid, so a list names every row; the counts need the rows only where a rule leaves some out.
+        var asked = rules.ToDictionary(r => r.Key, r => (IReadOnlyCollection<int>)r.Value.ColumnIds);
+        if (withOutdated)
+        {
+            foreach (var n in Enumerable.Range(0, found.Count).Where(n => found[n].Since is null && found[n].Rows > 0))
+            {
+                asked.TryAdd(n, []);
+            }
+        }
+
+        if (asked.Count == 0)
         {
             return found;
         }
 
-        var entries = rules.Select(r => new
+        var entries = asked.Select(r => new
         {
             n = r.Key,
             found[r.Key].DocumentId,
@@ -202,22 +214,22 @@ internal static class LateRowYearResults
             ApprovedRowMark = found[r.Key].RowMark,
             found[r.Key].MethodologyId,
             found[r.Key].OutputCode,
-            cols = r.Value.ColumnIds,
+            cols = r.Value,
         });
         var values = await db.Database
             .SqlQueryRaw<RowValue>(RowsSql, Json("@lateEntries", JsonSerializer.Serialize(entries)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var rowsOf = values.ToLookup(v => v.Entry);
-        foreach (var (entry, rule) in rules)
+        foreach (var entry in asked.Keys)
         {
             var counted = rowsOf[entry]
                 .GroupBy(v => v.RowKey, StringComparer.Ordinal)
-                .Where(row => IsCounted(rule, row))
+                .Where(row => !rules.TryGetValue(entry, out var rule) || IsCounted(rule, row))
                 .Select(row => row.Key)
                 .Order(StringComparer.Ordinal)
                 .ToList();
-            found[entry] = found[entry] with { Rows = counted.Count, FirstRowKey = counted.FirstOrDefault() ?? found[entry].FirstRowKey };
+            found[entry] = found[entry] with { Rows = counted.Count, FirstRowKey = counted.FirstOrDefault() ?? found[entry].FirstRowKey, RowKeys = counted };
         }
 
         return found;
@@ -298,5 +310,10 @@ internal static class LateRowYearResults
 
     private sealed record Found(
         long DocumentId, int ProjectId, int TemplateVersionId, long InstanceId, long RowMark, string OutputCode, bool Excluded, int PeriodKey, int TableDefId, string TableCode, int ColumnDefId, string ColumnCode, int MethodologyId, string MethodologyCode,
-        string FirstRowKey, int Rows, DateTime ApprovedAt, DateTime? Since);
+        string FirstRowKey, int Rows, DateTime ApprovedAt, DateTime? Since)
+    {
+        /// <summary>The rows themselves; <c>null</c> - not asked for.</summary>
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public IReadOnlyList<string>? RowKeys { get; init; }
+    }
 }
