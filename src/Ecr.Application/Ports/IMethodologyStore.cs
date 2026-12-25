@@ -761,12 +761,17 @@ public sealed record CalculationFreshness(
         => NumbersSince?.Of(sheetDefId) ?? (Sheets is { } sheets && sheets.Entries.TryGetValue(sheetDefId, out var moment) ? moment.At : null);
 
     /// <summary>
-    /// As <see cref="FormulasRecordedAt"/>, and of a run that recorded nothing its own start: it was one of the whole month. One that recorded something about
-    /// other sheets only says nothing about this one.
+    /// As <see cref="FormulasRecordedAt"/>, and without a record (<see cref="NumbersSince"/>) the start of the run, if it calculated the sheet: one of the
+    /// document calculated every sheet that was not approved, and one that recorded nothing at all was of the whole month. One of another sheet says nothing.
     /// </summary>
     /// <param name="sheetDefId">Sheet.</param>
     public DateTime? FormulasCalculatedAt(int sheetDefId)
-        => FormulasRecordedAt(sheetDefId) ?? (NumbersSince is null && Sheets is null && RegistriesBeforeSheetRun.Count == 0 ? RunStartedAt : null);
+        => FormulasRecordedAt(sheetDefId)
+           ?? (NumbersSince is null && (RunOfDocument is { } ofDocument
+                   ? ofDocument && !ApprovedSheets.Contains(sheetDefId)
+                   : Sheets is null && RegistriesBeforeSheetRun.Count == 0)
+               ? RunStartedAt
+               : null);
 
     /// <summary>
     /// Since when the formulas of a sheet are known to hold what was new at a moment; <c>null</c> - they do not, or it is not known. A sheet calculated once
