@@ -1,6 +1,13 @@
+using System.Globalization;
+using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -105,6 +112,127 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(3));
         Assert.Empty(await FormulaRegistriesAsync(arranged));
+    }
+
+    /// <summary>
+    /// The month was calculated by edits only, and its one mark about the registry names the first table that reads it. A calculation of that very sheet
+    /// would take the mark away while what reads the sheet elsewhere is old, and no run before it says so: the whole document is calculated, once.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task The_first_run_after_a_change_in_a_month_calculated_by_edits_is_one_of_the_document()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            var changed = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
+            Assert.Equal(1, await RegistryMonthMarks.WriteAsync(db, new TestClock(Now.AddMinutes(1)), changed, CancellationToken.None));
+        }
+
+        Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 1_000m, at: Now.AddMinutes(2));
+        Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+        Assert.Empty(await ChangedRegistriesAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 2_000m, at: Now.AddMinutes(3));
+        Assert.Equal(ModuleProfile.SheetInputsScope(arranged.SecondSheetId), await ScopeOfRunAsync(arranged));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
+    }
+
+    /// <summary>
+    /// The last calculation was one of the whole project, from before a project was handed out to its documents. A run of one sheet after it is the first
+    /// of the document, and takes over since when the month is calculated from that one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_run_of_one_sheet_after_a_run_of_the_project_tells_the_change_between_them()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            var ofProject = new CalculationRun(arranged.Document.ProjectId, arranged.Document.PeriodKey.Value, null, Now, documentId: null);
+            ofProject.Complete("Succeeded", Now, null, null);
+            ofProject.MakeCurrent();
+            db.CalculationRuns.Add(ofProject);
+            await db.SaveChangesAsync();
+        }
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 1_000m, at: Now.AddMinutes(2));
+        Assert.Equal([registry], await BeforeSheetRunAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(3));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
+    }
+
+    /// <summary>
+    /// A job of formulas of the second sheet was lost, then the first one alone is asked for: the document is calculated, so the mark of the second sheet
+    /// goes with its cause and not before.
+    /// </summary>
+    /// <param name="calculated">The document was calculated before; otherwise the run asked for is the first one.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_lost_job_of_another_sheet_makes_a_run_of_one_sheet_one_of_the_document(bool calculated)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        if (calculated)
+        {
+            await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        }
+
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            Assert.Equal(1, await OutOfDateMarks.MarkAsync(
+                db, new TestClock(Now.AddMinutes(1)), arranged.Document.ProjectId,
+                [new OutOfDateMarks.SheetMonth(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, arranged.SecondSheetId)],
+                CellChangeOrigins.FormulasNotWorkedOut, CancellationToken.None));
+        }
+
+        Assert.Single((await FreshnessAsync(arranged)).LostFormulaTables);
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+        Assert.Empty((await FreshnessAsync(arranged)).LostFormulaTables);
+    }
+
+    /// <summary>What the present run of the document calculated.</summary>
+    private static async Task<string?> ScopeOfRunAsync(Arranged arranged)
+    {
+        await using var db = arranged.Builder.CreateContext();
+        return ModuleProfile.ReadInputsScope(await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.DocumentId == arranged.Document.DocumentId && r.Status == CalculationRun.CurrentStatus)
+            .Select(r => r.ModulesProfileJson)
+            .SingleAsync());
+    }
+
+    /// <summary>An edit has worked the formula of the second sheet out in one row: a month without a run is marked only for such a value.</summary>
+    private async Task AddCalculatedCellOfSecondSheetAsync(Arranged arranged)
+    {
+        await using var db = arranged.Builder.CreateContext();
+        var (document, period) = (arranged.Document.DocumentId, arranged.Document.PeriodKey);
+        var table = await db.TableDefs.Where(t => t.SheetDefId == arranged.SecondSheetId).Select(t => t.Id).SingleAsync();
+        var column = await db.ColumnDefs.Where(c => c.TableDefId == table).Select(c => c.Id).SingleAsync();
+        var instance = await db.TableInstances
+            .Where(i => i.DocumentId == document && i.TableDefId == table && i.PeriodKeyValue == period.Value)
+            .Select(i => i.Id)
+            .SingleAsync();
+        var row = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+        db.TableRows.Add(new TableRow(period, row, instance, RowKey.Create($"R{row.ToString(CultureInfo.InvariantCulture)}"), 1, Now));
+        db.CellValues.Add(new CellValue(new CellAddress(period, row, column), table, new CellValueData { ValueNumeric = 1, IsCalculated = true }));
+        await db.SaveChangesAsync();
     }
 
     private static ChangedFormulaRegistry FirstSheet(Arranged arranged, string registry)
