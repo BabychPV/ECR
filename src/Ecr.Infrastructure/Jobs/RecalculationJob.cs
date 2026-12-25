@@ -956,9 +956,10 @@ public sealed partial class RecalculationJob(
 
                 // perf-chain-only-months-that-read-changes: read before the inputs, so a setup changed while the step runs is another one next time.
                 _setup = null;
+                _projectOf = (request.DocumentId, projectId);
                 if (LaterMonths != UnreadChanges.Off && (request.Year ?? request.PeriodKey / 100) is { } setupYear)
                 {
-                    _ = await SetupAsync(request.DocumentId, setupYear, ct).ConfigureAwait(false);
+                    _ = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
                 }
             }
 
@@ -1157,10 +1158,10 @@ public sealed partial class RecalculationJob(
                 // ✎ B79 (слово людини 16.11): подані аркуші перераховує КОЖЕН прогін, і нічний теж; пропуск — лише затверджені.
                 // ✎ F13 p218: і для області аркуша — період із затвердженим оригіналом тепер допускається заради його
                 // копій-чернеток, а методології оригіналу (його прив'язки) мусять лишитися пропущеними.
-                var skippedSheets = request.IncludeApproved
-                    ? new Dictionary<int, HashSet<int>>()
-                    : chainScope?.ApprovedSheets
-                      ?? await ApprovedSheetsAsync(docRequest, request.PeriodKey, ct).ConfigureAwait(false);
+                // An in-process chain has read both, or neither.
+                var (skippedSheets, approvedMonths) = chainScope is { ApprovedSheets: { } sheetsOfChain, ApprovedStatePeriods: { } monthsOfChain }
+                    ? (sheetsOfChain, monthsOfChain)
+                    : await ApprovalsAsync(docRequest, ct).ConfigureAwait(false);
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedSheets = skippedSheets;
@@ -1177,9 +1178,7 @@ public sealed partial class RecalculationJob(
 
                 // ✎ W15z M7 (огляд b11 №3): періоди з будь-яким затвердженим станом (оригінал чи копія) — їхні числа прогін
                 // не переписує, тож межа входів періоду не вища за межу попереднього актуального прогону.
-                var approvedStatePeriods = request.DocumentId > 0
-                    ? chainScope?.ApprovedStatePeriods ?? await ApprovedStatePeriodsAsync(documentId, ct).ConfigureAwait(false)
-                    : [];
+                var approvedStatePeriods = request.DocumentId > 0 ? approvedMonths : [];
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedStatePeriods = approvedStatePeriods;
@@ -1472,7 +1471,7 @@ public sealed partial class RecalculationJob(
             // актуальності однією транзакцією (ФВ-9.11) — на кожен період.
             //
             // ⛔ D2-03: стан аркушів і періоду ПЕРЕЧИТУЄТЬСЯ в транзакції перемикання. Рішення
-            // «що рахувати» (`ApprovedSheetsAsync`, `RefusedPeriodsAsync`) ухвалено на старті
+            // «що рахувати» (`ApprovalsAsync`, `RefusedPeriodsAsync`) ухвалено на старті
             // документа, а методологічна фаза триває хвилини: подання аркуша чи закриття
             // періоду в цьому вікні інакше мовчки підмінило б числа поданого/затвердженого
             // аркуша (живе посилання, `SubmitSheetHandler`) або записало б у закритий період.
@@ -1671,7 +1670,7 @@ public sealed partial class RecalculationJob(
                                     {
                                         monthChanges[period] = await RecordMonthChangesAsync(
                                                 run.Id, request.DocumentId, period, previousRunIds.GetValueOrDefault(period), profile, StepResultsAsync,
-                                                carryOvers.GetValueOrDefault(period), setup, token)
+                                                guards, goneResults, carryOvers.GetValueOrDefault(period), setup, token)
                                             .ConfigureAwait(false);
                                     }
 
@@ -3539,7 +3538,7 @@ public sealed partial class RecalculationJob(
                 ? blockedSet
                 : new HashSet<(int Period, int SheetDefId)>();
             // Review MED-1(b): a step of an in-process chain with nothing to log skips the read - no approved state in its
-            // periods (the chain's skip decision, ApprovedStatePeriodsAsync), no blocked reader, no changed submitted sheet.
+            // periods (the chain's skip decision, ApprovalsAsync), no blocked reader, no changed submitted sheet.
             if (approvedPeriodsOfChain is not null && documentId == request.DocumentId && blocked.Count == 0
                 && changes.PeriodsOf(documentId).Count == 0 && !periods.Any(approvedPeriodsOfChain.Contains))
             {
@@ -4266,7 +4265,7 @@ public sealed partial class RecalculationJob(
     /// </summary>
     /// <param name="instances">Екземпляри таблиць документа в скоупі.</param>
     /// <param name="isActive">Чи екземпляр перераховується цим прогоном.</param>
-    /// <param name="approvedSheets">Затверджені аркуші за періодами (<see cref="ApprovedSheetsAsync"/>): їх не перераховує жоден прогін.</param>
+    /// <param name="approvedSheets">Затверджені аркуші за періодами (<see cref="ApprovalsAsync"/>): їх не перераховує жоден прогін.</param>
     /// <param name="methodologiesOf">Methodologies of an instance: those of the approval for an approved month, the present ones otherwise.</param>
     /// <param name="touchedByPeriod">Зачеплені методології за періодами; доповнюється на місці.</param>
     /// <param name="blockedReaders">
@@ -5211,7 +5210,7 @@ public sealed partial class RecalculationJob(
 
         // ⛔ RC15 (P2-A): для області аркуша (`SheetDefId`) період відхиляється, коли поданий САМ цей аркуш; для
         // УСЬОГО документа — лише коли ВСІ аркуші, що мають таблиці в періоді, пропущені (рахувати
-        // нічого). Частково пропущені періоди лишаються в скоупі: такі аркуші пропускає `ApprovedSheetsAsync`.
+        // нічого). Частково пропущені періоди лишаються в скоупі: такі аркуші пропускає `ApprovalsAsync`.
         // ✎ B79: «пропущений» — лише ЗАТВЕРДЖЕНИЙ; період, де все подано, рахується (і нічним розкладом теж).
         // ✎ F13 p218 (P2, правило людини 07.11 «пропускати лише погоджені, решту перераховувати; подані — з позначкою»):
         // «рахувати нічого» — це КОЖЕН екземплярний скоуп (аркуш × копія, RS) періоду пропущений, а не лише оригінал.
@@ -5300,7 +5299,7 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// Екземплярні скоупи (період, аркуш, копія; <c>0</c> — оригінал), які прогін ПРОПУСКАЄ: лише затверджені.
-    /// Те саме правило, що <see cref="ApprovedSheetsAsync"/>, але з копіями (RS): стан копії свій.
+    /// Те саме правило, що <see cref="ApprovalsAsync"/>, але з копіями (RS): стан копії свій.
     /// </summary>
     /// <remarks>
     /// ⛔ B79 (слово людини 16.11: «якщо документ поданий або інші статуси окрім погоджений ми маємо перераховувати його
@@ -5452,39 +5451,39 @@ public sealed partial class RecalculationJob(
     /// <summary>Source-state reads of this instance (<see cref="SourceStatesAsync"/>) — tests: once per press, not per month.</summary>
     internal int SourceStateReads { get; private set; }
 
-    /// <summary>✎ W15z M7: періоди документа з будь-яким затвердженим станом аркуша (оригінал чи копія).</summary>
-    private async Task<HashSet<int>> ApprovedStatePeriodsAsync(long documentId, CancellationToken ct)
-        => [.. await db.ApprovalStates.AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.Status == Domain.Enums.DocumentStatus.Approved)
-            .Select(s => s.PeriodKey)
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false)];
-
-    /// <summary>Аркуші документа за періодами, які прогін ПРОПУСКАЄ: лише затверджені (ФВ-9.17, ✎ B79).</summary>
+    /// <summary>What is approved in the document, in one command: both questions are asked in every step.</summary>
     /// <param name="request">Завдання.</param>
-    /// <param name="periodKey">Період; <c>null</c> — усі.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ключ періоду → аркуші, що там затверджені.</returns>
-    private async Task<Dictionary<int, HashSet<int>>> ApprovedSheetsAsync(
-        RecalculationRequest request, int? periodKey, CancellationToken ct)
+    /// <returns>
+    /// Skipped: ключ періоду → аркуші, які прогін ПРОПУСКАЄ: лише затверджені (ФВ-9.17, ✎ B79), of the named month or of all.
+    /// StateMonths (✎ W15z M7): періоди документа з будь-яким затвердженим станом аркуша (оригінал чи копія).
+    /// </returns>
+    private async Task<(Dictionary<int, HashSet<int>> Skipped, HashSet<int> StateMonths)> ApprovalsAsync(
+        RecalculationRequest request, CancellationToken ct)
     {
+        var approved = db.ApprovalStates
+            .AsNoTracking()
+            .Where(s => s.DocumentId == request.DocumentId && s.Status == Domain.Enums.DocumentStatus.Approved);
+        var months = approved.Select(s => new { s.PeriodKey, SheetDefId = 0 }).Distinct();
+
         // RS: стан копії не робить затвердженим аркуш-оригінал; копії мають власні ворота у фазі формул (EnterSheetsAsync).
         // ✎ B79: поданий аркуш перераховує будь-який прогін (кнопка, тригери, нічний розклад); пропуск — лише затверджені.
-        var rows = await db.ApprovalStates
-            .AsNoTracking()
-            .OriginalOnly()
-            .ExceptWorkflowNone(db) // ✎ B138: версія без погодження нічого не пропускає
-            .Where(s => s.DocumentId == request.DocumentId
-                        && (periodKey == null || s.PeriodKey == periodKey)
-                        && s.Status == Domain.Enums.DocumentStatus.Approved)
-            .Select(s => new { s.PeriodKey, s.SheetDefId })
+        var rows = await (request.IncludeApproved
+                ? months
+                : approved
+                    .OriginalOnly()
+                    .ExceptWorkflowNone(db) // ✎ B138: версія без погодження нічого не пропускає
+                    .Where(s => request.PeriodKey == null || s.PeriodKey == request.PeriodKey)
+                    .Select(s => new { s.PeriodKey, s.SheetDefId })
+                    .Concat(months))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return rows
-            .GroupBy(row => row.PeriodKey)
-            .ToDictionary(group => group.Key, group => group.Select(row => row.SheetDefId).ToHashSet());
+        return (
+            rows.Where(row => row.SheetDefId != 0)
+                .GroupBy(row => row.PeriodKey)
+                .ToDictionary(group => group.Key, group => group.Select(row => row.SheetDefId).ToHashSet()),
+            [.. rows.Where(row => row.SheetDefId == 0).Select(row => row.PeriodKey)]);
     }
 
     /// <summary>
