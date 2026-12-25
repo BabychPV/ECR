@@ -153,4 +153,36 @@ public sealed partial class DocumentVersionMigrationTests
             .Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
         Assert.DoesNotContain("bindingsNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
     }
+
+    /// <summary>The same when every row of the new version has a formula of its own (without a column): no cell of the column stays empty.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task A_binding_replaced_by_the_formulas_of_the_rows_is_not_a_lost_one()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
+        await AddBindingAsync(s.Doc.TableDefId, s.Doc.ColumnDefIds[1]).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE cfg.ColumnDef SET DataType = 8 WHERE Id = {1}; UPDATE cfg.ColumnDef SET DataType = 6, IsReadOnly = 1 WHERE Id = {0};",
+                [s.TargetColumns["C2"], s.Doc.ColumnDefIds[1]]).ConfigureAwait(true);
+            Assert.NotEqual(0, await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO cfg.FormulaDef (TableDefId, RowDefId, Scope, Dialect, Expression) " +
+                "SELECT TableDefId, Id, 1, 0, N'1+1' FROM cfg.RowDef WHERE TableDefId = {0} AND IsDeleted = 0",
+                [s.TargetTableDefId]).ConfigureAwait(true));
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE v SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 FROM cfg.TemplateVersion v " +
+                "JOIN cfg.SheetDef sd ON sd.TemplateVersionId = v.Id JOIN cfg.TableDef td ON td.SheetDefId = sd.Id WHERE td.Id = {0};",
+                [s.TargetTableDefId]).ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var dry = JsonDocument.Parse(await (await PostAsync(client, s, "Safe", dryRun: true).ConfigureAwait(true))
+            .Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
+        Assert.DoesNotContain("bindingsNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+    }
 }

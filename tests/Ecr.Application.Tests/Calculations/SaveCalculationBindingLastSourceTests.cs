@@ -176,6 +176,20 @@ public sealed class SaveCalculationBindingLastSourceTests
         Assert.False(saved.IsActive);
     }
 
+    /// <summary>The only row of the table has a formula of its own, so the column stays filled without the methodology.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task Unbinding_passes_when_the_formulas_of_the_rows_fill_the_column()
+    {
+        Locked(TemplateVersionStatus.Published);
+        _structure = StructureWithColumnFormula(ofRow: true);
+
+        var saved = await Unbind(MethodologyId, "OUT1");
+
+        Assert.False(saved.IsActive);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public async Task Відв_язка_останнього_джерела_на_чернетці_проходить()
@@ -246,7 +260,7 @@ public sealed class SaveCalculationBindingLastSourceTests
     private void Commit() => _committed = [.. _rows.Where(b => b.IsActive).Select(b => b.ColumnDefId)];
 
     /// <summary>Версія, у якій колонку рахує формула шаблону (область <c>Column</c>).</summary>
-    private static TemplateVersion StructureWithColumnFormula()
+    private static TemplateVersion StructureWithColumnFormula(bool ofRow = false)
     {
         var version = new TemplateVersion(1, "1.0.0.0", 1, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Name("S1"), 1);
@@ -258,8 +272,23 @@ public sealed class SaveCalculationBindingLastSourceTests
         typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, TableDefId);
         sheet.AddTable(table);
 
-        var formula = new FormulaDef(TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
-        formula.AssignColumn(ColumnDefId);
+        var column = new ColumnDef(TableDefId, EcrCode.Create("CF"), Name("CF"), 1, CellDataType.Formula);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(column, ColumnDefId);
+        table.AddColumn(column);
+        var row = new RowDef(TableDefId, RowKey.Create("TOTAL"), 1, Name("Total"), RowKind.Item);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(row, 77);
+        table.AddRow(row);
+
+        var formula = new FormulaDef(TableDefId, ofRow ? FormulaScope.Row : FormulaScope.Column, "1", ExpressionDialect.Template);
+        if (ofRow)
+        {
+            formula.AssignRow(row.Id);
+        }
+        else
+        {
+            formula.AssignColumn(ColumnDefId);
+        }
+
         table.AddFormula(formula);
 
         return version;

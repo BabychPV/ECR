@@ -385,6 +385,31 @@ public sealed partial class ConsistencyCheckJobDetectionTests(SqlServerFixture s
         Assert.Null(await FindIssueAsync("UNSOURCED_FORMULA_COLUMN", "cfg.ColumnDef", columnId));
     }
 
+    /// <summary>A formula of a row, as the template screen makes it (without a column), fills this column in every row of the table.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task A_formula_column_filled_by_the_formulas_of_the_rows_is_not_reported_as_unsourced()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(rowCount: 1, ct: CancellationToken.None);
+        var (columnId, _, _) = await AddColumnAsync(builder, doc, CellDataType.Formula);
+        await using (var db = builder.CreateContext())
+        {
+            var formula = new FormulaDef(doc.TableDefId, FormulaScope.Row, "1", ExpressionDialect.Template);
+            formula.AssignRow(doc.RowDefIds[0]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await SetVersionStatusAsync(builder, doc, TemplateVersionStatus.Published);
+
+        await RunJobAsync();
+
+        Assert.Null(await FindIssueAsync("UNSOURCED_FORMULA_COLUMN", "cfg.ColumnDef", columnId));
+    }
+
     /// <summary>
     /// Переводить версію документа в <paramref name="status"/> доменними
     /// переходами (<c>Deprecated</c> — через <c>Published</c>).

@@ -190,6 +190,23 @@ public sealed class PublishChecksTests
         Assert.False(jan.IsComputed);
     }
 
+    /// <summary>The only row of the table has a formula, so the column has a value in every row: the version can be published.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "row-formula-readers")]
+    [InlineData(FormulaScope.Cell)]
+    [InlineData(FormulaScope.Row)]
+    public void A_formula_column_written_by_a_formula_of_a_cell_or_of_a_row_can_be_published(FormulaScope scope)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var table = builder.Table(builder.Sheet("Water"), "Main");
+        var total = builder.Column(table, "Total", CellDataType.Formula);
+        var row = builder.Row(table, "TOTAL", 1);
+        builder.Formula(table, "1", scope, scope == FormulaScope.Cell ? total : null, row);
+
+        Assert.Empty(PublishChecks.CheckStructure(builder.Version()));
+    }
+
     /// <remarks>
     /// ⛔ FP-5 (прохід «від першого обличчя» 2026-10-11): приймач Rollup мусить бути <c>Formula</c>
     /// (D-230), а публікація вимагала для <c>Formula</c> формулу шаблону — приймач не мав ні її, ні
