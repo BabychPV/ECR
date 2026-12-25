@@ -27,6 +27,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -51,7 +52,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Year = 2099;
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
