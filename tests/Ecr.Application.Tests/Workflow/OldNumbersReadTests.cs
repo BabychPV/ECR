@@ -683,6 +683,23 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// After a move "from month" February stands on another version of the template, and its lost job names a table of that version. The number of A that B
+    /// reads there may be old. A table of an unknown sheet may be of any; a recalculation of the month takes the mark away.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_job_of_a_month_on_another_template_version_is_a_cause()
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[february] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found } };
+        Assert.Equal([february], await BehindAsync(_b.Sheet));
+
+        _submitted[(_a.Sheet, february)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
     /// A table with a formula in each row, each reading the column of the table and another sheet: twice the rows cost twice the steps, not four times.
     /// Asked by the submission with nothing old, by the submission after a lost job, and by the approval after a lost job.
     /// </summary>

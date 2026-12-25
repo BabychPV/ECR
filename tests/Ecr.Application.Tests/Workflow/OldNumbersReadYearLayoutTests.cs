@@ -133,14 +133,69 @@ public sealed class OldNumbersReadYearLayoutTests
         Assert.Equal([February], await BehindAsync(_b.Sheet, January)); // SUM is calculated with January and reads February.
     }
 
-    /// <summary>Approved in January, A keeps its SUM for the whole year: nothing can make it new.</summary>
+    /// <summary>
+    /// Approved in January, A keeps its SUM as long as it is made of no month: nothing in an open month is a reason to change it. The same goes for a
+    /// registry it reads, whatever else it is made of: an approved number doesn't follow a registry.
+    /// </summary>
     [Fact]
     public async Task A_number_of_the_year_of_an_approved_first_month_holds_nobody()
     {
         Reads(_b.M03, _a.Sum);
         _months[January] = Lost(_a) with { ApprovedSheets = [_a.Sheet] };
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+
+        Reads(_a.Sum, _a.M02);
+        _months[January] = Changed(_a) with { ApprovedSheets = [_a.Sheet] };
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>
+    /// SUM of A is made of months, so it follows the open ones although January, which keeps it, is approved: a recalculation makes it new. In a year
+    /// that is approved as a whole nothing does.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_total_of_an_approved_first_month_is_old_while_a_month_is_open()
+    {
+        Reads(_a.Sum, _a.M02);
+        Reads(_b.M03, _a.Sum);
+        _months[January] = Lost(_a) with { ApprovedSheets = [_a.Sheet] };
+
+        Assert.Equal([January], await BehindAsync(_b.Sheet, March));
+        Assert.Equal([January], await BehindAsync(_a.Sheet, March));
+        Assert.Equal((_a.Sheet, January, Found), Assert.Single((await CausesAsync(_b.Sheet, March)).Lost));
+
+        foreach (var month in Enumerable.Range(February, 11))
+        {
+            _months[month] = Fresh() with { ApprovedSheets = [_a.Sheet] };
+        }
 
         Assert.Empty(await BehindAsync(_b.Sheet, March));
+    }
+
+    /// <summary>
+    /// The number of February is new since the submission of A, and the total that January keeps was calculated before it. The run of January left the
+    /// approved sheet out and wrote the total all the same; without that record the sheet would be refused after every recalculation.
+    /// </summary>
+    [Fact]
+    public async Task A_run_that_wrote_the_total_of_an_approved_first_month_makes_it_new()
+    {
+        Reads(_a.Sum, _a.M02);
+        Reads(_b.M03, _a.Sum);
+        _months[February] = Lost(_a);
+        _submitted[(_a.Sheet, February)] = new(Found.AddMinutes(1), Found.AddMinutes(1));
+        _months[January] = AfterRun(Found.AddMinutes(-1));
+        Assert.Equal([January], await BehindAsync(_b.Sheet, March));
+
+        _months[January] = AfterRun(Found.AddMinutes(2));
+        Assert.Empty(await BehindAsync(_b.Sheet, March));
+
+        CalculationFreshness AfterRun(DateTime startedAt) => Fresh() with
+        {
+            ApprovedSheets = [_a.Sheet],
+            RunStartedAt = startedAt,
+            RunOfDocument = true,
+            NumbersSince = NumbersSince.AfterDocument(previous: null, startedAt, [_a.Sheet]),
+        };
     }
 
     /// <summary>The project begins in February: the numbers of the year are kept there.</summary>
