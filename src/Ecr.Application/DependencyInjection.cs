@@ -352,6 +352,7 @@ public static class DependencyInjection
 
         // ✎ D-442: блокування аркуша під затвердження й новий зріз після правки погоджувача.
         services.AddScoped<Workflow.ApprovalSnapshotRefresh>();
+        services.AddScoped<Workflow.OutOfDateApproval>();
         services.AddScoped<Workflow.ApproveSheetHandler>();
         services.AddScoped<Workflow.ReopenDocumentHandler>();
         services.AddScoped<Workflow.RecalculateApprovedDependentsHandler>(); // B80 N5: явний перерахунок затверджених залежних (адміністратор)

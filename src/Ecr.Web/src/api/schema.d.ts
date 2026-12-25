@@ -43169,6 +43169,12 @@ export interface components {
             approved: boolean;
             confirmedImpact?: null | components["schemas"]["ConfirmedImpactRequest"];
             /**
+             * @description `outOfDate.hash` of the same answer: the person knows that the numbers are out of date and approves them as they are. Without it,
+             *     or when the facts are different by now, such a sheet is refused (`409 err.ECR-DOC-0409.approvalOutOfDate`,
+             *     `…approvalOutOfDateChanged`) with the facts in `outOfDate`.
+             */
+            confirmedOutOfDate?: null | string;
+            /**
              * @description ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (`statusRevision` з `GET …/changes`); інша на
              *     момент рішення — `409 err.ECR-DOC-0409.approvalStateChanged` (з поточною `statusRevision`). Необов'язкова:
              *     без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
@@ -46112,6 +46118,7 @@ export interface components {
             items: components["schemas"]["SheetActivityItem"][];
             /** @description Cursor of the next page; `null` — the end. */
             nextCursor: null | string;
+            outOfDate?: null | components["schemas"]["OutOfDateFacts"];
             /**
              * Format: date-time
              * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
@@ -53985,6 +53992,81 @@ export interface components {
              * @description Пропущено: власник документа вимкнений.
              */
             skippedOwnerInactive: number;
+        };
+        /** @description A sheet changed after the calculation the numbers come from. */
+        OutOfDateChange: {
+            /** @description Origin of the change, as in the history of the sheet. */
+            cause: string;
+            /**
+             * Format: date-time
+             * @description Last change, UTC; `null` - kept back: the person sees only a part of the sheet, and the change may lie in the rest.
+             */
+            changedAt: null | string;
+            /** @description Who made it; `null` - the system, or kept back together with the time. */
+            changedBy: null | string;
+            /**
+             * Format: int32
+             * @description Month the changed value is kept under; `null` - another month, not known which.
+             */
+            periodKey: null | number;
+            /** @description Its code. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description Its name. */
+            sheetName: components["schemas"]["LocalizedText"];
+        };
+        /** @description Why the numbers of a submitted sheet are out of date; the dialog and the refusal without a confirmation show the same. */
+        OutOfDateFacts: {
+            /** @description Sheets read by this one that were not calculated again. */
+            behind: components["schemas"]["OutOfDateSource"][];
+            /**
+             * Format: date-time
+             * @description When the numbers were calculated; `null` - never.
+             */
+            calculatedAt: null | string;
+            /** @description Sheets changed since then, newest first; those the person sees only a part of at the end. */
+            changes: components["schemas"]["OutOfDateChange"][];
+            /** @description Mark of these facts; goes back with the approval as the confirmation. */
+            hash: string;
+            /**
+             * Format: int32
+             * @description How many more sheets there are that the person may not see.
+             */
+            hiddenSheets: number;
+            /** @description Registries changed since then, by code. */
+            registries: components["schemas"]["OutOfDateRegistry"][];
+            /** @description string OutOfDateFacts.Changed or string OutOfDateFacts.NeverCalculated. */
+            state: string;
+        };
+        /** @description A registry the calculation uses and which changed after it. */
+        OutOfDateRegistry: {
+            /**
+             * Format: date-time
+             * @description Last change, UTC.
+             */
+            changedAt: string;
+            /** @description Its code. */
+            code: string;
+            /** @description Its name. */
+            name: components["schemas"]["LocalizedText"];
+        };
+        /** @description A sheet whose results are read and which was not calculated after its own inputs changed. */
+        OutOfDateSource: {
+            /** @description It was never calculated in this month. */
+            neverCalculated: boolean;
+            /** @description Its code. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description Its name. */
+            sheetName: components["schemas"]["LocalizedText"];
         };
         /**
          * @description Поведінка поза вікном доступу до періоду (ФВ-2.16).
