@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SourceEmptyMonthsTests.Recount.cs
+using Ecr.Application.Common;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -81,6 +82,37 @@ public sealed partial class SourceEmptyMonthsTests
         Assert.Equal((one.Commands, one.Commands), (page.Commands, over.Commands));
         Assert.Equal(50, over.Counts.Values.Count(c => c == new DocumentIssueCount(0, 1)));
         Assert.Equal(new DocumentIssueCount(0, 0, AtLeast: true), Assert.Single(over.Counts.Values, c => c.AtLeast));
+    }
+
+    /// <summary>The page itself, from the consumer on: 1 and 10 documents, every one counted anew, cost the same commands.</summary>
+    [Fact]
+    [Trait("Requirement", "doc-list-source-issue-kinds")]
+    public async Task Page_of_ten_documents_counted_anew_costs_the_commands_of_a_page_of_one()
+    {
+        var w = await ArrangeAsync(new Options { H2S = 1m });
+        await SaveOwnCheckAsync(w);
+        await CopyLandAsync(w, 12);
+        await SetSourceAsync(w, 0m);
+
+        await PageAsync(2); // compiles the queries
+        var one = await PageAsync(1);
+        var ten = await PageAsync(10);
+
+        Assert.Equal(one.Commands, ten.Commands);
+        Assert.Equal((1, 10), (one.Exact, ten.Exact));
+
+        async Task<(int Exact, int Commands)> PageAsync(int size)
+        {
+            var counter = new DbCommandCounter();
+            await using var db = sql.CreateContext(counter);
+            var project = w.World.Land.ProjectId;
+            var store = new DocumentStore(db, graph: w.Graph(db), recount: Notes(db, w).Recount);
+            await w.Graph(db).GetAsync(CancellationToken.None);
+            counter.Tally.Reset();
+            var page = await store.ListAsync(
+                project, new PeriodKeyFilter(March), new DocumentListFilter(null, null), new CursorRequest(size, Cursor.Encode(w.World.Land.DocumentId - 1)), [project], CancellationToken.None);
+            return (page.Items.Count(i => i.WarningCount == 1 && i.IssuesAtLeast != true), counter.Tally.Snapshot().Total);
+        }
     }
 
     /// <summary>What a check of the document saves, all of it: the note about the source and what the check found about it.</summary>
