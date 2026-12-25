@@ -3,7 +3,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'en', N'Project {projectId} has submitted sheets that are not approved yet ({count}): {sheets}. Approve or reject them, then archive.', 1),
-    (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'en', N'The months of project {projectId} changed while it was being archived ({periodKeys}). Check the months and try again.', 1),
+    (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'en', N'Project {projectCode} was not archived: some of its periods changed while it was being archived ({count}): {periods}. Check these periods and archive the project again.', 1),
     (N'err.ECR-PRD-0409.waiverExists',               N'en', N'This sheet of document {document} is already marked as not submitted for this period.', 1),
     (N'err.ECR-PRD-0409.waiverSubmittedOrApproved',  N'en', N'A submitted or approved sheet cannot be marked as not submitted ({count}): {sheets}.', 1),
     (N'err.ECR-PRD-0409.projectArchivedWaiver',      N'en', N'Project {projectCode} is archived: sheets marked as not submitted can no longer be changed.', 1),
@@ -63,8 +63,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'ru', N'В проекте {projectId} есть поданные, но не согласованные листы ({count}): {sheets}. Согласуйте или отклоните их, затем архивируйте.'),
     (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'kz', N'{projectId} жобасында тапсырылған, бірақ келісілмеген парақтар бар ({count}): {sheets}. Оларды келісіңіз немесе қабылдамаңыз, содан кейін мұрағаттаңыз.'),
-    (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'ru', N'Месяцы проекта {projectId} изменились во время архивации ({periodKeys}). Проверьте месяцы и повторите.'),
-    (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'kz', N'{projectId} жобасының айлары мұрағаттау кезінде өзгерді ({periodKeys}). Айларды тексеріп, қайталаңыз.'),
+    (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'ru', N'Проект {projectCode} не перенесён в архив: некоторые его периоды изменились во время архивации ({count}): {periods}. Проверьте эти периоды и архивируйте проект снова.'),
+    (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'kz', N'{projectCode} жобасы мұрағатталмады: мұрағаттау кезінде оның кейбір кезеңдері өзгерді ({count}): {periods}. Осы кезеңдерді тексеріп, жобаны қайта мұрағаттаңыз.'),
     (N'err.ECR-PRD-0409.waiverExists',               N'ru', N'Этот лист документа {document} уже отмечен как не подаваемый за этот период.'),
     (N'err.ECR-PRD-0409.waiverExists',               N'kz', N'{document} құжатының бұл парағы осы кезеңге тапсырылмайтын ретінде белгіленген.'),
     (N'err.ECR-PRD-0409.waiverSubmittedOrApproved',  N'ru', N'Поданный или согласованный лист нельзя отметить как не подаваемый ({count}): {sheets}.'),

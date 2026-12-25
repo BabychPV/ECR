@@ -293,7 +293,7 @@ public sealed class ListDocumentsHandler(
         // `PagedResult.TotalCount`), а не правдоподібне неправильне число.
         var total = page.Cursor is null && all.NextCursor is null ? visible.Count : (int?)null;
 
-        visible = await MarkSourceChangedAsync(visible, periodKey, ct).ConfigureAwait(false);
+        visible = await MarkSourceChangedAsync(profile, visible, periodKey, ct).ConfigureAwait(false);
         visible = [.. visible.Select(MarkIssuesAtLeast)];
 
         return new PagedResult<DocumentSummary>(visible, all.NextCursor, total);
@@ -311,10 +311,13 @@ public sealed class ListDocumentsHandler(
     /// <summary>
     /// ✎ F5-R (D-570, рішення людини P-1122-4: «так познач щоб користувач бачив це»): затверджені періоди рядків сторінки,
     /// чиє джерело змінилося після затвердження (<see cref="DocumentSummary.SourceChangedPeriods"/>). Кандидати — без
-    /// запитів: з періодом — документ, усі аркуші якого за період затверджені; з роком — клітинки смуги «Approved».
+    /// запитів.
+    /// With a period: a document with an approved sheet; with a year: every cell of the strip that can have one. The reader judges per
+    /// approved sheet, as the panel does, so a month with other sheets still open is asked about too. The month is marked by the rule of
+    /// the panel (<see cref="DocumentSheetVisibility.SeesIssueOfMonth"/>); the limits of all documents are read together.
     /// </summary>
     private async Task<List<DocumentSummary>> MarkSourceChangedAsync(
-        List<DocumentSummary> page, int? periodKey, CancellationToken ct)
+        AccessProfile profile, List<DocumentSummary> page, int? periodKey, CancellationToken ct)
     {
         if (sourceIssues is null || page.Count == 0)
         {
@@ -327,13 +330,13 @@ public sealed class ListDocumentsHandler(
             var periods = new List<int>();
             if (periodKey is { } period
                 && d.Sheets is { Count: > 0 } sheets
-                && sheets.All(s => string.Equals(s.State, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
+                && sheets.Any(s => string.Equals(s.State, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
             {
                 periods.Add(period);
             }
 
             periods.AddRange((d.PeriodStates ?? [])
-                .Where(s => string.Equals(s.State, nameof(DocumentStatus.Approved), StringComparison.Ordinal))
+                .Where(s => s.State is not (nameof(DocumentStatus.Draft) or StateNoApproval))
                 .Select(s => s.PeriodKey));
             if (periods.Count > 0)
             {
@@ -347,7 +350,20 @@ public sealed class ListDocumentsHandler(
         }
 
         var changed = await sourceIssues.ListSourceChangedPeriodsAsync(approved, ct).ConfigureAwait(false);
-        return [.. page.Select(d => changed.TryGetValue(d.Id, out var periods) ? d with { SourceChangedPeriods = periods } : d)];
+        var scopes = changed.Count > 0 && DocumentSheetVisibility.HasRestrictions(profile)
+            ? await access.ReadScopesAsync(profile, [.. changed.Keys.Order()], ct).ConfigureAwait(false)
+            : null;
+        return [.. page.Select(d => SeenPeriods(d.Id) is { Count: > 0 } periods ? d with { SourceChangedPeriods = periods } : d)];
+
+        List<int> SeenPeriods(long documentId)
+            => !changed.TryGetValue(documentId, out var periods) || (scopes is not null && !scopes.ContainsKey(documentId))
+                ? []
+                :
+                [
+                    .. periods
+                        .Where(p => scopes is null || DocumentSheetVisibility.SeesIssueOfMonth(scopes[documentId], p.PeriodKey, p.ApprovedSheetIds))
+                        .Select(p => p.PeriodKey),
+                ];
     }
 
     /// <summary>

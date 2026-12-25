@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -2825,10 +2826,14 @@ public sealed class MigrateDocumentVersionHandler(
                 ["blockedGrantCount"] = dto.BlockedGrantCount?.ToString(CultureInfo.InvariantCulture),
                 ["bindings"] = DescribeNames(unboundResults ?? []),
                 ["methodologyKeys"] = foreignKeys.Count > 0 ? foreignKeys : null,
+                ["methodologyKeyList"] = foreignKeys.Count > 0 ? MessageNames.Listed(foreignKeys) : null,
                 ["mappingsUnmapped"] = dto.MappingsUnmapped > 0
                     ? dto.MappingsUnmapped.ToString(CultureInfo.InvariantCulture)
                     : null,
                 ["mappingColumns"] = dto.MappingsUnmappedKeys is { Count: > 0 } ? dto.MappingsUnmappedKeys : null,
+                ["mappingList"] = dto.MappingsUnmappedKeys is { Count: > 0 } unmapped
+                    ? MessageNames.Listed(unmapped, dto.MappingsUnmapped)
+                    : null,
                 // ⚠ Лише коди шаблону (шлях → цільовий код); значень і документів тут немає.
                 ["renameConflicts"] = renameConflicts is { Count: > 0 } ? renameConflicts : null,
 

@@ -374,7 +374,8 @@ public static class SubmissionSourceGate
         var blocked = rows
             // ✎ hse400-direct-ref P1 (AC-4): «у проєкті немає HSE400» — не «місяць джерела не затверджено»: подання відмовляє
             // сервер власним ключем (sourceProjectMissing), причина — у панелі проблем; чужим місяцем тут не підміняємо.
-            .Where(r => r.SourceApprovedAt is null && r.SourceChangedAt is null && r.Kind != ISourceIssueReader.SourceProjectMissing)
+            // A changed source of an approved sheet (DataChanged) does not concern the sheet of the same month that is still open.
+            .Where(r => r.SourceApprovedAt is null && r.SourceChangedAt is null && !r.DataChanged && r.Kind != ISourceIssueReader.SourceProjectMissing)
             .GroupBy(r => r.PeriodKey)
             .ToDictionary(g => g.Key, g => g.Min(r => r.SourcePeriodKey));
         if (blocked.Count == 0)
@@ -457,7 +458,7 @@ internal sealed class PeriodMemoSourceIssueReader(ISourceIssueReader inner, int 
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<SourceChangedPeriod>>> ListSourceChangedPeriodsAsync(
         IReadOnlyDictionary<long, IReadOnlyList<int>> approved, CancellationToken ct)
         => inner.ListSourceChangedPeriodsAsync(approved, ct);
 

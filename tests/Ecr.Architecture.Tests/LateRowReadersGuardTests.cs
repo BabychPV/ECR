@@ -46,6 +46,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (Use.Shown, 2, "Rows a file is compared with; the late row is not in the month that is imported."),
         ["src/Ecr.Application/Audit/CellChangeRowPositions.cs"] = (Use.Known, 1, "Position of a row in the history of a cell."),
         ["src/Ecr.Application/Documents/CalculationIssueHints.cs"] = (Use.Known, 1, "Values for issues that were already chosen."),
+        ["src/Ecr.Application/Documents/CalculationIssueHints.Year.cs"] = (Use.Known, 1, "The same for all months of a year."),
         ["src/Ecr.Application/Documents/CalculationReasonsReadCache.cs"] = (Use.Open, 6, "Why a cell has no result, for the rows of the opened month and of the first month. Still reads the late rows of the first month."),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = (Use.Writer, 2, "Creates a row in every month of the year."),
         ["src/Ecr.Application/Documents/DocumentDataExporter.cs"] = (Use.Shown, 1, "Rows of the data export."),

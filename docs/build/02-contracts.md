@@ -3048,6 +3048,12 @@ public interface IMethodologyVersionDeletionStore
 }
 ```
 
+#### `IMethodologyRuleTexts`
+
+The category rule and the formulas of many methodology versions and dates together, for a reader that explains the open issues of a year. The
+number of commands does not depend on how many versions and dates are asked for. The store behind `IMethodologyStore` implements it; a store
+without it is asked version by version.
+
 #### `ITemplateConnectionStore`
 
 What the publication of a template version needs to connect its result columns to the published methodologies: the columns nobody fills,
@@ -7881,6 +7887,11 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   видимість, що 404 читань документа), не називається: `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey` і
   `sourceApprovedAt` — `null`; вид і місяці лишаються (D-6). Порт `ISourceIssueReader` (реалізація — та сама
   `DocumentSourceMonthGate`).
+- ✎ sweep-B-1 — `sourceIssues[].approvedSheets` (`LocalizedText[] | null`, an addition; only `SourceChangedAfterApproval` of an `any` link): the
+  month as a whole is not approved, or its sheets were calculated apart, and these approved sheets hold the older numbers; `null` — the row is
+  about the month. A reader with restrictions is told only the sheets he sees; a row with none of them is left out. Two changed sources of
+  one month are one row with the sheets of both. `sourceChangedPeriods` of the document list follows the same rows
+  (`ISourceIssueReader.ListSourceChangedPeriodsAsync`: the month with its approved sheets).
 - ✎ fx-source-state-misses-computed-cell — `sourceIssues` має ще вид **`SourceChangedAfterCalculation`** (зв'язка `any`): період
   споживача НЕ затверджено, його числа пораховано за старішими даними джерела, і задачі перерахунку в черзі немає. Подання такого
   аркуша — 422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceDataChanged`** (`periodKey`); знімає перерахунок САМОГО
