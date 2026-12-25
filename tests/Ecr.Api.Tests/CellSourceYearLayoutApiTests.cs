@@ -162,7 +162,7 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
         Assert.Equal("2099-03-01T00:00", binding.GetProperty("localFrom").GetString());
         Assert.Equal(Period(3), view.GetProperty("windowPeriodKey").GetInt32());
         var closed = binding.TryGetProperty("closedMonth", out var month) && month.ValueKind == JsonValueKind.Number ? month.GetInt32() : (int?)null;
-        Assert.Equal(january == PeriodState.Closed ? Period(1) : null, closed);
+        Assert.Equal(january == PeriodState.Closed ? Period(1) : (int?)null, closed);
     }
 
     private static string Cell(World w, int month) => $"{w.RowKey}:{w.Bound[month].Code}";

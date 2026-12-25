@@ -27,7 +27,8 @@ public sealed partial class MaterializeCellBindingTests
     /// </summary>
     /// <remarks>
     /// The order is set by the store: the person's transaction runs to its end inside the first call of the writer that comes after its plan.
-    /// Mutation: take the look at the marks out of <c>OwnerCellsAtCommit</c> - the job writes 754 over 5 and the mark stays.
+    /// Mutation: take the look at the marks out of <c>OwnerCellsAtCommit</c> - the job writes 754 over 5 and the mark stays. The same number is
+    /// green without it: the job changes nothing then.
     /// </remarks>
     [Theory]
     [InlineData(5)]
@@ -146,7 +147,9 @@ public sealed partial class MaterializeCellBindingTests
             .Where(c => c.SourceEntityId == entity && c.Status == CollectionCoverage.SkippedPeriodClosed).Select(c => c.Details).ToListAsync();
         Assert.Contains(said, d => d!.Contains("202601", StringComparison.Ordinal));
 
-        await stand.SetStateAsync(202601, PeriodState.Open);
+        var project = stand.Chain.ProjectId;
+        await stand.Db.Periods.Where(p => p.ProjectId == project && p.PeriodKeyValue == 202601)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
         await RunMonthAsync(provider, stand, 3);
         Assert.Equal([(202601, column, 2232m)], await NumbersAsync(stand));
     }
