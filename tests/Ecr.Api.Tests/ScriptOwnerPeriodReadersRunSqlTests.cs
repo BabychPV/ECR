@@ -27,6 +27,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -51,7 +52,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Year = 2099;
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
@@ -701,13 +702,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Equal([Period(3)], await MarkedAsync(world));
     }
 
-    private static async Task JournalAsync(World world, int month, string before, string after, int minutes)
+    private static async Task JournalAsync(World world, int month, string? before, string after, int minutes, long? row = null)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-             VALUES ({Now.AddMinutes(minutes)}, {Period(month)}, {world.Doc.DocumentId}, {world.Rows[month]}, N'r', {world.InputColumns[month]},
+             VALUES ({Now.AddMinutes(minutes)}, {Period(month)}, {world.Doc.DocumentId}, {row ?? world.Rows[month]}, N'r', {world.InputColumns[month]},
                      {before}, {after}, 7, N'Import')
              """);
     }
