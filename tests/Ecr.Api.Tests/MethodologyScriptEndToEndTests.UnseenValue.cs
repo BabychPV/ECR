@@ -455,7 +455,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
         Assert.DoesNotContain("Sheet B", body, StringComparison.Ordinal);
-        Assert.Contains($"\"{key}\"", body, StringComparison.Ordinal);
+        Assert.True(body.Contains($"\"{key}\"", StringComparison.Ordinal), body);
 
         await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
         var again = await SubmitAsync(author, s).ConfigureAwait(true);
