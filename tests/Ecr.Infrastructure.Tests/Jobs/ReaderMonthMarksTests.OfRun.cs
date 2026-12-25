@@ -38,14 +38,16 @@ public sealed partial class ReaderMonthMarksTests
     /// <summary>
     /// The run of January changed its month column, and a script reads it by the code of the column: the other months have its old number. A
     /// number that is shown in a column of January is of no other month, unless another methodology takes it in every month or a column of another
-    /// month has the code of an output. With a table per month each month shows its own number in the column of January.
+    /// month has the code of an output. With a table per month February
+    /// reads the column of January in its own table, which the run of January does not write: nothing is old.
     /// </summary>
     [Theory]
     [InlineData(false, "nobody", TemplateLayout.YearWithMonthColumns, true)]
     [InlineData(true, "nobody", TemplateLayout.YearWithMonthColumns, false)]
     [InlineData(true, "methodology", TemplateLayout.YearWithMonthColumns, true)]
     [InlineData(true, "column", TemplateLayout.YearWithMonthColumns, true)]
-    [InlineData(true, "nobody", TemplateLayout.PerMonthCopies, true)]
+    [InlineData(false, "nobody", TemplateLayout.PerMonthCopies, false)]
+    [InlineData(true, "nobody", TemplateLayout.PerMonthCopies, false)]
     public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(
         bool fillsJanuary, string others, TemplateLayout layout, bool marked)
     {
