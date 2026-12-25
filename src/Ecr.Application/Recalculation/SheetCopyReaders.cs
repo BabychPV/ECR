@@ -8,7 +8,13 @@ internal static class SheetCopyReaders
 {
     private const byte CellKind = 0;
 
-    /// <summary>The live formulas that read one of the columns in their own month and from a table of another sheet.</summary>
+    /// <summary>
+    /// The live formulas that read, in their own month and from a table of another sheet, one of the columns or a number made of them.
+    /// </summary>
+    /// <remarks>
+    /// What is made of them counts whether or not it has changed: when a job starts again after the original was written, nothing changes in the
+    /// original any more, and the copy still has the old number.
+    /// </remarks>
     /// <param name="dependencies">What the formulas of the version read.</param>
     /// <param name="changed">Changed columns of the month.</param>
     /// <param name="index">Tables and formulas of the version.</param>
@@ -16,22 +22,42 @@ internal static class SheetCopyReaders
         IReadOnlyList<FormulaDependency> dependencies, IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed,
         RecalculationPlanBuilder.SnapshotIndex index)
     {
-        var columns = changed as IReadOnlySet<(int, int)> ?? changed.ToHashSet();
-        var tables = changed.Select(c => c.TableDefId).ToHashSet();
-        return
-        [
-            .. from dependency in dependencies
-               where dependency.DependsOnKind == CellKind && (dependency.PeriodOffset is null or 0)
-               let formula = dependency.FormulaDefId ?? 0
-               let table = dependency.TableDefId ?? 0
-               where tables.Contains(table)
+        var edges = dependencies
+            .Where(d => d.DependsOnKind == CellKind && (d.PeriodOffset is null or 0))
+            .Select(d => (Formula: d.FormulaDefId ?? 0, Table: d.TableDefId ?? 0,
 
-                     // A predicate may stand on any column of its table; without a column the whole table is read.
-                     && (dependency.ColumnDefId is not { } column || dependency.FilterJson is not null || columns.Contains((table, column)))
-                     && index.Formulas.TryGetValue(formula, out var owner)
-                     && index.Tables.TryGetValue(table, out var read)
-                     && owner.Table.SheetDefId != read.SheetDefId
-               select formula,
-        ];
+                // A predicate may stand on any column of its table; without a column the whole table is read.
+                Column: d.FilterJson is null ? d.ColumnDefId : null))
+            .Where(e => index.Formulas.ContainsKey(e.Formula) && index.Tables.ContainsKey(e.Table))
+            .ToLookup(e => e.Table);
+
+        var result = new HashSet<int>();
+        var followed = new HashSet<int>();
+        var seen = new HashSet<(int Table, int? Column)>();
+        var next = new Queue<(int Table, int? Column)>(changed.Select(c => (c.TableDefId, (int?)c.ColumnDefId)));
+        while (next.TryDequeue(out var column))
+        {
+            if (!seen.Add(column))
+            {
+                continue;
+            }
+
+            foreach (var (formula, table, _) in edges[column.Table].Where(e => e.Column is null || column.Column is null || e.Column == column.Column))
+            {
+                var owner = index.Formulas[formula];
+                if (owner.Table.SheetDefId != index.Tables[table].SheetDefId)
+                {
+                    _ = result.Add(formula);
+                }
+
+                // A formula of a row without a column writes any column of its table.
+                if (followed.Add(formula))
+                {
+                    next.Enqueue((owner.Table.Id, owner.Formula.ColumnDefId));
+                }
+            }
+        }
+
+        return result;
     }
 }
