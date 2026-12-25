@@ -1034,7 +1034,7 @@ public sealed partial class GasCompositionService(
             var scope = new Calculations.Subjects.CalcSubjectSweepScope(
                 registryIds, PeriodKey(affected?.From), PeriodKey(affected?.To));
             await jobs.EnqueueCoalescedAsync<Calculations.Subjects.ICalcSubjectCompositionJob>(
-                    scope.TargetKey(), scope, ct, createdByUserId: userId)
+                    scope.TargetKey(), null, ct, createdByUserId: userId)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

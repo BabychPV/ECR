@@ -146,8 +146,6 @@ public static class PermitCoverageIssues
         var ids = permitInstances.ConvertAll(i => i.TableInstanceId);
         var slices = await cells.ReadSlicesAsync(ids, periodKey, ct).ConfigureAwait(false);
         var rowIdsByInstance = await rows.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
-        (rowIdsByInstance, slices) = await Security.LateRows
-            .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, rowIdsByInstance, slices, ct).ConfigureAwait(false);
 
         // Rows with a permit: instance → row → its cells.
         var byRow = new List<(TableInstanceRef Instance, long RowId, Dictionary<int, CellValueData> Cells)>();
@@ -434,8 +432,6 @@ public static class PermitCoverageIssues
         var ids = relying.ConvertAll(i => i.TableInstanceId);
         var slices = await cells.ReadSlicesAsync(ids, periodKey, ct).ConfigureAwait(false);
         var keys = await rows.GetRowIdsBatchAsync(ids, periodKey, ct).ConfigureAwait(false);
-        (keys, slices) = await Security.LateRows
-            .LeaveOutAsync(rows, Security.LateRowsOf.Month, periodKey, keys, slices, ct).ConfigureAwait(false);
         var messages = new List<ValidationMessage>();
 
         foreach (var instance in relying)

@@ -278,8 +278,6 @@ public sealed class ValidateDocumentHandler(
             IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> extraRows = unread.Count == 0
                 ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
                 : await rowStore.GetRowIdsBatchAsync(unread, periodKey, ct).ConfigureAwait(false);
-            (extraRows, extraCells) = await Security.LateRows
-                .LeaveOutAsync(rowStore, Security.LateRowsOf.Month, periodKey, extraRows, extraCells, ct).ConfigureAwait(false);
 
             // ✎ Огляд H4: не більше MaxRequiredInputMessages знахідок входів у результаті; решта — одним зауваженням з числом.
             var listed = 0;
