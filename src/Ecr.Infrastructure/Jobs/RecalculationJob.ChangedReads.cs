@@ -312,9 +312,19 @@ public sealed partial class RecalculationJob
         }
     }
 
-    /// <param name="Setup">Fingerprint of the setup.</param>
-    /// <param name="Tables">The tables: "month:id," for each, by month and id; <c>null</c> - none.</param>
-    private sealed record SetupRow(string Setup, string? Tables);
+    private const int TableUsed = 0;
+
+    private const int BindingUsed = 1;
+
+    private const int VersionUsed = 2;
+
+    private const int TableOfMonth = 3;
+
+    /// <param name="Part">What the row is: one of the constants above.</param>
+    /// <param name="Id">Id of the table, the binding, the version or the instance.</param>
+    /// <param name="PeriodKey">Month of the instance.</param>
+    /// <param name="Setup">What the fingerprint takes besides the id.</param>
+    private sealed record SetupRow(int Part, long Id, int? PeriodKey, string? Setup);
 
     /// <param name="Setup">See <see cref="SetupAsync"/>.</param>
     /// <param name="Tables">The tables of the months that have any.</param>
@@ -325,7 +335,7 @@ public sealed partial class RecalculationJob
     {
         var (from, to) = (year * 100, (year * 100) + 99);
         var (firstMonth, lastMonth) = (month ?? from, month ?? to);
-        var row = (await db.Database
+        var rows = (await db.Database
                 .SqlQuery<SetupRow>($"""
                     -- From the months of the document's own project, each step by a seek of what the one before found, and TOP (it cuts nothing) as a
                     -- barrier: without them the server went through the months of all projects, for every version again.
@@ -341,38 +351,55 @@ public sealed partial class RecalculationJob
                         SELECT b.Id, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson, b.IsActive
                           FROM used AS u
                          INNER LOOP JOIN cfg.CalculationBinding AS b WITH (FORCESEEK (IX_CalculationBinding_Table (TableDefId))) ON b.TableDefId = u.Id)
-                    SELECT CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
-                               (SELECT CONCAT(u.Id, N',') AS [text()] FROM used AS u ORDER BY u.Id
-                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'|',
-                               (SELECT CONCAT(b.Id, N':', b.ColumnDefId, N':', b.MethodologyId, N':', b.OutputCode, N':', b.IsActive, N':', b.MatchJson, N',') AS [text()]
-                                  FROM bound AS b ORDER BY b.Id
-                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'|',
-                               (SELECT CONCAT(v.Id, N':', v.Status, N',') AS [text()]
-                                  FROM (SELECT DISTINCT TOP (2147483647) b.MethodologyId AS Id FROM bound AS b) AS m
-                                 INNER LOOP JOIN calc.MethodologyVersion AS v WITH (FORCESEEK (UQ_MethodologyVersion (MethodologyId))) ON v.MethodologyId = m.Id
-                                 WHERE v.Status <> {(byte)Domain.Enums.TemplateVersionStatus.Draft}
-                                 ORDER BY v.Id
-                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2) AS Setup,
-                           (SELECT CONCAT(i.PeriodKey, N':', i.Id, N',') AS [text()]
-                              FROM doc.Document AS d
-                             INNER LOOP JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId, PeriodKey)))
-                                ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {firstMonth} AND {lastMonth}
-                             INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                                ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
-                             WHERE d.Id = {documentId}
-                             ORDER BY i.PeriodKey, i.Id
-                               FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') AS Tables
+                    SELECT {TableUsed} AS Part, CAST(u.Id AS bigint) AS Id, NULL AS PeriodKey, CAST(NULL AS nvarchar(max)) AS Setup FROM used AS u
+                    UNION ALL
+                    SELECT {BindingUsed}, b.Id, NULL, CONCAT(N':', b.ColumnDefId, N':', b.MethodologyId, N':', b.OutputCode, N':', b.IsActive, N':', b.MatchJson)
+                      FROM bound AS b
+                    UNION ALL
+                    SELECT {VersionUsed}, v.Id, NULL, CONCAT(N':', v.Status)
+                      FROM (SELECT DISTINCT TOP (2147483647) b.MethodologyId AS Id FROM bound AS b) AS m
+                     INNER LOOP JOIN calc.MethodologyVersion AS v WITH (FORCESEEK (UQ_MethodologyVersion (MethodologyId))) ON v.MethodologyId = m.Id
+                     WHERE v.Status <> {(byte)Domain.Enums.TemplateVersionStatus.Draft}
+                    UNION ALL
+                    SELECT {TableOfMonth}, i.Id, i.PeriodKey, NULL
+                      FROM doc.Document AS d
+                     INNER LOOP JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId, PeriodKey)))
+                        ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {firstMonth} AND {lastMonth}
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                        ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                     WHERE d.Id = {documentId}
                     """)
                 .ToListAsync(ct).ConfigureAwait(false))
-            .FirstOrDefault();
-        return row is null
-            ? null
-            : new MonthsSetup(
-                row.Setup,
-                (row.Tables ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(t => t.Split(':'))
-                    .GroupBy(t => int.Parse(t[0], CultureInfo.InvariantCulture), t => long.Parse(t[1], CultureInfo.InvariantCulture))
-                    .ToDictionary(g => g.Key, g => g.ToList()));
+            .ToLookup(r => r.Part);
+        return new MonthsSetup(
+            FingerprintOf(rows),
+            rows[TableOfMonth].GroupBy(r => r.PeriodKey!.Value).ToDictionary(g => g.Key, g => g.Select(r => r.Id).Order().ToList()));
+    }
+
+    /// <summary>
+    /// F149: the fingerprint is made here, not by the server: there the text was put together in tempdb, 48,000 pages for 3,000 bindings. ⛔ The
+    /// text stays as it was, "tables|bindings|versions", each by id: a fingerprint is stored with the run, and with another one every month
+    /// counts as changed.
+    /// </summary>
+    private static string FingerprintOf(ILookup<int, SetupRow> rows)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var part in new[] { TableUsed, BindingUsed, VersionUsed })
+        {
+            if (part != TableUsed)
+            {
+                Append("|");
+            }
+
+            foreach (var row in rows[part].OrderBy(r => r.Id))
+            {
+                Append(string.Create(CultureInfo.InvariantCulture, $"{row.Id}{row.Setup},"));
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+
+        void Append(string text) => hash.AppendData(System.Text.Encoding.Unicode.GetBytes(text));
     }
 
     private (long Document, int Year, string? Setup)? _setup;
