@@ -11,8 +11,8 @@ export interface ReadList {
 export const TruncatedOptionValue = '__list-truncated__';
 
 /** Whether the list was read only up to the safety limit. */
-export function isTruncated(list: ReadList | undefined): list is ReadList {
-  return list !== undefined && (list.nextCursor ?? null) !== null;
+export function isTruncated(list: ReadList | null | undefined): list is ReadList {
+  return (list?.nextCursor ?? null) !== null;
 }
 
 /**
@@ -22,7 +22,7 @@ export function isTruncated(list: ReadList | undefined): list is ReadList {
  * ⚠ A separate `.ts` without components (review L10, M3): the journal author selection (`authorOptions`) lives on the
  * `AuditPage` route near the `D-132` budget boundary, and there is no reason to pull `Text` into it just for a caption line.
  */
-export function truncatedOption(list: ReadList | undefined): { value: string; label: string; disabled: true }[] {
+export function truncatedOption(list: ReadList | null | undefined): { value: string; label: string; disabled: true }[] {
   if (!isTruncated(list)) return [];
 
   return [

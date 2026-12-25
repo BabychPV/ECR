@@ -39,8 +39,8 @@ export function StaleDocumentsSection({
   }
   // Projects or months nobody looked at: with nothing found among the others the block must not be silent.
   const looked = [
-    ...(stale.projectsPart === null ? [] : [lookedText('jobs.staleDocuments.projectsPart', stale.projectsPart)]),
-    ...(stale.periodsPart === null ? [] : [lookedText('jobs.staleDocuments.periodsPart', stale.periodsPart)]),
+    ...(stale.projectsPart === null ? [] : [t('jobs.staleDocuments.projectsPart', countsOf(stale.projectsPart))]),
+    ...(stale.periodsPart === null ? [] : [t('jobs.staleDocuments.periodsPart', countsOf(stale.periodsPart))]),
   ];
   if (stale.items.length === 0 && (stale.isPending || looked.length === 0)) return null;
 
@@ -78,6 +78,6 @@ export function StaleDocumentsSection({
   );
 }
 
-function lookedText(key: 'jobs.staleDocuments.projectsPart' | 'jobs.staleDocuments.periodsPart', part: ListPart): string {
-  return t(key, { shown: formatNumber(part.shown), total: formatNumber(part.total ?? part.shown) });
+function countsOf(part: ListPart): { shown: string; total: string } {
+  return { shown: formatNumber(part.shown), total: formatNumber(part.total ?? part.shown) };
 }
