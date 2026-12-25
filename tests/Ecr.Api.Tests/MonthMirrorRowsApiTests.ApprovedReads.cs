@@ -16,8 +16,9 @@ public sealed partial class MonthMirrorRowsApiTests
 {
     /// <summary>
     /// January and November are approved, and their methodology reads a value of the year and the value of October. A row is added on the page of the
-    /// year: both months stay as they were approved, and nothing calls them out of date. A value typed for October into that row does: November
-    /// reads October.
+    /// year: both months stay as they were approved, and nothing calls them out of date, nor does a value typed for October into that row: a month
+    /// neither shows nor counts a row added after its approval (<see cref="Ecr.Application.Security.LateRowRule"/>), so its number would be the same
+    /// today. A value typed for October into a row it was approved with does call November out of date, as November reads October.
     /// </summary>
     /// <param name="withValue">The row comes with a value of the year, as a pasted row or one of a source event does.</param>
     [Theory]
@@ -38,8 +39,12 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.Equal((1, 0), (await JournalAsync(s, Jan, "LATER").ConfigureAwait(true), await JournalAsync(s, 202611, "LATER").ConfigureAwait(true)));
                 Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
 
-                var row = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
-                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M10", "5"))).ConfigureAwait(true);
+                var added = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, added, ("M10", "5"))).ConfigureAwait(true);
+                Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
+
+                var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "5"))).ConfigureAwait(true);
                 Assert.Contains(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
             },
             beforeStart: s => AddReaderAsync(s, "PLAIN", "M10"));
