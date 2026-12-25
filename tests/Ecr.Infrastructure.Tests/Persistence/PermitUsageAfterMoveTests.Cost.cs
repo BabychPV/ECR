@@ -28,11 +28,13 @@ public sealed partial class PermitUsageAfterMoveTests
     /// documents with three older versions: "all months" 13 646, 35 340, 52 742 pages before and 14 703, 39 278, 57 864 after; the most
     /// expensive statement 3 346, 8 793, 13 173 before and 3 031, 8 154, 12 449 after. One statement is about one look, a question of 17
     /// commands about five; the limits leave twice as much, because the server changes its plans with the statistics.
+    /// For one document the server may still go from the segments or the entries of the whole database: one statement read up to 3 937
+    /// pages before the change and up to 3 203 after it. That is the fixed part; it does not grow with the documents.
     /// </remarks>
     private const int LooksOfStatement = 3;
     private const int LooksOfQuestion = 10;
     private const int PagesOfDocument = 60;
-    private const int FixedPages = 2_000;
+    private const int FixedPages = 5_000;
 
     private static readonly int[] Months = [202601, 202602, 202603, 202604, 202605, 202606];
 
