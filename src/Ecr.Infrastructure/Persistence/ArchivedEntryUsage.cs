@@ -169,4 +169,17 @@ internal static class ArchivedEntryUsage
                 """)
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
+
+    /// <summary>Whether a cell of the archive names an entry of the registry.</summary>
+    /// <remarks>The hash join reads the entries once and the compressed column once, up to the first use; a loop would scan it for each entry.</remarks>
+    public static async Task<bool> HasCellsOfRegistryAsync(EcrDbContext db, int registryDefId, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM dic.RegistryEntry AS e
+                                          INNER HASH JOIN arc.CellValue AS c ON c.ValueRegistryEntryId = e.Id
+                                          WHERE e.RegistryDefId = {registryDefId})
+                            THEN 1 ELSE 0 END AS Value
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false) == 1;
 }

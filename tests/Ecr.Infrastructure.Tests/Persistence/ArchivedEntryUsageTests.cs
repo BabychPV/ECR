@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>The month is moved by the real <c>arc.usp_ArchiveYear</c>; the period is the one of <c>ArchiveFlagScopeTests</c>.</remarks>
 [Collection("SqlServer")]
-public sealed class ArchivedEntryUsageTests(SqlServerFixture sql)
+public sealed partial class ArchivedEntryUsageTests(SqlServerFixture sql)
 {
     private const int Period = 202706;
     private static readonly string[] Codes = ["A", "B", "C", "D"];
