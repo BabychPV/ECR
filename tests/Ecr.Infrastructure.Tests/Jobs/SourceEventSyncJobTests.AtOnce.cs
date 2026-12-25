@@ -233,7 +233,7 @@ public sealed partial class SourceEventSyncJobTests
     }
 
     /// <summary>The second run is nested in the first one here, so it can only wait in vain.</summary>
-    private static SourceEventSyncOptions ShortWait { get; } = new();
+    private static SourceEventSyncOptions ShortWait { get; } = new() { RowsLockWait = TimeSpan.FromMilliseconds(200) };
 
     /// <summary>One run of the template; <paramref name="between"/> happens once, after it has read the source and the links and before it writes.</summary>
     private async Task RunInterruptedAsync(Stand stand, FakeEventSource source, int entityId, Func<Task> between)
