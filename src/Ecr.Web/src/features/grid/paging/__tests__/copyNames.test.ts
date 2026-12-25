@@ -35,6 +35,27 @@ describe('the names of a copy', () => {
     expect(unnamedColumnOf([column], rows, all)).toBeNull();
   });
 
+  it('101 names go in two requests, and each entry is asked for once', async () => {
+    const sent: number[][] = [];
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const ids = new URL(String(input), 'http://localhost').searchParams.getAll('ids').map(Number);
+      sent.push(ids);
+      const body = ids.map((id) => ({ id, code: `C${String(id)}`, displayL10n: { values: { en: `Closed ${String(id)}` } }, validFrom: null, validTo: '2026-01-31' }));
+
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }));
+    const wanted = Array.from({ length: 101 }, (_, index) => 1000 + index);
+
+    // Every entry stands in two rows.
+    const many = [...wanted, ...wanted].map((id) => ({ cells: { PERMIT: id } })) as unknown as RowDto[];
+    const all = await namesForCopy(new QueryClient(), [column], many, [{ id: 8, code: 'PERMITS' }], names, null);
+
+    expect(sent.map((ids) => ids.length)).toEqual([100, 1]);
+    expect(sent.flat()).toEqual(wanted);
+    expect(many.map((row) => copiedTextOf(column, all)(row.cells['PERMIT']))).toEqual(
+      [...wanted, ...wanted].map((id) => `⟦grid.lookupClosedEntry (name=Closed ${String(id)})⟧`));
+  });
+
   it('no right to the registry: each of its entries is said as in its cell', async () => {
     serve(403);
     const all = await read();

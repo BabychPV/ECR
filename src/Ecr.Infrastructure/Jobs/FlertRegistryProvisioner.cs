@@ -164,6 +164,15 @@ public const string ProvisionOperation = "ProvisionFlert";
         (FlertCompositionSchema.ComponentGroup, "Group", "Группа", CellDataType.String, false),
     ];
 
+    /// <summary>Codes of the fields this provisioning creates in the gas composition registry of a role.</summary>
+    /// <param name="role">System role.</param>
+    internal static IEnumerable<string> FieldCodes(string role)
+        => (role == FlertCompositionSchema.StreamRole ? StreamFields
+                : role == FlertCompositionSchema.CaseRole ? CaseFields
+                : role == FlertCompositionSchema.CompositionRole ? CompositionFields
+                : ComponentFields)
+            .Select(f => f.Code);
+
     /// <summary>Заводить відсутні довідники й компоненти; наявні лише перевіряє.</summary>
     /// <param name="codes">Коди довідників.</param>
     /// <param name="ct">Скасування.</param>

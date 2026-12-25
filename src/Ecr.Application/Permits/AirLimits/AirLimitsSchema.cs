@@ -292,6 +292,8 @@ public static class AirLimitsSchema
         var taken = spec.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         var bound = new Dictionary<string, Domain.Entities.Configuration.RegistryFieldDef>(StringComparer.Ordinal);
         var unsaved = new List<string>();
+        // A saved profile may name a column that was retired since: such a field is reported and not read at all.
+        var dropped = new HashSet<string>(StringComparer.Ordinal);
         var relevelled = new Dictionary<string, RegistryImport.ImportLevel>(StringComparer.Ordinal);
         foreach (var field in spec.Fields)
         {
@@ -301,7 +303,7 @@ public static class AirLimitsSchema
             }
 
             var isParent = field.Level == RegistryImport.ImportLevel.Parent;
-            var added = isParent ? AddedSourceColumns(sources) : AddedSubstanceColumns(substances);
+            var added = (isParent ? AddedSourceColumns(sources) : AddedSubstanceColumns(substances)).Where(c => !c.IsRetired).ToList();
             if ((isParent ? ParentColumns : ChildColumns).ContainsKey(field.Name))
             {
                 continue;
@@ -310,7 +312,16 @@ public static class AirLimitsSchema
             if ((isParent ? parent : child).ContainsKey(field.Name))
             {
                 // Already the added column's code («Add as new column» writes it so).
-                bound[field.Name] = added.First(c => string.Equals(c.Code, field.Name, StringComparison.OrdinalIgnoreCase));
+                if (added.FirstOrDefault(c => string.Equals(c.Code, field.Name, StringComparison.OrdinalIgnoreCase)) is { } own)
+                {
+                    bound[field.Name] = own;
+                }
+                else
+                {
+                    unsaved.Add(field.Name);
+                    dropped.Add(field.Name);
+                }
+
                 continue;
             }
 
@@ -323,7 +334,7 @@ public static class AirLimitsSchema
             {
                 // ✎ D-569: the wizard's «Add field» starts at the level «Substance row»; a field named after a column of the OTHER
                 // table («Цех» is a source column) is that column — read at the column's level, not reported «not saved».
-                var otherLevel = isParent ? AddedSubstanceColumns(substances) : AddedSourceColumns(sources);
+                var otherLevel = (isParent ? AddedSubstanceColumns(substances) : AddedSourceColumns(sources)).Where(c => !c.IsRetired).ToList();
                 if (otherLevel.FirstOrDefault(Named) is { } across && !taken.Contains(across.Code))
                 {
                     column = across;
@@ -348,6 +359,11 @@ public static class AirLimitsSchema
             var byHeader = new List<RegistryImport.HeaderNamedField>();
             foreach (var field in spec.Fields)
             {
+                if (dropped.Contains(field.Name))
+                {
+                    continue;
+                }
+
                 if (!bound.TryGetValue(field.Name, out var column))
                 {
                     fields.Add(field);
@@ -396,8 +412,8 @@ public static class AirLimitsSchema
         HashSet<string> taken, Domain.Entities.Configuration.RegistryDef sources, Domain.Entities.Configuration.RegistryDef substances)
         =>
         [
-            .. AddedSourceColumns(sources).Where(c => Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Parent)),
-            .. AddedSubstanceColumns(substances).Where(c => Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Child)),
+            .. AddedSourceColumns(sources).Where(c => !c.IsRetired && Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Parent)),
+            .. AddedSubstanceColumns(substances).Where(c => !c.IsRetired && Offered(c, taken)).Select(c => Candidate(c, RegistryImport.ImportLevel.Child)),
         ];
 
     /// <summary>A plain-value column (text, number, date) no field reads: a lookup or a formula is never filled from a header name.</summary>
