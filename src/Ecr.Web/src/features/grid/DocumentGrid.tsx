@@ -3008,6 +3008,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (data === undefined) return null;
     // A copy that waited for the keys before it: the selection is another one than when it was pressed.
     if ((copyReach()?.why ?? null) !== null) return null;
+    // fx-copy-after-freeze: nothing chosen - nothing copied, never the whole table without a word. Here: every way of copying asks for this text.
+    if (selection.current === null && totalsSelection.current === null) return null;
 
     // The total row: its own numbers, not those of the cell selected in the table before.
     const onTotals = totalsSelection.current === null ? null : totalsText(totalsSelection.current);
@@ -3470,8 +3472,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   };
   const onCopyGated = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
-      // fx-copy-after-freeze: nothing chosen - nothing copied, never the whole table without a word.
-      if (nothingChosen()) return;
       const container = gridContainer.current;
       const deferred =
         container !== null && deferWhileCommitting(container, () => writeDeferredCopyRef.current());
