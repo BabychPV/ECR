@@ -54025,7 +54025,7 @@ export interface components {
             behind: components["schemas"]["OutOfDateSource"][];
             /**
              * Format: date-time
-             * @description When the numbers were calculated; `null` - never.
+             * @description Since when the numbers hold their inputs: the start of their calculation; `null` - never calculated.
              */
             calculatedAt: null | string;
             /** @description Sheets changed since then, newest first; those the person sees only a part of at the end. */

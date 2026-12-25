@@ -38,7 +38,7 @@ public sealed record OutOfDateRegistry(string Code, LocalizedText Name, DateTime
 /// <summary>Why the numbers of a submitted sheet are out of date; the dialog and the refusal without a confirmation show the same.</summary>
 /// <param name="Hash">Mark of these facts; goes back with the approval as the confirmation.</param>
 /// <param name="State"><see cref="Changed"/> or <see cref="NeverCalculated"/>.</param>
-/// <param name="CalculatedAt">When the numbers were calculated; <c>null</c> - never.</param>
+/// <param name="CalculatedAt">Since when the numbers hold their inputs: the start of their calculation; <c>null</c> - never calculated.</param>
 /// <param name="Changes">Sheets changed since then, newest first; those the person sees only a part of at the end.</param>
 /// <param name="Behind">Sheets read by this one that were not calculated again.</param>
 /// <param name="Registries">Registries changed since then, by code.</param>
@@ -194,6 +194,13 @@ public sealed class OutOfDateApproval(
     private Task<CalculationFreshness> MonthAsync(long documentId, PeriodKey key, CancellationToken ct)
         => SheetMonthState.FreshnessAsync(methodologies, documentId, key.Value, null, ct);
 
+    /// <summary>
+    /// Since when the numbers of the sheet hold their inputs, the moment it is judged by: a run starts before it reads them, so an edit during the
+    /// run is after it, though before the end of the run.
+    /// </summary>
+    private static DateTime? HoldsSince(CalculationFreshness own, int sheetDefId)
+        => own.CalculatedAt is null ? null : own.Sheets?.Of(sheetDefId).At ?? own.RunStartedAt;
+
     private static bool SameState(CalculationFreshness a, CalculationFreshness b)
         => a.RunStartedAt == b.RunStartedAt && a.CalculatedAt == b.CalculatedAt && a.InputsChangedAt == b.InputsChangedAt
            && a.LastInputAt == b.LastInputAt && a.ChangedRegistryCodes.SequenceEqual(b.ChangedRegistryCodes) && a.LostFormulaTables.SequenceEqual(b.LostFormulaTables)
@@ -272,7 +279,7 @@ public sealed class OutOfDateApproval(
         var state = sheet.Own.NeverCalculated ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.Changed;
         return new OutOfDateFacts(
             Hash(state, sheet, changed, registries), state,
-            sheet.Own.Sheets?.Of(sheetDefId).At ?? sheet.Own.RunStartedAt, // What the numbers hold, not when the run ended.
+            HoldsSince(sheet.Own, sheetDefId) ?? (registries.Count > 0 || read.Lost.Count > 0 ? month.RunStartedAt : null), // Only formulas calculate the sheet.
             changes, behind, [.. registries.Select(r => new OutOfDateRegistry(r.Code, r.Name, r.ChangedAt))], hidden);
     }
 
