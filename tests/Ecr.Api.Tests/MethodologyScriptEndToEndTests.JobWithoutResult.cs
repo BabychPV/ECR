@@ -188,7 +188,10 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PublishedAsync(u, s, "TF", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-        Assert.Equal(["OUT_A 20, Stale = False"], await ShownAsync(u.Worker, s).ConfigureAwait(true));
+
+        // The panel shows every output of the methodology, also one without a column: whether OUT_B is connected is seen in its cell only.
+        string[] results = ["OUT_A 20, Stale = False", "OUT_B 30, Stale = False"];
+        Assert.Equal(results, await ShownAsync(u.Worker, s).ConfigureAwait(true));
         await BackToDraftAsync(s).ConfigureAwait(true);
         await AddCalculatedAsync(s, s.Document.TemplateVersionId, "OUT_B").ConfigureAwait(true);
 
@@ -199,6 +202,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var submitter = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         if (end != JobEnd.Succeeds)
         {
+            Assert.Null(await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
             var old = await ShownAsync(u.Worker, s).ConfigureAwait(true);
             var (refused, why) = await SubmitAsync(submitter, s).ConfigureAwait(true);
             Assert.True(
@@ -209,9 +213,8 @@ public sealed partial class MethodologyScriptEndToEndTests
             await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         }
 
-        Assert.Equal(
-            ["OUT_A 20, Stale = False", "OUT_B 30, Stale = False"],
-            (await ShownAsync(u.Worker, s).ConfigureAwait(true)).Order(StringComparer.Ordinal));
+        Assert.Equal(results, await ShownAsync(u.Worker, s).ConfigureAwait(true));
+        Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
         var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(true);
         Assert.True(status == HttpStatusCode.NoContent, $"After a calculation that succeeded: submitted with {(int)status} {body}\n{app.ErrorsText}");
     }
