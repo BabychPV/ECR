@@ -132,8 +132,10 @@ public sealed partial class MonthMirrorRowsApiTests
             : null;
 
     /// <summary>The shared column with its number in January, and the next version of the template, where only its formula is another.</summary>
+    /// <param name="typed">A column people fill in that only the next version has and its formula reads instead of <paramref name="source"/>.</param>
     /// <returns>The next version, and a user who may move the document to it.</returns>
-    private static async Task<(int Version, string UserName)> NextVersionAsync(Scenario s, string source, string before, string after, decimal number)
+    private static async Task<(int Version, string UserName)> NextVersionAsync(
+        Scenario s, string source, string before, string after, decimal number, string? typed = null)
     {
         await AddYearFormulaAsync(s, MovedColumn, readsRegistry: false, monthFormula: false, source).ConfigureAwait(false);
         var january = (await RowAsync(s, Jan, s.RowKey).ConfigureAwait(false)).Id;
@@ -172,7 +174,16 @@ public sealed partial class MonthMirrorRowsApiTests
         {
             // Publishing by the screen writes what the formula reads; here only the state of the version changes.
             var formula = await db.FormulaDefs.Where(f => f.ColumnDefId == moved).Select(f => new { f.Id, f.TableDefId }).SingleAsync().ConfigureAwait(false);
-            var code = s.ColumnCodes[source];
+            if (typed is not null)
+            {
+                db.ColumnDefs.Add(new ColumnDef(
+                    formula.TableDefId, EcrCode.Create(typed), new LocalizedText(new Dictionary<string, string> { ["en"] = "Typed" }), 95,
+                    CellDataType.Decimal));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+                s.ColumnCodes[typed] = typed;
+            }
+
+            var code = s.ColumnCodes[typed ?? source];
             var read = await db.ColumnDefs.Where(c => c.TableDefId == formula.TableDefId && c.Code == code)
                 .Select(c => c.Id).SingleAsync().ConfigureAwait(false);
             db.FormulaDependencies.Add(FormulaDependency.ForFormula(

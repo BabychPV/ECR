@@ -182,6 +182,31 @@ public sealed class VersionMigrationLateColumnsTests
         Assert.Equal("S1.T.A", Assert.Single(changes.Columns).Path);
     }
 
+    /// <summary>
+    /// The same with January approved and February open: the recalculation of a table kept once for the year writes while any month is open, so
+    /// January shows the new number too. With both approved nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", Requirement)]
+    public void An_old_column_calculated_from_the_new_one_refuses_for_an_approved_first_month(bool anotherOpen)
+    {
+        var plan = Plan(target: [new("NEW"), new("A")], formula: FormulaScope.Column);
+        plan = plan with { SharedFormulaColumnIds = new HashSet<int> { Id(TargetSheet, 2) } };
+        List<VersionMigrationLockedSheet> states = [Locked(202601, DocumentStatus.Approved)];
+        if (!anotherOpen)
+        {
+            states.Add(Locked(202602, DocumentStatus.Approved));
+        }
+
+        var changes = LockedMonthChanges.Find(
+            states, plan, new SharedColumnGraph(Version(2, [new("NEW"), new("A")], formula: FormulaScope.Column), [], null), [], yearTarget: true, [], [],
+            yearSource: true, [202601, 202602]);
+
+        Assert.Equal(anotherOpen ? [202601] : [], changes.Months.Select(m => m.PeriodKey).ToArray());
+    }
+
     /// <summary>February is approved, the first month of the year is open.</summary>
     private static LockedMonthChanges Find(
         VersionMigrationPlan plan, TemplateVersionSnapshot target, IReadOnlyList<VersionMigrationHiddenValue> hidden, bool holdsBindings)
