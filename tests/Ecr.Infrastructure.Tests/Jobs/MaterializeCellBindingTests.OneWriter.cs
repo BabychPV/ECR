@@ -194,7 +194,7 @@ public sealed partial class MaterializeCellBindingTests
 
         var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, stand.Chain, 0);
         var (first, second) = (stand.Month(1), stand.Month(2));
-        var codes = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == first || c.Id == second).ToDictionaryAsync(c => c.Id, c => c.Code.Value);
+        var codes = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == first || c.Id == second).ToDictionaryAsync(c => c.Id, c => c.Code);
         var line = Assert.Single(log.OfLevel(LogLevel.Warning)).Message;
         Assert.Contains("2 cells", line, StringComparison.Ordinal);
         Assert.Contains($"{codes[first]}/{rowKey} (Binding, Mapping)", line, StringComparison.Ordinal);
