@@ -287,7 +287,6 @@ public sealed partial class ReportViewGenerator(
         (int Code, string Reason)? blocked = null;
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
-        var ended = false;
         if (wasClosed)
         {
             await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -346,22 +345,9 @@ public sealed partial class ReportViewGenerator(
 
             // The procedure gives its rows first and then the error that names the tables readers held (BlockedError): the error is behind them.
             _ = await reader.NextResultAsync(ct).ConfigureAwait(false);
-            ended = true;
-        }
-        catch (SqlException ex) when (ex.Number >= FirstUserDefinedError)
-        {
-            ended = true;   // its own refusal: the lock of the template is given back already
-            throw;
         }
         finally
         {
-            // The lock of the template belongs to the session. A call cut off (time limit, cancel) can't give it back, and in the pool the session
-            // would keep it until somebody takes that connection: it is closed for good instead.
-            if (!ended && connection is SqlConnection cutOff)
-            {
-                SqlConnection.ClearPool(cutOff);
-            }
-
             if (wasClosed)
             {
                 await db.Database.CloseConnectionAsync().ConfigureAwait(false);

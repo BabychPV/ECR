@@ -6,4 +6,4 @@
 - A table whose views cannot be made is named with the error number and what to do. The other tables get their new views.
 - One exception: when a project gets another set of renamed columns, the views of the whole template are still replaced together, so that a renamed column is never empty in between.
 
-For the database administrator: no new rights are needed. `EXEC rpt.usp_GenerateStableViews` works as before. If you cancel it in a query window, close the window or run it again there: until then other runs for that template wait.
+For the database administrator: no new rights are needed. `EXEC rpt.usp_GenerateStableViews` works as before. A run that is cancelled or reaches its time limit holds nobody up: the tables it finished stay new, and the next run goes on. If two runs meet on one template, the later one goes on and the earlier one ends with error 50423.

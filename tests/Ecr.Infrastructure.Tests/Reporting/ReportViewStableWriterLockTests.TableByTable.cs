@@ -67,7 +67,7 @@ public sealed partial class ReportViewStableWriterLockTests
         var rows = await RunAsync($"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 1");
         Assert.Equal([(s.A, "Skipped"), (s.B, "Altered"), (s.C, "Skipped")], rows.Select(r => (r.View, r.Action)));
         Assert.True(await KnowsVersionAsync(s.B, "2"));
-        Assert.Equal(0, await ScalarAsync("SELECT COUNT(*) FROM rpt.ViewFingerprint WHERE Kind = 'T'"));   // marks of an unfinished template only
+        Assert.Equal(0, await ScalarAsync("SELECT COUNT(*) FROM rpt.ViewFingerprint WHERE Kind IN ('T', 'W')"));   // marks of an unfinished template only
 
         // And with everything done a run changes nothing at all.
         Assert.All(await RunAsync($"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 1"), r => Assert.Equal("Skipped", r.Action));
@@ -125,7 +125,7 @@ public sealed partial class ReportViewStableWriterLockTests
         Assert.Equal([(s.A, "Skipped"), (s.B, "Altered"), (s.C, "Skipped")], rows.Select(r => (r.View, r.Action)));
     }
 
-    /// <summary>The lock belongs to the session: a call cut off can't give it back, so the application must not leave that session in the pool.</summary>
+    /// <summary>The server rolls a call back that was cut off, and the lock goes with its transaction, also when the session stays in a pool.</summary>
     [Theory]
     [Trait("Requirement", "perf-report-view-own-run-join")]
     [InlineData("cancel")]
@@ -169,18 +169,31 @@ public sealed partial class ReportViewStableWriterLockTests
         Assert.True(await KnowsVersionAsync(s.B, "2"));
     }
 
-    /// <summary>In a query window the session goes on after a cancelled call: the next call there gives back what that one left.</summary>
+    /// <summary>A version published while a run is under way: the run that comes later has read it and goes on; the earlier one stops and writes no old state over it.</summary>
     [Fact]
     [Trait("Requirement", "perf-report-view-own-run-join")]
-    public async Task A_call_gives_back_also_the_lock_a_cancelled_one_left_in_the_session()
+    public async Task A_later_run_takes_over_and_the_earlier_one_writes_nothing_more()
     {
         var s = await SheetsAsync();
-        await using var window = await OpenAsync();
-        await ExecAsync(window, null, "EXEC sys.sp_getapplock @Resource = @r, @LockMode = N'Exclusive', @LockOwner = N'Session', @LockTimeout = 0",
-            ("@r", LockResource(s.TemplateId)));
-        Assert.False(await LockIsFreeAsync(s.TemplateId, wait: false));
-        await DrainAsync(window, $"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 0");
-        Assert.True(await LockIsFreeAsync(s.TemplateId, wait: false));
+        await using var earlier = await OpenAsync();
+        await using var later = await OpenAsync();
+        Task<SqlException> refused;
+        Task<List<(string View, string Action, string? Warning)>> goesOn;
+        await using (await LongReader.OnAsync(_sql.ConnectionString, s.B))
+        {
+            refused = Assert.ThrowsAsync<SqlException>(() => DrainAsync(earlier, $"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 0, @DdlLockTimeoutMs = 10000"));
+            await LongReader.WaitForAsync(_sql.ConnectionString, earlier.ServerProcessId, "LCK_M_SCH_M");
+            var v3 = await AddSheetsAsync(s.TemplateId, "3");
+            goesOn = DrainAsync(later, $"EXEC rpt.usp_GenerateStableViews {v3}, 0, 0, 60000, @DdlLockTimeoutMs = 60000");
+            await LongReader.WaitForAsync(_sql.ConnectionString, later.ServerProcessId, "LCK_M_X");
+            var error = await refused;
+            Assert.Equal(ReportViewGenerator.BusyError, error.Number);
+            Assert.Contains("another run took over", error.Message, StringComparison.Ordinal);
+        }
+
+        await goesOn;
+        Assert.Equal((true, true, true), (await KnowsVersionAsync(s.A, "3"), await KnowsVersionAsync(s.B, "3"), await KnowsVersionAsync(s.C, "3")));
+        Assert.All(await RunAsync($"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 1"), r => Assert.Equal("Skipped", r.Action));
     }
 
     /// <summary>A template with a table on each of three sheets; the views know version 1, version 2 is published after.</summary>
@@ -190,29 +203,35 @@ public sealed partial class ReportViewStableWriterLockTests
         var versions = new List<int>();
         foreach (var text in new[] { "1", "2" })
         {
-            var (version, _) = await AddVersionAsync(templateId, text, publish: false, sheetCode: "SA");
-            await using var db = _sql.CreateContext();
-            foreach (var code2 in new[] { "SB", "SC" })
-            {
-                var sheet = new SheetDef(version, EcrCode.Create(code2), Name(code2), 2);
-                db.SheetDefs.Add(sheet);
-                await db.SaveChangesAsync();
-                var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
-                db.TableDefs.Add(table);
-                await db.SaveChangesAsync();
-                db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("A"), Name("A"), 1, CellDataType.String));
-                await db.SaveChangesAsync();
-            }
-
-            versions.Add(version);
-            await PublishAsync(version);
+            versions.Add(await AddSheetsAsync(templateId, text));
             if (text == "1")
             {
-                await RunAsync($"EXEC rpt.usp_GenerateStableViews {version}, 0, 0");
+                await RunAsync($"EXEC rpt.usp_GenerateStableViews {versions[0]}, 0, 0");
             }
         }
 
         return new Sheets(templateId, versions[0], versions[1], Sanitise($"v_{code}_SA_T"), Sanitise($"v_{code}_SB_T"), Sanitise($"v_{code}_SC_T"));
+    }
+
+    /// <summary>A published version with the three sheets.</summary>
+    private async Task<int> AddSheetsAsync(int templateId, string text)
+    {
+        var (version, _) = await AddVersionAsync(templateId, text, publish: false, sheetCode: "SA");
+        await using var db = _sql.CreateContext();
+        foreach (var code in new[] { "SB", "SC" })
+        {
+            var sheet = new SheetDef(version, EcrCode.Create(code), Name(code), 2);
+            db.SheetDefs.Add(sheet);
+            await db.SaveChangesAsync();
+            var table = new TableDef(sheet.Id, EcrCode.Create("T"), Name("T"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync();
+            db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("A"), Name("A"), 1, CellDataType.String));
+            await db.SaveChangesAsync();
+        }
+
+        await PublishAsync(version);
+        return version;
     }
 
     private async Task<bool> KnowsVersionAsync(string view, string version)
