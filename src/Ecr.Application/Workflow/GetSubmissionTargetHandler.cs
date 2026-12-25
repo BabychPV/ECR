@@ -210,6 +210,9 @@ public sealed class GetSubmissionTargetHandler(
 
         public Func<int, bool>? CanReadTable { get; set; }
 
+        /// <summary>What this reader may read of the document; <c>null</c> - nothing below the project is closed to them.</summary>
+        public DocumentReadScope? ReadScope { get; set; }
+
         /// <summary>Склад документа (<c>GetIncludedSheetIdsAsync</c>); <c>null</c> — питати аркуш окремо.</summary>
         public HashSet<int>? IncludedSheets { get; init; }
 
@@ -259,7 +262,15 @@ public sealed class GetSubmissionTargetHandler(
                 shared.OutOfDate[(period.PeriodKey, sheetCopyId)] = found;
             }
 
-            result.Add(period with { OutOfDate = found.FirstOrDefault(m => tables.Contains(m.TableDefId)) });
+            // The mark stands on the first table this reader may see; when all are closed, it says only that something is in the way.
+            var readable = shared.ReadScope?.InPeriod(PeriodKey.Parse(period.PeriodKey));
+            result.Add(period with
+            {
+                OutOfDate = Validation.HiddenValidationIssues.ForViewer(
+                        found.Where(m => tables.Contains(m.TableDefId)),
+                        m => readable is null || Validation.HiddenValidationIssues.CanSee(readable, m))
+                    .FirstOrDefault(),
+            });
         }
 
         return result;
@@ -332,8 +343,8 @@ public sealed class GetSubmissionTargetHandler(
                 shared.CanReadTable = _ => true;
                 if (DocumentSheetVisibility.HasRestrictions(profile))
                 {
-                    var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
-                    shared.CanReadTable = readable.CanReadTable;
+                    shared.ReadScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+                    shared.CanReadTable = shared.ReadScope.InPeriod(key).CanReadTable;
                 }
             }
 
