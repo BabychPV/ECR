@@ -170,20 +170,25 @@ public sealed partial class YearLayoutTailSqlTests
     /// A table that holds its months in rows is kept once for the year, in the first month. A changed column does not tell whose row changed, the row of
     /// the closed January too: "only figures of the year" is not proven, so it is not said.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(TableLayoutKind.PerPeriodInstance, true)]
+    [InlineData(TableLayoutKind.MonthsInRows, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "recalc-window")]
-    public async Task A_table_with_its_months_in_rows_is_not_said_to_have_only_figures_of_the_year_changed()
+    public async Task A_table_with_its_months_in_rows_is_not_said_to_have_only_figures_of_the_year_changed(TableLayoutKind layout, bool numbered)
     {
         var world = await ArrangeAsync();
         try
         {
-            await ExecuteAsync(
-                $"UPDATE cfg.TableDef SET LayoutKind = {(int)TableLayoutKind.PerPeriodInstance} WHERE Id = {world.Doc.TableDefId};");
             Assert.Equal("yearTotal", await KindOfChangedTotalAsync(world, copyId: null));
 
-            await ExecuteAsync($"UPDATE cfg.RowDef SET MonthNumber = {Anchor} WHERE TableDefId = {world.Doc.TableDefId};");
+            await ExecuteAsync($"UPDATE cfg.TableDef SET LayoutKind = {(int)layout} WHERE Id = {world.Doc.TableDefId};");
+            if (numbered)
+            {
+                await ExecuteAsync($"UPDATE cfg.RowDef SET MonthNumber = {Anchor} WHERE TableDefId = {world.Doc.TableDefId};");
+            }
+
             Assert.Equal("month", await KindOfChangedTotalAsync(world, copyId: null));
         }
         finally
