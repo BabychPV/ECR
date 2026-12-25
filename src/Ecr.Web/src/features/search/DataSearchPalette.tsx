@@ -16,9 +16,10 @@ import { NavIcon } from '@/shared/ui/navIcons';
 import { t } from '@/shared/i18n';
 import { CodeText } from '@/shared/ui/CodeText';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { setNavbarCollapsed, useNavbarCollapsed } from '@/shared/theme/navbarCollapse';
 import { applyDensity, setDensity, useDensity } from '@/shared/theme/preferences';
-import { searchMinLength, type SearchHit } from './api';
+import { searchMinLength, SearchShown, type SearchHit } from './api';
 import { matchCommands, type CommandItem, type PaletteScreenGroup } from './commandItems';
 import { searchHitRoute, searchKinds, type SearchKind } from './searchRoute';
 import { useRateLimitedSearch } from './useRateLimitedSearch';
@@ -183,7 +184,7 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
 
     // ⚠ Data — only while the query is long enough for search: stale matches of the previous
     // text do not remain after it is erased.
-    const hits: readonly SearchHit[] = tooShort ? [] : (search.data ?? []);
+    const hits: readonly SearchHit[] = tooShort ? [] : (search.data ?? []).slice(0, SearchShown);
     for (const kind of searchKinds) {
       const rows: Omit<Row, 'index'>[] = [];
       for (const hit of hits) {
@@ -273,6 +274,7 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
   };
 
   const showList = rows.length > 0;
+  const more = !tooShort && !failed && waitSeconds === null && (search.data?.length ?? 0) > SearchShown;
 
   // The status line speaks only about DATA SEARCH; screens and actions are visible in the list.
   let status: JSX.Element | null = null;
@@ -409,6 +411,7 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
             ))}
           </Box>
         )}
+        <ListPartNote part={more ? { shown: SearchShown, total: null } : null} narrow />
       </div>
 
       <div className="ecr-palette-foot" aria-hidden="true">

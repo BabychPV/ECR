@@ -1,0 +1,46 @@
+# Lists cut in the browser by a named constant, slice(0, Name) (SilentReadLimitTests): group|file|limit|count|reason
+# Rule: the person sees that the list is a part and, when it is known, of how many (ListPartNote, listPartOption).
+# told - the reason names where it is said; bounded - not a list, or it cannot be reached.
+bounded|src/Ecr.Web/src/features/audit/WorkflowEventsPanel.tsx|CommentCellMaxChars|1|a text, not a list; the cell ends with "..."
+told|src/Ecr.Web/src/features/calcSubjects/StreamEditor.tsx|PreviewRows|1|the caption says that these are the first rows
+told|src/Ecr.Web/src/features/documents/UnmatchedRowsBanner.tsx|AllowedValuesShown|1|a button shows the others
+told|src/Ecr.Web/src/features/documents/UnmatchedRowsBanner.tsx|GroupsShown|1|a button shows the others
+told|src/Ecr.Web/src/features/documents/UnmatchedRowsBanner.tsx|RowLinksPerTable|1|the number of the others stands after the links
+told|src/Ecr.Web/src/features/documents/VersionMigrationDialog.tsx|ShownItems|3|the number of all stands above the items or of the others below
+bounded|src/Ecr.Web/src/features/documents/inspector/SheetLog.tsx|SheetLogReasonMax|1|a text, not a list; it ends with "..."
+told|src/Ecr.Web/src/features/documents/issues/WaitingIssueRow.tsx|FirstValues|1|a button shows the others
+told|src/Ecr.Web/src/features/documents/issues/WaitingIssueRow.tsx|ReopenButtons|1|the text names every month; the next buttons come after a reopening
+told|src/Ecr.Web/src/features/documents/issues/documentIssuesModel.ts|AllowedCodesShown|1|the text ends with "..."
+told|src/Ecr.Web/src/features/grid/GridNoticeBlocks.tsx|SaveErrorReasonsLimit|1|a line with "..." follows
+told|src/Ecr.Web/src/features/grid/NeedsInputList.tsx|ListLimit|1|a line with "..." follows
+told|src/Ecr.Web/src/features/grid/TableQueryBar.tsx|ColumnsShown|1|ListPartNote under the columns
+told|src/Ecr.Web/src/features/grid/TableQueryBar.tsx|ShownValues|1|the list says how many of the matches are shown
+told|src/Ecr.Web/src/features/grid/listEditorField.ts|MaxShownOptions|1|the last line names how many more there are
+bounded|src/Ecr.Web/src/features/grid/paging/pagedSource.ts|MaxWanted|1|pages of one screen; the largest screen needs fewer
+told|src/Ecr.Web/src/features/grid/pastedIdentifier.ts|MaxOptions|1|the texts offered instead of an unclear one end with "..."
+told|src/Ecr.Web/src/features/grid/requiredKept.ts|SaveErrorReasonsLimit|1|the number of all stands in the text, the names end with "..."
+told|src/Ecr.Web/src/features/import/SplitCells.tsx|LeftListLimit|1|the number of the others stands below
+told|src/Ecr.Web/src/features/integration/SourceDeleteDialog.tsx|VisibleItems|1|the number of the others stands below
+told|src/Ecr.Web/src/features/integration/sourceImpactNames.ts|ListedNames|1|the sentence says how many of the names it has
+told|src/Ecr.Web/src/features/jobs/MyTasksDrawer.tsx|MyTasksLimit|1|ListPartNote under the tasks
+told|src/Ecr.Web/src/features/jobs/useStaleDocuments.ts|MaxPeriods|1|a line says how many months were checked
+told|src/Ecr.Web/src/features/jobs/useStaleDocuments.ts|MaxProjects|1|a line says how many projects were checked
+told|src/Ecr.Web/src/features/methodologies/BindingOverview.tsx|NamesShown|1|the number of the others stands after the names
+bounded|src/Ecr.Web/src/features/methodologyScript/scriptInputTables.ts|MaxScriptTableCodes|1|tables of one script asked for hints while typing; the check of the script reads all
+bounded|src/Ecr.Web/src/features/permits/air/import/xlsxSamples.ts|SampleLength|1|a text, not a list; it ends with "..."
+told|src/Ecr.Web/src/features/permits/bindings/BindingPreview.tsx|PreviewRowLimit|1|a line says how many rows of how many
+told|src/Ecr.Web/src/features/permits/history/HeaderSplitBanner.tsx|CollapsedRows|1|a button shows all and names the number
+told|src/Ecr.Web/src/features/permits/lists/ListsColumns.tsx|UsedShown|1|the number of the others stands below
+told|src/Ecr.Web/src/features/permits/permit/PasteDialog.tsx|ShownIssues|4|the number of the others stands below, or of all in the heading
+told|src/Ecr.Web/src/features/permits/permit/importRows.ts|MaxPastedRows|1|the first row behind the limit is an issue of the paste and blocks it
+told|src/Ecr.Web/src/features/permits/typeEditor/StructureTab.tsx|MaxProblemsShown|1|the number of the others is the last line
+told|src/Ecr.Web/src/features/piData/CoverageSummary.tsx|ShownGaps|1|the number of the others stands below
+told|src/Ecr.Web/src/features/projects/rollover/RolloverRecipientsEditor.tsx|UsersShown|1|the last item of the select says so
+told|src/Ecr.Web/src/features/recalc/RecalcFailedDocuments.tsx|FailedListLimit|1|ListPartNote under the list
+told|src/Ecr.Web/src/features/rowLocks/RowLockDialog.tsx|ListedRows|1|the number of the others stands below
+told|src/Ecr.Web/src/features/search/DataSearchPalette.tsx|SearchShown|1|ListPartNote under the matches
+told|src/Ecr.Web/src/features/templates/TemplateConnections.tsx|LinesShown|2|the number of the others stands below
+told|src/Ecr.Web/src/features/templates/tablePreviewModel.ts|MaxPreviewRows|1|the preview names the number of the rows left out
+told|src/Ecr.Web/src/features/workflow/SourceImpactModal.tsx|MAX_SHEET_BADGES|1|the number of the others stands after the sheets
+bounded|src/Ecr.Web/src/shared/ui/ComparedValue.tsx|LongFrom|1|a text, not a list; it ends with "..." and opens in full
+bounded|src/Ecr.Web/src/shared/ui/StatStrip/StatStrip.tsx|StatStripMaxItems|1|more figures than that are an error of the developer, refused in development

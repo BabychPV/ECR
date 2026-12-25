@@ -118,15 +118,20 @@ internal static class SubmittedSheetRecalcLog
             // «аркуша немає» тут немає — її неможливо було б покрити тестом (мутація 37).
             var def = defs[sheetDefId];
 
+            if (!inputClosed)
+            {
+                entries.Add(RecalculatedAfterSubmissionEntry.Of(
+                    now, def.TemplateVersionId, sheetDefId, def.Code, copyId, documentId, periodKey, changedByUserId, source));
+                continue;
+            }
+
             entries.Add(new StructureChangeRecord(
                 now,
                 TemplateVersionId: def.TemplateVersionId,
                 EntityType: RecalculationSkips.AuditEntityType,
                 EntityId: sheetDefId,
                 ChangeClass: Domain.Enums.ChangeClass.Safe,
-                Operation: inputClosed
-                    ? RecalculationSkips.AuditRecalculatedAfterInputClosed
-                    : RecalculationSkips.AuditRecalculatedAfterSubmission,
+                Operation: RecalculationSkips.AuditRecalculatedAfterInputClosed,
                 OldJson: null,
                 NewJson: JsonSerializer.Serialize(new
                 {
@@ -135,11 +140,11 @@ internal static class SubmittedSheetRecalcLog
                     sheetCopyId = copyId,
                     sheetCode = def.Code,
                     periodKey,
-                    state = inputClosed ? nameof(Domain.Enums.DocumentStatus.Draft) : nameof(Domain.Enums.DocumentStatus.Submitted),
-                    reason = inputClosed ? "recalculatedAfterInputClosed" : "recalculatedAfterSubmission",
+                    state = nameof(Domain.Enums.DocumentStatus.Draft),
+                    reason = "recalculatedAfterInputClosed",
                     source,
                 }),
-                ChangeReason: inputClosed ? "recalc-after-input-closed" : "recalc-after-submission",
+                ChangeReason: "recalc-after-input-closed",
                 ChangedByUserId: changedByUserId,
                 CorrelationId: RecalculationSkips.AuditCorrelation(documentId, sheetDefId, periodKey, copyId)));
         }

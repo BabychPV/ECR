@@ -113,6 +113,22 @@ describe('палітра: пошук даних', () => {
     expect(net.terms()).toEqual([]);
   });
 
+  it('ten matches are shown; an eleventh in the answer is not, and the palette says that there are more', async () => {
+    const many = (count: number) => Array.from({ length: count }, (_, n) => ({ kind: 'document', id: n + 1, code: `DOC-${String(n + 1)}`, title: `Permit ${String(n + 1)}` }));
+    serve(() => json(many(11)));
+    mount();
+    const { user, input } = await openPalette();
+
+    await user.type(input, 'Permit');
+    await waitFor(() => expect(document.querySelector('[data-list-part]')?.textContent).toContain('common.shownSoFar (shown=10)'));
+    expect(screen.getAllByRole('option')).toHaveLength(10);
+
+    globalThis.fetch = vi.fn(async () => json(many(10))) as typeof globalThis.fetch;
+    await user.type(input, 's');
+    await waitFor(() => expect(document.querySelector('[data-list-part]')).toBeNull());
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(10));
+  });
+
   it('швидке введення дає ОДИН запит — останнім значенням (debounce)', async () => {
     const net = serve(() => json(Hits));
     mount();

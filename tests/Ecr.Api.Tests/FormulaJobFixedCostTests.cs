@@ -209,6 +209,7 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// Order of the locks, the same as in a person's edit up to the cells: sheet, period, <c>TableRow</c>, <c>CellValue</c> by key; the
     /// instance rows come last, by period and id. An edit never updates an instance row, and the holder of one asks for no further
     /// row of the document, so the two cannot wait for each other over it.
+    /// fx-missed-month-looks-current: still 22, the read of the document also says in which months an earlier job left lost formulas.
     /// </remarks>
     private const int WarmCommands = 22;
 

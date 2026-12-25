@@ -94,13 +94,18 @@ function serve(world: World): void {
     if (path.endsWith('/api/v1/registries')) {
       return Promise.resolve(json(Object.entries(world.registries).map(([code, { id }]) => ({ id, code, nameL10n: { values: {} }, isTemporal: false }))));
     }
-    const asked = /\/registries\/([^/]+)\/entries(?:\/(\d+))?$/.exec(path);
+    const asked = /\/registries\/([^/]+)\/entries(\/names)?$/.exec(path);
     if (asked !== null) {
       const registry = world.registries[asked[1] ?? ''];
       if (asked[2] === undefined) return registry?.entries === 'never' ? new Promise<Response>(() => undefined) : Promise.resolve(json(registry?.entries ?? []));
-      const closed = registry?.closed?.[Number(asked[2])];
+      const ids = new URL(String(input), 'http://localhost').searchParams.getAll('ids').map(Number);
 
-      return Promise.resolve(closed === undefined ? json({}, 404) : json({ id: Number(asked[2]), code: closed.code, displayL10n: { values: { en: closed.name } }, validFrom: null, validTo: closed.validTo, values: [] }));
+      // Only the entries there are: one that is gone is not in the answer.
+      return Promise.resolve(json(ids.flatMap((id) => {
+        const closed = registry?.closed?.[id];
+
+        return closed === undefined ? [] : [{ id, code: closed.code, displayL10n: { values: { en: closed.name } }, validFrom: null, validTo: closed.validTo }];
+      })));
     }
 
     return Promise.resolve(json(world.slice));

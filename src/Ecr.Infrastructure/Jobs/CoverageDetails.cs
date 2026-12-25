@@ -24,6 +24,9 @@ public static class CoverageDetails
     /// <summary>Стеля вільного тексту причини; решта конверта — ключ і короткі параметри.</summary>
     private const int MaxReasonLength = 300;
 
+    /// <summary>Limit of a name or an identifier where an envelope holds several of them.</summary>
+    private const int MaxLabelLength = 100;
+
     public const string PeriodClosedKey = "coverageEvents.periodClosed";
     public const string PeriodMissingKey = "coverageEvents.periodMissing";
     public const string PointCeilingKey = "coverageEvents.pointCeiling";
@@ -50,6 +53,12 @@ public static class CoverageDetails
     public const string EventTemplateOverlapKey = "coverageEvents.eventTemplateOverlap";
 
     public const string EventsTruncatedKey = "coverageEvents.eventsTruncated";
+
+    /// <summary>Two events have the same start on the same equipment: both are written, but can be told apart by their identifiers only.</summary>
+    public const string EventsSameStartKey = "coverageEvents.eventsSameStart";
+
+    /// <summary>One event has two rows, made through two mappings of the same table.</summary>
+    public const string EventTwoRowsKey = "coverageEvents.eventTwoRows";
 
     /// <summary>D-464: обрізання сторінками зі стелею й ключем, яким її підняти (замінює <see cref="EventsTruncatedKey"/>).</summary>
     public const string EventsTruncatedCapKey = "coverageEvents.eventsTruncatedCap";
@@ -252,6 +261,33 @@ public static class CoverageDetails
             DocumentsNotWrittenKey,
             [.. failure.Details!.Where(d => d.Key != "messageKey").Select(d => (d.Key, Text(d.Value)))]);
     }
+
+    /// <summary>Two events with the same start on the same equipment.</summary>
+    /// <param name="moved">Name and identifier of the event whose start has changed.</param>
+    /// <param name="other">Name and identifier of the event that was there before.</param>
+    /// <param name="start">The start they share, UTC.</param>
+    /// <param name="element">The equipment they share.</param>
+    public static string EventsSameStart(
+        (string? Name, string Id) moved, (string? Name, string Id) other, string start, string element)
+        => Encode(
+            EventsSameStartKey,
+            ("event", Label(moved.Name)),
+            ("eventId", Label(moved.Id)),
+            ("other", Label(other.Name)),
+            ("otherId", Label(other.Id)),
+            ("start", start),
+            ("element", Label(element)));
+
+    /// <summary>One event with two rows: which row is not updated any more, and which one is.</summary>
+    /// <param name="name">Name of the event.</param>
+    /// <param name="eventId">Its identifier.</param>
+    /// <param name="left">Row that is not updated any more.</param>
+    /// <param name="kept">Row that is updated from now on.</param>
+    public static string EventTwoRows(string? name, string eventId, string left, string kept)
+        => Encode(EventTwoRowsKey, ("event", Label(name)), ("eventId", Label(eventId)), ("rowKey", left), ("otherRowKey", kept));
+
+    /// <summary>Names and identifiers of a source have no useful limit of length, the envelope has one.</summary>
+    private static string Label(string? text) => JobProgressMessageCodec.Shorten(text ?? "-", MaxLabelLength);
 
     private static string Encode(string key, params (string Name, string Value)[] parameters)
     {

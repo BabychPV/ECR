@@ -87,8 +87,11 @@ describe('«Add mapping»: фокус після закриття, коли ча
 
     const opener = screen.getByRole('button', { name: 'Add mapping' });
     opener.focus();
-    fireEvent.click(opener);
+    // ⛔ The click INSIDE the awaited `act`: the form is mounted and waits in `use` already. `fireEvent` alone renders it in a synchronous
+    // `act`, and a component that suspends there is never tried again (React warns "suspended inside an `act` scope, but the `act` call
+    // was not awaited"): no dialog, however long the test waits.
     await act(async () => {
+      fireEvent.click(opener);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     // The dialog is not there yet: the chunk is "in transit", and `opened` is already `true`.

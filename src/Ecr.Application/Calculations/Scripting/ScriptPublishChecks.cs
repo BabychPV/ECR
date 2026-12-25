@@ -115,16 +115,16 @@ public sealed class ScriptPublishChecks(
     /// <param name="effectiveFrom">Effective date.</param>
     /// <param name="first">Answer of <see cref="RunAsync"/>; its changes are saved.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Bindings added now.</returns>
-    public async Task<IReadOnlyList<CalculationBinding>> FollowNewTablesAsync(
+    /// <returns>What the check found now; <c>null</c> - the tables are the same and nothing was read again.</returns>
+    public async Task<ScriptMaterialization?> FollowNewTablesAsync(
         Methodology methodology, MethodologyVersion version, DateOnly effectiveFrom, ScriptMaterialization first, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(first);
 
         var live = await LiveTableIdsAsync(first.RowTables ?? [], ct).ConfigureAwait(false);
         return live.SequenceEqual(first.LiveTableIds ?? [])
-            ? []
-            : (await RunAsync(methodology, version, effectiveFrom, ct).ConfigureAwait(false)).Added ?? [];
+            ? null
+            : await RunAsync(methodology, version, effectiveFrom, ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<int>> LiveTableIdsAsync(IReadOnlyCollection<string> tableCodes, CancellationToken ct)

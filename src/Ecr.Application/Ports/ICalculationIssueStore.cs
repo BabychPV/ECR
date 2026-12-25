@@ -48,6 +48,13 @@ public interface ICalculationIssueStore
     public const string YearResultMissing = "YearResultMissing";
 
     /// <summary>
+    /// A result of the whole year stays, because the month it is worked out in is approved, and what its sheet reads in another month was
+    /// changed since; nobody has compared the numbers. One entry per column, with the fields of <see cref="YearResultHeld"/>. Never
+    /// stored: read from the approval and the mark "out of date".
+    /// </summary>
+    public const string YearResultOutdated = "YearResultOutdated";
+
+    /// <summary>
     /// How many issues per table a single pass stores; the rest are cut off. The <see cref="RowInactive"/> summary (one per
     /// table) does not count toward the ceiling and is not cut off (B66).
     /// </summary>
@@ -181,7 +188,7 @@ public sealed record CalculationIssueRow(
     long? CalculationRunId = null)
 {
     /// <summary>
-    /// The column of a <see cref="ICalculationIssueStore.YearResultHeld"/> or <see cref="ICalculationIssueStore.YearResultMissing"/> entry; <c>null</c> - another kind, or no such column now.
+    /// The column of a <see cref="ICalculationIssueStore.YearResultHeld"/> (also <see cref="ICalculationIssueStore.YearResultMissing"/>, <see cref="ICalculationIssueStore.YearResultOutdated"/>) entry; <c>null</c> - another kind, or no such column now.
     /// </summary>
     public CalculationIssueColumn? HeldColumn { get; init; }
 }

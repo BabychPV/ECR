@@ -4,11 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import type { components } from '@/api/schema';
 import { allUsersQuery } from '@/features/security/allUsers';
 import type {
   RegistryDefDto,
   RegistryDefinitionDto,
-  RegistryHistoryEntryDto,
   SaveRegistryDefinitionDto,
   UnitRef,
 } from '@/api/types';
@@ -23,6 +23,7 @@ import { RegistryDraftPanel, type SaveRegistryDraftBody } from '@/features/regis
 import { CompositionEditorLink } from '@/features/registries/rc816/CompositionEditorLink';
 import { getRegistryHierarchy } from '@/features/registries/tree/treeApi';
 import { RegistryUsagePanel } from '@/features/registries/RegistryUsage';
+import { fieldPanelId, RegistryFieldPanel } from '@/features/registries/retirement/RegistryFieldPanel';
 import { RegistryDeletionPanel } from '@/features/registries/deletion/RegistryDeletionPanel';
 import {
   buildSaveRequest,
@@ -51,6 +52,7 @@ import { language, t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 
@@ -101,6 +103,7 @@ export function RegistryConstructorPage(): JSX.Element {
   const [levelEdits, setLevelEdits] = useState<LevelEdits>({});
   const [roleEdits, setRoleEdits] = useState<RoleEdits>({});
   const [tab, setTab] = useState('fields');
+  const [, setPanel] = useDetailPanel();
 
   const definition = useQuery({
     queryKey: queryKeys.registries.definition(code),
@@ -157,7 +160,7 @@ export function RegistryConstructorPage(): JSX.Element {
   const history = useQuery({
     queryKey: queryKeys.registries.history(code),
     queryFn: () =>
-      apiFetch<RegistryHistoryEntryDto[]>(
+      apiFetch<components['schemas']['RegistryHistoryDto']>(
         `/api/v1/registries/${encodeURIComponent(code)}/history`,
       ),
   });
@@ -328,6 +331,20 @@ export function RegistryConstructorPage(): JSX.Element {
   // on every edit.
   latestRequest.current = request;
 
+  // Retiring a field rereads the description, and that seeds the form again: unsaved edits would be lost.
+  const unsaved =
+    newFields.length > 0 ||
+    [linkEdits, levelEdits, roleEdits].some((edits) => Object.keys(edits).length > 0) ||
+    reason.trim() !== '' ||
+    (definition.data !== undefined &&
+      draft.data?.draft == null &&
+      JSON.stringify(rules) !== JSON.stringify(definition.data.rules.map((rule) => toDraft(rule, language()))));
+  const retireBlocked = unsaved
+    ? t('registries.fieldPanel.unsaved')
+    : mayEdit && can(session.data, 'Registry.Publish')
+      ? null
+      : t('registries.fieldPanel.noRight');
+
   // The "Mapping" tab disappears (local registry without mapping), "Usage" - without permission:
   // an active tab that disappeared returns to the first available one, rather than leaving Tabs with a nonexistent value.
   const showMapping =
@@ -425,6 +442,7 @@ export function RegistryConstructorPage(): JSX.Element {
 
                 <RegistryFields
                   definition={loaded}
+                  {...(mayView ? { onOpenField: (fieldCode: string) => setPanel(fieldPanelId(fieldCode)) } : {})}
                   canEdit={mayEdit}
                   newFields={newFields}
                   registryOptions={registryOptions}
@@ -444,6 +462,8 @@ export function RegistryConstructorPage(): JSX.Element {
                   }
                 />
               </Tabs.Panel>
+
+              {mayView && <RegistryFieldPanel code={loaded.code} fields={loaded.fields} blocked={retireBlocked} />}
 
               <Tabs.Panel value="relations" pt="sm">
                 {/* The same as on the Fields tab: without the list of registries there is nothing to choose a target from. */}
@@ -515,7 +535,8 @@ export function RegistryConstructorPage(): JSX.Element {
 
                 {history.error === null && !history.isPending && (
                   <RegistryHistory
-                    entries={history.data}
+                    entries={history.data.items}
+                    part={history.data.part}
                     userNames={userNames}
                     usersResolved={!users.isPending}
                   />

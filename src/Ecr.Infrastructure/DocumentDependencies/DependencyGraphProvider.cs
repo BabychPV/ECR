@@ -389,11 +389,25 @@ public sealed partial class DependencyGraphProvider(
             .GroupBy(d => new { d.ProjectId, d.TemplateId })
             .Select(g => new { g.Key.ProjectId, g.Key.TemplateId })
             .ToListAsync(ct).ConfigureAwait(false);
+
+        var months = pairs.SelectMany(p => open[p.ProjectId].Select(k => (p.ProjectId, p.TemplateId, PeriodKey: k))).ToList();
+        return [.. (await VersionsOfMonthsAsync(db, months, ct).ConfigureAwait(false)).Select(v => v.VersionId).Distinct()];
+    }
+
+    /// <summary>The template version that each month of a pair "project, template of the document" is calculated with.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="months">Months; a <c>null</c> template is the main template of the project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<List<(int VersionId, int PeriodKey)>> VersionsOfMonthsAsync(
+        EcrDbContext db, IReadOnlyCollection<(int ProjectId, int? TemplateId, int PeriodKey)> months, CancellationToken ct)
+    {
+        var projectIds = months.Select(m => m.ProjectId).Distinct().ToList();
         // The project's main template (documents without their own) and the fallback version of a pair with no step and no effective one — via the function ONCE per
         // such project, without periods (for period 0 the very first step of the same template applies).
         var owners = db.Documents
             .Where(d => d.TemplateId == null
                         || !db.ProjectTemplates.Any(x => x.ProjectId == d.ProjectId && x.TemplateId == d.TemplateId))
+            .Where(d => projectIds.Contains(d.ProjectId))
             .Select(d => d.ProjectId)
             .Distinct();
         var main = await (
@@ -402,7 +416,7 @@ public sealed partial class DependencyGraphProvider(
                 select new { Id = owner, VersionId = version.Id, version.TemplateId })
             .ToDictionaryAsync(x => x.Id, ct).ConfigureAwait(false);
         var steps = (await db.ProjectTemplateVersions.AsNoTracking()
-                .Where(s => recalculable.Any(p => p.ProjectId == s.ProjectId))
+                .Where(s => projectIds.Contains(s.ProjectId))
                 .Select(s => new { s.ProjectId, s.TemplateId, s.FromPeriodKey, s.TemplateVersionId })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(s => (s.ProjectId, s.TemplateId));
@@ -410,36 +424,36 @@ public sealed partial class DependencyGraphProvider(
             .Select(t => new { t.ProjectId, t.TemplateId, t.CurrentTemplateVersionId })
             .ToDictionaryAsync(t => (t.ProjectId, t.TemplateId), t => t.CurrentTemplateVersionId, ct).ConfigureAwait(false);
 
-        var result = new HashSet<int>();
-        foreach (var pair in pairs.Where(p => open.Contains(p.ProjectId)))
+        var result = new List<(int VersionId, int PeriodKey)>();
+        foreach (var pair in months.GroupBy(m => (m.ProjectId, m.TemplateId)))
         {
-            var own = main.GetValueOrDefault(pair.ProjectId);
-            if ((pair.TemplateId ?? own?.TemplateId) is not { } template)
+            var own = main.GetValueOrDefault(pair.Key.ProjectId);
+            if ((pair.Key.TemplateId ?? own?.TemplateId) is not { } template)
             {
                 continue;
             }
 
-            var key = (pair.ProjectId, template);
+            var key = (pair.Key.ProjectId, template);
             var timeline = steps[key].OrderBy(s => s.FromPeriodKey).ToList();
-            if (timeline.Count > 0)
+            foreach (var period in pair.Select(m => m.PeriodKey))
             {
-                // A step is effective from its first period until the next step; the very first one — also for periods before it.
-                foreach (var period in open[pair.ProjectId])
+                if (timeline.Count > 0)
                 {
-                    result.Add((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId);
+                    // A step is effective from its first period until the next step; the very first one — also for periods before it.
+                    result.Add(((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId, period));
                 }
-            }
-            else if (current.TryGetValue(key, out var version))
-            {
-                result.Add(version);
-            }
-            else if (own is not null && own.TemplateId == template)
-            {
-                result.Add(own.VersionId);
+                else if (current.TryGetValue(key, out var version))
+                {
+                    result.Add((version, period));
+                }
+                else if (own is not null && own.TemplateId == template)
+                {
+                    result.Add((own.VersionId, period));
+                }
             }
         }
 
-        return [.. result];
+        return result;
     }
 
     /// <summary>

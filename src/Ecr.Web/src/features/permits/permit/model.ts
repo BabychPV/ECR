@@ -195,6 +195,8 @@ export function newRowItem(
 ): RegistryBatchItem {
   const values: Record<string, string> = { [PermitParentField]: String(permitId) };
   for (const field of fields) {
+    // A new row does not get a retired field: not from the form, a paste, or an undone deletion.
+    if (field.source.isRetired === true) continue;
     const sent = wireValue(field, form[field.column.code] ?? '');
     if (sent !== '') values[field.column.code] = sent;
   }

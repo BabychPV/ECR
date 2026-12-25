@@ -5,7 +5,9 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
@@ -144,6 +146,43 @@ public sealed class SourceEventMapHandlersTests : SourceEventMapTestBase
             .Returns(new AccessBuilder { UserId = Actor }.Permission("System.ViewHealth").Build());
         await Assert.ThrowsAsync<AccessDeniedException>(() => reader.ListAsync(null, default));
         await Assert.ThrowsAsync<AccessDeniedException>(() => reader.GetAsync(77, default));
+    }
+
+    /// <summary>A table of another template is named only to somebody who may read templates.</summary>
+    [Theory]
+    [InlineData(true, "Flare events (FLARE_EVENTS)")]
+    [InlineData(false, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_table_of_another_template_is_named_to_a_reader_of_templates(bool readsTemplates, string? expected)
+    {
+        var profile = new AccessBuilder { UserId = Actor }.Permission("Integration.Manage").Grant(ResourceKind.Project, ProjectId, GrantLevel.Manage);
+        Access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>())
+            .Returns((readsTemplates ? profile.Permission("Template.View") : profile).Build());
+        Store.FindTargetTableAsync(TableId, Arg.Any<CancellationToken>()).Returns(new EventMapTableInfo(Table, VersionId + 1));
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => Create().HandleAsync(Command(), default));
+
+        Assert.Equal(expected, Assert.IsType<LocalizedText>(refusal.Details!["tableName"]).Get("en"));
+    }
+
+    /// <summary>A month column is named when it is a column of the table of the map; of another table the answer keeps the code.</summary>
+    [Theory]
+    [InlineData(TableId, "January (M01)")]
+    [InlineData(TableId + 1, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_refused_month_column_is_named_within_the_table_of_the_map(int tableDefId, string? expected)
+    {
+        var month = new ColumnDef(
+            tableDefId, EcrCode.Create("M01"), new LocalizedText(new Dictionary<string, string> { ["en"] = "January" }), 5, CellDataType.Decimal);
+        month.SetMonth(true, 1);
+        SetId(month, 5);
+        Columns[5] = month;
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Create().HandleAsync(Command() with { Fields = [.. Command().Fields, Field(5, "Volume")] }, default));
+
+        Assert.Equal("err.ECR-INT-0422.eventMapMonthColumn", refusal.Details!["messageKey"]);
+        Assert.Equal(expected, Assert.IsType<LocalizedText>(refusal.Details["targetColumnName"]).Get("en"));
     }
 
     [Fact]
