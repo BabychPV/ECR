@@ -401,7 +401,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // ⛔ C-13: історія дозволів (j) тримає запис так само, як комірка (див. purge у FindHardReferencesAsync).
         cells += await db.PermitSegments.CountAsync(s => s.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
                  + await db.CellPermitParts.CountAsync(p => p.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
-                 + await ArchivedEntryUsage.CountAsync(db, [registryEntryId], ct).ConfigureAwait(false);
+                 + (await ArchivedEntryUsage.CountAsync(db, [registryEntryId], ct).ConfigureAwait(false)).Sum(e => e.Places);
 
         return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
     }
@@ -417,59 +417,87 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
     {
         ArgumentNullException.ThrowIfNull(registryEntryIds);
 
+        // The sum of the answers by entry: one set of rules says what a reference from outside is.
+        return (await CountReferencesByEntryAsync(registryEntryIds, ct).ConfigureAwait(false)).Values
+            .Aggregate(RegistryEntryReferences.None, (sum, one) => sum.Plus(one));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, RegistryEntryReferences>> CountReferencesByEntryAsync(
+        IReadOnlyCollection<long> registryEntryIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryEntryIds);
+
+        var found = new Dictionary<long, RegistryEntryReferences>();
         if (registryEntryIds.Count == 0)
         {
-            return RegistryEntryReferences.None;
+            return found;
         }
 
         var ids = registryEntryIds.Distinct().ToList();
 
-        var cells = await db.CellValues
-            .CountAsync(c => c.ValueRegistryEntryId != null && ids.Contains(c.ValueRegistryEntryId.Value), ct)
-            .ConfigureAwait(false);
+        async Task AddAsync(IQueryable<long> referred, Func<int, RegistryEntryReferences> kind)
+        {
+            foreach (var one in await referred.GroupBy(id => id).Select(g => new { g.Key, Count = g.Count() })
+                         .ToListAsync(ct).ConfigureAwait(false))
+            {
+                found[one.Key] = found.GetValueOrDefault(one.Key, RegistryEntryReferences.None).Plus(kind(one.Count));
+            }
+        }
 
-        var headers = await db.DocumentHeaderValues
-            .CountAsync(h => h.ValueRegistryEntryId != null && ids.Contains(h.ValueRegistryEntryId.Value), ct)
-            .ConfigureAwait(false);
+        var none = RegistryEntryReferences.None;
+        await AddAsync(
+            db.CellValues.Where(c => c.ValueRegistryEntryId != null && ids.Contains(c.ValueRegistryEntryId.Value))
+                .Select(c => c.ValueRegistryEntryId!.Value),
+            n => none with { Cells = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.DocumentHeaderValues.Where(h => h.ValueRegistryEntryId != null && ids.Contains(h.ValueRegistryEntryId.Value))
+                .Select(h => h.ValueRegistryEntryId!.Value),
+            n => none with { HeaderValues = n }).ConfigureAwait(false);
 
         // ⛔ Саме тут частини композиції перестають блокувати видалення батька: їхнє значення
         // поля композиції посилається на батька, але власник значення — у наборі.
-        var values = await (
-                from value in db.RegistryValues.AsNoTracking()
-                join owner in db.RegistryEntries.AsNoTracking() on value.RegistryEntryId equals owner.Id
-                where value.ValueRefEntryId != null
-                      && ids.Contains(value.ValueRefEntryId.Value)
-                      && !ids.Contains(owner.Id)
-                      && !owner.IsDeleted
-                select value.Id)
-            .CountAsync(ct).ConfigureAwait(false);
+        await AddAsync(
+            from value in db.RegistryValues.AsNoTracking()
+            join owner in db.RegistryEntries.AsNoTracking() on value.RegistryEntryId equals owner.Id
+            where value.ValueRefEntryId != null
+                  && ids.Contains(value.ValueRefEntryId.Value)
+                  && !ids.Contains(owner.Id)
+                  && !owner.IsDeleted
+            select value.ValueRefEntryId!.Value,
+            n => none with { RegistryValues = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.RegistryEntries
+                .Where(e => e.ParentEntryId != null && ids.Contains(e.ParentEntryId.Value) && !ids.Contains(e.Id) && !e.IsDeleted)
+                .Select(e => e.ParentEntryId!.Value),
+            n => none with { ChildEntries = n }).ConfigureAwait(false);
 
-        var children = await db.RegistryEntries
-            .CountAsync(
-                e => e.ParentEntryId != null && ids.Contains(e.ParentEntryId.Value) && !ids.Contains(e.Id) && !e.IsDeleted,
-                ct)
-            .ConfigureAwait(false);
-
-        var links = await db.RegistryEntryLinks
-            .CountAsync(
-                l => (ids.Contains(l.LeftEntryId) || ids.Contains(l.RightEntryId))
-                     && !(ids.Contains(l.LeftEntryId) && ids.Contains(l.RightEntryId)),
-                ct)
-            .ConfigureAwait(false);
-
-        var constants = await db.MethodologyConstants
-            .CountAsync(c => c.SubstanceEntryId != null && ids.Contains(c.SubstanceEntryId.Value), ct)
-            .ConfigureAwait(false);
-
-        var substances = await db.MethodologySubstances
-            .CountAsync(m => ids.Contains(m.SubstanceEntryId), ct).ConfigureAwait(false);
+        // A link inside the set goes with it. One end in the set: the link counts for that end.
+        await AddAsync(
+            db.RegistryEntryLinks.Where(l => ids.Contains(l.LeftEntryId) && !ids.Contains(l.RightEntryId)).Select(l => l.LeftEntryId)
+                .Concat(db.RegistryEntryLinks.Where(l => ids.Contains(l.RightEntryId) && !ids.Contains(l.LeftEntryId)).Select(l => l.RightEntryId)),
+            n => none with { Links = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.MethodologyConstants.Where(c => c.SubstanceEntryId != null && ids.Contains(c.SubstanceEntryId.Value))
+                .Select(c => c.SubstanceEntryId!.Value),
+            n => none with { MethodologyConstants = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.MethodologySubstances.Where(m => ids.Contains(m.SubstanceEntryId)).Select(m => m.SubstanceEntryId),
+            n => none with { MethodologySubstances = n }).ConfigureAwait(false);
 
         // ⛔ C-13: історія дозволів (j) — як комірки (сегменти й частини документа набору не належать).
-        cells += await db.PermitSegments.CountAsync(s => ids.Contains(s.RegistryEntryId), ct).ConfigureAwait(false)
-                 + await db.CellPermitParts.CountAsync(p => ids.Contains(p.RegistryEntryId), ct).ConfigureAwait(false)
-                 + await ArchivedEntryUsage.CountAsync(db, ids, ct).ConfigureAwait(false);
+        await AddAsync(
+            db.PermitSegments.Where(s => ids.Contains(s.RegistryEntryId)).Select(s => s.RegistryEntryId),
+            n => none with { Cells = n }).ConfigureAwait(false);
+        await AddAsync(
+            db.CellPermitParts.Where(p => ids.Contains(p.RegistryEntryId)).Select(p => p.RegistryEntryId),
+            n => none with { Cells = n }).ConfigureAwait(false);
+        foreach (var one in await ArchivedEntryUsage.CountAsync(db, ids, ct).ConfigureAwait(false))
+        {
+            found[one.EntryId] = found.GetValueOrDefault(one.EntryId, none).Plus(none with { Cells = one.Places });
+        }
 
-        return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
+        return found;
     }
 
     /// <summary>Мітка запиту «комірки з id запису» перед purge — за нею тест знаходить план у кеші (seek, не скан).</summary>

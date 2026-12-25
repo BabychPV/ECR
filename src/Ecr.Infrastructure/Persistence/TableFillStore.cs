@@ -64,13 +64,13 @@ public sealed partial class TableFillStore(
         // All three statements of this class start from the tables of the document and name their indexes, so that the server can't
         // start from the rows of a month, which belong to all documents.
         //
-        // A month of the archive answers nothing here, also when a part of it is live already: the next statement reads it there.
+        // A month of the archive is counted there, also when a part of it is live already: the same statement asks whose the month is.
         var rowCounts = await db.Database
             .SqlQueryRaw<TableRowCountRow>(
-                "IF EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + """
-                SELECT TOP (0) 0 AS TableDefId, 0 AS [RowCount], CAST(0 AS bigint) AS TableInstanceId;
+                "IF EXISTS (" + ArchivedDocumentMonth.Question + ")\n" + ArchivedRowCounts + """
+
                 ELSE
-                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId
+                SELECT t.TableDefId, COUNT(*) AS [RowCount], MAX(t.Id) AS TableInstanceId, CAST(0 AS bit) AS IsArchived
                 FROM [doc].[TableInstance] t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                 JOIN [doc].[TableRow] r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                   ON r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0
@@ -83,16 +83,12 @@ public sealed partial class TableFillStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Only a month without a live row to count asks further.
-        var archived = rowCounts.Count == 0;
-        if (archived)
+        if (rowCounts.Count == 0)
         {
-            rowCounts = await ArchivedRowCountsAsync(documentId, key, ct).ConfigureAwait(false);
-            if (rowCounts.Count == 0)
-            {
-                return [];
-            }
+            return [];
         }
+
+        var archived = rowCounts[0].IsArchived;
 
         // R4: the counters are those of the page: an approved month counts the rows it was approved with.
         var late = await LateRowReader
@@ -302,7 +298,8 @@ public sealed partial class TableFillStore(
 /// <param name="TableDefId">Таблиця.</param>
 /// <param name="RowCount">Скільки живих рядків.</param>
 /// <param name="TableInstanceId">Table instance; an original has one per month.</param>
-public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId);
+/// <param name="IsArchived">The month is the archive's and its rows were counted there; the same for every table of a month.</param>
+public sealed record TableRowCountRow(int TableDefId, int RowCount, long TableInstanceId, bool IsArchived);
 
 /// <summary>✎ perf-live-doc96: рядок чисельника заповненості (введені комірки колонки).</summary>
 /// <param name="TableDefId">Таблиця.</param>

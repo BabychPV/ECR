@@ -3539,7 +3539,9 @@ public interface IRegistryStore
     public Task<RegistryEntry?> FindEntryAsync(long registryEntryId, CancellationToken ct);
     public Task<RegistryEntry?> FindEntryByCodeAsync(int registryDefId, string code, CancellationToken ct);
     public Task<IReadOnlyList<RegistryEntryLink>> ListInboundLinksAsync(
-    public Task<int> CountReferencesAsync(long registryEntryId, CancellationToken ct);
+    public Task<RegistryEntryReferences> CountReferencesAsync(long registryEntryId, CancellationToken ct);
+    public Task<RegistryEntryReferences> CountReferencesFromOutsideAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
+    public Task<IReadOnlyDictionary<long, RegistryEntryReferences>> CountReferencesByEntryAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
     public Task<bool> HasOpenPeriodAsync(CancellationToken ct);
     public Task<IReadOnlyList<RegistryValue>> ListValuesAsync(long registryEntryId, CancellationToken ct);
     public void Add(RegistryEntry entry);

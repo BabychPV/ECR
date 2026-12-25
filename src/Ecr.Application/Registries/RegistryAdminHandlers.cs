@@ -789,13 +789,13 @@ public sealed class DeleteRegistryEntryHandler(
         if (references.Total > 0)
         {
             // Блокування: той самий текст відмови, що й у поштучному шляху, — для першого блокованого запису.
-            // Шлях помилки, не гарячий: тут можна платити запитом на запис.
+            // Its numbers are its own and those of its parts. One question for the set: each of them scans the archive.
+            var byEntry = await registries.CountReferencesByEntryAsync(everything, ct).ConfigureAwait(false);
+            var ownParts = parts.ToLookup(p => p.Root, p => p.Entry.Id);
             foreach (var id in ids)
             {
-                var own = parts.Where(p => p.Root == id).Select(p => p.Entry.Id).ToList();
-                var one = own.Count == 0
-                    ? await registries.CountReferencesAsync(id, ct).ConfigureAwait(false)
-                    : await registries.CountReferencesFromOutsideAsync([id, .. own], ct).ConfigureAwait(false);
+                var one = ownParts[id].Prepend(id)
+                    .Aggregate(RegistryEntryReferences.None, (sum, own) => sum.Plus(byEntry.GetValueOrDefault(own, RegistryEntryReferences.None)));
                 if (one.Total > 0)
                 {
                     throw ReferencedRefusal(found[id], id, one);

@@ -46,6 +46,8 @@ public sealed class DeleteManyReferencedEntriesTests
             .Returns(call => call.ArgAt<long>(0) == Used ? InCells : RegistryEntryReferences.None);
         registries.CountReferencesFromOutsideAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Contains(Used) ? InCells : RegistryEntryReferences.None);
+        registries.CountReferencesByEntryAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, RegistryEntryReferences> { [Used] = InCells });
 
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
