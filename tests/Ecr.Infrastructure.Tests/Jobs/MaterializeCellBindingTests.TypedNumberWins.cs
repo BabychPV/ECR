@@ -10,6 +10,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Integration;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -241,6 +242,53 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal(3, await rows.CountAsync(r => r.IsDeleted));
         Assert.Equal(3, await rows.CountAsync());
         Assert.DoesNotContain(await w.Stand.CoverageAsync(), c => c.Status == CollectionCoverage.SkippedWriteConflict);
+    }
+
+    /// <summary>
+    /// The row a person deleted is there only in January, the month that keeps the cell; March has no such row, so the writer would make it again
+    /// and meet the deleted one at every attempt and every run. The row stays deleted, and the other row of the table gets its number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "field-mapping-owner-race")]
+    public async Task A_row_deleted_in_the_month_that_keeps_it_does_not_hold_the_other_rows()
+    {
+        await using var w = await MappedAsync(TableRowMode.Mixed);
+        var template = w.Stand.Chain.RowDefIds[0];
+        await w.Stand.Db.RowDefs.Where(r => r.Id == template).ExecuteDeleteAsync();
+        var deleted = await KeyAsync(w.Stand);
+        var document = w.Stand.Chain.DocumentId;
+        var rows = w.Stand.Db.TableRows
+            .Where(r => w.Stand.Db.TableInstances.Any(i => i.PeriodKeyValue == r.PeriodKeyValue && i.Id == r.TableInstanceId && i.DocumentId == document));
+        await rows.Where(r => r.PeriodKeyValue != 202601).ExecuteDeleteAsync();
+        await rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDeleted, true).SetProperty(r => r.ModifiedAt, DateTime.UtcNow));
+
+        const string healthy = "HEALTHY";
+        var id = await new BulkCellLoader(w.Stand.Db.Database.GetConnectionString()!, 1).ReserveIdsAsync("doc.TableRowSeq", 3, CancellationToken.None);
+        for (var month = 1; month <= 3; month++)
+        {
+            w.Stand.Db.TableRows.Add(new TableRow(
+                new PeriodKey(202600 + month), id + month - 1, await InstanceOfAsync(w.Stand, month), RowKey.Create(healthy), 5, DateTime.UtcNow));
+        }
+
+        await w.Stand.Db.SaveChangesAsync();
+        w.Stand.Db.ChangeTracker.Clear();
+
+        await using var scope = w.Provider.CreateAsyncScope();
+        using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+        w.Meanwhile.Calls = 0;
+        var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+            document, await InstanceOfAsync(w.Stand, 3), new PeriodKey(202603),
+            [new IntegrationCellValue(deleted, w.Column, 744m), new IntegrationCellValue(healthy, w.Column, 744m)],
+            CancellationToken.None);
+
+        Assert.True(written.WriteConflicts is null or { Count: 0 });
+        Assert.Equal(1, written.Applied);
+        Assert.Equal(1, w.Meanwhile.Calls);
+        Assert.Equal([(202601, w.Column, 744m)], await NumbersAsync(w.Stand));
+        Assert.Equal(1, await rows.CountAsync(r => r.RowKeyValue == deleted));
+        Assert.True(await rows.AllAsync(r => r.RowKeyValue != deleted || r.IsDeleted));
     }
 
     /// <summary>
