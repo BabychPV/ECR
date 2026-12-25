@@ -192,8 +192,9 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
     /// <summary>
     /// Jobs that never calculate this document wait without naming a document: the recalculation of another project (known by its target, by
-    /// its payload, or by the id in the queue in memory) and a job of another kind. The mark is written once however many of them there are.
-    /// A recalculation of the own project, or one that names no project, may have started before the edit: the mark is written again.
+    /// its payload, or by the id in the queue in memory) or document, one that names nothing, and a job of another kind. The mark is written
+    /// once however many of them there are. A recalculation of the own project or document may have started before the edit: the mark is
+    /// written again.
     /// </summary>
     [Theory]
     [InlineData("target", 1, false)]
@@ -203,19 +204,22 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     [InlineData("target", 0, true)]
     [InlineData("payload", 0, true)]
     [InlineData("memory", 0, true)]
-    [InlineData("unnamed", 0, true)]
-    public async Task Only_a_waiting_calculation_of_this_document_makes_an_edit_mark_again(string known, int otherProject, bool again)
+    [InlineData("document", 1, false)]
+    [InlineData("document", 0, true)]
+    [InlineData("unnamed", 0, false)]
+    public async Task Only_a_waiting_calculation_of_this_document_makes_an_edit_mark_again(string known, int other, bool again)
     {
         var s = await ArrangeAsync();
         await using var db = s.Builder.CreateContext();
 
-        // Ten times the number of the own project begins with it: another project all the same.
+        // Ten times the number of the own project or document begins with it: another one all the same.
         var project = await db.Documents.Where(d => d.Id == s.Doc.DocumentId).Select(d => d.ProjectId).SingleAsync();
-        var named = otherProject == 0 ? project : project * 10;
+        var named = other == 0 ? project : project * 10;
         var id = Guid.NewGuid().ToString("N");
         var target = $"{ProjectMonthsJobs.ProjectPrefix}{named}-year";
         var code = known == "kind" ? "Ecr.Test.OtherKindJob" : JobListKinds.RecalculationJobCode;
-        var jobId = known == "memory" ? $"{target}~{id}" : $"rm-{id}";
+        var ofDocument = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>($"doc{(other == 0 ? s.Doc.DocumentId : s.Doc.DocumentId * 10)}-p{Feb}");
+        var jobId = known switch { "memory" => $"{target}~{id}", "document" => $"{ofDocument}~{id}", _ => $"rm-{id}" };
         var targetKey = known == "target" ? $"{target}-{id}" : null;
         var payload = known == "payload" ? $$"""{"projectId":{{named}}}""" : null;
         await EditAsync(s, s.Common);
