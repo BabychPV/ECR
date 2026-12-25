@@ -261,7 +261,12 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
         Assert.Null(await HoldAsync());
 
         await ScheduleAsync(id, attempts: 5, HoldNow.AddSeconds(570), claimed: false);
-        Assert.Equal(new QueueHold(id, 5, HoldNow.AddSeconds(570), 10), await HoldAsync());
+        var failing = await HoldAsync();
+        Assert.Equal(new QueueHold(id, 5, HoldNow.AddSeconds(570), 10), failing! with { OpenedMonths = null });
+
+        // The months a person may recalculate to release the document; no other change names any.
+        IReadOnlyList<int>? months = change == "opened" ? [March, March + 1] : null;
+        Assert.Equal(months, failing.OpenedMonths);
 
         // The attempt that runs at this moment has not failed.
         await ScheduleAsync(id, attempts: 1, HoldNow, claimed: true);

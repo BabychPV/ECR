@@ -253,10 +253,16 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
             await using var db = Context(target.ConnectionString);
 
             // The two tables of the statement with their indexes (and the sequence of the queue) as the model has them; of the document
-            // the statement reads only its project.
+            // the statement reads only its project, of a run only what says whether the whole month was calculated.
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA itg;");
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA doc;");
             await ExecuteAsync(target.ConnectionString, "CREATE TABLE doc.Document (Id bigint NOT NULL PRIMARY KEY, ProjectId int NOT NULL);");
+            await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA calc;");
+            await ExecuteAsync(target.ConnectionString, """
+                CREATE TABLE calc.CalculationRun (
+                    ProjectId int NOT NULL, PeriodKey int NOT NULL, DocumentId bigint NULL, Status nvarchar(32) NOT NULL,
+                    StartedAt datetime2(3) NOT NULL, FullAsOfUtc datetime2(3) NULL, ModulesProfileJson nvarchar(max) NULL);
+                """);
             foreach (var batch in SqlBatches.Split(db.Database.GenerateCreateScript())
                          .Where(b => b.Contains("[itg].[RecalcOutbox]", StringComparison.Ordinal)
                                      || b.Contains("[itg].[JobProgress", StringComparison.Ordinal)))
@@ -277,6 +283,17 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
             Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(7, March, CancellationToken.None));
             await InsertAsync(ProjectIntent("rows", 70, 7, March), Intent.Waiting, target.ConnectionString);
             Assert.Equal(CascadePendingReason.OwnRecalculation, await gate.GetPendingReasonAsync(7, March, CancellationToken.None));
+
+            await ExecuteAsync(target.ConnectionString, "DELETE FROM itg.RecalcOutbox;");
+            await InsertAsync(ProjectIntent("opened", 70, 7, March), Intent.Waiting, target.ConnectionString);
+            Assert.Equal(CascadePendingReason.OwnRecalculation, await gate.GetPendingReasonAsync(7, March, CancellationToken.None));
+            await ExecuteAsync(target.ConnectionString, FormattableString.Invariant($"""
+                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FullAsOfUtc)
+                SELECT 70, m.PeriodKey, 7, N'Current', stored.Later, stored.Later
+                  FROM (VALUES ({March}), ({March + 1})) AS m (PeriodKey)
+                 CROSS JOIN (SELECT DATEADD(MINUTE, 1, CreatedAt) AS Later FROM itg.RecalcOutbox) AS stored;
+                """));
+            Assert.Equal(CascadePendingReason.None, await gate.GetPendingReasonAsync(7, March, CancellationToken.None));
         }
         finally
         {
