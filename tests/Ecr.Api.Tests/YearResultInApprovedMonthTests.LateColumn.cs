@@ -1,4 +1,6 @@
 // tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.LateColumn.cs
+using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -21,6 +23,7 @@ public sealed partial class YearResultInApprovedMonthTests
     public async Task A_result_added_after_an_approval_follows_until_a_month_is_approved_with_it()
     {
         var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await AllowWriterAsync(w, "Calculation.View");
         using var app = Boot();
         using var writer = await SignInAsync(app, w.Writer);
         using var approver = await SignInAsync(app, w.Approver);
@@ -38,6 +41,11 @@ public sealed partial class YearResultInApprovedMonthTests
         await RecalculateAsync(app, writer, w);
         Assert.Equal(60m, await ShownAsync(writer, w, 1));
         Assert.Empty(await HeldAsync(writer, w));
+
+        // The overview of the year: the number stands in January, and March is named as the month without the column.
+        var states = await StatesOfYearAsync(writer, w, "Z");
+        Assert.Equal(('v', 'l'), (states[0], states[2]));
+        Assert.Equal(1, states.Count(s => s == 'l'));
 
         await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(4), acknowledgeWarnings = true });
         await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(4), approved = true });
@@ -83,6 +91,22 @@ public sealed partial class YearResultInApprovedMonthTests
         await WorkflowAsync(app, approver, w, "reopen", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), reason = "correction" });
         Assert.Equal(20m, await ShownAsync(writer, w, 1));
         Assert.Empty(await HeldAsync(writer, w));
+    }
+
+    private static async Task<string> StatesOfYearAsync(HttpClient client, World w, string output)
+    {
+        var year = Period(1) / 100;
+        var summary = await client.GetFromJsonAsync<JsonElement>(Uri(w, $"calculation-results/year/summary?year={year}"));
+        var found = new List<string>();
+        foreach (var table in summary.GetProperty("tables").EnumerateArray().Select(t => t.GetProperty("key").GetString()))
+        {
+            var page = await client.GetFromJsonAsync<JsonElement>(Uri(w, $"calculation-results/year/rows?year={year}&table={table}&limit=1000"));
+            found.AddRange(page.GetProperty("rows").EnumerateArray()
+                .Where(r => r.GetProperty("outputCode").GetString() == output)
+                .Select(r => r.GetProperty("states").GetString()!));
+        }
+
+        return Assert.Single(found);
     }
 
     /// <summary>Without the binding the year has no such result: the way the document was before the column was added.</summary>
