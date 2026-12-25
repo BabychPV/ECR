@@ -3350,19 +3350,9 @@ public sealed partial class RecalculationJob(
         long documentId, int period, HashSet<(int TableDefId, int ColumnDefId)> changed, SubmittedSheetChanges marks,
         CancellationToken ct)
     {
-        var tableIds = changed.Select(c => c.TableDefId).Distinct().ToList();
-        var scopes = await db.TableInstances
-            .AsNoTracking()
-            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period && tableIds.Contains(i.TableDefId))
-            .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
-            .Distinct()
-            .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        foreach (var scope in scopes)
+        foreach (var scope in await SubmittedSheetRecalcLog.InputClosedScopesAsync(db, documentId, period, changed, ct).ConfigureAwait(false))
         {
-            marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId);
+            marks.AddInputClosed(documentId, period, scope.SheetDefId, scope.SheetCopyId, scope.OnlyYearTotal);
         }
     }
 
@@ -3404,7 +3394,8 @@ public sealed partial class RecalculationJob(
                 .WriteAsync(
                     db, audit, clock, documentId, periodKey,
                     [.. group.Select(c => (c.SheetDefId, c.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
-                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true)
+                    changedByUserId: request.TriggeredByUserId ?? 0, source: source, inputClosed: true,
+                    onlyYearTotal: group.Where(c => c.OnlyYearTotal).Select(c => (c.SheetDefId, c.SheetCopyId)).ToHashSet())
                 .ConfigureAwait(false);
         }
 

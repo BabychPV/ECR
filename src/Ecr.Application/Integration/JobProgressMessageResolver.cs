@@ -115,8 +115,11 @@ public static class JobProgressMessageResolver
         {
             if (parameters.TryGetValue(name, out var raw))
             {
+                // A long list was cut to the length of the column, perhaps in the middle of a key: the last piece gives way to the mark of the cut.
                 parameters[name] = string.Join(
-                    ", ", raw.Split(',').Select(p => p.Length >= 6 ? UiStringResolver.MonthName(strings, p.Trim()) ?? p : p));
+                    ", ",
+                    raw.Split(',').Select(p => p.EndsWith('…') ? "…"
+                        : p.Length >= 6 ? UiStringResolver.MonthName(strings, p.Trim()) ?? p : p));
             }
         }
 

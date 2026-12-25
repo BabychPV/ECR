@@ -57,7 +57,7 @@ function show(
           lock={lock}
           canDecide={canDecide}
           recalculatedAfterSubmission={recalculatedAfterSubmission}
-          recalculatedAfterInputClosed={recalculatedAfterInputClosed}
+          inputClosedMark={recalculatedAfterInputClosed ? { periodKey: 202601, kind: null, causePeriodKey: null } : null}
           part={part}
         />
       </QueryClientProvider>

@@ -48908,6 +48908,11 @@ export interface components {
         DocumentSheetState: {
             /** @description Код аркуша (`SheetDef.Code`); він же ключ у `DocumentSummary.SheetStates`. */
             code: string;
+            /**
+             * @description The months of the year of the card that were closed for input when a recalculation changed this sheet in them, with what changed; empty in
+             *     the list of documents. `recalculatedAfterInputClosed` says it of the month of the card only.
+             */
+            inputClosedMarks?: null | components["schemas"]["InputClosedMark"][];
             /** @description Назва аркуша мовами каталогу. */
             nameL10n: components["schemas"]["LocalizedText"];
             /**
@@ -51613,6 +51618,21 @@ export interface components {
              * @description Non-data rows with content (totals, notes).
              */
             skippedRows: number;
+        };
+        /** @description "Recalculated after input closed": the month, and what happened in it. */
+        InputClosedMark: {
+            /**
+             * Format: int32
+             * @description For `yearTotal`: the one other month whose change moved them; `null`: not one, or not known.
+             */
+            causePeriodKey: null | number;
+            /** @description `month`: a number of the month itself changed, or it may have; `yearTotal`: only figures of the year kept in it; `null`: an older entry, not known. */
+            kind: null | string;
+            /**
+             * Format: int32
+             * @description Month closed for input.
+             */
+            periodKey: number;
         };
         /** @description Тіла відповідей, спільні для кількох контролерів. */
         JobAcceptedResponse: {
