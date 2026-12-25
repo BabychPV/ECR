@@ -383,20 +383,34 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
     }
 
     /// <summary>Pages read by the two statements that compare the bindings with those of the submission, and how often the first one ran.</summary>
+    /// <remarks>Only the plans of this database are opened, as <see cref="PlanCache"/> does: the text of another one's opens that database.</remarks>
     private static async Task<BindingPages> PagesOfTheBindingsAsync(EcrDbContext db)
-        => await db.Database.SqlQueryRaw<BindingPages>(
+        => Assert.Single(await db.Database.SqlQueryRaw<BindingPages>(
             """
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID();
+
+            DECLARE @stats TABLE (sql_handle varbinary(64), total_logical_reads bigint, execution_count bigint, first_char int, last_char int);
+            INSERT @stats
+            SELECT qs.sql_handle, qs.total_logical_reads, qs.execution_count, qs.statement_start_offset, qs.statement_end_offset
+              FROM sys.dm_exec_query_stats AS qs
+              JOIN @own AS o ON o.plan_handle = qs.plan_handle
+             WHERE qs.statement_end_offset > 0;
+
             SELECT ISNULL(SUM(q.total_logical_reads), 0) AS Pages,
                    ISNULL(SUM(CASE WHEN CHARINDEX(N'INSERT INTO @changed ', q.Statement) > 0 THEN q.execution_count ELSE 0 END), 0) AS Runs
-              FROM (SELECT qs.total_logical_reads, qs.execution_count,
-                           SUBSTRING(st.text, qs.statement_start_offset / 2 + 1, (qs.statement_end_offset - qs.statement_start_offset) / 2 + 1) AS Statement
-                      FROM sys.dm_exec_query_stats AS qs
-                     CROSS APPLY sys.dm_exec_plan_attributes(qs.plan_handle) AS a
-                     CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS st
-                     WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND qs.statement_end_offset > 0) AS q
+              FROM (SELECT s.total_logical_reads, s.execution_count,
+                           SUBSTRING(st.text, s.first_char / 2 + 1, (s.last_char - s.first_char) / 2 + 1) AS Statement
+                      FROM @stats AS s
+                     CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS st) AS q
              WHERE CHARINDEX(N'dm_exec_query_stats', q.Statement) = 0
                AND (CHARINDEX(N'INSERT INTO @changed ', q.Statement) > 0 OR CHARINDEX(N'INSERT INTO @off ', q.Statement) > 0)
-            """).SingleAsync();
+            """).ToListAsync());
 
     private sealed record BindingPages(long Pages, long Runs);
 
