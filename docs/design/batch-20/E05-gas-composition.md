@@ -23,7 +23,7 @@ Underneath, the data is stored in the general reference lists, the same storage 
 ## What is not good enough
 
 1. **The lock is too wide.** The system does not record which streams a month used. So one approved month that read the composition locks *all* streams for that month, in all projects.
-2. **The lock has a hole.** It works when a calculation method names the composition list. If a sheet takes the composition through a drop-down column or a template formula, the change is accepted and the approved number stays based on the old values. This is the open question of issue #1483.
+2. **The lock has a hole.** It works when a calculation method names the composition list. If a sheet takes the composition through a drop-down column or a template formula, the change is accepted and the approved number stays based on the old values. See issue #1483. The rule of the owner of 22.12 answers it: an approved month never changes by itself, so drop-downs and template formulas are protected too.
 3. **An approved month does not show its composition.** It keeps its number and the moment of the calculation. The old values can in principle be found in the history by that moment, but no screen says "this month used version March of Mix A".
 4. **Component properties are less protected.** The component list (molar mass and so on) can be changed in the general list editor, without this page's rules.
 
@@ -49,8 +49,7 @@ B can be the first half of C, so choosing B now does not close the way to C. C i
 
 1. **Who may edit besides the administrator?** Default: a separate "composition owner" role with the existing right.
 2. **Must a second person confirm a new version?** Default: no, because the audit shows who changed what. If yes, drafts and a confirmation step are extra work on top of B.
-3. **Issue #1483:** B assumes the answer "protect approved months for drop-downs and template formulas too". Is that the answer?
-4. **Component properties:** may a molar mass change if approved months used it? Default: no, the same rule as for the composition.
+3. **Component properties:** may a molar mass change if approved months used it? Default: no, the same rule as for the composition.
 
 ---
 

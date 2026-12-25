@@ -2,7 +2,7 @@
 
 For a decision by the owner. 25.12. Goal: 95 % of the calculations start within 3 seconds. Nothing described here has been built.
 
-**In short.** We have two numbers, 0.6 s and 7.1 s, from two different situations. The likely reason for the 7.1 s: both places where calculations run were busy with whole years, and a new one had to wait until one of them finished its month. This fits every wait we have, but it **is not proven**. The 7.1 s is also from 20.12, and the program has changed since. We propose to measure again before changing anything.
+**In short.** We have two numbers, 0.6 s and 7.1 s, from different situations. (7.1 s was seen twice, on 20.12 and on 24.12; this paper explains the one of 20.12, the one of 24.12 has no proven cause.) The likely reason for the 7.1 s: both places where calculations run were busy with whole years, and a new one had to wait until one of them finished its month. This fits every wait we have, but it **is not proven**. The 7.1 s is also from 20.12, and the program has changed since. We propose to measure again before changing anything.
 
 ## What a person waits for
 
@@ -15,7 +15,8 @@ A calculation needs a free **place**. A whole-year calculation keeps its place f
 | **20.12**, copy of real data, 2 places, both busy with whole years; 18 presses | Half within 2.8 s, **worst 7.1 s**; 10 of 18 within 3 s | 1.6-9.6 s in one document, 3.1-15.1 s in the other |
 | The same day, one place free (older variant) | 0.4-1.0 s | the same documents |
 | **23.12**, 50 documents at once; one run | Typical 1.3 s, worst 2.5 s | not recorded |
-| **24.12**, 100 small invented documents, 34 presses | **95 % within 0.6 s** | about 0.5 s |
+| **24.12**, 20 and 24 small invented documents, all 4 places busy; 27 presses in 3 runs | Half within about 0.1 s, 95 % within about 3 s, **longest 7.1 s**; the two waits over 3 s came from one run, within 4 s of each other, when everything was slow | about 0.5 s |
+| **24.12**, 100 small invented documents, all 4 places busy; 34 presses in 1 run | Half within about 0.1 s, **95 % within 0.6 s**, longest 0.8 s | about 0.5 s |
 
 - With 18 presses, "95 %" is simply the worst one. The 7.1 s is **one press**; the next was 5.4 s.
 - One wait of **58.8 s** on 20.12, in a variant we did not choose, was never explained.
@@ -34,7 +35,7 @@ Read at version `868705884`. These are limits, not measurements.
 | **After typing:** formulas first, then the wait on purpose | About 1 s (a note in the code), then 1.5 s | `JobWorker.cs:40`, `CalculationTrigger.cs:349` |
 | **After typing, all places busy with years that people pressed** | Until one whole year ends, not one month: a pressed year stops only for another press | `DbJobQueue.cs:1836` |
 
-- **Why 0.6 s:** the months were short, and with more than one place in one program the last is kept free of project calculations (`JobWorker.cs:343`). How many places that run had is not in the report I have.
+- **Why 0.6 s:** the months were short. All 4 places were busy and none was kept free, so "keep one place free" (choice B) has no proof yet. The missing measurement is the wait on a copy of real data with long months.
 - **What probably changed since 20.12:** a large year now takes 15-20 s, so about 1.5 s a month. If those are similar documents, the 7.1 s would be about 2-3 s today. This is arithmetic only.
 
 ## The choices
