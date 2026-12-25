@@ -147,7 +147,7 @@ public sealed partial class MonthMirrorRowsApiTests
                      WHERE v.PeriodKey = {Oct} AND v.TableRowId = {row} AND c.Code = {MovedColumn}
                     """).ToListAsync().ConfigureAwait(false)).Single();
                 Assert.Equal(expected, number);
-            }).ConfigureAwait(false);
+            }).ConfigureAwait(true);
     }
 
     /// <summary>The way back changes the number too: 600 was approved after the first move, and the older version would make it 500.</summary>
