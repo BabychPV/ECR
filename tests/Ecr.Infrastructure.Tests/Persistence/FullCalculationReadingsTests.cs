@@ -121,6 +121,45 @@ public sealed class FullCalculationReadingsTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The record "numbers since" of a run, asked for a sheet of an outer table as every statement asks it: the moment of the sheet, without
+    /// one that of the whole document, without a record none.
+    /// </summary>
+    /// <remarks>Mutation proof: turn the order round, or take the document's key out of the list - a line differs, red.</remarks>
+    [Fact]
+    public async Task The_record_of_a_sheet_goes_before_that_of_the_whole_document()
+    {
+        const string Sheet = "\"7\":\"2026-03-01T10:00:00\"";
+        const string Whole = $"\"{NumbersSince.DocumentKey}\":\"2026-02-26T10:00:00\"";
+        static string Profile(string record) => $"{{\"{NumbersSince.ProfileKey}\":{{{record}}}}}";
+        (string? Profile, DateTime? Expected)[] cases =
+        [
+            (Profile($"{Sheet},{Whole}"), Start),
+            (Profile($"{Whole},{Sheet}"), Start),
+            (Profile(Whole), Carried),
+            (Profile($"\"7\":null,{Whole}"), Carried),
+            (Profile("\"8\":\"2026-03-01T10:00:00\""), null),
+            ("{}", null),
+            (null, null),
+        ];
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var read = new List<DateTime?>();
+        foreach (var (profile, _) in cases)
+        {
+            read.Add(await db.Database
+                .SqlQuery<DateTime?>(FormattableStringFactory.Create(
+                    $$"""
+                    SELECT {{FullCalculation.RecordedOfFormulas("run", "sheet.Id")}} AS Value
+                      FROM (SELECT 7 AS Id) AS sheet
+                     CROSS JOIN (SELECT CAST({0} AS nvarchar(max)) AS ModulesProfileJson) AS run
+                    """,
+                    profile!))
+                .SingleAsync());
+        }
+
+        Assert.Equal(cases.Select(c => c.Expected), read);
+    }
+
     private static async Task AssertReadingsAsync(TestDocumentBuilder builder, TestDocument document, Reading[] expected)
     {
         await using var db = builder.CreateContext();
