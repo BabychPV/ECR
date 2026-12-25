@@ -509,10 +509,11 @@ public sealed class OldNumbersRead(
 
     /// <summary>
     /// A number an approved first month keeps for the whole year, and a recalculation writes all the same: it is made of months, and one of them is open
-    /// for its sheet. The kinds of a version are worked out once and stay beside its dependencies.
+    /// for its sheet. Not one of the copy that is asked about: that keeps every number in its own month, and the run wrote the original. The kinds of a
+    /// version are worked out once and stay beside its dependencies.
     /// </summary>
     private bool FollowsOpenMonths(Node formula, int month)
-        => _yearMonths.Count > 0 && month == _yearMonths[0]
+        => _yearMonths.Count > 0 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
            && _known.GetValueOrDefault(month) is { } first
            && first.ApprovedSheets.Contains(formula.SheetDefId)
            && first.IncludedSheets?.Contains(formula.SheetDefId) != false
