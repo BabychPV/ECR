@@ -51,6 +51,52 @@ public sealed partial class SourceRefreshTests
     }
 
     /// <summary>
+    /// The last reading of a row had failed, and then its source was switched off, or its selector was moved to a source that is switched off. Such a
+    /// source is not asked, so nothing can end the failure: the refresh ends as done and names nobody. Before, a number that had met an edit held the
+    /// refresh up to the limit of two hours, and a source that had refused was named at every press.
+    /// </summary>
+    /// <remarks>Mutation: leave out the check of the source in <c>WindowErrorsAsync</c> (own source), or the record of a row that has moved (other one).</remarks>
+    [Theory]
+    [InlineData(false, ErrorCodes.CellConflict)]
+    [InlineData(false, ErrorCodes.SourceUnavailable)]
+    [InlineData(true, ErrorCodes.CellConflict)]
+    [InlineData(true, ErrorCodes.SourceUnavailable)]
+    [Trait("AC", "AC-2")]
+    [Trait("Card", "D43")]
+    public async Task Row_whose_source_is_switched_off_does_not_hold_the_refresh(bool moved, string code)
+    {
+        var w = await RowsWorldAsync(events: false);
+        await using var db = Context();
+        var asked = DateTime.UtcNow.AddMinutes(-1);
+        await RecordedAsync(db, w, RowWindowValueStatus.SourceError, code, asked.AddSeconds(30));
+        var off = moved ? await MoveToAnotherSourceAsync(db, w) : w.SourceId;
+        await db.SourceEntities.Where(e => e.Id == off).ExecuteUpdateAsync(e => e.SetProperty(x => x.IsActive, false));
+        var source = new RowsSource(w.SourceName, refuses: false);
+        using var app = StoppedHost(source);
+        try
+        {
+            var end = await StepAsync(app, w, asked);
+
+            Assert.True(end is null, $"The refresh is not done: {end?.GetType().Name} {end?.Message}");
+            Assert.Equal(0, source.Windows);
+            Assert.Equal(moved ? RowWindowValueStatus.NotApplicable : RowWindowValueStatus.SourceError, await StatusAsync(db, w));
+
+            // The source is switched on: the row is read, whatever the last record says.
+            await db.SourceEntities.Where(e => e.Id == off).ExecuteUpdateAsync(e => e.SetProperty(x => x.IsActive, true));
+            if (moved || code == ErrorCodes.CellConflict)
+            {
+                Assert.Null(await StepAsync(app, w, DateTime.UtcNow));
+                Assert.Equal(1, source.Windows);
+                Assert.Equal([8m], await NumbersAsync(db, w));
+            }
+        }
+        finally
+        {
+            await ForgetJobsAsync(db, w);
+        }
+    }
+
+    /// <summary>
     /// The job of the table is reading the windows (an edit has queued it) when a person asks for the newest values. The refresh waits for it as for
     /// any other reading and does not ask the source for the same rows beside it; then it reads what is left. A job that takes longer than a
     /// reading may take holds nobody.
@@ -144,6 +190,26 @@ public sealed partial class SourceRefreshTests
         var columns = await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == w.Doc.TableDefId).ToListAsync();
         var window = columns.Where(c => c.Code == "D_START" || c.Code == "D_END").Select(c => c.Id).ToList();
         return await db.CellValues.Where(c => c.PeriodKeyValue == PeriodKeyValue && window.Contains(c.ColumnDefId)).ExecuteDeleteAsync();
+    }
+
+    /// <summary>The row gets a selector, and that one names a second source; returns it.</summary>
+    private static async Task<int> MoveToAnotherSourceAsync(EcrDbContext db, World w)
+    {
+        var first = await db.SourceEntities.AsNoTracking().SingleAsync(e => e.Id == w.SourceId);
+        var other = new SourceEntity(first.DataSourceId, $"Other {Guid.NewGuid():N}"[..14], RegistrySourceKind.External);
+        db.SourceEntities.Add(other);
+        await db.SaveChangesAsync();
+        var selector = w.Doc.ColumnDefIds[0];
+        await db.RowWindowMaps.Where(m => m.TargetColumnDefId == w.ColumnId)
+            .ExecuteUpdateAsync(m => m.SetProperty(x => x.SelectorColumnDefId, (int?)selector));
+        var map = await db.RowWindowMaps.Include(m => m.Sources).SingleAsync(m => m.TargetColumnDefId == w.ColumnId);
+        map.AddSource("FL-2", other.Id, "tag.total", map.Sources.Single().SourceUnitId);
+        var row = await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == PeriodKeyValue && r.TableInstanceId == w.Doc.TableInstanceId).Select(r => r.Id).SingleAsync();
+        db.CellValues.Add(new CellValue(
+            new CellAddress(w.Doc.PeriodKey, row, selector), w.Doc.TableDefId, new CellValueData { ValueString = "FL-2" }));
+        await db.SaveChangesAsync();
+        return other.Id;
     }
 
     private static Task<RowWindowValueStatus> StatusAsync(EcrDbContext db, World w) => db.RowWindowValues.AsNoTracking()
