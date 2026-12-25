@@ -3,6 +3,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
