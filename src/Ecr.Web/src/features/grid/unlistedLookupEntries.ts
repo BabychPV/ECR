@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -25,8 +25,8 @@ export interface UnlistedLookupRequest {
   readonly ids: readonly number[];
 }
 
-/** Per-registry limit: a page with thousands of distinct ids must not cause a request storm. */
-const MaxIdsPerRegistry = 200;
+/** Names of a registry asked at a time: thousands of distinct ids must not cause a request storm. The next ones go when these are there. */
+const IdsAtATime = 200;
 
 const StaleTimeMs = 5 * 60_000;
 
@@ -52,7 +52,6 @@ export function unlistedIdsOf(
           ? Number(value)
           : Number.NaN;
     if (Number.isInteger(id) && id > 0 && !known.has(id)) wanted.add(id);
-    if (wanted.size >= MaxIdsPerRegistry) break;
   }
 
   return [...wanted].sort((a, b) => a - b);
@@ -119,12 +118,14 @@ export function useUnlistedLookupDetails(
   requests: readonly UnlistedLookupRequest[],
   accessDocumentId: number | null = null,
 ): UnlistedDetails {
+  const [rounds, setRounds] = useState(1);
+  const upTo = rounds * IdsAtATime;
   const flat = useMemo<Flat[]>(
     () =>
       requests.flatMap((request) =>
-        request.ids.map((id) => ({ registryId: request.registryId, id, code: request.code })),
+        request.ids.slice(0, upTo).map((id) => ({ registryId: request.registryId, id, code: request.code })),
       ),
-    [requests],
+    [requests, upTo],
   );
 
   const details = useQueries({
@@ -142,6 +143,11 @@ export function useUnlistedLookupDetails(
     })),
     combine: combineLabels,
   });
+
+  const goOn = requests.some((request) => request.ids.length > upTo) && !details.includes(undefined);
+  useEffect(() => {
+    if (goOn) setRounds((now) => now + 1);
+  }, [goOn, rounds]);
 
   return useMemo(() => {
     const byRegistry = new Map<number, Map<number, RegistryEntryDetailDto>>();

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { JobSummary } from '@/api/types';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
@@ -12,6 +13,7 @@ import { badgeStateOf } from '@/features/workflow/jobFollow';
 import { RecalcFailedDocuments } from '@/features/recalc/RecalcFailedDocuments';
 import { isProjectRecalculation, isRecalcActive, progressOf, recalcProgressText } from '@/features/recalc/recalcProgress';
 import { JobAttempt, JobDocumentLink, JobFailure, JobResultLink, JobRetry } from './JobFacts';
+import { MyTasksLimit } from './api';
 import { queueText } from './queueEta';
 import { isActiveJob, isShownInMyTasks, myTaskIssuesHref, myTaskMessage } from './myTasks';
 import { MyTasksSection } from './MyTasksSection';
@@ -87,6 +89,8 @@ export function MyTasksDrawer({
   onRetry,
   staleSection,
 }: MyTasksDrawerProps): JSX.Element {
+  const more = (jobs?.length ?? 0) > MyTasksLimit;
+
   return (
     <Drawer
       opened={opened}
@@ -110,7 +114,7 @@ export function MyTasksDrawer({
       <AsyncBoundary<readonly JobSummary[]>
         isPending={isPending}
         error={error}
-        data={jobs?.filter(isShownInMyTasks)}
+        data={jobs?.slice(0, MyTasksLimit).filter(isShownInMyTasks)}
         isEmpty={(list) => list.length === 0}
         emptyTitle={t('jobs.recentEmpty')}
         emptyHint={t('jobs.myTasksHint')}
@@ -118,7 +122,7 @@ export function MyTasksDrawer({
       >
         {(list) => (
           // ✎ UAT my-tasks-collapse: background tasks — the same collapsible block as the rest.
-          <MyTasksSection id="my-tasks-jobs" title={t('myTasks.jobs.title')} count={list.length}>
+          <MyTasksSection id="my-tasks-jobs" title={t('myTasks.jobs.title')} count={more ? `${String(list.length)}+` : list.length}>
             {list.map((job) =>
               isProjectRecalculation(job) ? (
                 <ProjectRecalcTaskRow key={job.jobId} job={job} onNavigate={onClose} />
@@ -126,6 +130,7 @@ export function MyTasksDrawer({
                 <MyTaskRow key={job.jobId} job={job} onNavigate={onClose} />
               ),
             )}
+            <ListPartNote part={more ? { shown: list.length, total: null } : null} />
           </MyTasksSection>
         )}
       </AsyncBoundary>

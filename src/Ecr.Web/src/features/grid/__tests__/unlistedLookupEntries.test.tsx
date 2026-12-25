@@ -132,7 +132,10 @@ describe('gridColumns — закритий запис у комірці', () => 
 });
 
 describe('useUnlistedLookupLabels', () => {
-  beforeEach(() => apiFetch.mockReset());
+  // In braces: a function that is returned would be called as the cleanup of the test.
+  beforeEach(() => {
+    apiFetch.mockReset();
+  });
 
   function wrapper({ children }: { children: ReactNode }) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
