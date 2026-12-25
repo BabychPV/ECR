@@ -8941,3 +8941,18 @@ reopened, or a person leaves the approved one.
   a refresh longer than `Integration:SourceRefresh:MaxHoldMinutes` (120) after the press, whatever became of the job. Until the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
   (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
 - No new database objects, no migration.
+
+### Approval of a sheet whose numbers are out of date (fx-approve-outdated)
+
+- The numbers got old after the submission: whoever approves is told and may approve them all the same. The mark and the numbers stay.
+- `GET …/changes-since-submission` has `outOfDate: { hash, state, calculatedAt, changes[], behind[], hiddenSheets } | null` on its first page.
+  `state`: `changed`, `neverCalculated`. `changes`: per sheet the last change after the calculation (month, moment, person, cause as in the
+  history of the sheet). `behind`: sheets that are read and were not calculated again. Sheets the person may not see are only counted.
+- `POST …/approve` takes `confirmedOutOfDate`, the `hash` that was shown. Without it: `409 err.ECR-DOC-0409.approvalOutOfDate`; when the facts are
+  different by now: `409 err.ECR-DOC-0409.approvalOutOfDateChanged`. Both carry `count` and the present `outOfDate`. When something was
+  calculated or written into the month between the check and the lock: `409 err.ECR-DOC-0409.approvalMonthMoved`, without them. This holds for every client.
+- The history keeps `outOfDate={json}` as the reason of the approval: whole entries within 1,000 characters, `n` is the total, `h` the hidden
+  sheets, the names are those of the moment. A reader of the history gets the entries of the sheets they see, the others are counted. The
+  audit journal (`Security.ViewAudit`) is not narrowed.
+- `IChangedInputStore`: which sheets changed after a calculation, by the journal; one command.
+- No new database objects, no migration.

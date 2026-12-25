@@ -552,7 +552,11 @@ function outOfDateRefusal(error: unknown): boolean {
   if (!(error instanceof EcrApiError) || error.problem.status !== 409) return false;
   const key = error.problem.extensions2?.['messageKey'];
 
-  return key === 'err.ECR-DOC-0409.approvalOutOfDate' || key === 'err.ECR-DOC-0409.approvalOutOfDateChanged';
+  return (
+    key === 'err.ECR-DOC-0409.approvalOutOfDate' ||
+    key === 'err.ECR-DOC-0409.approvalOutOfDateChanged' ||
+    key === 'err.ECR-DOC-0409.approvalMonthMoved'
+  );
 }
 
 /** ✎ Audit BL-1: the failure key for approving/rejecting a sheet that changed after opening. */

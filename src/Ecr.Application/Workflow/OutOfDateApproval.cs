@@ -68,6 +68,12 @@ public sealed class OutOfDateApproval(
     /// <summary>The refusal of a confirmation of facts that are different by now.</summary>
     public const string ChangedMessageKey = "err.ECR-DOC-0409.approvalOutOfDateChanged";
 
+    /// <summary>
+    /// Something was calculated or written into the month between the facts and the lock: the person looks once more. The facts are not
+    /// found again under the lock: that is a read for every sheet this one reads, and nobody can write meanwhile.
+    /// </summary>
+    public const string MovedMessageKey = "err.ECR-DOC-0409.approvalMonthMoved";
+
     /// <summary>What was found before the lock, and the state of the month it belongs to.</summary>
     /// <param name="Month">The state of the month.</param>
     /// <param name="Facts"><c>null</c> - the numbers hold their inputs.</param>
@@ -90,27 +96,32 @@ public sealed class OutOfDateApproval(
 
     /// <summary>
     /// Refuses the approval of an out-of-date sheet unless the person confirmed exactly what is true now. Under the exclusive lock of the
-    /// sheet; one command, unless something was calculated or written into the month since <paramref name="ahead"/>.
+    /// sheet; one command.
     /// </summary>
     /// <param name="ahead">What was found before the lock.</param>
     /// <param name="confirmed">Mark of the facts the person saw.</param>
-    /// <param name="profile">Rights of the person.</param>
     /// <param name="documentId">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
     /// <param name="key">Month.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The reason to keep with the approval; <c>null</c> - the sheet is up to date.</returns>
     /// <exception cref="ConcurrencyConflictException">Not confirmed, or the facts are different by now.</exception>
     public async Task<string?> EnsureConfirmedAsync(
-        Ahead ahead, string? confirmed, AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+        Ahead ahead, string? confirmed, long documentId, PeriodKey key, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ahead);
-        var facts = SameState(ahead.Month, await MonthAsync(documentId, key, ct).ConfigureAwait(false))
-            ? ahead.Facts
-            : (await FindAsync(profile, documentId, sheetDefId, key, ct).ConfigureAwait(false)).Facts;
-        if (facts is null)
+        var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
+        var same = SameState(ahead.Month, month);
+        if (same ? ahead.Facts is null : !month.MayHaveSheetBehind)
         {
             return null;
+        }
+
+        if (!same || ahead.Facts is not { } facts)
+        {
+            throw new ConcurrencyConflictException(
+                Domain.Errors.ErrorCodes.DocumentSubmitted,
+                "Something was calculated or written into the month while the approval was waiting; the approval is not recorded.",
+                new Dictionary<string, object?> { ["messageKey"] = MovedMessageKey });
         }
 
         if (string.Equals(confirmed?.Trim(), facts.Hash, StringComparison.Ordinal))

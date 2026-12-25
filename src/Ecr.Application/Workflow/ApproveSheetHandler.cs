@@ -473,7 +473,7 @@ public sealed class ApproveSheetHandler(
             // On any step: every signature is given with this knowledge or not at all.
             var knownOutOfDate = outOfDateAhead is null
                 ? null
-                : await outOfDate!.EnsureConfirmedAsync(outOfDateAhead, confirmedOutOfDate, profile, documentId, sheetDefId, key, ct)
+                : await outOfDate!.EnsureConfirmedAsync(outOfDateAhead, confirmedOutOfDate, documentId, key, ct)
                     .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).
