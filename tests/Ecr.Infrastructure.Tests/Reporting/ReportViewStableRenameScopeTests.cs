@@ -596,12 +596,12 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
     [Fact]
     public async Task All_tables_together_leave_no_marks_of_an_earlier_run()
     {
-        var (templateId, code) = await NewTemplateAsync();
-        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]), ("T3", ["A"]));
-        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]), ("T3", ["A"]));
+        var (templateId, _) = await NewTemplateAsync();
+        // The stable name of the third table is the name of the first one's view of version 1: such a template never gets finished.
+        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]), ("T1_v1", ["A"]));
+        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]), ("T1_v1", ["A"]));
         var pb = await NewProjectAsync(v1.VersionId, 209901);
         await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, pb.ProjectId);
-        await ExecAsync($"EXEC sys.sp_executesql N'CREATE VIEW rpt.[{Sanitise($"v_{code}_S_T3")}] AS SELECT 1 AS Foreign_'");   // the name is taken: the template never gets finished
         var marks = $"SELECT Id, 1 FROM rpt.ViewFingerprint WHERE Kind = 'T' AND Id IN ({string.Join(", ", v1.Tables.Values.Concat(v2.Tables.Values).Select(t => t.TableId))})";
         Assert.Equal(50409, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
         Assert.Equal(2, (await ScalarRowsAsync(marks)).Count);
