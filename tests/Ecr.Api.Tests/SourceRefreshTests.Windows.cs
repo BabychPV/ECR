@@ -50,6 +50,50 @@ public sealed partial class SourceRefreshTests
         }
     }
 
+    /// <summary>
+    /// The job of the table is reading the windows (an edit has queued it) when a person asks for the newest values. The refresh waits for it as for
+    /// any other reading and does not ask the source for the same rows beside it; then it reads what is left. A job that takes longer than a
+    /// reading may take holds nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(31, false)]
+    [Trait("AC", "AC-P")]
+    [Trait("Card", "D43")]
+    public async Task Windows_that_a_job_is_reading_are_not_read_beside_it(int minutes, bool waits)
+    {
+        var w = await RowsWorldAsync(events: false);
+        await using var db = Context();
+        var target = DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(w.Doc.TableInstanceId));
+        var began = DateTime.UtcNow.AddMinutes(-minutes);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO itg.JobProgress
+                (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, Lane, AvailableAt, TargetKey)
+            VALUES ({$"windows-{Guid.NewGuid():N}"}, N'Ecr.Test.Windows', 'Running', 20, {began}, {began}, {began}, {began}, 'default', {began}, {target});
+            """);
+        var source = new RowsSource(w.SourceName, refuses: false);
+        using var app = StoppedHost(source);
+        try
+        {
+            var asked = DateTime.UtcNow;
+            if (waits)
+            {
+                var end = await StepAsync(app, w, asked);
+                Assert.True(end is JobContinuedException, $"The refresh did not wait: {end?.Message ?? "done"}, windows read: {source.Windows}");
+                Assert.Equal(0, source.Windows);
+                await db.JobProgresses.Where(j => j.TargetKey == target).ExecuteUpdateAsync(j => j.SetProperty(x => x.State, "Succeeded"));
+            }
+
+            Assert.Null(await StepAsync(app, w, asked));
+            Assert.Equal(1, source.Windows);
+            Assert.Equal([8m], await NumbersAsync(db, w));
+        }
+        finally
+        {
+            await ForgetJobsAsync(db, w);
+        }
+    }
+
     // -- the refresh by hand ----------------------------------------------
 
     /// <summary>An application with the queue in the database that nobody works on.</summary>

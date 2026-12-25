@@ -26,6 +26,9 @@ public sealed partial class RowWindowFetchJobTests
 
         /// <summary>How the number is counted over the window, when the run is about to write the cell.</summary>
         MapDuringWriting,
+
+        /// <summary>Nothing in the document: only the source answers the later question differently.</summary>
+        AnswerOfTheSource,
     }
 
     /// <summary>
@@ -67,6 +70,36 @@ public sealed partial class RowWindowFetchJobTests
         }
     }
 
+    /// <summary>
+    /// A refresh and the job of the table ask the source for the same window, and the source is corrected between the two answers. The older answer
+    /// is written last: nobody can tell from the records which number the cell has, so the row is read once more and then left alone. Before, the
+    /// older number stayed for good, because the window is closed and looked as read.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "D43")]
+    public async Task Of_two_answers_for_the_same_window_the_older_does_not_stay(bool readBefore)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        if (readBefore)
+        {
+            await RunAsync(stand, new FakeWindowSource(Result(null, percentGood: 0m)));
+        }
+
+        var asked = 0;
+        Assert.Null(await RunWhileAsync(stand, Changed.AnswerOfTheSource, Result(7m), () => asked++));
+        var passes = await RunUntilNobodyAsksAsync(stand, Result(7m), asked);
+
+        Assert.Equal(7m, (await CellsAsync(stand, "R1"))[stand.VolumeColumn].Numeric);
+        var current = Assert.Single(await ValuesAsync(stand), v => v.IsCurrent);
+        Assert.Equal((RowWindowValueStatus.Fetched, (decimal?)7m), (current.Status, current.ValueTarget));
+        Assert.Equal(1, passes);
+    }
+
     /// <summary>The source has nothing for the new window: the integration never empties a cell, so it is told that the number there is of another one.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -102,7 +135,7 @@ public sealed partial class RowWindowFetchJobTests
                 await ExecuteAsync(
                     $"UPDATE m SET Summary = {(int)RowWindowSummaryKind.Maximum} FROM ext.RowWindowMap m WHERE m.TargetColumnDefId = {stand.VolumeColumn}");
             }
-            else
+            else if (what != Changed.AnswerOfTheSource)
             {
                 await AddRowAsync(stand, "R1", LocalStart.AddMinutes(1), LocalStart.AddMinutes(6));
             }
