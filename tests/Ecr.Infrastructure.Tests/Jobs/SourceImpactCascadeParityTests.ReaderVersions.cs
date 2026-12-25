@@ -49,6 +49,40 @@ public sealed partial class SourceImpactCascadeParityTests
         Assert.True(many.Consumers - one.Consumers < 24 * TablesOfVersion, numbers);
     }
 
+    /// <summary>
+    /// The consumers are those of the statement that asks the version of every table: months on two versions, a document of the main
+    /// template of its project, one of a template that was not asked for, and one whose template has no version in the project.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "perf-source-impact-consumer-versions")]
+    public async Task Consumers_are_the_same_with_months_on_two_versions_and_a_template_without_a_version()
+    {
+        var (source, consumer, _, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: true, DocumentSourceState.ApprovedOnly);
+        await MarchOnAnotherVersionAsync(source.ProjectId, consumer);
+        await AddReaderVersionsAsync(consumer, 2);
+        var world = new SourceDependencyWorld(Sql);
+        var ofMain = await world.DocumentAsync([1, 2]);
+        await using var db = Sql.CreateContext();
+        await db.Documents.Where(d => d.Id == ofMain.DocumentId).ExecuteUpdateAsync(x => x.SetProperty(d => d.TemplateId, (int?)null));
+        var notAsked = await world.DocumentAsync([1]);
+        var foreign = await world.DocumentAsync([1]);
+        var withoutVersion = await AddConsumerAsync(source.ProjectId, foreign.TemplateId);
+        await AddInstancesAsync([withoutVersion], foreign.TableDefId, FirstQuarter);
+
+        int[] templates = [consumer.TemplateId, ofMain.TemplateId, foreign.TemplateId];
+        var expected = await RowsPerTableAsync(db, templates);
+        var rows = await new RegistryImpactStore(db).ListTemplateConsumersRoutedAsync(
+            templates, SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3), month: null, routedMonth: null, routedVersions: null,
+            CancellationToken.None);
+
+        Assert.Equal(expected, rows);
+        Assert.Equal(3, rows.Count(r => r.DocumentId == consumer.DocumentId));
+        Assert.Contains(rows, r => r.DocumentId == ofMain.DocumentId);
+        Assert.Contains(rows, r => r.DocumentId == foreign.DocumentId);
+        Assert.DoesNotContain(rows, r => r.DocumentId == withoutVersion || r.DocumentId == notAsked.DocumentId);
+    }
+
     /// <summary>Pages of the whole check, of the list of the sources and of the read of the consumers, each the lowest of five.</summary>
     private async Task<ReaderVersionCost> MeasureReaderVersionsAsync(
         TestDocument source, TestDocument consumer, int sheetDefId, SourceApprovalChange change)
