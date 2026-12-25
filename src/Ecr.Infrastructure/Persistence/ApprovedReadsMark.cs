@@ -49,10 +49,16 @@ internal static partial class ApprovedReadsMark
     /// <param name="Numbers">Numbers of methodologies.</param>
     /// <param name="Versions">Versions of methodologies.</param>
     /// <param name="Rows">Rows added or deleted, by month: a record of a later month matters only to a sheet that may read it.</param>
-    internal sealed record SinceApproval(Recorded? Numbers, Recorded? Versions, IReadOnlyList<(int PeriodKey, Recorded Of)> Rows);
+    /// <param name="Approvals">
+    /// Every approved original sheet, with its month and its last return. It says which late rows a month does not have, so an approval or a return
+    /// of a sheet that is only read changes the answer too.
+    /// </param>
+    internal sealed record SinceApproval(
+        Recorded? Numbers, Recorded? Versions, IReadOnlyList<(int PeriodKey, Recorded Of)> Rows, IReadOnlyList<Recorded> Approvals);
 
     private const string NumbersLine = "|numbers";
     private const string RowsLine = "|rows:";
+    private const string ApprovalLine = "|approval:";
     private const string VersionsLine = "|versions";
 
     internal sealed record Differs(int N, DateTime Since);
@@ -81,6 +87,7 @@ internal static partial class ApprovedReadsMark
     /// <summary>
     /// The recalculations of approved sheets, and one line for each kind of change since the first approval (for rows: one for each month): how many
     /// records there are and the newest one. The versions are those of the methodologies bound on the approved sheets and of any library.
+    /// Then the approvals of the original sheets, from the index of the document alone; a return says when it was.
     /// </summary>
     private static readonly string RecordedSql = $"""
         SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At, CAST(0 AS bigint) AS Records, CAST(0 AS bigint) AS Newest
@@ -109,6 +116,10 @@ internal static partial class ApprovedReadsMark
                                    UNION
                                    SELECT i.ImportedMethodologyId FROM calc.MethodologyImport AS i)
         HAVING COUNT_BIG(*) > 0
+        UNION ALL
+        SELECT CONCAT(N'{ApprovalLine}', a.SheetDefId, N':', a.PeriodKey), ISNULL(a.ReopenedAt, '0001-01-01'), CAST(1 AS bigint), a.Id
+          FROM wf.ApprovalState AS a
+         WHERE a.DocumentId = @document AND a.SheetCopyId IS NULL AND a.Status = @approved
         """;
 
     /// <summary>
@@ -343,7 +354,7 @@ internal static partial class ApprovedReadsMark
             .ConfigureAwait(false);
         if (approved.Count == 0)
         {
-            return (approved, new SinceApproval(null, null, []));
+            return (approved, new SinceApproval(null, null, [], []));
         }
 
         // An administrator calculated the approved sheet again: its numbers are of that moment.
@@ -356,6 +367,7 @@ internal static partial class ApprovedReadsMark
                     new SqlParameter("@numbers", MonthNumbers.Operation),
                     new SqlParameter("@numbersHead", MonthNumbers.Head(documentId)),
                     new SqlParameter("@document", documentId),
+                    new SqlParameter("@approved", (byte)Domain.Enums.DocumentStatus.Approved),
                     new SqlParameter("@sheets", JsonSerializer.Serialize(approved.Select(t => t.SheetDefId).Distinct())),
                     new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = approved.Min(t => t.Since) })
                 .ToListAsync(ct)
@@ -382,7 +394,13 @@ internal static partial class ApprovedReadsMark
                 .Select(r => (int.Parse(r.CorrelationId.AsSpan(RowsLine.Length), NumberStyles.None, CultureInfo.InvariantCulture), r))
                 .OrderBy(r => r.Item1),
         ];
-        return (targets, new SinceApproval(LineOf(NumbersLine), LineOf(VersionsLine), rows));
+        List<Recorded> approvals =
+        [
+            .. recorded
+                .Where(r => r.CorrelationId.StartsWith(ApprovalLine, StringComparison.Ordinal))
+                .OrderBy(r => r.CorrelationId, StringComparer.Ordinal),
+        ];
+        return (targets, new SinceApproval(LineOf(NumbersLine), LineOf(VersionsLine), rows, approvals));
     }
 
     private static async Task<Stamp> StampAsync(
@@ -428,7 +446,7 @@ internal static partial class ApprovedReadsMark
         }
 
         return new Stamp(
-            JsonSerializer.Serialize(new { targets, before, since.Numbers, since.Versions }),
+            JsonSerializer.Serialize(new { targets, before, since.Numbers, since.Versions, since.Approvals }),
             JsonSerializer.Serialize(last), later);
     }
 

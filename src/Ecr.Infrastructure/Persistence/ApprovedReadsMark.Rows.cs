@@ -27,19 +27,17 @@ internal static partial class ApprovedReadsMark
     /// <param name="Since">The moment.</param>
     /// <param name="PeriodKey">Month of the records.</param>
     /// <param name="TableCode">Table.</param>
-    /// <param name="Was">The rows were there at the moment.</param>
-    /// <param name="IsNow">They are there now; both - the row was deleted and added again under another id.</param>
     /// <param name="RowId">The lowest id of these rows, the one of the moment if they were there; 0 - older than any approval.</param>
-    /// <param name="NewestId">The highest id they have now.</param>
     /// <param name="At">When the first of them changed.</param>
-    internal sealed record RowsChanged(
-        DateTime Since, int PeriodKey, string TableCode, bool Was, bool IsNow, long RowId, long NewestId, DateTime At);
+    internal sealed record RowsChanged(DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At);
 
     /// <summary>
     /// The months are counted from the index alone. The records of the months with the fewest, up to <see cref="RowRecords"/> together, are looked up
-    /// and compared row by row: a row that was added and deleted again is no change, nor is one that came back under its key. ⛔ Of any other month
+    /// and compared row by row: a row that was added and deleted again is no change, nor is a deleted one that was restored. ⛔ Of any other month
     /// every table that has a record is named, without a comparison: a mark too many, never a change that is not seen. An entry of a migration
     /// without a row counts there too: only the lookup tells it from the record of a row.
+    /// ⛔ A row that came back under its key with another id is a change, also with the values it had: the sync of events deletes a row with its cells
+    /// and records none of them, so nothing here knows what they were, and an event that came back empty takes its volume out of the sums.
     /// </summary>
     private static readonly string RowsSql = $"""
         DECLARE @s TABLE (Since datetime2(7) NOT NULL PRIMARY KEY);
@@ -80,19 +78,19 @@ internal static partial class ApprovedReadsMark
                                               ORDER BY w.ChangedAt DESC, w.Id DESC) AS LastId
               FROM @s AS s
               JOIN @w AS w ON w.ChangedAt > s.Since)
-        SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode, CAST(f.Was AS bit) AS Was, CAST(f.IsNow AS bit) AS IsNow,
-               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MAX(f.LastId) AS NewestId, MIN(f.At) AS At
-          FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.Was, e.IsNow, e.FirstId, e.LastId, e.At
+        SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode,
+               MIN(CASE WHEN f.Was = 1 THEN f.FirstId ELSE f.LastId END) AS RowId, MIN(f.At) AS At
+          FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.Was, e.FirstId, e.LastId, e.At
                   FROM ends AS e
                  WHERE e.R = 1 AND (e.Was <> e.IsNow OR (e.Was = 1 AND e.FirstId <> e.LastId))
                 UNION ALL
-                SELECT s.Since, c.PeriodKey, c.TableDefId, 1, 0, CAST(0 AS bigint), CAST(0 AS bigint), c.ChangedAt
+                SELECT s.Since, c.PeriodKey, c.TableDefId, 1, CAST(0 AS bigint), CAST(0 AS bigint), c.ChangedAt
                   FROM @m AS m
                   JOIN aud.RowChange AS c ON c.DocumentId = @document AND c.PeriodKey = m.PeriodKey AND c.ChangedAt > @since
                   JOIN @s AS s ON c.ChangedAt > s.Since
                  WHERE m.Compared = 0 AND {RowOrigins("c")}) AS f
           JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
-         GROUP BY f.Since, f.PeriodKey, t.Code, f.Was, f.IsNow
+         GROUP BY f.Since, f.PeriodKey, t.Code, f.Was
         OPTION (RECOMPILE);
         """;
 
@@ -132,15 +130,14 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// Whether the approved month would show other rows of the table: <see cref="LateRowRule"/> for the sheet of the TABLE in that month. A row that
-    /// came after its approval was not there and is not there; where that sheet is still open, the row really shows.
+    /// came after its approval was not there and is not there; where that sheet is still open, the row really shows. A row that was there and is
+    /// back under another id counts by the old one.
     /// </summary>
     private static bool ShowsOtherRows(
         RowsChanged change, int sheetDefId, int periodKey, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals)
     {
         var approval = approvals.GetValueOrDefault((sheetDefId, periodKey));
-        bool Shown(long rowId) => approval is null || !LateRowRule.IsLate(approval, new RowOfYear(sheetDefId, null, rowId, NoMirrors));
-
-        return Shown(change.RowId) && !(change is { Was: true, IsNow: true } && Shown(change.NewestId));
+        return approval is null || !LateRowRule.IsLate(approval, new RowOfYear(sheetDefId, null, change.RowId, NoMirrors));
     }
 
     /// <summary>
