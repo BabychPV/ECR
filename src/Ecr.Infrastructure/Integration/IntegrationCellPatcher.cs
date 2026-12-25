@@ -335,7 +335,8 @@ public sealed partial class IntegrationCellPatcher(
         for (var attempt = 1; pending.Count > 0; attempt++)
         {
             var writing = new List<Target>();
-            IReadOnlyList<PatchCellsOutcome> outcomes;
+            Dictionary<Target, PatchCellsOutcome> outcomes;
+            HashSet<Target> taken = [];
 
             // ✎ D-603/D-118: slice access conditions are one per attempt: the "confirmation required" filtering in the plan and the handler's decisions
             // ask about the same instances (both outside the write transaction; under the lock the handler reads
@@ -372,33 +373,18 @@ public sealed partial class IntegrationCellPatcher(
                 }
                 else
                 {
-                    using var intents = RecalcIntentsAtCommit.Begin(
-                        db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
-                    using var owners = OwnerCellsAtCommit.Begin(db, writing.SelectMany(CellsOfOwners));
-                    outcomes = await patch
-                        .HandleManyAsync(
-                            [.. writing.Select(t => new PatchCellsRequest(
-                                t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
-                            {
-                                Sources = SourcesOf(t.Cells),
-                            })],
-                            ct)
-                        .ConfigureAwait(false);
-                    foreach (var cell in owners?.Superseded ?? [])
-                    {
-                        writing.Find(t => t.TableInstanceId == cell.WrittenFrom)!.Superseded.Add((cell.RowKey, cell.ColumnDefId));
-                    }
+                    (outcomes, taken) = await HandAsync(writing, ct).ConfigureAwait(false);
                 }
             }
 
             var raced = pending.Where(t => t.PlanAgain).ToList();
             var anyRace = false;
-            for (var i = 0; i < writing.Count; i++)
+            foreach (var target in writing)
             {
-                var target = writing[i];
                 var plan = target.Plan!;
+                var refusal = outcomes.GetValueOrDefault(target)?.Refusal;
 
-                if (outcomes[i].Refusal is not { } refusal)
+                if (refusal is null && !taken.Contains(target))
                 {
                     target.Written = new IntegrationWriteResult(
                         plan.Applied, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan),
@@ -406,8 +392,9 @@ public sealed partial class IntegrationCellPatcher(
                     continue;
                 }
 
-                if (refusal is EcrException ex
-                    && (IsRowRace(ex) || IsCreatedMeanwhile(ex) || await OwnMonthReturnedAsync(target, ex, ct).ConfigureAwait(false)))
+                if (taken.Contains(target)
+                    || (refusal is EcrException ex
+                        && (IsRowRace(ex) || IsCreatedMeanwhile(ex) || await OwnMonthReturnedAsync(target, ex, ct).ConfigureAwait(false))))
                 {
                     anyRace = true;
                     if (attempt >= MaxAttempts)
@@ -442,6 +429,55 @@ public sealed partial class IntegrationCellPatcher(
         }
 
         await ReleaseAsync(targets, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Hands the plans to the write path. Tables whose cells were taken in the month that keeps them are left out together, and the rest is
+    /// written at once: one transaction more, whatever the number of these tables.
+    /// </summary>
+    /// <param name="writing">Instances with a plan.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The outcomes, and the instances left out: they are planned anew.</returns>
+    private async Task<(Dictionary<Target, PatchCellsOutcome> Outcomes, HashSet<Target> Taken)> HandAsync(List<Target> writing, CancellationToken ct)
+    {
+        var taken = new HashSet<Target>();
+        while (writing.Count > 0)
+        {
+            using var intents = RecalcIntentsAtCommit.Begin(
+                db, outbox, writing.Select(t => (t.ProjectId, new CalculationTarget(t.DocumentId, t.PeriodKey))), _stored);
+            using var owners = OwnerCellsAtCommit.Begin(db, writing.SelectMany(CellsOfOwners));
+            try
+            {
+                var outcomes = await patch
+                    .HandleManyAsync(
+                        [.. writing.Select(t => new PatchCellsRequest(
+                            t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
+                        {
+                            Sources = SourcesOf(t.Cells),
+                        })],
+                        ct)
+                    .ConfigureAwait(false);
+                return (writing.Zip(outcomes).ToDictionary(o => o.First, o => o.Second), taken);
+            }
+            catch (OwnerCellsAtCommit.TakenException ex)
+            {
+                foreach (var (cell, typed) in ex.Cells)
+                {
+                    var target = writing.Find(t => t.TableInstanceId == cell.WrittenFrom)!;
+                    taken.Add(target);
+                    if (!typed)
+                    {
+                        target.Superseded.Add((cell.RowKey, cell.ColumnDefId));
+                    }
+                }
+
+                // Nothing of the transaction is in the database; the next one must not write what it left in the context.
+                db.ChangeTracker.Clear();
+                writing = [.. writing.Where(t => !taken.Contains(t))];
+            }
+        }
+
+        return ([], taken);
     }
 
     /// <summary>
