@@ -164,6 +164,16 @@ describe('collectionRunErrorText', () => {
       { event: 'Flare', eventId: '7', rowKey: 'EF-1', otherRowKey: 'EF-7' },
       'event=Flare, eventId=7, rowKey=EF-1, otherRowKey=EF-7',
     ],
+    [
+      'coverageEvents.eventNoTemplateTakes',
+      { event: 'Flare', eventId: '7', templates: 'Flare_Manual (Category = V8)', rowKey: 'EF-7', table: 'T', document: 'D-1' },
+      'event=Flare, eventId=7, templates=Flare_Manual (Category = V8), rowKey=EF-7, table=T, document=D-1',
+    ],
+    [
+      'coverageEvents.eventsNoTemplateTakes',
+      { count: '8', templates: 'Flare_Manual (Category = V8)', rows: 'EF-7, EF-8', table: 'T', document: 'D-1' },
+      'count=8, templates=Flare_Manual (Category = V8), rows=EF-7, EF-8, table=T, document=D-1',
+    ],
     ['coverageEvents.eventRemovalKeptManual', { eventId: '7', rowKey: 'R1' }, 'eventId=7, rowKey=R1'],
     ['coverageEvents.eventRemovalLimit', { count: '30', limit: '10', linked: '40' }, 'count=30, limit=10, linked=40'],
     [
