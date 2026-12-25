@@ -4,6 +4,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -39,6 +40,8 @@ public sealed partial class DependentMonthsApiTests
             services.AddScoped<IFormulaRecalculationJob, InterruptedFormulaJob>();
         });
         List<string> jobs;
+        string? endedWith;
+        List<(string JobId, string State)> rows;
         using (app)
         {
             using var writer = await SignInAsync(app, s.Writer).ConfigureAwait(true);
@@ -46,14 +49,34 @@ public sealed partial class DependentMonthsApiTests
             await standing.Started.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
             jobs = await db.JobProgresses.AsNoTracking()
                 .Where(j => j.DocumentId == s.Doc.DocumentId && j.State == "Running").Select(j => j.JobId).ToListAsync().ConfigureAwait(true);
+
+            await StopAsTheServiceDoesAsync(app).ConfigureAwait(true);
+
+            // Before the host is disposed: from here on the process of the service ends, whatever still runs.
+            endedWith = standing.EndedWith;
+            rows = (await db.JobProgresses.AsNoTracking()
+                    .Where(j => jobs.Contains(j.JobId)).Select(j => new { j.JobId, j.State }).ToListAsync().ConfigureAwait(true))
+                .ConvertAll(j => (j.JobId, j.State));
         }
 
         Assert.NotEmpty(jobs);
-        var rows = await db.JobProgresses.AsNoTracking()
-            .Where(j => jobs.Contains(j.JobId)).Select(j => new { j.JobId, j.State, j.Error }).ToListAsync().ConfigureAwait(true);
-        var text = $"{string.Join("; ", rows)}; the job ended with {standing.EndedWith}\n{app.ErrorsText}";
+        var text = $"{string.Join("; ", rows)}; the job ended with {endedWith ?? "nothing yet"}\n{app.ErrorsText}";
 
+        Assert.True(endedWith is not null, $"The service has not waited for its running job: {text}");
         Assert.True(rows.TrueForAll(r => r.State is not ("Running" or "Queued")), $"The job is over, and its row is open: {text}");
+    }
+
+    /// <summary>
+    /// Stops the host by its own signal, as the service control does, and waits until it says it has stopped. Disposing the factory is no
+    /// such stop: it stops the host a second time beside <c>app.Run()</c>, and the container may be gone while a job still ends.
+    /// </summary>
+    private static async Task StopAsTheServiceDoesAsync(EcrApiFactory app)
+    {
+        var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = lifetime.ApplicationStopped.Register(() => stopped.TrySetResult()).ConfigureAwait(false);
+        lifetime.StopApplication();
+        await stopped.Task.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
     }
 
     /// <summary>What the job of the test does until it is stopped.</summary>
