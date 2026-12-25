@@ -42,6 +42,7 @@ public sealed class DatabaseGrowthTracker(string connectionString)
     private readonly object _gate = new();
     private readonly Dictionary<string, int> _last = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<DatabaseGrowthEvent> _events = [];
+    private string _previous = string.Empty;
 
     /// <summary>Події росту в порядку виникнення.</summary>
     public IReadOnlyList<DatabaseGrowthEvent> Events
@@ -62,22 +63,24 @@ public sealed class DatabaseGrowthTracker(string connectionString)
     /// <param name="test">Ім'я тесту, що щойно завершився.</param>
     /// <param name="sizesMb">Файл → розмір, МБ.</param>
     /// <returns><c>true</c>, коли хоча б один файл виріс.</returns>
-    public bool Observe(string test, IReadOnlyDictionary<string, int> sizesMb)
+    public bool Observe(string test, IReadOnlyDictionary<string, int> sizesMb) => GrownIn(test, sizesMb).Count > 0;
+
+    private List<DatabaseGrowthEvent> GrownIn(string test, IReadOnlyDictionary<string, int> sizesMb)
     {
         ArgumentNullException.ThrowIfNull(test);
         ArgumentNullException.ThrowIfNull(sizesMb);
 
-        var grew = false;
+        var grown = new List<DatabaseGrowthEvent>();
         lock (_gate)
         {
             foreach (var (file, mb) in sizesMb)
             {
                 if (_last.TryGetValue(file, out var before) && mb > before)
                 {
-                    grew = true;
+                    grown.Add(new DatabaseGrowthEvent(test, file, before, mb));
                     if (_events.Count < MaxEvents)
                     {
-                        _events.Add(new DatabaseGrowthEvent(test, file, before, mb));
+                        _events.Add(grown[^1]);
                     }
                 }
 
@@ -85,12 +88,13 @@ public sealed class DatabaseGrowthTracker(string connectionString)
             }
         }
 
-        return grew;
+        return grown;
     }
 
     /// <summary>Заміряє файли бази й передає <see cref="Observe"/>. Помилка SQL — тихо: діагностика не валить тест.</summary>
     /// <param name="test">Ім'я тесту, що щойно завершився.</param>
-    public void Sample(string test)
+    /// <returns>What grew since the sample before this one.</returns>
+    public IReadOnlyList<DatabaseGrowthEvent> Sample(string test)
     {
         try
         {
@@ -108,7 +112,7 @@ public sealed class DatabaseGrowthTracker(string connectionString)
                 }
             }
 
-            Observe(test, sizes);
+            return GrownIn(test, sizes);
         }
         catch (SqlException)
         {
@@ -118,6 +122,55 @@ public sealed class DatabaseGrowthTracker(string connectionString)
         {
             // З'єднання вже закрите пулом під час зупинки колекції.
         }
+
+        return [];
+    }
+
+    /// <summary>Samples after <paramref name="test"/> and says what is wrong with the growth it finds, <c>null</c> when nothing is.</summary>
+    /// <param name="test">The test that has just ended.</param>
+    /// <param name="maxGrowthMb">How much one test may let a file grow; <c>null</c> in a database of its own.</param>
+    /// <param name="maxFileMb">The ceiling of a file. Only the test that passes it is told: the next ones find the file as it is.</param>
+    public string? SampleAndJudge(string test, int? maxGrowthMb, int maxFileMb)
+    {
+        var previous = _previous;
+        _previous = test;
+        return Judge(Sample(test), previous, maxGrowthMb, maxFileMb, Events);
+    }
+
+    /// <summary>The rule of <see cref="SampleAndJudge"/> without a database.</summary>
+    /// <param name="grown">What grew with the test.</param>
+    /// <param name="previous">The test before it: its clean-up runs after its own sample.</param>
+    /// <param name="maxGrowthMb">How much one test may let a file grow; <c>null</c> - no limit.</param>
+    /// <param name="maxFileMb">The ceiling of a file.</param>
+    /// <param name="all">All growth so far, for the message about the ceiling.</param>
+    public static string? Judge(
+        IReadOnlyList<DatabaseGrowthEvent> grown, string previous, int? maxGrowthMb, int maxFileMb, IReadOnlyList<DatabaseGrowthEvent> all)
+    {
+        ArgumentNullException.ThrowIfNull(grown);
+        ArgumentNullException.ThrowIfNull(all);
+
+        var text = new StringBuilder();
+        foreach (var e in grown.Where(e => e.ToMb - e.FromMb > maxGrowthMb))
+        {
+            text.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{e.Test} let {e.File} of the shared test database grow from {e.FromMb} to {e.ToMb} MB, one test may take {maxGrowthMb}. "
+                + $"Fill and delete in portions with CHECKPOINT, or give the class a database of its own ([Collection(\"{TrackDatabaseGrowthAttribute.LargeCollection}\")]). "
+                + $"The clean-up of the test before it, {previous}, may have a part in it."));
+        }
+
+        foreach (var e in grown.Where(e => e.FromMb <= maxFileMb && e.ToMb > maxFileMb))
+        {
+            text.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{e.File} of the test database passed {maxFileMb} MB with {e.Test} ({e.ToMb} MB). All that let the files grow:"));
+            foreach (var one in all)
+            {
+                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"- {one.Test}: {one.File} {one.FromMb} -> {one.ToMb} MB"));
+            }
+        }
+
+        return text.Length == 0 ? null : text.ToString();
     }
 
     /// <summary>
@@ -326,7 +379,16 @@ public sealed class DatabaseGrowthTracker(string connectionString)
 [AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
 {
+    /// <summary>The collection whose classes have a database each: no limit for one test there, only the ceiling of a file.</summary>
+    public const string LargeCollection = "SqlServerLarge";
+
     private const string SharedCollection = "SqlServer";
+
+    /// <summary>
+    /// How much one test may let a file of the shared database grow, MB: one step (all files grow by 16). Two steps are the data of that
+    /// test alone, and the file keeps their size for all the tests after it.
+    /// </summary>
+    private const int MaxGrowthOfOneTestMb = 16;
 
     /// <summary>Поріг заповнення журналу спільної бази, після якого тест закінчується CHECKPOINT-ом.</summary>
     private const int LogCheckpointPercent = 50;
@@ -337,23 +399,33 @@ public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
         ArgumentNullException.ThrowIfNull(methodUnderTest);
 
         var type = methodUnderTest.ReflectedType ?? methodUnderTest.DeclaringType;
-        if (type is null || !InSharedCollection(type))
+        var collection = type is null ? null : CollectionOf(type);
+        if (collection is not (SharedCollection or LargeCollection) || SqlServerFixture.Shared is not { Growth: { } growth } fixture)
         {
             return;
         }
 
-        var growth = SqlServerFixture.Shared?.Growth;
-        growth?.Sample($"{type.Name}.{methodUnderTest.Name}");
+        var fault = growth.SampleAndJudge(
+            $"{type!.Name}.{methodUnderTest.Name}",
+            collection == SharedCollection ? MaxGrowthOfOneTestMb : null,
+            SqlServerFixture.MaxFileMbAtCollectionEnd);
 
         // Після заміру: ріст файла належить тесту, а звільнений журнал — наступному (D16, див. CheckpointIfLogAbove).
-        growth?.CheckpointIfLogAbove(LogCheckpointPercent);
+        growth.CheckpointIfLogAbove(LogCheckpointPercent);
+
+        // An exception here is a failure of this one test. The same finding at the end of the collection failed all of its tests.
+        if (fault is not null)
+        {
+            fixture.GrowthToldByTest = true;
+            throw new InvalidOperationException(fault);
+        }
     }
 
     /// <summary>
-    /// Клас (чи його базовий) оголошений <c>[Collection("SqlServer")]</c>. У xUnit 2 ім'я колекції не відкрито
+    /// Колекція класу (чи його базового) за <c>[Collection("…")]</c>; <c>null</c> — без колекції. У xUnit 2 ім'я колекції не відкрито
     /// властивістю атрибута, тож читаємо аргумент конструктора.
     /// </summary>
-    private static bool InSharedCollection(Type type)
+    private static string? CollectionOf(Type type)
     {
         for (var current = type; current is not null; current = current.BaseType)
         {
@@ -361,13 +433,13 @@ public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
             {
                 if (data.AttributeType == typeof(CollectionAttribute)
                     && data.ConstructorArguments.Count > 0
-                    && data.ConstructorArguments[0].Value as string == SharedCollection)
+                    && data.ConstructorArguments[0].Value is string name)
                 {
-                    return true;
+                    return name;
                 }
             }
         }
 
-        return false;
+        return null;
     }
 }
