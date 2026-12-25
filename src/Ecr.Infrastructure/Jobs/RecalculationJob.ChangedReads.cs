@@ -181,11 +181,11 @@ public sealed partial class RecalculationJob
         // is to be calculated (MarkedByOtherMonthsAsync), and numbers written with it have their own entries in the journal of the cells.
         // Both journals in one command: this is asked in every recalculation of a month.
         var columns = (await db.Database
-                .SqlQuery<int>($"""
+                .SqlQuery<int>(OutOfDateMarks.Written($"""
                     SELECT {RowsChanged} AS Value
-                     WHERE EXISTS (SELECT 1 FROM aud.RowChange
-                                    WHERE DocumentId = {documentId} AND PeriodKey = {period} AND ChangedAt >= {enteredSince}
-                                      AND NOT (Action = 3 AND Origin = {CellChangeOrigins.ReadByOtherMonth}))
+                     WHERE EXISTS (SELECT 1 FROM aud.RowChange AS rc
+                                    WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = {period} AND rc.ChangedAt >= {enteredSince}
+                                      AND NOT (/*mark of another month: rc*/))
                     UNION ALL
                     SELECT f.Id
                       FROM (SELECT DISTINCT TOP ({MonthNumbersHistory.MaxColumns + 1}) c.ColumnDefId AS Id
@@ -196,7 +196,7 @@ public sealed partial class RecalculationJob
                                     OR (c.Id > {inputsWatermark} AND c.ChangedAt >= {enteredSince}
                                         AND c.Origin NOT IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
                                     OR (c.CorrelationId = {CellChangeOrigins.SubmitRecalculationCorrelation} AND c.ChangedAt >= {submitSince}))) AS f
-                    """)
+                    """))
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToHashSet();
         if (columns.Contains(RowsChanged) || columns.Count > MonthNumbersHistory.MaxColumns)
@@ -578,13 +578,13 @@ public sealed partial class RecalculationJob
         var json = System.Text.Json.JsonSerializer.Serialize(
             known.Select(m => new { p = m, since = DateTime.SpecifyKind(runs[m].Started, DateTimeKind.Utc) }));
         return (await db.Database
-                .SqlQuery<int>($"""
+                .SqlQuery<int>(OutOfDateMarks.Written($"""
                     SELECT m.p AS Value
                       FROM OPENJSON({json}) WITH (p int, since datetime2(7)) AS m
-                     WHERE EXISTS (SELECT 1 FROM aud.RowChange AS c
-                                    WHERE c.DocumentId = {documentId} AND c.PeriodKey = m.p AND c.ChangedAt >= m.since
-                                      AND c.Action = 3 AND c.Origin = {CellChangeOrigins.ReadByOtherMonth})
-                    """)
+                     WHERE EXISTS (SELECT 1 FROM aud.RowChange AS rc
+                                    WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = m.p AND rc.ChangedAt >= m.since
+                                      AND /*mark of another month: rc*/)
+                    """))
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToHashSet();
     }

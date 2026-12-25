@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Domain.Abstractions;
@@ -51,6 +52,37 @@ public static class OutOfDateMarks
         CellChangeOrigins.ReadByOtherMonth,
         CellChangeOrigins.FormulasNotWorkedOut,
     ];
+
+    /// <summary>The place of <see cref="IsOfOtherMonth"/> for the entry <c>rc</c> in the text given to <see cref="Written"/>.</summary>
+    internal const string OfOtherMonthHere = "/*mark of another month: rc*/";
+
+    /// <summary>
+    /// SQL condition: the entry of <c>aud.RowChange</c> is the mark "a number this month reads changed in another month". It is no change of a
+    /// row: it says something about its own month only, until a run of that month that starts later. Every question "was a row added or deleted"
+    /// leaves it out with this text.
+    /// </summary>
+    /// <remarks>
+    /// The origin alone: it is only ever written by <see cref="MarkAsync"/>, without a row, and <c>IX_RowChange_Document</c> has it. <c>Action</c>
+    /// is not in that index and would cost a lookup for every entry.
+    /// <para>
+    /// ⛔ The other <see cref="Origins"/> stay changes for the whole document. No recalculation writes them, so none repeats by itself; what they
+    /// tell about (a returned sheet, a setting, a publication, a registry, a migration) wakes the whole document by a record of its own anyway;
+    /// an entry of a migration stands for rows; and what a lost job of formulas had already written is not known.
+    /// </para>
+    /// </remarks>
+    /// <param name="entry">Alias of the entry; a constant of the code, never a value.</param>
+    internal static string IsOfOtherMonth(string entry) => $"{entry}.Origin = N'{CellChangeOrigins.ReadByOtherMonth}'";
+
+    /// <summary>
+    /// The command with <see cref="IsOfOtherMonth"/> in its places. Written into the text of a command with parameters, it would be sent as one.
+    /// </summary>
+    /// <param name="sql">The command, with <see cref="OfOtherMonthHere"/>.</param>
+    internal static FormattableString Written(FormattableString sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return FormattableStringFactory.Create(
+            sql.Format.Replace(OfOtherMonthHere, IsOfOtherMonth("rc"), StringComparison.Ordinal), sql.GetArguments());
+    }
 
     /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
     /// <param name="db">Context (its transaction, if any).</param>
