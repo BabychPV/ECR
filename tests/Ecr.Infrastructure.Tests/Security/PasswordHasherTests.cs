@@ -1,13 +1,16 @@
 ﻿// tests/Ecr.Infrastructure.Tests/Security/PasswordHasherTests.cs
 using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Security;
 
 /// <summary>Хешування паролів локальних облікових записів (ФВ-6.5).</summary>
-public sealed class PasswordHasherTests
+public sealed class PasswordHasherTests(ITestOutputHelper output)
 {
     private const string Password = "Nordfield-2026-Winter!";
 
@@ -28,26 +31,66 @@ public sealed class PasswordHasherTests
         Assert.True(_hasher.Verify(Password, second));
     }
 
-    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
-    public void Перевірка_виконується_за_сталий_час()
+    /// <summary>
+    /// A wrong password costs as much as a right one: the whole derivation with the stored number of iterations is done for both, so the time of
+    /// the answer does not say whether the password, or its length, was right.
+    /// </summary>
+    /// <remarks>
+    /// Only time shows this, so the border has a reserve on both sides. Right against wrong (the former test, below 3 times) are two equal
+    /// numbers, and a slow machine alone made 3.12, 3.22 and 3.93 of them. Here one password is checked against a hash of 200,000 iterations
+    /// and one of 1,000: the work is 200 times as large, a check that answers without it takes the same time for both. The border is 14, near
+    /// the middle of 1 and 200 in times: the fastest of 15 rounds would have to be wrong 14 times to cross it from either side.
+    /// </remarks>
+    [Theory]
+    [InlineData(Password)]
+    // The same length, another first letter: a check that stops early would save the most here.
+    [InlineData("Xordfield-2026-Winter!")]
+    [InlineData("X")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "ФВ-6.5")]
+    public void Each_password_costs_all_stored_iterations(string password)
     {
-        var hash = _hasher.Hash(Password);
+        var (strong, weak) = (HashOf(200_000), HashOf(1_000));
+        Assert.Equal(password == Password, _hasher.Verify(password, strong));
+        Assert.Equal(password == Password, _hasher.Verify(password, weak));
 
-        // Пароль тієї самої довжини, що відрізняється ПЕРШИМ символом: саме на
-        // ньому ранній вихід дав би найбільшу економію.
-        var wrong = string.Concat("X", Password.AsSpan(1));
+        var ratio = CostRatio(() => _hasher.Verify(password, strong), () => _hasher.Verify(password, weak));
 
-        var (correct, incorrect) = FastestBoth(
-            () => _hasher.Verify(Password, hash),
-            () => _hasher.Verify(wrong, hash));
+        output.WriteLine($"200,000 iterations take {ratio:F0} times as long as 1,000");
+        Assert.True(ratio > DerivationBorder, $"200 times the iterations take only {ratio:F1} times as long: the derivation is not done.");
+    }
 
-        Assert.False(_hasher.Verify(wrong, hash));
+    /// <summary>The control of the measurement above: an answer without the derivation is on the other side of the border.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void An_answer_without_the_derivation_is_seen()
+    {
+        var (strong, weak) = (HashOf(200_000), HashOf(1_000));
 
-        // Похідна функція має відпрацювати ПОВНІСТЮ в обох випадках. Порівняння
-        // хешів на її тлі — шум, і це і є мета: за часом відповіді не можна
-        // сказати, скільки байтів угадано.
-        var ratio = (double)Math.Max(correct, incorrect) / Math.Max(1, Math.Min(correct, incorrect));
-        Assert.True(ratio < 3.0, $"Час перевірки залежить від правильності пароля: відношення {ratio:F2}.");
+        var ratio = CostRatio(() => AnswersAtOnce("X", strong), () => AnswersAtOnce("X", weak));
+
+        output.WriteLine($"without the derivation: {ratio:F1}");
+        Assert.True(ratio < DerivationBorder, $"{ratio:F1}");
+
+        // Reads the stored text and says no, as a check of the length first would.
+        static bool AnswersAtOnce(string password, string hash) => Convert.FromBase64String(hash.Split('.')[3]).Length == password.Length;
+    }
+
+    /// <summary>
+    /// The derived keys are compared by <see cref="CryptographicOperations.FixedTimeEquals"/>. No clock shows this: a comparison that stops at
+    /// the first other byte saves nanoseconds of a derivation of many milliseconds, so the call itself is looked for in the compiled method.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "ФВ-6.5")]
+    public void The_keys_are_compared_in_fixed_time()
+    {
+        var calls = CallsOf(typeof(PasswordHasher).GetMethod(nameof(PasswordHasher.Verify))!);
+
+        output.WriteLine(string.Join(", ", calls));
+        Assert.Contains("CryptographicOperations.FixedTimeEquals", calls);
+        Assert.Contains("Rfc2898DeriveBytes.Pbkdf2", calls);
+        Assert.DoesNotContain(calls, c => c.EndsWith(".SequenceEqual", StringComparison.Ordinal));
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -112,55 +155,65 @@ public sealed class PasswordHasherTests
         Assert.False(_hasher.Verify(Password, string.Empty));
     }
 
-    /// <summary>Найшвидші прогони двох дій, ЧЕРГУЮЧИ їх.</summary>
-    /// <param name="first">Перша дія (правильний пароль).</param>
-    /// <param name="second">Друга дія (неправильний пароль).</param>
-    /// <remarks>
-    /// ⛔ Саме МІНІМУМ, а не медіана. Тут стояла медіана п'яти замірів, і на
-    /// зайнятій машині вона давала відношення 3.22 і 3.93 при межі 3.0 —
-    /// тобто тест червонів від планувальника, а не від раннього виходу.
-    /// Такий тест прибирають на третьому фальшивому падінні, і разом із ним
-    /// прибирають єдину перевірку на атаку за часом.
-    ///
-    /// ⚠ Мінімум не послаблює перевірку, а підсилює її: витіснення потоку
-    /// тільки ДОДАЄ час, тож найшвидший прогін — найближча оцінка справжньої
-    /// вартості. Ранній вихід на неправильному паролі виявився б саме тут,
-    /// і саме найяскравіше.
-    ///
-    /// ⛔ ЧЕРГУВАННЯ — друга половина того самого виправлення, і без неї
-    /// мінімум не рятує. Доти п'ятнадцять замірів правильного пароля йшли
-    /// ПІДРЯД, і лише потім п'ятнадцять неправильного: якщо раннер устиг
-    /// пригальмувати між блоками, відношення мінімумів дорівнює гальмуванню, а
-    /// не ранньому виходу. 2026-09-18 CI дав саме це — 3.12 при межі 3.0, на
-    /// гілці, яка чіпала шляхи файлів БД і на Linux не змінювала нічого.
-    ///
-    /// ⚠ Чергування не послаблює перевірку: ранній вихід — властивість
-    /// ОКРЕМОГО виклику, і від порядку викликів вона не залежить. Змінюється
-    /// тільки те, що обидва виміри тепер бачать однакові умови.
-    /// </remarks>
-    private static (long First, long Second) FastestBoth(Func<bool> first, Func<bool> second)
+    /// <summary>Near the geometric middle of 1 (no derivation) and 200 (all of it).</summary>
+    private const double DerivationBorder = 14;
+
+    private static string HashOf(int iterations)
     {
-        // ⚠ Перші прогони викидаються: вони платять за JIT похідної функції, і
-        // платить його лише той вимір, який ішов першим.
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var key = Rfc2898DeriveBytes.Pbkdf2(Password, salt, iterations, HashAlgorithmName.SHA512, 64);
+        return $"1.{iterations}.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(key)}";
+    }
+
+    /// <summary>How many times longer the first takes: the fastest round of each, in turns, so that a slow moment of the machine meets both.</summary>
+    private static double CostRatio(Func<bool> first, Func<bool> second)
+    {
+        // The first rounds pay for the compilation of the method.
         first();
         second();
 
-        var bestFirst = long.MaxValue;
-        var bestSecond = long.MaxValue;
-
+        var (bestFirst, bestSecond) = (long.MaxValue, long.MaxValue);
         for (var i = 0; i < 15; i++)
         {
-            var stopwatch = Stopwatch.StartNew();
-            first();
-            stopwatch.Stop();
-            bestFirst = Math.Min(bestFirst, stopwatch.ElapsedTicks);
-
-            stopwatch.Restart();
-            second();
-            stopwatch.Stop();
-            bestSecond = Math.Min(bestSecond, stopwatch.ElapsedTicks);
+            bestFirst = Math.Min(bestFirst, Ticks(first));
+            bestSecond = Math.Min(bestSecond, Ticks(second));
         }
 
-        return (bestFirst, bestSecond);
+        return (double)bestFirst / Math.Max(1, bestSecond);
+
+        static long Ticks(Func<bool> action)
+        {
+            var start = Stopwatch.GetTimestamp();
+            action();
+            return Stopwatch.GetTimestamp() - start;
+        }
+    }
+
+    /// <summary>Methods the compiled body calls, as "Type.Method".</summary>
+    private static List<string> CallsOf(MethodInfo method)
+    {
+        var body = method.GetMethodBody()!.GetILAsByteArray()!;
+        var calls = new List<string>();
+        for (var i = 0; i + 4 < body.Length; i++)
+        {
+            // call and callvirt with a method token (MethodDef, MemberRef, MethodSpec) after them.
+            var token = BitConverter.ToInt32(body, i + 1);
+            if (body[i] is not (0x28 or 0x6F) || (token >> 24) is not (0x06 or 0x0A or 0x2B) || (token & 0xFFFFFF) == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                var called = method.Module.ResolveMethod(token)!;
+                calls.Add($"{called.DeclaringType!.Name}.{called.Name}");
+            }
+            catch (ArgumentException)
+            {
+                // The bytes only look like a call.
+            }
+        }
+
+        return calls;
     }
 }
