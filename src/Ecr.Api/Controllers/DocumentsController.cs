@@ -39,6 +39,7 @@ public sealed class DocumentsController(
     Application.Documents.CalculationYear.ExportCalculationYearHandler exportCalculationYear,
     GetCalculationRunStatusHandler calculationRunStatus,
     GetCalculationIssuesHandler calculationIssues,
+    Ecr.Application.Registries.Retirement.GetRetiredFieldReadsHandler retiredFieldReads,
     GetCalculationStepsHandler calculationSteps,
     ExportDocumentHandler export,
     DownloadExportHandler downloadExport,
@@ -897,6 +898,16 @@ public sealed class DocumentsController(
         long id, [FromQuery] int periodKey, [FromQuery] long? sheetCopyId, CancellationToken ct,
         [FromQuery] bool year = false)
         => Ok(await calculationIssues.HandleAsync(id, periodKey, sheetCopyId, ct, year).ConfigureAwait(false));
+
+    /// <summary>
+    /// What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence
+    /// before a month is given back. Right <c>Document.View</c>. Empty when nothing retired is read.
+    /// </summary>
+    [HttpGet("{id:long}/retired-field-reads")]
+    [ProducesResponseType<Ecr.Application.Registries.Retirement.RetiredFieldReadsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RetiredFieldReads(long id, [FromQuery] int periodKey, CancellationToken ct)
+        => Ok(await retiredFieldReads.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
     /// ✎ D-565 (PERF-03): кроки розрахунку одного рядка в актуальному прогоні — «який крок упав і з якими входами» для

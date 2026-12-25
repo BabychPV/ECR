@@ -1,5 +1,6 @@
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
 
@@ -67,6 +68,29 @@ public interface IRegistryFieldReaderStore
     /// <param name="utcNow">Now.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<UnapprovedMonth>> ListUnapprovedMonthsAsync(DateTime utcNow, CancellationToken ct);
+
+    /// <summary>One month of one document, whatever its status; <c>null</c> - no such month.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period key.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<UnapprovedMonth?> FindDocumentMonthAsync(long documentId, int periodKey, CancellationToken ct);
+
+    /// <summary>Methodologies with a binding to a table of these template versions.</summary>
+    /// <param name="templateVersionIds">Versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlySet<int>> ListBoundMethodologiesAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
+
+    /// <summary>
+    /// The names a person knows these readers by, outermost first: sheet, table and column of a formula; sheet and table of a
+    /// validation rule; the methodology of a version. No codes.
+    /// </summary>
+    /// <param name="formulaIds">Formulas.</param>
+    /// <param name="ruleIds">Validation rules.</param>
+    /// <param name="methodologyVersionIds">Methodology versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<(string Kind, int Id), IReadOnlyList<LocalizedText>>> ListReaderNamesAsync(
+        IReadOnlyCollection<int> formulaIds, IReadOnlyCollection<int> ruleIds, IReadOnlyCollection<int> methodologyVersionIds,
+        CancellationToken ct);
 
     /// <summary>
     /// Template versions that these months are calculated with, whatever their status, and the newest published version of each
