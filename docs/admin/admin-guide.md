@@ -1154,6 +1154,8 @@ runbook, п. 3.
 | `rpt.v_Permit`, `rpt.v_PermitAirSource`, `rpt.v_PermitAirSourceSubstance` | дозволи та їхні ліміти | постійні |
 | `rpt.v_RegistryEntry`, `rpt.v_Unit`, `rpt.v_TemplateColumn` | розшифрування Id: назви записів довідників, одиниць і підписи колонок (en/ru/kz) | постійні (R-4) |
 
+Перш ніж додавати числа з цих вʼюх, прочитайте 13.7: там готові запити, які нічого не рахують двічі.
+
 Lookup-колонка широкої вʼюхи віддає Id запису довідника. Назву дає поєднання:
 
 ```sql
@@ -1262,3 +1264,202 @@ EXEC rpt.usp_GenerateStableViews   @MonthRouting = 0;   -- стабільні в
 (`@DdlLockTimeoutMs`); вʼюхи `_v<Версія>` пробують тричі, стабільні вʼюхи шаблону відступають усім набором (набір
 лишається узгодженим — увесь старий). Фонова задача сама повторює генерацію через 2 хв (стеля відкладень — 30 хв);
 картка очищається першою успішною генерацією. Вручну — ті самі команди вище, коли довгі звіти завершаться.
+
+### 13.7. Як додавати числа: готові запити
+
+Вʼюхи віддають аркуш таким, яким він є: з рядками «Разом», з копіями аркуша, з відкритими місяцями. Тому просте `SUM` часто рахує
+щось двічі, і помилки при цьому немає. Нижче — вісім запитів, які дають правильну суму. Назви шаблонів, колонок і числа вигадані;
+кожен запит звідси виконує тест `ReportGuideSumsTests` і порівнює відповідь із таблицею під ним.
+
+Дані прикладів: проєкт `PLANT_A` з місячним шаблоном `AIR_MONTH` (аркуш `AIR`: котли, паливо, спалювання газу), де січень і лютий
+затверджено, а березень відкритий; проєкт `PLANT_C` з річним аркушем відходів `WASTE_YEAR`.
+
+Перед тим як додавати, перевірте чотири речі:
+
+1. **Рядки «Разом»** — чи їх виключено.
+2. **Статус і копії** — чи взято лише затверджені місяці й лише потрібні копії аркуша.
+3. **Одиниці** — чи всі числа в одній одиниці.
+4. **Приєднання** — чи кількість рядків не зросла після `JOIN` (порівняйте `COUNT(*)` до і після).
+
+#### Без рядків «Разом»
+
+У вʼюсі рядок «Разом» — звичайний рядок із числом. Окремої ознаки підсумку вона поки не має, тож виключайте його за ключем
+(`_RowKey`); ключі видно в редакторі шаблону. Додали в шаблон ще один підсумок — допишіть його ключ у запит.
+
+<!-- sum-example: total-rows -->
+```sql
+SELECT v._PeriodKey, SUM(v.NOX) AS Nox
+  FROM rpt.v_AIR_MONTH_AIR_BOILERS AS v
+ WHERE v._PeriodKey BETWEEN 202601 AND 202612
+   AND v._Status = 2                  -- лише затверджені місяці
+   AND v._SheetCopyOrdinal = 1        -- лише оригінал аркуша
+   AND v._RowKey NOT IN (N'TOTAL')    -- без рядка «Разом»
+ GROUP BY v._PeriodKey
+ ORDER BY v._PeriodKey;
+```
+
+| `_PeriodKey` | Nox |
+|---|---|
+| 202601 | 30 |
+| 202602 | 32 |
+
+Березня немає, бо його аркуш не затверджено.
+
+#### Копії аркуша і статус
+
+Копія аркуша — окремі дані з окремим погодженням. Якщо копії потрібні у звіті, покажіть їх окремо разом зі статусом, а не однією сумою.
+
+<!-- sum-example: sheet-copies -->
+```sql
+SELECT v._SheetDisplayName, v._Status, SUM(v.NOX) AS Nox
+  FROM rpt.v_AIR_MONTH_AIR_BOILERS AS v
+ WHERE v._PeriodKey = 202601
+   AND v._RowKey NOT IN (N'TOTAL')
+ GROUP BY v._SheetCopyOrdinal, v._SheetDisplayName, v._Status
+ ORDER BY v._SheetCopyOrdinal;
+```
+
+| `_SheetDisplayName` | `_Status` | Nox |
+|---|---|---|
+| Air emissions 1 | 2 | 30 |
+| Air emissions 2 | 0 | 5 |
+
+#### Підпис і одиниця колонки
+
+`rpt.v_TemplateColumn` має рядок **на кожну версію і на кожен проєкт**. Якщо приєднати її лише за кодами, кожне число порахується стільки
+разів, скільки проєктів користуються версією. Тому в умові завжди стоять версія і проєкт рядка.
+
+<!-- sum-example: column-names -->
+```sql
+SELECT v._PeriodKey, c.Header_en, u.UnitCode, SUM(v.NOX) AS Nox
+  FROM rpt.v_AIR_MONTH_AIR_BOILERS AS v
+  JOIN rpt.v_TemplateColumn AS c
+    ON c.TemplateCode = N'AIR_MONTH' AND c.SheetCode = N'AIR' AND c.TableCode = N'BOILERS' AND c.ColumnCode = N'NOX'
+   AND c.TemplateVersion = v._TemplateVersion   -- версія рядка
+   AND c.ProjectId = v._ProjectId               -- проєкт рядка
+  LEFT JOIN rpt.v_Unit AS u ON u.UnitId = c.UnitId
+ WHERE v._PeriodKey BETWEEN 202601 AND 202612
+   AND v._Status = 2 AND v._SheetCopyOrdinal = 1 AND v._RowKey NOT IN (N'TOTAL')
+ GROUP BY v._PeriodKey, c.Header_en, u.UnitCode
+ ORDER BY v._PeriodKey;
+```
+
+| `_PeriodKey` | Header_en | UnitCode | Nox |
+|---|---|---|---|
+| 202601 | Nitrogen oxides | t | 30 |
+| 202602 | Nitrogen oxides | t | 32 |
+
+#### Кількість, у якої одиниця в сусідній колонці
+
+Коли одиницю обирають у рядку, одна колонка містить і тонни, і кілограми. Додавайте лише в межах однієї одиниці. Колонка-довідник і
+колонка-одиниця у вʼюсі — числа (Id); назви дають `rpt.v_RegistryEntry` і `rpt.v_Unit`.
+
+<!-- sum-example: units -->
+```sql
+SELECT v._PeriodKey, e.Name_en, u.UnitCode, SUM(v.QUANTITY) AS Quantity
+  FROM rpt.v_AIR_MONTH_AIR_FUEL AS v
+  JOIN rpt.v_RegistryEntry AS e ON e.EntryId = v.KIND
+  LEFT JOIN rpt.v_Unit AS u ON u.UnitId = v.UNIT
+ WHERE v._PeriodKey BETWEEN 202601 AND 202612 AND v._Status = 2 AND v._SheetCopyOrdinal = 1
+ GROUP BY v._PeriodKey, e.Name_en, u.UnitCode     -- одиниця обовʼязково в GROUP BY
+ ORDER BY v._PeriodKey, e.Name_en, u.UnitCode;
+```
+
+| `_PeriodKey` | Name_en | UnitCode | Quantity |
+|---|---|---|---|
+| 202601 | Diesel | t | 3 |
+| 202601 | Petrol | kg | 500 |
+| 202602 | Diesel | t | 2 |
+
+#### Кількість подій
+
+Таблиця подій або записів довідника може мати порожні рядки, найчастіше у відкритих місяцях. `COUNT(*)` рахує і їх. Рахуйте рядки, де є значення.
+
+<!-- sum-example: empty-rows -->
+```sql
+SELECT v._PeriodKey, COUNT(v.GAS) AS Events, SUM(v.GAS) AS Gas
+  FROM rpt.v_AIR_MONTH_AIR_FLARING AS v
+ WHERE v._PeriodKey BETWEEN 202601 AND 202612 AND v._SheetCopyOrdinal = 1
+   AND v.GAS IS NOT NULL             -- без порожніх рядків
+ GROUP BY v._PeriodKey
+ ORDER BY v._PeriodKey;
+```
+
+| `_PeriodKey` | Events | Gas |
+|---|---|---|
+| 202601 | 1 | 4 |
+| 202602 | 2 | 35 |
+
+#### Суми за дозволом
+
+Дозвіл може змінитися посеред місяця. Вʼюха таблиці тоді віддає весь місяць одному дозволу — тому, що записаний у рядку. Правильний поділ дає
+лише `rpt.v_DocumentCellsByPermit`. Поєднуйте її з `rpt.v_Permit` за `PermitId`: колонка `PermitCode` містить англійську назву, а не код чи номер.
+
+<!-- sum-example: permits -->
+```sql
+SELECT p.PermitNumber, SUM(c.ValueNumeric) AS Gas
+  FROM rpt.v_DocumentCellsByPermit AS c
+  JOIN rpt.v_Permit AS p ON p.PermitId = c.PermitId
+ WHERE c.PeriodKey BETWEEN 202601 AND 202612 AND c.Status = 2 AND c.SheetCopyOrdinal = 1
+   AND c.SheetCode = N'AIR' AND c.TableCode = N'FLARING' AND c.ColumnCode = N'GAS'   -- одна колонка однієї таблиці
+ GROUP BY p.PermitNumber
+ ORDER BY p.PermitNumber;
+```
+
+| PermitNumber | Gas |
+|---|---|
+| PERMIT-1 | 19 |
+| PERMIT-2 | 20 |
+
+⚠ **Колонок із формулами й колонок, які заповнює розрахунок, у цій вʼюсі зараз немає** — лише числові колонки введення. Якщо звіту за дозволом
+потрібне розраховане число, звідси його не взяти: запит не дасть помилки, рядків просто не буде.
+
+#### Річний аркуш: місяці в колонках
+
+Для сум беріть вʼюху з `_m` (13.2). Місяць у ній — окремий рядок, а спільні колонки (вид відходу, дозвіл, місце) і підсумок року стоять лише в
+рядку `_Month = 0`. Щоб мати їх поруч із місяцем, поєднайте вʼюху з її ж рядком `_Month = 0`. Підсумок року з місяцями не додавайте.
+
+<!-- sum-example: year-sheet -->
+```sql
+SELECT m._PeriodKey, e.Name_en, SUM(m.WEIGHT) AS Weight
+  FROM rpt.v_WASTE_YEAR_WASTE_BY_MONTH_m AS m
+  JOIN rpt.v_WASTE_YEAR_WASTE_BY_MONTH_m AS s      -- спільні колонки того самого рядка
+    ON s._DocumentId = m._DocumentId AND s._SheetCopyOrdinal = m._SheetCopyOrdinal AND s._RowKey = m._RowKey
+   AND s._PeriodKey / 100 = m._PeriodKey / 100 AND s._Month = 0
+  JOIN rpt.v_RegistryEntry AS e ON e.EntryId = s.KIND
+ WHERE m._PeriodKey BETWEEN 202601 AND 202612 AND m._Month > 0 AND m._Status = 2
+   AND m._RowKey NOT IN (N'TOTAL') AND m.WEIGHT IS NOT NULL
+ GROUP BY m._PeriodKey, e.Name_en
+ ORDER BY m._PeriodKey, e.Name_en;
+```
+
+| `_PeriodKey` | Name_en | Weight |
+|---|---|---|
+| 202601 | Oily waste | 1 |
+| 202601 | Plastic | 10 |
+| 202602 | Oily waste | 2 |
+| 202602 | Plastic | 20 |
+| 202603 | Oily waste | 4 |
+
+#### Результати розрахунків
+
+У `rpt.v_CalculationResult` поруч лежать остаточні результати (`Kind = 0`) і проміжні кроки (`Kind = 1`), а одна величина може бути записана у двох
+одиницях. Беріть лише `Kind = 0` і не додавайте різні `OutputCode`.
+
+<!-- sum-example: results -->
+```sql
+SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS Result
+  FROM rpt.v_CalculationResult AS r
+ WHERE r.PeriodKey BETWEEN 202601 AND 202612 AND r.ProjectCode = N'PLANT_A'
+   AND r.Kind = 0                    -- без проміжних кроків
+ GROUP BY r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode
+ ORDER BY r.PeriodKey, r.MethodologyCode, r.OutputCode;
+```
+
+| PeriodKey | MethodologyCode | OutputCode | UnitCode | Result |
+|---|---|---|---|---|
+| 202601 | BOILER_NOX | NOX_KG | kg | 2000 |
+| 202601 | BOILER_NOX | NOX_T | t | 2 |
+
+Статусу аркуша, таблиці й копії аркуша ця вʼюха не має. Не поєднуйте її з `rpt.v_DocumentCells` за самим `SourceRowKey`: такий ключ може бути в
+кількох таблицях і копіях, і число повториться.
