@@ -48,6 +48,27 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await MarkedAsync(world));
     }
 
+    /// <summary>A kept answer stays while a later month is edited that nobody reads, and is made again for one that is read.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ApprovedLater)]
+    public async Task A_kept_answer_depends_on_the_later_months_that_are_read()
+    {
+        var world = await ArrangeAsync(); // Reads February in every month.
+        await ApproveAsync(world, 1);
+        using var cache = new CountingCache();
+        await JournalAsync(world, month: 3, "10", "11", minutes: 1);
+        Assert.Empty(await MarkedAsync(world, cache));
+        await JournalAsync(world, month: 3, "11", "12", minutes: 2);
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await JournalAsync(world, month: 2, "10", "11", minutes: 3);
+        Assert.Equal([Period(1)], await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
+    }
+
     /// <summary>
     /// A new version of the source changes the number of February without any edit. The approved March keeps its number and is marked; when a
     /// third version brings the number back, the mark goes.

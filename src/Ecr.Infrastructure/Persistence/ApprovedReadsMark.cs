@@ -48,14 +48,18 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// The state the answer was made of. <paramref name="Last"/> is the last approved month alone: other sheets of it may still be open, and
-    /// their edits matter only when an approved sheet of that month reads another sheet. <paramref name="Later"/> are the months after it: they
-    /// matter only when an approved sheet reads other months.
+    /// their edits matter only when an approved sheet of that month reads another sheet. <paramref name="Later"/> are the months after it: each
+    /// matters only when an approved sheet may read it.
     /// </summary>
-    internal sealed record Stamp(string Before, string Last, string Later);
+    internal sealed record Stamp(string Before, string Last, IReadOnlyList<(int Month, string Newest)> Later);
 
-    internal sealed record Kept(Stamp Stamp, bool ReadsLast, IReadOnlyList<Live> Months)
+    /// <summary>An answer with the state it was made of; <paramref name="ReadsLater"/>: the later months it depends on, bit m for month m.</summary>
+    internal sealed record Kept(Stamp Stamp, bool ReadsLast, int ReadsLater, IReadOnlyList<Live> Months)
     {
-        public bool Holds(Stamp now) => Stamp.Before == now.Before && Stamp.Later == now.Later && (!ReadsLast || Stamp.Last == now.Last);
+        public bool Holds(Stamp now)
+            => Stamp.Before == now.Before && (!ReadsLast || Stamp.Last == now.Last) && Read(Stamp).SequenceEqual(Read(now));
+
+        private IEnumerable<(int Month, string Newest)> Read(Stamp stamp) => stamp.Later.Where(m => (ReadsLater & (1 << m.Month)) != 0);
     }
 
     /// <summary>One comparison at a time per document (striped, so bounded): those who wait take the answer of the first.</summary>
@@ -116,8 +120,9 @@ internal static partial class ApprovedReadsMark
     private const string CalcOrigins = "(N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "')";
 
     /// <summary>
-    /// The newest records of every month up to the last approved one, of all months where an approved sheet reads others. Only their keys are chosen from the index of the month; the records are
-    /// looked up after the cut, so a long journal costs index entries and not rows.
+    /// The newest records of every month up to the last approved one, of all months where an approved sheet reads others. Only their keys are
+    /// chosen from the index of the month; the records are looked up after the cut, so a long journal costs index entries and not rows. The index
+    /// is named: for a month without records the server would otherwise walk the journal of all documents backwards.
     /// </summary>
     private const string WindowSql =
         """
@@ -134,7 +139,7 @@ internal static partial class ApprovedReadsMark
                   FROM (SELECT PeriodKey / 100 AS Y, MAX(PeriodKey % 100) AS Last FROM @t GROUP BY PeriodKey / 100) AS y
                   JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V <= y.Last OR @later = 1) AS m
          CROSS APPLY (SELECT TOP (@rows + 1) k.ChangedAt, k.Id
-                        FROM aud.CellChange AS k
+                        FROM aud.CellChange AS k WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                        WHERE k.DocumentId = @document AND k.PeriodKey = m.PeriodKey AND k.ChangedAt > @since
                        ORDER BY k.ChangedAt DESC, k.Id DESC) AS c
           JOIN aud.CellChange AS x ON x.ChangedAt = c.ChangedAt AND x.Id = c.Id
@@ -251,8 +256,8 @@ internal static partial class ApprovedReadsMark
                 return kept.Months;
             }
 
-            var (months, readsLast) = await CompareAsync(db, documentId, targets, numbers, monthCodes, ct).ConfigureAwait(false);
-            cache.Set(key, new Kept(stamp, readsLast, months), Lifetime);
+            var (months, readsLast, readsLater) = await CompareAsync(db, documentId, targets, numbers, monthCodes, ct).ConfigureAwait(false);
+            cache.Set(key, new Kept(stamp, readsLast, readsLater, months), Lifetime);
             return months;
         }
         finally
@@ -322,7 +327,7 @@ internal static partial class ApprovedReadsMark
     {
         var before = new List<string>();
         var last = new List<string>();
-        var later = new List<string>();
+        var later = new List<(int Month, string Newest)>();
         var otherMonths = targets.Exists(t => t.OtherMonths);
         foreach (var year in targets.Select(t => new PeriodKey(t.PeriodKey)).GroupBy(k => k.Year))
         {
@@ -338,17 +343,25 @@ internal static partial class ApprovedReadsMark
             foreach (var month in newest)
             {
                 var number = int.Parse(month.AsSpan(0, month.IndexOf('=', StringComparison.Ordinal)), NumberStyles.None, CultureInfo.InvariantCulture);
-                (number == lastMonth ? last : number < lastMonth ? before : later).Add(FormattableString.Invariant($"{year.Key}:{month}"));
+                var entry = FormattableString.Invariant($"{year.Key}:{month}");
+                if (number > lastMonth)
+                {
+                    later.Add((number, entry));
+                }
+                else
+                {
+                    (number == lastMonth ? last : before).Add(entry);
+                }
             }
         }
 
         return new Stamp(
             JsonSerializer.Serialize(new { targets, before, numbers = numbers.Count, newest = numbers.Count > 0 ? numbers.Max(n => n.Id) : 0 }),
-            JsonSerializer.Serialize(last), JsonSerializer.Serialize(later));
+            JsonSerializer.Serialize(last), later);
     }
 
-    /// <returns>The marked months, and whether an approved sheet of the last approved month reads another sheet.</returns>
-    private static async Task<(IReadOnlyList<Live> Months, bool ReadsLast)> CompareAsync(
+    /// <returns>The marked months, whether an approved sheet of the last approved month reads another sheet, and the later months that are read.</returns>
+    private static async Task<(IReadOnlyList<Live> Months, bool ReadsLast, int ReadsLater)> CompareAsync(
         EcrDbContext db, long documentId, List<Target> targets, List<MonthNumbers.Change> numbers, MonthColumnCodes monthCodes,
         CancellationToken ct)
     {
@@ -364,8 +377,8 @@ internal static partial class ApprovedReadsMark
         var written = (await db.Database.SqlQueryRaw<int>(ColumnsSql, Window()).ToListAsync(ct).ConfigureAwait(false)).Order().ToList();
         if (written.Count == 0 && numbers.Count == 0)
         {
-            // What the sheets read was not looked at: the next record of the last month asks again.
-            return ([], true);
+            // What the sheets read was not looked at: the next record of the last month or of a later one asks again.
+            return ([], true, ~0);
         }
 
         // Which of the written columns each approved sheet may read; column 0: the sheet reads an earlier month at all. SameMonth: the
@@ -378,6 +391,7 @@ internal static partial class ApprovedReadsMark
         var marks = new List<Live>();
         var lastMonths = targets.GroupBy(t => t.PeriodKey / 100).Select(y => y.Max(t => t.PeriodKey)).ToHashSet();
         var readsLast = false;
+        var readsLater = 0;
         for (var n = 0; n < targets.Count; n++)
         {
             var target = targets[n];
@@ -413,6 +427,7 @@ internal static partial class ApprovedReadsMark
                 var later = target.OtherMonths
                     ? await LaterAsync(db, runtime, edges, versions[target.TemplateVersionId], target, column, ct).ConfigureAwait(false)
                     : 0;
+                readsLater |= later;
                 pairs.Add(new { N = n, C = column, S = sameMonth, L = later });
                 marks.AddRange(ofNumbers
                     .Where(c => c.ColumnDefId == column && c.PeriodKey / 100 == target.PeriodKey / 100
@@ -424,7 +439,7 @@ internal static partial class ApprovedReadsMark
 
         if (pairs.Count == 0)
         {
-            return ([], readsLast);
+            return ([], readsLast, readsLater);
         }
 
         if (written.Count > 0)
@@ -443,7 +458,8 @@ internal static partial class ApprovedReadsMark
                     .Select(g => new Live(g.Key, g.Min(m => m.Since)))
                     .OrderBy(m => m.PeriodKey),
             ],
-            readsLast);
+            readsLast,
+            readsLater);
     }
 
     /// <summary>What a template version and the methodologies bound to it read; loaded once for all its sheets.</summary>
