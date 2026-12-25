@@ -105,14 +105,14 @@ public sealed partial class UnlockedMonthRecalculation(
         int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
     {
         var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
+        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs);
         var inFirstMonth = await (
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                 where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
-                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted
-                                                 && (c.DataType == CellDataType.Calculated
-                                                     || db.FormulaDefs.Any(f => f.ColumnDefId == c.Id && !f.IsDeleted)))
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted && c.DataType == CellDataType.Calculated)
+                          || ofTheYear.Contains(t.Id)
                           || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
                               && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null
                                                      && months.Contains((int)r.MonthNumber!.Value))))

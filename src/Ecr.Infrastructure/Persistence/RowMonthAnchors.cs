@@ -14,11 +14,6 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) : IRowMonthAnchors
 {
-    /// <summary>Whether a formula of the table writes a column that all months share: the same rule as in <see cref="WithOpenRowsAsync"/>.</summary>
-    /// <param name="table">Table with its columns and formulas.</param>
-    internal static bool HasNumberOfYear(TableDef table)
-        => table.Formulas.Any(f => !f.IsDeleted && table.Columns.Any(c => c.Id == f.ColumnDefId && !c.IsDeleted && !c.IsMonthColumn));
-
     /// <inheritdoc />
     public async Task<IReadOnlySet<CalculationTarget>> WithOpenRowsAsync(
         IReadOnlyCollection<CalculationTarget> approved, int? sheetDefId, CancellationToken ct)
@@ -33,6 +28,7 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
         var asked = approved.ToHashSet();
         var documents = asked.Select(t => t.DocumentId).Distinct().ToList();
         var keys = asked.Select(t => t.PeriodKey.Value).Distinct().ToList();
+        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs);
         var kept = (await (
                     from i in db.TableInstances.AsNoTracking()
                     where keys.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && i.SheetCopyId == null
@@ -45,8 +41,7 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
                     join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                     where !db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue < i.PeriodKeyValue
                                                && p.PeriodKeyValue > i.PeriodKeyValue / 100 * 100)
-                    let ofYear = db.FormulaDefs.Any(f => f.TableDefId == t.Id && !f.IsDeleted && db.ColumnDefs.Any(
-                        c => c.Id == f.ColumnDefId && !c.IsDeleted && !c.IsMonthColumn))
+                    let ofYear = ofTheYear.Contains(t.Id)
                     where ofYear || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
                                      && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null))
                     select new { i.DocumentId, i.PeriodKeyValue, i.TableDefId, t.SheetDefId, d.ProjectId, OfYear = ofYear })

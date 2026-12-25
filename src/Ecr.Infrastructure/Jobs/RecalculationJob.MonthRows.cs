@@ -41,10 +41,12 @@ public sealed partial class RecalculationJob
             }
 
             var snapshot = await metadataCache.GetAsync(routing.TemplateVersionId, ct).ConfigureAwait(false);
-            if (!snapshot.Sheets
-                    .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
-                    .SelectMany(s => s.Tables)
-                    .Any(t => (RowMonths.Has(t) || RowMonthAnchors.HasNumberOfYear(t)) && monthRouter.AppliesToTable(t)))
+            var tables = snapshot.Sheets
+                .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
+                .SelectMany(s => s.Tables)
+                .Where(monthRouter.AppliesToTable)
+                .ToList();
+            if (!tables.Any(RowMonths.Has) && !NumbersOfYear.AnyIn(tables))
             {
                 continue;
             }
