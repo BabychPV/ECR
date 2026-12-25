@@ -1,11 +1,18 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.TwoSources.cs
+using Ecr.Application.Common;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -43,6 +50,48 @@ public sealed partial class DocumentSourceIssuesAnyTests
         await ChangeAsync(w.SecondSourceId, w.SecondColumnId, Approved.AddHours(4));
 
         await AssertNamedAsync(w, w.Any.World.Land.SheetDefId, w.OtherSheetId);
+    }
+
+    /// <summary>The panel shows one sheet of the two: its row is about the source and the approval of that sheet.</summary>
+    /// <remarks>Red before the repair: the row names the first source, which that sheet does not read.</remarks>
+    [Fact]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task A_row_names_the_source_that_its_sheets_read()
+    {
+        const int userId = 9;
+        var w = await ArrangeTwoSourcesAsync(otherApprovedAt: Approved.AddHours(3));
+        await ChangeAsync(w.Any.World.Source.DocumentId, w.Any.BoundColumnId, Approved.AddHours(2));
+        await ChangeAsync(w.SecondSourceId, w.SecondColumnId, Approved.AddHours(4));
+        var land = w.Any.World.Land;
+
+        await using var db = sql.CreateContext();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var snapshot = await new MetadataCache(memory, db).GetAsync(land.TemplateVersionId, CancellationToken.None);
+        var profile = new AccessBuilder { UserId = userId }
+            .Permission(GetCalculationIssuesHandler.Permission)
+            .Grant(ResourceKind.Project, land.ProjectId, GrantLevel.Read)
+            .Deny(ResourceKind.Sheet, land.SheetDefId)
+            .Build();
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(userId, Arg.Any<CancellationToken>()).Returns(profile);
+        access.CanReadDocumentAsync(profile, Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+        access.CanReadDocumentsAsync(profile, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(id => id, _ => EditDecision.Allow()));
+        access.ReadScopeAsync(profile, land.DocumentId, Arg.Any<CancellationToken>())
+            .Returns(DocumentReadScope.For(profile, land.ProjectId, snapshot));
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(userId);
+        var issues = Substitute.For<ICalculationIssueStore>();
+        issues.ListAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<long?>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var result = await new GetCalculationIssuesHandler(
+                issues, access, user, sourceIssues: new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db)))
+            .HandleAsync(land.DocumentId, March, null, CancellationToken.None);
+
+        var issue = Assert.Single(result.SourceIssues!);
+        Assert.Equal(["Other sheet"], issue.ApprovedSheets!.Select(s => s.Values["en"]));
+        Assert.Equal(w.SecondSourceId, issue.SourceDocumentId);
+        Assert.Equal((Approved.AddHours(3), Approved.AddHours(4)), (issue.ApprovedAt!.Value, issue.SourceChangedAt!.Value));
     }
 
     /// <summary>One row, approved at the earliest of its sheets; the panel and the document list are told the same sheets.</summary>
