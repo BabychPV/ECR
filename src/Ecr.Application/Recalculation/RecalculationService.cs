@@ -879,7 +879,8 @@ public sealed class RecalculationService(
                     snapshot, instances.Select(i => tables.GetValueOrDefault(i.TableDefId)).OfType<Domain.Entities.Configuration.TableDef>()
                         .Where(HoldsMonthsInRows),
                     openAnchorYear, instance.DocumentId, workflow, periods,
-                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets), ct)
+                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets),
+                    heldSheet is { CopyId: null } submitting ? (submitting.SheetDefId, periodKey.Value) : null, ct)
                 .ConfigureAwait(false);
 
         List<int> targets;
