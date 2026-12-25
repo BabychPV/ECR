@@ -84,7 +84,7 @@ public sealed partial class SourceEventSyncJobTests
     /// <remarks>
     /// Somebody else holds the row of the second event, so that the removal stops between the two. The first event of a year sheet has asked for the
     /// states of all months of the year and holds them, so the return waits there, with nothing in its hands.
-    /// Mutation: in <c>SourceEventSyncJob.RecheckRemovalAsync</c> read the states without <c>HOLDLOCK</c> - red with 1205.
+    /// Mutation: in <c>SourceEventSyncJob.RecheckRemovalAsync</c> read the states without <c>HOLDLOCK</c> - red, the return doesn't wait.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
