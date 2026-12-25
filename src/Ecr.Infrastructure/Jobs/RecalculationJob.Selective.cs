@@ -235,7 +235,9 @@ public sealed partial class RecalculationJob
         // its inputs really changed (then it is among the changed months). Numbers changed by the step itself without input
         // changes are handled by the step (ExtendWithLaterReadersAsync only when the step's numbers change). So the detector
         // measures the screen month too.
-        var changed = await ChangedMonthsCoreAsync(request, candidates, yearOpen, [], reads, ct)
+        // The same for a month whose present run left out what the press calculates: no change is known, only that nobody can tell.
+        var leftOut = new HashSet<int>();
+        var changed = await ChangedMonthsCoreAsync(request, candidates, yearOpen, [], reads, ct, leftOut: leftOut)
             .ConfigureAwait(false);
 
         // ✎ Review H1: a changed month (or one already in the plan) changes numbers that LATER months read (formulas with
@@ -256,12 +258,25 @@ public sealed partial class RecalculationJob
         }
 
         changed.UnionWith(candidates.Intersect(forced));
+        changed.UnionWith(leftOut);
         return changed;
     }
 
+    /// <summary>The months that changed after their present run; the rule is in the remarks of the class.</summary>
+    /// <param name="request">The press.</param>
+    /// <param name="candidates">The months asked about.</param>
+    /// <param name="yearOpen">All open months, as owners of what is read.</param>
+    /// <param name="forced">Months that count as changed without a question.</param>
+    /// <param name="reads">Whether the second month reads numbers of the first.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="probe">The question for one month as it was before its new run.</param>
+    /// <param name="leftOut">
+    /// Filled with the months whose present run left out what the press calculates. They have to be calculated too, and are in the result only if a change is
+    /// found all the same. <c>null</c> - they are all in the result.
+    /// </param>
     private async Task<HashSet<int>> ChangedMonthsCoreAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyList<int> yearOpen, IEnumerable<int> forced,
-        Func<int, int, bool> reads, CancellationToken ct, MonthProbe? probe = null)
+        Func<int, int, bool> reads, CancellationToken ct, MonthProbe? probe = null, HashSet<int>? leftOut = null)
     {
         // A probe asks what the plan would be with months left out, for one month as it was before its new run.
         var skip = LaterMonths == UnreadChanges.Skip || probe is not null;
@@ -340,14 +355,14 @@ public sealed partial class RecalculationJob
             .ConfigureAwait(false);
 
         // What the press calculates may be from before the present run: neither its start nor its number says what that run left out.
-        flagged.UnionWith(open.Where(m => planningInputs[current[m].Id] is null));
+        (leftOut ?? flagged).UnionWith(open.Where(m => planningInputs[current[m].Id] is null));
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
         {
             return flagged;
         }
 
-        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id]!.Value, DateTimeKind.Utc);
+        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id] ?? current[month].Inputs, DateTimeKind.Utc);
         DateTime Since(int month) => InputsOf(month) - NightlyInputsSkew;
 
         // (2)+(3) Входи місяця і похідні, переписані після прогону.
