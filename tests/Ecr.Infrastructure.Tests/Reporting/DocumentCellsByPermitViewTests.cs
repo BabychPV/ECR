@@ -278,6 +278,57 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F71: in a year layout something typed in February beside the year's value of January is not on the page; the view by permit shows the
+    /// year's value in that row, also when the leftover was divided between two permits. An older layout keeps what was typed.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-table-typed-leftover-in-long-view")]
+    [InlineData(1, "202601 7; 202602 7")]
+    [InlineData(0, "202601 7; 202602 1; 202602 2")]
+    public async Task A_typed_cell_of_another_month_shows_the_value_of_the_year(int layout, string expected)
+    {
+        const int february = 202602;
+        var kit = await BuildAsync(Guid.NewGuid().ToString("N")[..8].ToUpperInvariant());
+        var january = await RowAsync(kit, kit.T, "R6", 6);
+        await CellAsync(kit.T, january, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, january, kit.Col["Q"], 7);
+        await SegmentAsync(kit, kit.T, "R6", new DateOnly(2026, 2, 15), kit.B);
+        await PartsAsync(
+            kit, kit.T, "R6", kit.Col["Q"], february,
+            (kit.A, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 14), 1m), (kit.B, new DateOnly(2026, 2, 15), new DateOnly(2026, 2, 28), 2m));
+
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        var rowId = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+        await using (var db = sql.CreateContext())
+        {
+            db.TableInstances.Add(new TableInstance(new PeriodKey(february), instanceId, kit.DocumentId, kit.T, Now));
+            db.TableRows.Add(new TableRow(new PeriodKey(february), rowId, instanceId, RowKey.Create("R6"), 6, Now));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var connection = new SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated) "
+                + $"VALUES ({february}, {rowId}, {kit.Col["Q"]}, {kit.T}, 3, 0); "
+                + $"UPDATE v SET Layout = {layout} FROM cfg.TemplateVersion AS v JOIN cfg.SheetDef AS s ON s.TemplateVersionId = v.Id "
+                + $"JOIN cfg.TableDef AS t ON t.SheetDefId = s.Id WHERE t.Id = {kit.T};";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var shown = (await QueryAsync(
+                "SELECT PeriodKey, ValueNumeric FROM rpt.v_DocumentCellsByPermit "
+                + $"WHERE DocumentId = {kit.DocumentId} AND ColumnCode = N'Q' ORDER BY PeriodKey, PartNo"))
+            .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {Convert.ToDecimal(r[1], CultureInfo.InvariantCulture):0.#}"));
+        Assert.Equal(expected, string.Join("; ", shown));
+    }
+
+    /// <summary>
     /// C-10 (аудит 2026-11, рішення PO 11.11): у квартальному проєкті колонка БЕЗ місяця ділиться за періодом комірки, а не
     /// за «місяцем» із <c>PeriodKey.Sequence</c>: зміна дозволу 15.02 усередині Q1 (202601 = 01.01–31.03) ділить комірку Q1,
     /// частини лежать за ключем <c>PeriodKey</c> комірки (202601); зміна 15.05 (поза кварталом) не ділить, дозвіл — чинний
