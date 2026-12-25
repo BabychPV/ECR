@@ -150,9 +150,14 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
 
         var keys = await QuartzKeysAsync<IRecalculationJob>(scheduler);
         var drain = Stopwatch.StartNew();
-        var (steps, drainCommands) = await DrainQuartzAsync(scheduler, DrainLimit);
+        var payloads = await TakeQuartzAsync<IRecalculationJob>(scheduler);
+        var (steps, drainCommands) = await DrainQuartzAsync(payloads, DrainLimit);
         drain.Stop();
         total.Stop();
+
+        // The same months once more: every one has a run already, so what changed since that run is asked too.
+        var (again, againCommands) = await DrainQuartzAsync(payloads, DrainLimit);
+        output.WriteLine($"Quartz, edge={edge}, calculated again: steps={again}, SQL round trips={againCommands} ({againCommands / Math.Max(1, again)}/step)");
 
         output.WriteLine(
             $"Quartz, edge={edge}: edits={EditedMonths.Length}, cascade period requests={enqueueCalls}, cascade jobs={keys.Count}, " +
@@ -164,7 +169,10 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
         Assert.Equal(Math.Min(DrainLimit, Consumers * periodsPerConsumer), steps);
         // Quartz (поперіодно, як до D-566; live — InProcess): постановка пакетна, як у черзі в базі.
         Assert.All(parentCommands, c => Assert.True(c <= QuartzParentCeiling, $"parent round trips {c} > {QuartzParentCeiling}"));
-        Assert.True(drainCommands <= steps * 36, $"drain round trips {drainCommands} > {steps * 36}");
+        Assert.True(
+            drainCommands <= steps * QuartzStepCeiling && againCommands <= again * QuartzRepeatedStepCeiling,
+            $"round trips of a step: {drainCommands / (double)steps} (ceiling {QuartzStepCeiling}), "
+            + $"calculated again: {againCommands / (double)again} (ceiling {QuartzRepeatedStepCeiling})");
     }
 
     /// <summary>
@@ -203,6 +211,12 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     /// number: the count may depend on the months of a year, not on the documents.
     /// </summary>
     private const int DbParentCeiling = 150;
+
+    /// <summary>Ceiling of the round trips of one step that calculates a month for the first time: 200 consumers pay it 200 times.</summary>
+    private const int QuartzStepCeiling = 34;
+
+    /// <summary>The same for a month that has a run already: what a person's edit costs.</summary>
+    private const int QuartzRepeatedStepCeiling = 36;
 
     private Func<Host, IBackgroundJobScheduler> DbScheduler => host => Scheduler(host);
 
@@ -332,13 +346,12 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
         return (steps, total);
     }
 
-    private async Task<(int Steps, int Commands)> DrainQuartzAsync(IScheduler scheduler, int limit)
+    private async Task<(int Steps, int Commands)> DrainQuartzAsync(IEnumerable<(string Key, string Payload)> jobs, int limit)
     {
         var steps = 0;
         var total = 0;
-        foreach (var (key, payload) in (await TakeQuartzAsync<IRecalculationJob>(scheduler)).Take(limit))
+        foreach (var (_, payload) in jobs.Take(limit))
         {
-            _ = key;
             await using var db = Sql.CreateContext();
             var trips = await RoundTrips.OpenAsync(db);
             await NewJob(db, scheduler: null, lease: null, queue: null)
