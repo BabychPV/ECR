@@ -225,9 +225,9 @@ public sealed class DocumentSourceMonthGate(
         }
 
         var issues = new DocumentSourceIssues(db, graph);
-        foreach (var (documentId, periods) in approved.Where(a => a.Value.Count > 0).OrderBy(a => a.Key))
+        foreach (var documentId in await issues.PrepareAsync(approved, ct).ConfigureAwait(false))
         {
-            var changed = (await issues.ListAsync(documentId, periods, ct).ConfigureAwait(false))
+            var changed = (await issues.ListAsync(documentId, approved[documentId], ct).ConfigureAwait(false))
                 .Where(f => f.Row.Kind == ISourceIssueReader.SourceChangedAfterApproval)
                 .Select(f => f.Row.PeriodKey)
                 .Distinct()
@@ -290,13 +290,80 @@ public sealed class DocumentSourceMonthGate(
             return [];
         }
 
+        var sources = await LinksByTemplateAsync(db, graph, [.. own.Select(o => o.TemplateId).Distinct()], includeAny, ct).ConfigureAwait(false);
+        return Bindings(own, sources);
+    }
+
+    /// <summary>
+    /// <see cref="ConsumerBindingsByPeriodAsync"/> with links in any state for many documents, in the same two queries as for one. A document
+    /// with a period that its project does not have is left out: such a period is looked up alone.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="graph">Graph of the dependencies.</param>
+    /// <param name="months">Document - its periods.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<Dictionary<long, Dictionary<int, List<ConsumerBinding>>>> ConsumerBindingsOfDocumentsAsync(
+        EcrDbContext db, IDependencyGraphProvider graph, IReadOnlyDictionary<long, IReadOnlyList<int>> months, CancellationToken ct)
+    {
+        if (months.Count == 0)
+        {
+            return [];
+        }
+
+        var documentIds = months.Keys.ToList();
+        var keys = months.Values.SelectMany(p => p).Distinct().ToList();
+        var found = await (
+                from d in db.Documents.AsNoTracking()
+                where documentIds.Contains(d.Id)
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
+                where keys.Contains(per.PeriodKeyValue)
+                from pv in db.TemplateVersions.AsNoTracking()
+                where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
+                select new { d.Id, PeriodKey = per.PeriodKeyValue, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var sources = await LinksByTemplateAsync(db, graph, [.. found.Select(r => r.TemplateId).Distinct()], includeAny: true, ct).ConfigureAwait(false);
+
+        var result = new Dictionary<long, Dictionary<int, List<ConsumerBinding>>>();
+        foreach (var (documentId, periods) in months)
+        {
+            var own = found.Where(r => r.Id == documentId && periods.Contains(r.PeriodKey))
+                .Select(r => new OwnTemplate(r.PeriodKey, r.TemplateId, r.PeriodKind, r.ProjectId))
+                .ToList();
+            if (periods.All(p => own.Exists(o => o.PeriodKey == p)))
+            {
+                result[documentId] = Bindings(own, sources);
+            }
+        }
+
+        return result;
+    }
+
+    private static Dictionary<int, List<ConsumerBinding>> Bindings(List<OwnTemplate> own, Dictionary<int, List<SourceLink>> sources)
+    {
+        var result = new Dictionary<int, List<ConsumerBinding>>();
+        foreach (var o in own)
+        {
+            if (sources.TryGetValue(o.TemplateId, out var links))
+            {
+                result[o.PeriodKey] = [.. links.Select(l => new ConsumerBinding(l, o.PeriodKind, o.ProjectId))];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The sources each of the consumer templates reads; a template without one is not in the answer.</summary>
+    private static async Task<Dictionary<int, List<SourceLink>>> LinksByTemplateAsync(
+        EcrDbContext db, IDependencyGraphProvider graph, List<int> templateIds, bool includeAny, CancellationToken ct)
+    {
         // ✎ hse400-direct-ref P2 (DESIGN §3): ребра зв'язок B80 (до P4) і прямого посилання DOCVALUE — поряд.
         var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
         var templateSources = snapshot.TemplateDependencies
             .GroupBy(d => d.ConsumerTemplateId)
             .ToDictionary(g => g.Key, g => g.ToList());
-        var dependencies = own
-            .SelectMany(o => templateSources.GetValueOrDefault(o.TemplateId) ?? [])
+        var dependencies = templateIds
+            .SelectMany(t => templateSources.GetValueOrDefault(t) ?? [])
             .ToList();
         if (dependencies.Count == 0)
         {
@@ -311,17 +378,14 @@ public sealed class DocumentSourceMonthGate(
             .Where(l => wanted.Contains(l.EdgeKey) && (includeAny || l.State == DocumentSourceState.ApprovedOnly))
             .ToList();
 
-        var result = new Dictionary<int, List<ConsumerBinding>>();
-        foreach (var o in own)
+        var result = new Dictionary<int, List<SourceLink>>();
+        foreach (var templateId in templateIds)
         {
-            var edges = templateSources.GetValueOrDefault(o.TemplateId) ?? [];
-            var found = links
-                .Where(l => edges.Exists(e => e.EdgeKey == l.EdgeKey))
-                .Select(l => new ConsumerBinding(l, o.PeriodKind, o.ProjectId))
-                .ToList();
+            var edges = templateSources.GetValueOrDefault(templateId) ?? [];
+            var found = links.Where(l => edges.Exists(e => e.EdgeKey == l.EdgeKey)).ToList();
             if (found.Count > 0)
             {
-                result[o.PeriodKey] = found;
+                result[templateId] = found;
             }
         }
 
