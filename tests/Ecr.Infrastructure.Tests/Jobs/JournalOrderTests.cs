@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/JournalOrderTests.cs
+using System.Text.RegularExpressions;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
@@ -24,7 +25,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// fx-mark-order N-1: the moment of a change is taken before it is committed, and its number in the journal is given out at the insert. A run
-/// that has not read the change must be followed by a mark, whatever the order of the commits was, and a run that has read it must not.
+/// that has not read the change must be followed by a mark, whatever the order of the commits was. A run that has read it is not marked when the
+/// change was there before the run; a change that came while the run was waiting may leave one mark too many.
 /// </summary>
 /// <remarks>
 /// The job, the journal and the locks are real; the methodology adds up the input column as other sessions see it at that moment. No test
@@ -34,7 +36,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-mark-order")]
-public sealed class JournalOrderTests(SqlServerFixture sql)
+public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly SystemClock Clock = new();
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
@@ -221,6 +223,72 @@ public sealed class JournalOrderTests(SqlServerFixture sql)
         await run.WaitAsync(Patience);
         var (number, marked) = await SeenAsync(w);
         Assert.True(marked || number == 35m, $"The result is {number:0.##}, and nothing says that it is out of date.");
+    }
+
+    /// <summary>
+    /// Saves that overlap keep the run waiting as one long save does; the first moment without any lets it through, and it has all of them.
+    /// </summary>
+    [Fact]
+    public async Task Run_goes_on_at_the_first_moment_without_an_open_save()
+    {
+        var w = await WorldAsync();
+        var gate = new Gate();
+        gate.Release();
+        await using var first = await OpenEdit.BeginAsync(sql, w, row: 0, 30m, Clock.UtcNow);
+        LetTheClockPass();
+        var run = Task.Run(() => RunJobAsync(w, gate));
+        await StandsAsync(run, gate);
+        await using var second = await OpenEdit.BeginAsync(sql, w, row: 1, 5m, Clock.UtcNow);
+        await first.CommitAsync();
+        Assert.False(gate.Read.IsCompleted, "The run has read although a save is open.");
+        await second.CommitAsync();
+        try
+        {
+            await run.WaitAsync(Patience);
+        }
+        catch (JobDeferredException)
+        {
+            await RunJobAsync(w, null); // A slow machine: the two seconds of the first attempt were over, and the queue tries again.
+        }
+
+        // The second save came while the run was waiting: read, and possibly marked all the same.
+        Assert.Equal(35m, (await SeenAsync(w)).Number);
+    }
+
+    /// <summary>
+    /// A save open for minutes: how long one attempt of the run takes a place of the worker, and what stands in the queue meanwhile. How often
+    /// it is tried again and when it is given up is the common limit of deferrals (<c>JobDeferralCapTests</c>).
+    /// </summary>
+    [Fact]
+    public async Task One_attempt_behind_a_long_save_is_short_and_ends_with_the_pause_of_a_busy_document()
+    {
+        var w = await WorldAsync();
+        await using var open = await OpenEdit.BeginAsync(sql, w, row: 0, 30m, Clock.UtcNow);
+        var gate = new Gate();
+        gate.Release();
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        var deferred = await Assert.ThrowsAsync<JobDeferredException>(() => RunJobAsync(w, gate));
+        took.Stop();
+
+        output.WriteLine($"One attempt: {took.ElapsedMilliseconds} ms, then a pause of {deferred.Delay}.");
+        Assert.Equal(RecalculationDocumentLock.DeferDelay, deferred.Delay);
+        Assert.True(took.Elapsed < TimeSpan.FromSeconds(30), $"One attempt took {took.Elapsed}.");
+
+        // At the limit of the deferrals a person reads what stands in the way, why and what to do, not the name of a lock.
+        var shown = JobDeferral.Envelope(deferred, TimeSpan.FromMinutes(31));
+        Assert.True(JobProgressMessageCodec.TryDecode(shown, out var envelope), shown);
+        Assert.Equal(JobDeferral.SaveStillOpenKey, envelope.Key);
+        Assert.Equal(["waited"], envelope.Params!.Keys);
+        Assert.DoesNotContain("ecr:", shown + JobDeferral.ErrorText(deferred, TimeSpan.FromMinutes(31)), StringComparison.Ordinal);
+        var texts = CatalogueRow().Matches(await File.ReadAllTextAsync(SeedFile()))
+            .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value.Replace("{waited}", envelope.Params["waited"], StringComparison.Ordinal));
+        Assert.Equal(["en", "kz", "ru"], texts.Keys.Order(StringComparer.Ordinal));
+        Assert.All(texts.Values, text => Assert.True(text.Contains("00:31:00", StringComparison.Ordinal) && !text.Contains('{', StringComparison.Ordinal), text));
+
+        // Nothing of the open save is seen, so the month is as people know it: the old number, not out of date.
+        Assert.Equal((11m, false), await SeenAsync(w));
+        await open.CommitAsync();
+        Assert.Equal((11m, true), await SeenAsync(w));
     }
 
     /// <summary>A run stored before the watermarks came, or with an old one, stays what it was: up to date until an input changes.</summary>
@@ -468,6 +536,20 @@ public sealed class JournalOrderTests(SqlServerFixture sql)
             Clock,
             Substitute.For<IUnitOfWork>(),
             Substitute.For<ISheetEditGate>());
+    }
+
+    [GeneratedRegex(@"\(N'jobs\.saveStillOpen',\s*N'(\w\w)', N'([^']+)'")]
+    private static partial Regex CatalogueRow();
+
+    private static string SeedFile()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Ecr.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return Path.Combine(directory!.FullName, "src", "Ecr.Infrastructure", "Persistence", "Sql", "seed", "features", "COLL-defer-cap.sql");
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });

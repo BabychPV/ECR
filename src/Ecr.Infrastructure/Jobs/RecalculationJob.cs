@@ -1131,7 +1131,8 @@ public sealed partial class RecalculationJob(
                 if (request.DocumentId > 0 && periods.Count > 0)
                 {
                     // Before the first input is read, after the last wait for another job: the rows of the runs first, then the saves that
-                    // did not see them (JournalOrder).
+                    // did not see them (JournalOrder). A save that came during a wait is read and marks the month all the same: one mark
+                    // too many is allowed here, a missing one is not.
                     foreach (var period in periods)
                     {
                         await RunForAsync(period).ConfigureAwait(false);
@@ -1143,7 +1144,8 @@ public sealed partial class RecalculationJob(
                         throw new JobDeferredException(
                             RecalculationDocumentLock.DeferDelay,
                             "A change of the document is still being saved; recalculation deferred.",
-                            JournalOrder.Resource(request.DocumentId));
+                            JournalOrder.Resource(request.DocumentId))
+                        { ExhaustedKey = JobDeferral.SaveStillOpenKey };
                     }
                 }
 

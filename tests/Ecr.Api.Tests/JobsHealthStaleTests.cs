@@ -164,22 +164,27 @@ public sealed class JobsHealthStaleTests(SqlServerFixture sql)
     /// Д-2 огляду O1: задача, що вичерпала стелю відкладень, жовтить <c>jobs</c> добу.
     /// Мутація: прибрати блок лічильника в <c>JobsHealthCheck</c> → «за годину» Healthy, червоний.
     /// </remarks>
-    [Fact]
+    [Theory]
+    [InlineData(null, 3)]
+    [InlineData(Infrastructure.Jobs.JobDeferral.SaveStillOpenKey, 6)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Вичерпана_стеля_відкладень_жовтить_jobs_добу_з_лічильником()
+    public async Task Вичерпана_стеля_відкладень_жовтить_jobs_добу_з_лічильником(string? reason, int day)
     {
-        var at = T.AddDays(3);
+        var at = T.AddDays(day);
         await SweepAtAsync(at);
 
         var jobId = $"deferred-{Guid.NewGuid():N}";
         var failedAt = at.AddHours(-1);
         await using (var db = sql.CreateContext())
         {
+            await db.JobProgresses.Where(p => p.JobCode == "Ecr.Test.DeferredJob").ExecuteDeleteAsync();
             var store = new JobProgressStore(db);
             await store.StartAsync(jobId, "Ecr.Test.DeferredJob", failedAt, CancellationToken.None);
             await store.ReportAsync(
-                jobId, 0, Infrastructure.Jobs.JobDeferral.Envelope("ecr:recalc:doc:1", TimeSpan.FromMinutes(31)),
+                jobId, 0, Infrastructure.Jobs.JobDeferral.Envelope(
+                    new Infrastructure.Jobs.JobDeferredException(TimeSpan.Zero, "busy", "ecr:recalc:doc:1") { ExhaustedKey = reason },
+                    TimeSpan.FromMinutes(31)),
                 failedAt, CancellationToken.None);
             await store.FinishAsync(jobId, "Failed", "deferred", failedAt, CancellationToken.None);
         }
