@@ -228,6 +228,55 @@ public sealed partial class SourceEventSyncJobTests
         }
     }
 
+    /// <summary>
+    /// E1 (10) moved to the sibling template and its link still waits there; a new event N1 (5) of the old template has the same start and
+    /// name. They are two events: two rows, and no volume is lost.
+    /// </summary>
+    /// <param name="atOnce">N1 comes in the same run in which E1 is gone from the old template; otherwise in the next one.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-N-3")]
+    public async Task New_event_with_the_start_of_a_moved_one_gets_a_row_of_its_own(bool atOnce)
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read();
+            source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End, volume: 10m), other);
+            await RunAsync(stand, source);
+
+            source.ByTemplate[sibling.Code] = Read(Ev("E1", Start, End, volume: 10m));
+            if (!atOnce)
+            {
+                source.ByTemplate[stand.EntityCode] = Read(other);
+                await RunAsync(stand, source);
+            }
+
+            source.ByTemplate[stand.EntityCode] = Read(Ev("N1", Start, End, volume: 5m), other);
+            foreach (var entityId in new[] { stand.EntityId, sibling.EntityId, stand.EntityId })
+            {
+                await RunAsync(stand, source, entityId: entityId);
+            }
+
+            var rows = string.Join(", ", (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+            Assert.True(rows == "EF-E1, EF-E2, EF-N1", $"E1 (10) and N1 (5) are two events, one of them has lost its volume. The table has: {rows}.");
+            Assert.Equal(10m, (await CellsAsync(stand, "EF-E1"))[stand.VolumeColumn].Numeric);
+            Assert.Equal(5m, (await CellsAsync(stand, "EF-N1"))[stand.VolumeColumn].Numeric);
+            Assert.Equal(["E2", "N1"], (await LinksAsync(stand)).Select(l => l.SourceEventId).Order(StringComparer.Ordinal));
+            Assert.Equal("EF-E1", Assert.Single(await LinksOfMapAsync(sibling.MapId)).RowKey);
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
     /// <summary>Commands of the three runs after events changed their type (<see cref="SourceEventHandOverPriceTests"/>).</summary>
     /// <param name="events">Events that change.</param>
     /// <param name="otherMonth">Their month changes too.</param>
