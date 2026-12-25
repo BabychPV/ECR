@@ -45,15 +45,17 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// The only methodology of the approved sheet fills the column of March. With one table for the year January shows nothing of it; with a table per
-    /// month the page of January has a March column too, and the number in it was calculated in January.
+    /// month the page of January has a March column too, and the number in it was calculated in January. A copy of the sheet keeps its months apart in every layout.
     /// </summary>
     [Theory]
-    [InlineData(TemplateLayout.YearWithMonthColumns, false)]
-    [InlineData(TemplateLayout.PerMonthCopies, true)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, false, false)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, true, true)]
+    [InlineData(TemplateLayout.PerMonthCopies, false, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-input-changed-same-document")]
-    public async Task A_number_in_the_column_of_another_month_marks_the_approved_month_only_where_it_shows_it(TemplateLayout layout, bool marked)
+    public async Task A_number_in_the_column_of_another_month_marks_the_approved_month_only_where_it_shows_it(
+        TemplateLayout layout, bool ofCopy, bool marked)
     {
         var world = await ArrangeAsync(layout: layout);
         var source = await AddSheetAsync(world);
@@ -84,14 +86,22 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await db.CalculationBindings.Where(b => b.Id == binding.Id).ExecuteUpdateAsync(x => x.SetProperty(b => b.ColumnDefId, filled));
         }
 
-        await ApproveAsync(world, 1);
+        if (ofCopy)
+        {
+            await ApproveCopyAsync(world, 1);
+        }
+        else
+        {
+            await ApproveAsync(world, 1);
+        }
+
         await JournalOtherAsync(world, source, 1, "700", "900", minutes: 1);
 
         int[] expected = marked ? [Period(1)] : [];
         var months = await MarkedAsync(world);
         Assert.True(
             months.SequenceEqual(expected),
-            $"{layout}: January is approved, its methodology fills the column of March and reads another sheet, whose value went from 700 to 900 in January; "
+            $"{layout}{(ofCopy ? ", a copy of the sheet" : string.Empty)}: January is approved, its methodology fills the column of March and reads another sheet, whose value went from 700 to 900 in January; "
             + $"called out of date: {(months.Length == 0 ? "none" : string.Join(", ", months))}");
     }
 

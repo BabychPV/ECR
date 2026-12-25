@@ -441,6 +441,29 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Equal([Period(1), Period(3)], await MarkedAsync(world));
     }
 
+    /// <summary>The table of the month becomes that of a copy of the sheet, and the copy is approved.</summary>
+    private static async Task ApproveCopyAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
+        if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == world.Doc.DocumentId && s.SheetDefId == world.Doc.SheetDefId))
+        {
+            db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
+        }
+
+        await db.SaveChangesAsync();
+        var copy = (await new DocumentSheetCopyStore(db)
+            .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
+        var instance = world.Instances[month];
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.TableInstance SET SheetCopyId = {copy} WHERE PeriodKey = {Period(month)} AND Id = {instance}");
+        var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month), copy);
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -449,26 +472,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     public async Task An_approved_copy_of_a_sheet_is_marked()
     {
         var world = await ArrangeAsync();
-        await using (var db = world.Builder.CreateContext())
-        {
-            (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
-            if (!await db.DocumentSheets.AnyAsync(s => s.DocumentId == world.Doc.DocumentId && s.SheetDefId == world.Doc.SheetDefId))
-            {
-                db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
-            }
-
-            await db.SaveChangesAsync();
-            var copy = (await new DocumentSheetCopyStore(db)
-                .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
-            var instance = world.Instances[3];
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE doc.TableInstance SET SheetCopyId = {copy} WHERE PeriodKey = {Period(3)} AND Id = {instance}");
-            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3), copy);
-            state.Submit(userId: 5, Now);
-            state.Approve(userId: 6, Now);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync();
-        }
+        await ApproveCopyAsync(world, 3);
 
         Assert.Empty(await MarkedAsync(world));
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
