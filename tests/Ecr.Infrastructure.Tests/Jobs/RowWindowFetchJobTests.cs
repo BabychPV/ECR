@@ -514,7 +514,8 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
             services.GetRequiredService<IntegrationActor>(),
             clock,
             recalculation: trigger,
-            coverage: services.GetRequiredService<ICoverageJournal>());
+            coverage: services.GetRequiredService<ICoverageJournal>(),
+            monthRouter: services.GetRequiredService<IMonthColumnRouter>());
 
         await job.ExecuteAsync(
             new RowWindowFetchRequest(stand.InstanceId, 202601), Substitute.For<IJobProgress>(), CancellationToken.None);

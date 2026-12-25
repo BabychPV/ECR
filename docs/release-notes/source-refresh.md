@@ -29,4 +29,11 @@ Rows that ask the source for a value of their own time window:
   sheet with the months in columns, where the cell lies in another month than the row.
 - A row that somebody keeps editing does not hold up the rows after it: they are read in the same pass, and the edited row once more at its end.
 
-Known limit: a value that a row asks for its own time window is read again only when the window changed or was not complete yet.
+- A cell that a person cleared gets the number of its source again with the next refresh, or with the hourly run at the latest; not in an approved
+  or closed month. While the source does not answer, the cell stays empty and is asked for again every hour. To keep another number, type it.
+
+Known limits:
+
+- Except for a cleared cell, a value that a row asks for its own time window is read again only when the window changed or was not complete yet.
+- A cell cleared before this release stays empty when its source had answered after that. Type a number into it and clear it again, or change the
+  window of the row, and the number comes.

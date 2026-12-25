@@ -268,8 +268,8 @@ public sealed partial class RowWindowFetchJobTests
 
     private static async Task<ConnectionCost> LookAsync(EcrDbContext db)
     {
-        _ = await EmptiedWindowCells.TablesAsync(db, 1, CancellationToken.None); // compiles the statement
-        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, 1, CancellationToken.None));
+        _ = await EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None); // compiles the statement
+        return await ConnectionCost.OfAsync(db, () => EmptiedWindowCells.TablesAsync(db, false, 1, CancellationToken.None));
     }
 
     /// <summary>One portion of one row; returns how many sources still have rows to be read.</summary>
@@ -293,7 +293,9 @@ public sealed partial class RowWindowFetchJobTests
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(DateTime.UtcNow);
-        await new RowWindowRefetchJob(db, jobs, clock).ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        await using var scope = stand.Provider.CreateAsyncScope();
+        var router = scope.ServiceProvider.GetRequiredService<IMonthColumnRouter>();
+        await new RowWindowRefetchJob(db, jobs, clock, router).ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
         return jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<RowWindowFetchRequest>().Any(r => r.TableInstanceId == stand.InstanceId);
     }
 

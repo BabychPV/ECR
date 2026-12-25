@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <c>ToUtc &gt; RetrievedAt</c>, — і ставить на кожен <see cref="IRowWindowFetchJob"/> (злиття за екземпляром).
 /// Що саме підтягувати, вирішує та задача тим самим правилом (<c>RowWindowFetch.NeedsFetch</c>).
 /// </remarks>
-public sealed class RowWindowRefetchJob(EcrDbContext db, IBackgroundJobScheduler jobs, IClock clock) : IBackgroundJob
+public sealed class RowWindowRefetchJob(
+    EcrDbContext db, IBackgroundJobScheduler jobs, IClock clock, IMonthColumnRouter? monthRouter = null) : IBackgroundJob
 {
     /// <summary>Код задачі в розкладі.</summary>
     public static string Code => "row-window-refetch";
@@ -54,7 +55,7 @@ public sealed class RowWindowRefetchJob(EcrDbContext db, IBackgroundJobScheduler
             .ConfigureAwait(false);
 
         // F145: a person emptied a cell whose window was read to its end; nothing else would bring its table here.
-        var emptied = await EmptiedWindowCells.TablesAsync(db, MaxInstances, ct).ConfigureAwait(false);
+        var emptied = await EmptiedWindowCells.TablesAsync(db, monthRouter?.AllVersions == true, MaxInstances, ct).ConfigureAwait(false);
         var tables = instances
             .Select(i => new EmptiedWindowCells.Table(i.TableInstanceId, i.PeriodKey))
             .Union(emptied)
