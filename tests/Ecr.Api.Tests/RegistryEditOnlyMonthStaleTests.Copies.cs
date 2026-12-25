@@ -142,13 +142,13 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             new { sheetDefId, periodKey = s.PeriodKey, sheetCopyId });
 
     /// <summary>A copy of a sheet with one empty row of its own in the month.</summary>
-    private async Task<(long SheetCopyId, long RowId)> AddCopyAsync(Scenario s, int sheetDefId, int tableDefId, string rowKey)
+    private async Task<(long SheetCopyId, long RowId)> AddCopyAsync(Scenario s, int sheetDefId, int tableDefId, string rowKey, short ordinal = 2)
     {
         await using var db = s.Builder.CreateContext();
         (await db.SheetDefs.SingleAsync(d => d.Id == sheetDefId).ConfigureAwait(false)).SetCopyable(true);
         var original = await db.DocumentSheets
             .SingleAsync(d => d.DocumentId == s.Document.DocumentId && d.SheetDefId == sheetDefId && d.CopyOfId == null).ConfigureAwait(false);
-        var copy = original.CreateCopy(2);
+        var copy = original.CreateCopy(ordinal);
         db.DocumentSheets.Add(copy);
         _ = await db.SaveChangesAsync().ConfigureAwait(false);
 
