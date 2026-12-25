@@ -11,6 +11,8 @@ export interface DocumentWorld extends World {
   readonly stale?: boolean;
   /** Every month is submitted by this person and waits for a decision of the one who looks. */
   readonly submittedBy?: string;
+  /** The marks of the closed months, as the card of the document gives them. */
+  readonly closedMarks?: readonly { readonly periodKey: number; readonly kind: string; readonly causePeriodKey: number | null }[];
 }
 
 const Year = 2026;
@@ -36,7 +38,7 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
     if (own === undefined) {
       return {
         businessKey: 'DOC-0001', createdAt: day(FirstMonth), id: WorldDocument, nameL10n: { values: { en: 'Yearly report of the site' } }, projectId: 1, sheetCount: 1,
-        sheetStates: { S1: 'Submitted' }, hasLateEdits: false, templateLayout: world.year ? 'YearWithMonthColumns' : null, resultsStale: world.stale ?? false, resultsStaleSince: null,
+        sheetStates: { S1: 'Submitted' }, sheets: [{ code: 'S1', nameL10n: { values: world.sheet }, state: 'Submitted', recalculatedAfterSubmission: false, recalculatedAfterInputClosed: false, inputClosedMarks: world.closedMarks ?? [] }], hasLateEdits: false, templateLayout: world.year ? 'YearWithMonthColumns' : null, resultsStale: world.stale ?? false, resultsStaleSince: null,
       };
     }
     if (own === '/header') {
