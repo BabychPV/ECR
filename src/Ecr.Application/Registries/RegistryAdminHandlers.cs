@@ -132,7 +132,8 @@ public sealed class ListRegistriesHandler(
                         // необов'язкового атрибута.
                         IsScopeField: f.IsKey,
                         f.RefRegistryDefId,
-                        f.UnitId))
+                        f.UnitId,
+                        IsRetired: f.IsRetired))
                     .ToList(),
                 EntryCount: entryCounts.GetValueOrDefault(d.Id),
                 DefinitionVersion: d.DefinitionVersion,

@@ -56,7 +56,7 @@ function mockApi(): void {
         );
       }
       if (url.endsWith('/api/v1/methodologies/1/trace-steps')) return json({ traceSteps: false });
-      if (url.includes('/api/v1/methodologies/1/publications')) return json([]);
+      if (url.includes('/api/v1/methodologies/1/publications')) return json({ items: [], part: null });
 
       throw new Error(`Немає мока для ${url}`);
     }),

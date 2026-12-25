@@ -26,7 +26,7 @@ public sealed class ColumnDefsController(
     /// <param name="limit">Стеля кількості результатів; <c>0</c> — типове значення.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("search")]
-    [ProducesResponseType<IReadOnlyList<ColumnDefSearchResultDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ColumnDefSearchResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Search(
         [FromQuery] string? q, [FromQuery] int limit, CancellationToken ct)
         => Ok(await search.HandleAsync(q, limit, ct).ConfigureAwait(false));

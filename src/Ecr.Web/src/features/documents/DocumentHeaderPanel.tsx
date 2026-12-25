@@ -36,6 +36,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { partFilter } from '@/shared/ui/listPart';
 import { showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { headerFieldRefusal } from './headerFieldRefusal';
@@ -102,6 +103,7 @@ function shownRecalculationJob(
 
 /** /** How many items of a header Lookup field are shown at once (C1-04). */
 const LookupOptionsLimit = 50;
+const LookupOptionsFilter = partFilter(LookupOptionsLimit);
 
 /** /** Stable reference to an empty list — a field without a registry (still
  * loading / none) does not get a new array on every render. */
@@ -937,7 +939,7 @@ export function DocumentHeaderPanel({
     const saved = Number(cellText(field.value));
 
     return (
-      <Stack key={field.code} gap="xs">
+      <Stack key={field.code} gap="xs" className="ecr-header-fields-wide">
         {input}
         <HeaderPermitSection
           documentId={documentId}
@@ -1028,7 +1030,7 @@ export function DocumentHeaderPanel({
         </Stack>
       )}
 
-      {other.length > 0 && <Stack gap="xs">{other.map((field) => renderField(field, null))}</Stack>}
+      {other.length > 0 && <div className="ecr-header-fields">{other.map((field) => renderField(field, null))}</div>}
 
       {headerConflict.length > 0 && (
         <Alert color="statusWarning" title={t('document.header.conflictTitle')} data-testid="document-header-conflict">
@@ -1368,9 +1370,9 @@ function HeaderFieldInput({
         disabled={disabled || lookupPending}
         searchable
         // ⛔ C1-04: the registry is up to 50k entries (`LookupEntriesStaleTimeMs`), and a `Select` without a limit draws ALL
-        // items into the DOM on open. `limit` trims only what is shown: search goes over the whole list
+        // items into the DOM on open. The filter trims only what is shown: search goes over the whole list
         // (the same technique as the belt in `CreateProjectModal`).
-        limit={LookupOptionsLimit}
+        filter={LookupOptionsFilter}
         // ⛔ A required field is cleared neither by the cross nor by re-clicking the selected one; an optional one — by both.
         clearable={!field.isRequired}
         // ⛔ Re-click/Enter on the selected value does not clear it (neither required nor optional): clearing is only via the cross.

@@ -16,8 +16,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// The cells go straight to <c>arc.*</c> under identifiers of their own, as in <see cref="ArchivedSlicesQueryCountTests"/>:
 /// archiving for real would free the partition of the shared test database.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private const int PeriodKey = 209907;
     private const int TableDefId = 802;

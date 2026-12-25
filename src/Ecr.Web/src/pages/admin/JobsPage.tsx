@@ -10,6 +10,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { storedStateOf, useCancelJob } from '@/features/jobs/api';
 import { useJobList } from '@/features/jobs/useJobList';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
+import { myTaskMessage } from '@/features/jobs/myTasks';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { isProjectRecalculation, progressOf, projectRecalcTitle, recalcProgressText } from '@/features/recalc/recalcProgress';
 import { permissionLabel } from '@/features/security/permissionLabel';
@@ -115,7 +116,7 @@ function searchText(job: JobSummary): string {
     // ✎ AC-7: both the document name and «Document N» — one can search by either.
     jobDocumentName(job) ?? '',
     job.documentId === null || job.documentId === undefined ? '' : t('jobs.openDocument', { id: job.documentId }),
-    job.message ?? '',
+    myTaskMessage(job) ?? '',
   ]
     .join(' ')
     .toLocaleLowerCase();
@@ -313,7 +314,7 @@ export function JobsPage(): JSX.Element {
           // ⚠ Only the SCHEDULE parent (it has child counters); an old recalculation without children keeps its message.
           isProjectRecalculation(job) && job.fanOut !== null && job.fanOut !== undefined
             ? recalcProgressText(progressOf(job))
-            : (job.message ?? ''),
+            : (myTaskMessage(job) ?? ''),
         ]
           .filter((part) => part !== '')
           .join(' · ');
@@ -334,7 +335,7 @@ export function JobsPage(): JSX.Element {
                 {projectRecalcTitle(job) ?? jobKindLabel(job.jobCode)}
               </UnstyledButton>
             }
-            // ⛔ `X-22`: a long message (an export key of 32 characters)
+            // ⛔ `X-22`: a long message
             // is truncated with the full text in `title`, and does not stretch the table.
             secondary={
               target === '' ? undefined : (

@@ -1,13 +1,13 @@
-import type { ColumnDto, TableSliceDto } from '@/api/types';
+import type { TableSliceDto } from '@/api/types';
 import { isTextColumnType } from './cellValue';
 import { planPaste, type PasteRejection } from './clipboard';
 import { coerce, valueOf } from './edits';
+import { readCopiedEntries, type ListNames } from './listClipboard';
+import { pastedIdentifier, type ReadCell } from './pastedIdentifier';
 import { guardOf } from './permissions';
 import { roundToScale, type RoundedCell } from './rounding';
 import { parseClipboard } from './tsvClipboard';
 import type { PendingEdit } from './useCellPatch';
-
-export { pastedIdentifier } from './pastedIdentifier';
 
 /** What a paste would write; the grid itself asks for a confirmation or a reason, and saves. */
 export interface PlannedPaste {
@@ -29,8 +29,10 @@ export function planPastedCells(
   text: string,
   /** The cell of the first value: indexes of rows and columns of the DATA. */
   anchor: { rowIndex: number; columnIndex: number },
-  /** Unit or registry entry code → identifier. */
-  identifierOf: (text: string, column: ColumnDto | undefined) => string,
+  /** What list cells are looked up in. */
+  lists: ListNames,
+  /** Which entries were copied, when the block is from one of our tables (`CopiedEntriesType`). */
+  copied: string = '',
 ): PlannedPaste {
   // ⛔ U1: an ambiguous number (`1,234` in en) is rejected only in numeric
   // columns (`clipboard.ts`, `readNumber`); in a text one it is just text.
@@ -40,6 +42,18 @@ export function planPastedCells(
       .map((column) => column.code),
   );
 
+  const byCode = new Map(data.columns.map((column) => [column.code, column]));
+  const copiedId = readCopiedEntries(copied);
+  const readers = new Map<string, (text: string, copiedId?: number | null) => ReadCell>();
+  const readerOf = (code: string): ((text: string, copiedId?: number | null) => ReadCell) => {
+    const known = readers.get(code);
+    if (known !== undefined) return known;
+    const reader = pastedIdentifier(byCode.get(code), lists);
+    readers.set(code, reader);
+
+    return reader;
+  };
+
   const plan = planPaste(
     parseClipboard(text),
     data.rows.map((row) => row.rowKey),
@@ -47,12 +61,13 @@ export function planPastedCells(
     anchor,
     guardOf(data),
     (code) => numericCodes.has(code),
+    undefined,
+    (value, code, row, column) => readerOf(code)(value, copiedId?.(row, column)),
   );
 
   if (plan.rejected.length > 0) return { rejected: plan.rejected, edits: [], rounded: [], clipped: plan.clipped };
 
   const versions = new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
-  const byCode = new Map(data.columns.map((column) => [column.code, column]));
 
   // ⛔ Rounding is done HERE, before sending (FR-9.16c, D-116). The server
   // rounds nothing: an extra digit in manual input is the author's mistake, and
@@ -62,7 +77,7 @@ export function planPastedCells(
 
   const edits: PendingEdit[] = plan.targets.map((target) => {
     const column = byCode.get(target.columnCode);
-    const value = coerce(identifierOf(target.value, column), column?.dataType);
+    const value = coerce(target.value, column?.dataType);
 
     if (column !== undefined) {
       // ⛔ The RAW buffer text goes here, not a `coerce`d number:

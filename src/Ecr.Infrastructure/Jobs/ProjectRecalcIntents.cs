@@ -26,7 +26,7 @@ internal static class ProjectRecalcIntents
          CROSS APPLY (
                {WaitingPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', owner.ProjectId)")}
                UNION ALL
-               {WaitingPart(RecalcIntents.DocumentPeriods, "o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}) AS waiting
+               {WaitingPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}) AS waiting
          WHERE owner.Id = @doc
         """;
 

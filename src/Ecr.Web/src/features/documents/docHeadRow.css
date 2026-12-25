@@ -3,6 +3,18 @@
  * рядок (шапка ліворуч, кнопки праворуч). Розгорнута шапка займає рядок цілком (кнопки — над нею праворуч не лізуть, а
  * переносяться під неї); вузьке вікно — перенос без накладання.
  */
+/* The fields stand side by side: one under another, each as wide as the page, they pushed the table out of the window. */
+.ecr-header-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  align-items: end;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+}
+
+.ecr-header-fields > .ecr-header-fields-wide {
+  grid-column: 1 / -1;
+}
+
 .ecr-doc-headrow {
   display: flex;
   flex-wrap: wrap;

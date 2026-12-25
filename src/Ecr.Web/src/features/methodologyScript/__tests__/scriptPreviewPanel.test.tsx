@@ -5,11 +5,15 @@ import { ScriptPreviewPanel } from '../ScriptPreviewPanel';
 import { outline as outlineOf, previewRow, previewTable, previewValue } from './fixtures';
 
 const preview = vi.hoisted(() => vi.fn());
+const documentsCut = vi.hoisted(() => ({ nextCursor: null as string | null, later: false }));
 
 vi.mock('@/features/methodologyScript/api', () => ({ previewMethodologyScript: preview }));
 vi.mock('@/features/documents/documentListApi', () => ({
-  listDocuments: () =>
-    Promise.resolve({
+  listDocuments: (query: { q?: string }) =>
+    documentsCut.later && query.q !== undefined
+      ? new Promise(() => undefined)
+      : Promise.resolve({
+      nextCursor: documentsCut.nextCursor,
       items: [
         {
           id: 7,
@@ -65,6 +69,35 @@ async function runPreview(onCreateTest?: () => void): Promise<void> {
     expect((screen.getByTestId('period') as HTMLInputElement).value).toBe('202601');
   });
 }
+
+describe('the list of documents is a part', () => {
+  it('its last line stays while the next search is on its way', async () => {
+    documentsCut.nextCursor = '1';
+    documentsCut.later = true;
+    try {
+      renderWithQuery(
+        <ScriptPreviewPanel
+          methodologyId={1}
+          versionId={2}
+          getText={() => ''}
+          outline={outlineOf({ outputs: [] })}
+          substanceEntryIds={{}}
+          onJump={() => undefined}
+        />,
+      );
+      const field = screen.getByPlaceholderText(/preview\.documentPlaceholder/);
+      fireEvent.click(field);
+      await screen.findByText(/common\.shownSoFar/);
+
+      fireEvent.change(field, { target: { value: 'DOC' } });
+      await new Promise((done) => setTimeout(done, 600));
+      expect(screen.getByText(/common\.shownSoFar/)).toBeTruthy();
+    } finally {
+      documentsCut.nextCursor = null;
+      documentsCut.later = false;
+    }
+  });
+});
 
 describe('F13: перегляд — результат не переживає зміну періоду', () => {
   beforeEach(() => {

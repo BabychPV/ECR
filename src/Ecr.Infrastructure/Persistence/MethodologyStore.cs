@@ -18,6 +18,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </param>
 public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
 {
+    /// <summary>The newest publications of a methodology that one answer carries, each with the text of its differences.</summary>
+    private const int MaxPublications = 500;
+
     private readonly ApprovedBindingSetCache? _approvedSets;
 
     /// <summary>Store with the approved sets of this process in memory.</summary>
@@ -1528,7 +1531,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             ? []
             : await db.Database
                 .SqlQuery<RegistryChangeRow>($"""
-                    SELECT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+                    SELECT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
                       FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
                               FROM (SELECT DISTINCT TOP (2147483647) cr.MethodologyVersionId AS MethodologyVersionId
                                       FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
@@ -1621,7 +1624,6 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             .ConfigureAwait(false);
 
         // RT-25: довідники — лише для вікна «увесь документ», як у одноперіодному читанні; одним запитом на всі прогони,
-        // ✎ огляд LOW-5: стеля 50 — на КОЖЕН період (ROW_NUMBER), а не на весь набір (інакше місяць міг би випасти).
         // ✎ perf-doc-card: only for the runs after which a registry changed; the first command has counted them.
         var runs = rows.Where(r => r.RunId is not null && r.ChangedRegistries > 0).ToList();
         var registryByPeriod = new Dictionary<int, List<RegistryChangeRow>>();
@@ -1636,8 +1638,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             var changes = await db.Database
                 .SqlQuery<PeriodRegistryChangeRow>($"""
                     SELECT z.PeriodKey AS PeriodKey, z.Code AS Code, z.ChangedAt AS ChangedAt
-                      FROM (SELECT rr.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt,
-                                   ROW_NUMBER() OVER (PARTITION BY rr.PeriodKey ORDER BY rd.Code) AS Rn
+                      FROM (SELECT rr.PeriodKey AS PeriodKey, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
                               FROM OPENJSON({runsJson}) WITH (RunId bigint '$.run', PeriodKey int '$.period', AsOf datetime2 '$.asOf') AS rr
                              CROSS APPLY (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
                                             FROM (SELECT DISTINCT TOP (2147483647) cr.MethodologyVersionId AS MethodologyVersionId
@@ -1647,10 +1648,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                                                      AND cr.CalculationRunId = rr.RunId) AS mv
                                             JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                               JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId AND rd.DataChangedAt > rr.AsOf) AS z
-                     WHERE z.Rn <= 50
                     """)
                 .OrderBy(c => c.PeriodKey).ThenBy(c => c.Code)
-                .Take(50 * runs.Count)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             foreach (var change in changes)
@@ -1738,7 +1737,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         => new(
             Utc(calculatedAt),
             Utc(changed.Select(c => (DateTime?)c.ChangedAt).Append(inputsChangedAt).Max()),
-            [.. changed.Select(c => c.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
+            [.. changed.Select(c => c.Code).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
 
     /// <summary>What the last run of the month says about single sheets (<see cref="CalculationFreshness.OfSheet"/>); without one it was never calculated.</summary>
     private static CalculationFreshness OfRun(CalculationFreshness freshness, DateTime? startedAt, DateTime? lastInputAt, string? sheetsJson, string? approvedSheets, string? includedSheets)
@@ -1818,13 +1817,13 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// <c>calc.MethodologyVersion</c>. Ім'я — з <c>sec.User</c> (F-16: «By user»
     /// числом не читається).
     /// </remarks>
-    public async Task<IReadOnlyList<MethodologyPublicationEntry>> ListPublicationsAsync(
+    public async Task<MethodologyPublicationsDto> ListPublicationsAsync(
         int methodologyId, CancellationToken ct)
     {
         // ⛔ L3-01: `SqlQuery<…>` віддає `datetime2` з `Kind = Unspecified`; `SpecifyKind` — до JSON, інакше без «Z».
         var entries = await db.Database
             .SqlQuery<MethodologyPublicationEntry>($"""
-                SELECT TOP (500)
+                SELECT TOP ({MaxPublications})
                        e.Id, e.ChangedAt, v.Id AS MethodologyVersionId, v.Version, e.ChangeReason,
                        e.ChangedByUserId, COALESCE(NULLIF(u.DisplayName, N''), u.UserName) AS ChangedByName,
                        e.ResultDiffJson
@@ -1838,7 +1837,23 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. entries.Select(e => e with { ChangedAt = DateTime.SpecifyKind(e.ChangedAt, DateTimeKind.Utc) })];
+        // Counted only when the list is full: every entry carries the text of its differences, so they are not all read.
+        var total = entries.Count < MaxPublications
+            ? entries.Count
+            : await db.Database
+                .SqlQuery<int>($"""
+                    SELECT COUNT(*) AS Value
+                      FROM aud.PublicationEvent AS e
+                      JOIN calc.MethodologyVersion AS v ON v.Id = e.EntityId
+                     WHERE e.EntityType = N'calc.MethodologyVersion'
+                       AND v.MethodologyId = {methodologyId}
+                    """)
+                .SingleAsync(ct)
+                .ConfigureAwait(false);
+
+        return new(
+            [.. entries.Select(e => e with { ChangedAt = DateTime.SpecifyKind(e.ChangedAt, DateTimeKind.Utc) })],
+            Ecr.Application.Common.ListPart.Of(entries.Count, total));
     }
 
     private static DateTime? Utc(DateTime? value)

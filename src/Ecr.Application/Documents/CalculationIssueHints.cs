@@ -202,7 +202,8 @@ internal sealed partial class CalculationIssueHints(
                     first.SheetCopyId,
                     hint.Value.Methodologies,
                     [.. hint.Value.Columns.Select(c => new CalculationIssueColumnDto(c.Code, c.HeaderL10n))],
-                    hint.Value.Options));
+                    hint.Value.Options,
+                    OptionsPart: Common.ListPart.Of(hint.Value.Options.Count, hint.Value.OptionCount)));
                 columnsOf[instance.TableDefId] = hint.Value.Columns;
             }
         }
@@ -240,7 +241,7 @@ internal sealed partial class CalculationIssueHints(
         return (methodologies, condition);
     }
 
-    private static (IReadOnlyList<CalculationIssueMethodologyDto> Methodologies, IReadOnlyList<ColumnDef> Columns, IReadOnlyList<IReadOnlyList<string>> Options)?
+    private static (IReadOnlyList<CalculationIssueMethodologyDto> Methodologies, IReadOnlyList<ColumnDef> Columns, IReadOnlyList<IReadOnlyList<string>> Options, int OptionCount)?
         HintOf(
             int tableDefId,
             TemplateVersionSnapshot snapshot,
@@ -305,7 +306,6 @@ internal sealed partial class CalculationIssueHints(
             })
             .DistinctBy(o => string.Join('\u001f', o), StringComparer.Ordinal)
             .OrderBy(o => string.Join('\u001f', o), StringComparer.Ordinal)
-            .Take(MaxOptions)
             .ToList();
 
         // UAT 08.11 (свіжий погляд): людині — назва методології; код — лише запасний підпис.
@@ -317,7 +317,7 @@ internal sealed partial class CalculationIssueHints(
             .Select(l => new CalculationIssueMethodologyDto(l.MethodologyCode, l.MethodologyNameL10n))
             .ToList();
 
-        return (methodologies, columns, options);
+        return (methodologies, columns, [.. options.Take(MaxOptions)], options.Count);
     }
 
     private async Task<IReadOnlyDictionary<(int TableDefId, string RowKey), IReadOnlyList<string>>> CurrentValuesAsync(

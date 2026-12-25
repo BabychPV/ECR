@@ -81,6 +81,8 @@ export function storedStateOf(shown: string): string {
  * ⛔ Without `limit` the server returned the 50-row ceiling every time (each with a correlated author subquery), although
  * the drawer shows fresh own jobs, while the `#/admin/jobs` screen stays on the full list. Polling
  * once per 30 s (3 s with an active job) from every tab multiplies the difference.
+ *
+ * The drawer shows that many; one more is asked, so that it can say that there are others.
  */
 export const MyTasksLimit = 20;
 
@@ -97,7 +99,7 @@ export const MyTasksLimit = 20;
 export function myTasksUrl(): string {
     // ✎ UAT recalc-progress (a4): `hideChildren=true` - a project recalculation as ONE record with counters, not 92
     // document rows that would push the remaining jobs out of the ceiling.
-  return `/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=${String(MyTasksLimit)}`;
+  return `/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=${String(MyTasksLimit + 1)}`;
 }
 
 /**

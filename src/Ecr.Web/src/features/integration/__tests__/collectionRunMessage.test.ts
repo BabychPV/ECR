@@ -154,6 +154,16 @@ describe('collectionRunErrorText', () => {
     ['coverageEvents.eventRowNotCreated', { eventId: '7', rowKey: 'R1' }, 'eventId=7, rowKey=R1'],
     ['coverageEvents.eventRemovalSourceEmpty', { count: '3' }, 'count=3'],
     ['coverageEvents.eventTemplateOverlap', { eventId: '7', template: 'A', other: 'B' }, 'eventId=7, template=A, other=B'],
+    [
+      'coverageEvents.eventsSameStart',
+      { event: 'Flare', eventId: '7', other: 'Flare', otherId: '8', start: '2026-01-28T09:09:20Z', element: 'UNIT A' },
+      'event=Flare, eventId=7, other=Flare, otherId=8, start=2026-01-28T09:09:20Z, element=UNIT A',
+    ],
+    [
+      'coverageEvents.eventTwoRows',
+      { event: 'Flare', eventId: '7', rowKey: 'EF-1', otherRowKey: 'EF-7' },
+      'event=Flare, eventId=7, rowKey=EF-1, otherRowKey=EF-7',
+    ],
     ['coverageEvents.eventRemovalKeptManual', { eventId: '7', rowKey: 'R1' }, 'eventId=7, rowKey=R1'],
     ['coverageEvents.eventRemovalLimit', { count: '30', limit: '10', linked: '40' }, 'count=30, limit=10, linked=40'],
     [

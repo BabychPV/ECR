@@ -218,8 +218,12 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
 
         // A copy of a sheet has rows and results of its own month.
         return sheetCopyId is null
-            ? [.. stored, .. (await LateRowYearResults.ListAsync(db, exclusion, documentId, [periodKey], ct).ConfigureAwait(false))[periodKey]]
+            ? [.. stored, .. await OfApprovedFirstMonthAsync((await LateRowYearResults.ListAsync(db, exclusion, documentId, [periodKey], ct).ConfigureAwait(false))[periodKey]).ConfigureAwait(false)]
             : stored;
+
+        // No command more unless there is such an entry.
+        Task<IReadOnlyList<CalculationIssueRow>> OfApprovedFirstMonthAsync(IEnumerable<CalculationIssueRow> entries)
+            => WithHeldColumnsAsync(documentId, periodKey, [.. entries], ct);
     }
 
     /// <inheritdoc />
@@ -274,12 +278,14 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
         {
             foreach (var late in await LateRowYearResults.ListAsync(db, exclusion, documentId, keys, ct).ConfigureAwait(false))
             {
-                result[late.Key] = [.. result[late.Key], .. late];
+                result[late.Key] = [.. result[late.Key], .. await WithHeldColumnsAsync(documentId, late.Key, [.. late], ct).ConfigureAwait(false)];
             }
         }
 
         return result;
     }
+
+    private static bool IsApprovedValue(string? kind) => kind is ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultOutdated;
 
     private static bool IsSummary(string? kind) => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld;
 
@@ -289,7 +295,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
     private async Task<IReadOnlyList<CalculationIssueRow>> WithHeldColumnsAsync(
         long documentId, int periodKey, IReadOnlyList<CalculationIssueRow> rows, CancellationToken ct)
     {
-        var tables = rows.Where(r => r.Kind == ICalculationIssueStore.YearResultHeld).Select(r => r.TableDefId).Distinct().ToList();
+        var tables = rows.Where(r => IsApprovedValue(r.Kind)).Select(r => r.TableDefId).Distinct().ToList();
         if (tables.Count == 0)
         {
             return rows;
@@ -313,7 +319,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
             .ToHashSet();
         return
         [
-            .. rows.Select(r => r.Kind == ICalculationIssueStore.YearResultHeld
+            .. rows.Select(r => IsApprovedValue(r.Kind)
                                 && columns.TryGetValue((r.TableDefId, r.StepCode?.ToUpperInvariant() ?? string.Empty), out var of)
                 ? r with { HeldColumn = of.Column, ErrorCode = StillApproved(r.ErrorCode, of.SheetDefId) }
                 : r),

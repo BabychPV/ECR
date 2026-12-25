@@ -579,7 +579,10 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             // ✎ batch 18: 46 before, 52 now (44 and 50 with three times the documents), at the same reads. Three in each part come from the check
             // for a row added after an approval (rpt.fn_LateRow): the row of the view to the check; the added row (doc.TableRow) to "no earlier
             // month"; that one to the months of the project (doc.Period). Without it such a row would get into the report of the approved month.
-            Assert.True(onFacts.NestedLoops <= 2 * 26, report);
+            // ✎ batch 19: 52 or 53 with the numbers in blocks - the server takes a loop where it had a hash join, to the sheet of an instance. That
+            // sheet is read once an instance, not once a row: 0 pages without copies of sheets, with them 2.7 % of all pages (8 documents), 2.5 %
+            // (24 documents) and 1.5 % (60 columns); read after the rows it was 14 %. The pages are checked above, this is the shape only.
+            Assert.True(onFacts.NestedLoops <= 53, report);
 
             // They are free without an approval: the check looks nothing up, however many rows the view has.
             Assert.Equal((0L, 0L), onFacts.LateRowLookups);

@@ -39,7 +39,7 @@ function read(url: string): unknown {
       permissions: ['Document.View'], simulatedForUserId: null, userId: 1, userName: 'owner',
     };
   }
-  if (url.includes('/edit-assignments/candidates')) return [{ userId: 11, displayName: 'Koval' }];
+  if (url.includes('/edit-assignments/candidates')) return { items: [{ userId: 11, displayName: 'Koval' }], part: null };
   if (url.endsWith('/edit-assignments')) return { ownerDisplayName: 'Owner Olena', canManage: true, canReview: true, canTransferOwner: true, assignments: [January, February] };
 
   return [];

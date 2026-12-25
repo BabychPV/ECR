@@ -17,8 +17,13 @@ export const GridHeight = `var(${GridHeightVar}, 70vh)`;
 const SlotChrome = 160;
 /** Reserve under the slot down to the bottom of the window. */
 const BottomGap = 8;
-/** The smallest grid height - so that the grid does not vanish in a low window. */
-const GridMinHeight = '12rem';
+/**
+ * The smallest grid height - so that the grid does not vanish in a low window, and in a tall one keeps its rows under an open document
+ * header: the page scrolls then, the table is not squeezed to five rows.
+ */
+const GridMinRem = 12;
+const GridMinShare = 30;
+const GridMinHeight = `max(${String(GridMinRem)}rem, ${String(GridMinShare)}dvh)`;
 
 /** The largest correction for the wrapper that `SlotChrome` does not know about (page margins, panel frame, bottom tab row). */
 const MaxExtra = 240;
@@ -69,7 +74,7 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
       const root = document.documentElement;
       // ⚠ Does not depend on whether the grid is mounted: a placeholder slot and a mounted slot reserve the same height (`TableSlotMinHeight`),
       // so the correction is found BEFORE the grid appears and the slot height does not change on mount (`lazyTables.spec.ts`).
-      const floor = parseFloat(getComputedStyle(root).fontSize) * 12 + SlotChrome;
+      const floor = Math.max(parseFloat(getComputedStyle(root).fontSize) * GridMinRem, (root.clientHeight * GridMinShare) / 100) + SlotChrome;
       for (let step = 0; step < 3; step += 1) {
         const overflow = root.scrollHeight - root.clientHeight;
         const slot = firstSlot();

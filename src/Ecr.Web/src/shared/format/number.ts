@@ -1,10 +1,10 @@
-import type { Language } from '@/shared/i18n';
+import { setCountText, type Language } from '@/shared/i18n';
 // ⚠ Канон десяткового рядка — НЕ тут. Він уже є в `./decimal`
 // (`normalizeDecimal`, коміт `d9e75a82`), і другий нормалізатор поруч із
 // першим розійшовся б із ним — рівно той клас дефектів, який цей перехід і
 // виправляє. Тут лишається тільки ПОДАННЯ: локаль, роздільники, знаки.
 import { normalizeDecimal } from './decimal';
-import { formatLocale } from './locale';
+import { numberLocale } from './locale';
 
 /**
  * Числа — локаллю продукту (`D15-09`).
@@ -52,8 +52,10 @@ export function formatNumber(
 ): string {
   if (value === null || value === undefined || Number.isNaN(value)) return Nothing;
 
-  return formatter(formatLocale(lang), options ?? {}).format(value);
+  return formatter(numberLocale(lang), options ?? {}).format(value);
 }
+
+setCountText((value) => formatNumber(value));
 
 /**
  * Найбільший `scale` колонки, який ще читається як ФОРМАТ комірки (доповнення
@@ -326,7 +328,7 @@ function formatDecimalExact(
   const ceiling = Math.min(maxFractionDigits, fractionCap);
   const minimum = Math.max(0, Math.min(Math.trunc(minFractionDigits), ceiling));
 
-  const format = formatter(formatLocale(lang), {
+  const format = formatter(numberLocale(lang), {
     minimumFractionDigits: minimum,
     maximumFractionDigits: Math.max(minimum, Math.min(fractionDigits, ceiling)),
     // ES2023 `useGrouping: 'min2' | 'always' | false` (типи lib ES2022 знають лише boolean). Без `grouping` —
