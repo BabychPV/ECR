@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.ApprovedReads.cs
 using System.Net;
+using Ecr.Application.Calculations.Scripting;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -16,8 +17,8 @@ public sealed partial class MonthMirrorRowsApiTests
 {
     /// <summary>
     /// January and November are approved, and their methodology reads a value of the year and the value of October. A row is added on the page of the
-    /// year: both months stay as they were approved, and nothing calls them out of date. A value typed for October into that row does: November
-    /// reads October.
+    /// year: both months stay as they were approved, and nothing calls them out of date. A value typed for October into a row that November was
+    /// approved with does: November reads October.
     /// </summary>
     /// <param name="withValue">The row comes with a value of the year, as a pasted row or one of a source event does.</param>
     [Theory]
@@ -38,11 +39,15 @@ public sealed partial class MonthMirrorRowsApiTests
                 Assert.Equal((1, 0), (await JournalAsync(s, Jan, "LATER").ConfigureAwait(true), await JournalAsync(s, 202611, "LATER").ConfigureAwait(true)));
                 Assert.Empty(await ApprovedMarksAsync(s).ConfigureAwait(true));
 
-                var row = await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true);
-                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M10", "5"))).ConfigureAwait(true);
-                Assert.Contains(202611, await ApprovedMarksAsync(s).ConfigureAwait(true));
+                var approved = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true);
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, approved, ("M10", "5"))).ConfigureAwait(true);
+                var marked = await ApprovedMarksAsync(s).ConfigureAwait(true);
+                Assert.True(
+                    marked.Contains(202611),
+                    "5 is typed for October into a row that November was approved with, and November reads October; called out of date: "
+                    + (marked.Count == 0 ? "none" : string.Join(", ", marked)));
             },
-            beforeStart: s => AddReaderAsync(s, "PLAIN", "M10"));
+            beforeStart: s => AddReaderAsync(s, "PLAIN", 10));
 
     private static async Task<List<int>> ApprovedMarksAsync(Scenario s)
     {
@@ -51,20 +56,24 @@ public sealed partial class MonthMirrorRowsApiTests
         return [.. marked.Select(m => m.PeriodKey)];
     }
 
-    /// <summary>A column of the year with the sum of what the script reads, and the reads as the publication records them.</summary>
-    private static async Task AddReaderAsync(Scenario s, string ofYear, string ofMonth)
+    /// <summary>
+    /// A column of the year with the sum of a column of the year and the value of a month, <c>row.MV[10]</c>: the template links the name to the
+    /// month column. The reads are recorded as the publication does.
+    /// </summary>
+    private static async Task AddReaderAsync(Scenario s, string ofYear, byte month)
     {
+        const string name = "MV";
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
         await using var db = s.Builder.CreateContext();
         var table = await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
-        var text = $"rows from {table};\noutput Q: kg = row.{s.ColumnCodes[ofYear]} + row.{s.ColumnCodes[ofMonth]};";
+        var text = $"rows from {table};\noutput Q: kg = row.{s.ColumnCodes[ofYear]} + row.{name}[{month}];";
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, null));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
 
         var column = new ColumnDef(s.Doc.TableDefId, EcrCode.Create("QREAD"), Name("Q"), 91, CellDataType.Calculated);
         var methodology = new Methodology(EcrCode.Create($"LR{Guid.NewGuid():N}"[..14].ToUpperInvariant()), Name("late rows"));
-        db.AddRange(column, methodology);
+        db.AddRange(column, methodology, new MonthInputAlias(s.Doc.TableDefId, name, month, s.ColumnIds[$"M{month}"]));
         await db.SaveChangesAsync().ConfigureAwait(false);
 
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
@@ -79,10 +88,9 @@ public sealed partial class MonthMirrorRowsApiTests
         output.SetPerSubstance(false);
         db.MethodologyOutputs.Add(output);
         db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, column.Id, methodology.Id, "Q", "{}"));
+        db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
         db.MethodologyReadFields.AddRange(
-            new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false),
-            new MethodologyReadField(version.Id, s.ColumnCodes[ofYear], otherMonths: false),
-            new MethodologyReadField(version.Id, s.ColumnCodes[ofMonth], otherMonths: true));
+            ScriptReadFields.Of(compiled.Script!).Select(f => new MethodologyReadField(version.Id, f.FieldCode, f.OtherMonths)));
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 }
