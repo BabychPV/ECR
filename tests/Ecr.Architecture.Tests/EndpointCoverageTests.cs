@@ -556,7 +556,7 @@ public sealed partial class EndpointCoverageTests
             "Перелік бракуючих полів форми нового довідника."),
 
         // A2-10: назва місяця підпису періоду — з каталогу, не з Intl (у Chrome немає ICU kk).
-        new("shared/format/period.ts", "monthKey", 1, "shared/format/period.ts",
+        new("shared/format/monthName.ts", "monthKey", 1, "shared/format/monthName.ts",
             [
                 "periods.month.1", "periods.month.2", "periods.month.3",
                 "periods.month.4", "periods.month.5", "periods.month.6",

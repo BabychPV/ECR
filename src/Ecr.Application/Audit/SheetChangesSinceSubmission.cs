@@ -48,7 +48,6 @@ public sealed record SheetRecordsAhead(
 /// </summary>
 /// <remarks>The bounds of reading are those of the journal of the sheet: hidden columns and tables give neither items nor counts.</remarks>
 public sealed class SheetChangesSinceSubmission(
-    GetDocumentHandler getDocument,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
     IWorkflowStore workflow,
@@ -127,7 +126,7 @@ public sealed class SheetChangesSinceSubmission(
         var stale = outOfDate is null || currentUser.UserId is not { } userId
             ? null
             : (await outOfDate
-                .FindAsync(await access.BuildProfileAsync(userId, ct).ConfigureAwait(false), documentId, sheetDefId, key, ct)
+                .FindAsync(await access.BuildProfileAsync(userId, ct).ConfigureAwait(false), documentId, sheetDefId, key, ct, sheetCopyId)
                 .ConfigureAwait(false)).Facts;
         return new ChangesSinceSubmissionPage(
             at, seen.ToString(),
@@ -174,12 +173,8 @@ public sealed class SheetChangesSinceSubmission(
     public async Task<SubmittedSheetScope> ScopeAsync(
         long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct, ICollection<int>? closed = null)
     {
-        var document = await getDocument.HandleAsync(documentId, key.Value, ct).ConfigureAwait(false)
-                       ?? throw GetSheetActivityHandler.NotFound(documentId);
-        var profile = await PermissionCheck
-            .RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        await DocumentVisibility
-            .RequireInDocumentAsync(access, profile, documentId, document.ProjectId, Permission, ct).ConfigureAwait(false);
+        var profile = await DocumentVisibility
+            .RequireCardAsync(access, currentUser, documentId, key.Value, Permission, ct).ConfigureAwait(false);
         return await ScopeOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, closed, ct).ConfigureAwait(false)
                ?? throw GetSheetActivityHandler.NotFound(documentId);
     }
@@ -251,7 +246,8 @@ public sealed class SheetChangesSinceSubmission(
 
     /// <summary>
     /// Counts the records of the sheet before its lock is taken, for <see cref="EnsureSeenAsync"/>: everybody who writes into the sheet
-    /// waits for that lock, and the count grows with the changes of the sheet (292,000 of them: 3.7 s of CPU on a copy).
+    /// waits for that lock, and the count grows with the changes of the sheet (292,000 of them: 3.7 s of CPU on a copy, when each was still looked
+    /// up in the journal; now two indexes are read).
     /// </summary>
     /// <param name="scope">What the person may read.</param>
     /// <param name="seen">Token of the list on the screen.</param>

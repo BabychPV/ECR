@@ -108,7 +108,7 @@ describe('DocumentActionBar: на поданому аркуші імпорту �
     mockFetch('Approve');
     show();
 
-    await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
+    await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=February 2026)⟧' });
     await openMore();
 
     expect(importItem()).toBeNull();

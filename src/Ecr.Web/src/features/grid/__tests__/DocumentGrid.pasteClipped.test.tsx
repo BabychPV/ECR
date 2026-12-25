@@ -70,7 +70,9 @@ function slice(): TableSliceDto {
 function show(): void {
   vi.stubGlobal(
     'fetch',
-    vi.fn(() =>
+    // A save on its way: these tests look at what the paste put into the store, before the server has it.
+    vi.fn((_url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? new Promise<Response>(() => undefined) :
       Promise.resolve(new Response(JSON.stringify(slice()), { status: 200, headers: { 'Content-Type': 'application/json' } })),
     ),
   );

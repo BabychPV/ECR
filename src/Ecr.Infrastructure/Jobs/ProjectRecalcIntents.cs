@@ -1,10 +1,11 @@
 using Ecr.Application.Calculations;
+using Ecr.Infrastructure.Persistence;
 
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// The intents of <c>itg.RecalcOutbox</c> that will queue a recalculation of documents of a project: a version migration that changed
-/// formulas, or the months whose rows it changed. <see cref="SourceCascadePendingGate"/> reads them like the job they turn into
+/// formulas, the months whose rows it changed, or the months that were opened. <see cref="SourceCascadePendingGate"/> reads them like the job they turn into
 /// (<see cref="ProjectMonthsJobs"/>).
 /// </summary>
 /// <remarks>
@@ -14,19 +15,21 @@ namespace Ecr.Infrastructure.Jobs;
 internal static class ProjectRecalcIntents
 {
     /// <summary>The kinds as a list of SQL literals (varchar, as the column).</summary>
-    public const string Kinds = $"'{RecalcIntents.MigrationRecalc}', '{RecalcIntents.DocumentPeriods}'";
+    public const string Kinds = $"'{RecalcIntents.MigrationRecalc}', '{RecalcIntents.DocumentPeriods}', '{RecalcIntents.OpenedPeriod}'";
 
     /// <summary>
-    /// Rows <c>(DedupKey, Id, Attempts, AvailableAt)</c>: the unclaimed intents that hold the document <c>@doc</c> in the year of <c>@period</c>. A seek per
+    /// Rows <c>(DedupKey, Kind, Id, Attempts, AvailableAt)</c>: the unclaimed intents that hold the document <c>@doc</c> in the year of <c>@period</c>. A seek per
     /// kind with the project in the key; a payload is opened only for intents of this project.
     /// </summary>
     public static readonly string WaitingForDocumentSql = $"""
-        SELECT waiting.DedupKey, waiting.Id, waiting.Attempts, waiting.AvailableAt
+        SELECT waiting.DedupKey, waiting.Kind, waiting.Id, waiting.Attempts, waiting.AvailableAt
           FROM doc.Document AS owner
          CROSS APPLY (
                {WaitingPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', owner.ProjectId)")}
                UNION ALL
-               {WaitingPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}) AS waiting
+               {WaitingPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}
+               UNION ALL
+               {WaitingPart(RecalcIntents.OpenedPeriod, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}) AS waiting
          WHERE owner.Id = @doc
         """;
 
@@ -40,6 +43,8 @@ internal static class ProjectRecalcIntents
         {OfProjectsPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', p.Id)")}
         UNION ALL
         {OfProjectsPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', p.Id, N':') AND o.DedupKey < CONCAT(N'project', p.Id, N':z') AND o.DedupKey LIKE CONCAT(N'project', p.Id, N':%')")}
+        UNION ALL
+        {OfProjectsPart(RecalcIntents.OpenedPeriod, "o.DedupKey >= CONCAT(N'project', p.Id, N':') AND o.DedupKey < CONCAT(N'project', p.Id, N':z') AND o.DedupKey LIKE CONCAT(N'project', p.Id, N':%')")}
         """;
 
     /// <summary>Whether the intent <c>o</c> of one of <see cref="Kinds"/> is of a project of <c>@projects</c>.</summary>
@@ -49,6 +54,11 @@ internal static class ProjectRecalcIntents
     /// <summary>
     /// Whether the intent <c>o</c> will queue the document for the year. A payload that is not JSON names nothing: the dispatcher reports it.
     /// </summary>
+    /// <remarks>
+    /// The intent of opened months names every document of the project, but not one whose opened months have all been calculated as a whole since the
+    /// intent was stored: a person can release their document with "Recalculate whole document" while the queue fails. Any other opened month of the year still
+    /// holds it, because its numbers may be read here. ⛔ Not so for a migration: its intent does not say which months a document has to be calculated in.
+    /// </remarks>
     /// <param name="project">SQL of the project of the document.</param>
     /// <param name="document">SQL of the document.</param>
     /// <param name="year">SQL of the year.</param>
@@ -59,7 +69,16 @@ internal static class ProjectRecalcIntents
                             FROM OPENJSON(CASE WHEN ISJSON(o.PayloadJson) = 1 THEN o.PayloadJson END, '$.documents')
                                  WITH (documentId bigint, periodKeys nvarchar(max) AS JSON) AS named
                            CROSS APPLY OPENJSON(named.periodKeys) AS month
-                           WHERE named.documentId = {document} AND CAST(month.[value] AS int) / 100 = {year})))
+                           WHERE named.documentId = {document} AND CAST(month.[value] AS int) / 100 = {year}))
+          OR (o.Kind = '{RecalcIntents.OpenedPeriod}' AND o.DedupKey LIKE CONCAT(N'project', {project}, N':%')
+              AND EXISTS (SELECT 1
+                            FROM OPENJSON(CASE WHEN ISJSON(o.PayloadJson) = 1 THEN o.PayloadJson END, '$.periodKeys') AS opened
+                           WHERE TRY_CAST(opened.[value] AS int) / 100 = {year}
+                             AND NOT EXISTS (SELECT 1
+                                               FROM calc.CalculationRun AS done
+                                              WHERE done.ProjectId = {project} AND done.PeriodKey = TRY_CAST(opened.[value] AS int)
+                                                AND done.Status = N'Current' AND (done.DocumentId IS NULL OR done.DocumentId = {document})
+                                                AND {FullCalculation.Since("done")} > o.CreatedAt))))
         """;
 
     private static string OfProjectsPart(string kind, string key) => $"""
@@ -70,7 +89,7 @@ internal static class ProjectRecalcIntents
         """;
 
     private static string WaitingPart(string kind, string key) => $"""
-        SELECT o.DedupKey, o.Id, o.Attempts, o.AvailableAt
+        SELECT o.DedupKey, o.Kind, o.Id, o.Attempts, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind, DedupKey)))
          WHERE o.Kind = '{kind}' AND {key} AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
            AND {Names("owner.ProjectId", "@doc", "@period / 100")}

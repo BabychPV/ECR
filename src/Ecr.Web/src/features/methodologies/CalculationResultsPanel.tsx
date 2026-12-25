@@ -3,7 +3,7 @@ import { Link, useInRouterContext } from 'react-router-dom';
 import { notifications } from '@mantine/notifications';
 import { Anchor, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import type { CalculationResultDto, RegistryDefDto } from '@/api/types';
+import type { CalculationResultDto, DocumentTableDto, RegistryDefDto } from '@/api/types';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
@@ -11,10 +11,12 @@ import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import './calcResults.css';
 import { useCalculationIssues } from '@/features/calculationIssues/useCalculationIssues';
-import { UnmatchedRowsBannerSelector } from '@/features/documents/unmatchedRowsModel';
 import { resultsHref } from '@/features/calcResults/DocumentResultsLinks';
 import { calculationResults, changedRegistriesWithoutNumbers } from './api';
 import { RecalculateHintId, calculationResultsKey } from './calculationResultsKey';
+import { NotCalculatedReasons, useNotCalculated } from './NotCalculatedReasons';
+
+const NoTables: readonly DocumentTableDto[] = [];
 
 /** Memory of the "block collapsed/expanded" choice (global, like `ecr.tableNavigator.hidden`): `1` collapsed, `0` expanded. */
 export const ResultsCollapsedKey = 'ecr.calcResults.collapsed';
@@ -75,16 +77,19 @@ export function registryDisplayName(code: string, registries: readonly RegistryD
  * (56724…) in the "Table" column and the numbers of all sheets mixed together. The "all months" overview (`/documents/:id/results`) shows
  * the same numbers with sheet and table names, grouped by table, with this document's month among the twelve — so the duplicate list
  * was removed. What remains is what the overview does not provide here, next to the grid: the counter, the staleness banner with registry names (RT-25),
- * rows without calculation with a link to the banner above the grid.
+ * rows without calculation: which, why, and a link to Issues.
  *
  * ⚠ The state is by the numbers of the CURRENT run, not the latest by time.
  */
 export function CalculationResultsPanel({
   documentId,
   periodKey,
+  tables = NoTables,
 }: {
   readonly documentId: number;
   readonly periodKey: number;
+  /** The tables of the document, already loaded by the page: they give the names of the tables and sheets. */
+  readonly tables?: readonly DocumentTableDto[] | undefined;
 }): JSX.Element {
   // ✎ ui-sheet-bottom (human decision 28.10): the block is ALWAYS collapsed by default, even when there are numbers;
   // the person's explicit choice is remembered.
@@ -140,11 +145,8 @@ export function CalculationResultsPanel({
   // rejected by the category rule) — the same request and key as the banner above the grid (`useUnmatchedRows`), so
   // there is no second call. A row is counted once, no matter how many methodologies rejected it.
   const issues = useCalculationIssues(documentId, periodKey, null);
-  const notCalculated = new Set(
-    (issues.data?.items ?? [])
-      .filter((issue) => (issue.sheetCopyId ?? null) === null)
-      .map((issue) => `${issue.tableCode}\u001f${issue.rowKey}`),
-  ).size;
+  // ✎ F30: a summary of rows left out on purpose and a kept result of the year are not rows the calculation missed.
+  const { count: notCalculated, groups: reasons } = useNotCalculated(issues.data, tables, count === 0);
 
   // The year overview with this document's month (`?month=`). ⚠ Outside the router (isolated panel tests) — a plain link.
   const href = resultsHref(documentId, periodKey, true);
@@ -197,25 +199,7 @@ export function CalculationResultsPanel({
         )}
       </button>
 
-      {!collapsed && notCalculated > 0 && (
-        <Text size="sm" data-testid="calc-results-not-calculated">
-          {t('documents.calculationResultsNotCalculatedHint', { count: String(notCalculated) })}{' '}
-          <Anchor
-            component="button"
-            type="button"
-            size="sm"
-            data-testid="calc-results-not-calculated-link"
-            onClick={() => {
-              // The "rows not included in the calculation" banner above the grid: there each row is a jump to the cell that needs filling in.
-              const banner = document.querySelector<HTMLElement>(UnmatchedRowsBannerSelector);
-              banner?.scrollIntoView({ block: 'nearest' });
-              banner?.querySelector<HTMLButtonElement>('[aria-controls]')?.focus();
-            }}
-          >
-            {t('documents.calculationResultsNotCalculatedShow')}
-          </Anchor>
-        </Text>
-      )}
+      {!collapsed && reasons.length > 0 && <NotCalculatedReasons count={notCalculated} groups={reasons} />}
 
       <div id={ResultsBodyId} hidden={collapsed} aria-busy={!collapsed && results.isPending ? true : undefined}>
       {!collapsed && count === 0 && staleNote}
@@ -226,7 +210,10 @@ export function CalculationResultsPanel({
         data={results.data}
         isEmpty={(list) => list.length === 0}
         emptyTitle={t('documents.noCalculationResults')}
-        emptyHint={t('documents.noCalculationResultsHint')}
+        // ✎ F30: rows named above prove that the calculation ran; «not recalculated yet» beside them was not true.
+        emptyHint={
+          reasons.length > 0 ? t('documents.noCalculationResultsReasonsHint') : t('documents.noCalculationResultsHint')
+        }
         skeleton="table"
         onRetry={() => void results.refetch()}
       >

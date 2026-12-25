@@ -1513,7 +1513,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.saveModes', N'en', N'Save modes', 1),
     (N'documents.calculationResults', N'en', N'Calculation results', 1),
     (N'documents.noCalculationResults', N'en', N'No numbers for this period', 1),
-    (N'documents.noCalculationResultsHint', N'en', N'Either the document has not been recalculated yet, or no methodology is bound to its columns.', 1),
+    (N'documents.noCalculationResultsHint', N'en', N'These are the numbers of methodologies. Either the document has not been recalculated for this period yet, or no methodology is bound to its columns. Press F9 (Recalculate). If it stays empty, ask the methodologist whether a methodology should be bound; the numbers of template formulas are in the tables themselves.', 1),
     (N'documents.rowKey', N'en', N'Row', 1),
     (N'documents.outputCode', N'en', N'Output', 1),
     -- COLL:result-table D-401: колонка «Таблиця» панелі результатів розрахунку.
@@ -2306,7 +2306,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- тоді, коли сервер віддав не всі посилання (D15-06).
     (N'registries.tabUsage',             N'en', N'Where used', 1),
     (N'registries.usageNone',            N'en', N'Not used anywhere', 1),
-    (N'registries.usageTotal',           N'en', N'{total} references', 1),
+    (N'registries.usageTotal',           N'en', N'{total} references of all kinds', 1),
     (N'registries.usageShown',           N'en', N'Showing {shown} of {total}', 1),
     -- Вид залежного (`UsageItemDto.Kind`) — спільний простір для обох «де
     -- використано»: довідника (`RegistryStore.GetUsageAsync`) і одиниці
@@ -3243,7 +3243,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'health.sources.notRegistered',         N'en', N'The collection store is not registered in the container.', 1),
     (N'health.sources.noneActive',              N'en', N'No active collection sources.', 1),
     (N'health.sources.failedCount',             N'en', N'Collection entities with a failed last run: {count}.', 1),
-    (N'health.sources.gapsCount',                N'en', N'Collection entities with a coverage gap: {count}.', 1),
+    (N'health.sources.gapsCount',                N'en', N'Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss their values. Open the entity in Sources: the Reads tab shows what was read; check the schedule and press Collect.', 1),
     (N'health.sources.allCollectedNoGaps',      N'en', N'All active sources are collected with no gaps.', 1),
 
     -- /admin/jobs (lane6 медіум-аудиту, `Q-325` → `Q-326`): жоден тип фонової

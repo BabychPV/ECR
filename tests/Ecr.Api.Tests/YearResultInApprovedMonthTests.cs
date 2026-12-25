@@ -107,6 +107,13 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     private static async Task PatchMayAsync(EcrApiFactory app, HttpClient client, World w, decimal value)
     {
+        await SendMayAsync(app, client, w, value);
+        await DrainAsync(app, w);
+    }
+
+    /// <summary>The edit alone: a calculation may be running.</summary>
+    private static async Task SendMayAsync(EcrApiFactory app, HttpClient client, World w, decimal value)
+    {
         var row = await RowAsync(client, w, w.Inputs[5], w.RowKey);
         var seen = Value(row, "IN_M05");
         using var response = await client.PatchAsJsonAsync(Uri(w, "cells"), new
@@ -128,7 +135,6 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             },
         });
         await AssertOkAsync(app, "PATCH", response);
-        await DrainAsync(app, w);
     }
 
     private static async Task RecalculateAsync(EcrApiFactory app, HttpClient client, World w)

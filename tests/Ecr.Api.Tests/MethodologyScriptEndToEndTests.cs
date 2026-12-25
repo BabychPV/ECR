@@ -105,7 +105,7 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
         // Перерахунок документа → результати й зріз таблиці.
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         var results = await ResultsAsync(u.Worker, s).ConfigureAwait(true);
-        Assert.Equal(["OUT_A|20", "OUT_A|10"], results.Select(r => $"{r.Output}|{r.Value:0.####}").ToArray());
+        Assert.Equal(["OUT_A|20", "OUT_A|10"], results.Select(r => FormattableString.Invariant($"{r.Output}|{r.Value:0.####}")).ToArray());
         Assert.All(results, r => Assert.False(r.Stale));
         Assert.Equal(20m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
         Assert.Equal(10m, await SliceValueAsync(u.Worker, s, 1, "OUT_A").ConfigureAwait(true));
@@ -118,7 +118,7 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
         // Перерахунок → нове число, застарілості немає.
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         var again = await ResultsAsync(u.Worker, s).ConfigureAwait(true);
-        Assert.Equal(["OUT_A|60", "OUT_A|10"], again.Select(r => $"{r.Output}|{r.Value:0.####}").ToArray());
+        Assert.Equal(["OUT_A|60", "OUT_A|10"], again.Select(r => FormattableString.Invariant($"{r.Output}|{r.Value:0.####}")).ToArray());
         Assert.All(again, r => Assert.False(r.Stale));
         Assert.Equal(60m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
     }
@@ -485,7 +485,7 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
     /// <summary>Форма результатів: <c>вихід|номер рядка|значення</c>.</summary>
     private static async Task<List<string>> ShapeAsync(HttpClient client, Stand s)
         => [.. (await ResultsAsync(client, s).ConfigureAwait(false))
-            .Select(r => $"{r.Output}|{s.RowKeys.ToList().IndexOf(r.RowKey!)}|{r.Value:0.####}")
+            .Select(r => FormattableString.Invariant($"{r.Output}|{s.RowKeys.ToList().IndexOf(r.RowKey!)}|{r.Value:0.####}"))
             .Order(StringComparer.Ordinal)];
 
     private static async Task<decimal?> SliceValueAsync(HttpClient client, Stand s, int rowIndex, string code)

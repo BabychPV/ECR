@@ -98,6 +98,7 @@ SET @sql = N'SELECT d.DocumentId, SourceDatabase = DB_NAME(), CorrelationId = @c
            (SELECT COUNT(*) FROM ext.SourceEventLink l JOIN doc.TableInstance i ON i.PeriodKey = l.PeriodKey AND i.Id = l.TableInstanceId WHERE i.DocumentId = d.DocumentId), N''|'',
            (SELECT COUNT(*) FROM ext.RowWindowValue w JOIN doc.TableInstance i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId WHERE i.DocumentId = d.DocumentId), N''|'',
            (SELECT COUNT(*) FROM ext.CellSourceValue v JOIN doc.TableInstance i ON i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId WHERE i.DocumentId = d.DocumentId), N''|'',
+           (SELECT CONCAT(COUNT(*), N''/'', ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin) AS bigint)), 0)) FROM ext.WaitingCellValue WHERE DocumentId = d.DocumentId), N''|'',
            (SELECT COUNT(*) FROM wf.ApprovalState WHERE DocumentId = d.DocumentId), N''|'',
            (SELECT COUNT(*) FROM wf.ApprovalEvent WHERE DocumentId = d.DocumentId))
 INTO ' + QUOTENAME(@PiDatabase) + N'.dbo.Manifest

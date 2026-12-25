@@ -127,7 +127,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         Assert.Equal(60m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
         var results = await ResultsAsync(u.Worker, s).ConfigureAwait(true);
-        Assert.Equal(["OUT_A|60", "OUT_A|10"], results.Select(r => $"{r.Output}|{r.Value:0.####}").ToArray());
+        Assert.Equal(["OUT_A|60", "OUT_A|10"], results.Select(r => FormattableString.Invariant($"{r.Output}|{r.Value:0.####}")).ToArray());
         Assert.All(results, r => Assert.False(r.Stale));
 
         // Журнал: системна задача правки (ціль «-auto» цього місяця), успішна; обхід закриття — подія самої правки.
