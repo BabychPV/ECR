@@ -84,7 +84,7 @@ internal static class StaleFormulaRegistries
     /// <param name="period">As in <see cref="BranchOfMonth"/>.</param>
     public static string BranchOfDocuments(string documents, string period) => $"""
         SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
-          FROM {ChangedOf(documents, period)}
+          FROM {ChangedOf(documents, period, RegistryOfUse)}
         """;
 
     /// <summary>
@@ -192,9 +192,18 @@ internal static class StaleFormulaRegistries
             AND {NoRunSince("header", $"(SELECT hd.ProjectId FROM doc.Document AS hd WHERE hd.Id = {document})", document, period)})
         """;
 
+    /// <summary>The registries for the months of one document: all of them once for a month. Looked up for each use they were 16,400 pages more in a year.</summary>
+    private const string AllRegistries = "TOP (2147483647) c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c";
+
+    /// <summary>
+    /// The registries for a page of documents: each use looks up its own by the key. ⛔ With <see cref="AllRegistries"/> the server estimates one row for a
+    /// project newer than the statistics and reads the whole table again for each use of each document.
+    /// </summary>
+    private const string RegistryOfUse = "c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt FROM cfg.RegistryDef AS c WITH (FORCESEEK)";
+
     /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>
-    private static string ChangedOf(string documents, string period) => $"""
-        {ReadersOfChanged(documents, period)}
+    private static string ChangedOf(string documents, string period, string registries = AllRegistries) => $"""
+        {ReadersOfChanged(documents, period, registries: registries)}
          WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period)}
         """;
 
@@ -211,12 +220,12 @@ internal static class StaleFormulaRegistries
     /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
     /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
     /// <param name="only">One more condition on the newest run <c>r</c>, with its <c>AND</c>: without such a run no registry is looked for.</param>
-    private static string ReadersOfChanged(string documents, string period, string only = "") => $"""
+    /// <param name="registries"><see cref="AllRegistries"/> or <see cref="RegistryOfUse"/>.</param>
+    private static string ReadersOfChanged(string documents, string period, string only = "", string registries = AllRegistries) => $"""
         {Months(NewestRuns(documents, period), $"WHERE EXISTS (SELECT 1 FROM cfg.RegistryDef AS newer WHERE newer.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}) {only}")} AS x
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ch.Id AS RegistryDefId, ch.Code AS Code, ch.DataChangedAt AS DataChangedAt,
                              td.SheetDefId AS SheetDefId, ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
-                        FROM (SELECT TOP (2147483647) c.Id AS Id, c.Code AS Code, c.DataChangedAt AS DataChangedAt
-                                FROM cfg.RegistryDef AS c
+                        FROM (SELECT {registries}
                                WHERE c.DataChangedAt > x.Since) AS ch
                         JOIN cfg.RegistryUse AS u ON u.RegistryDefId = ch.Id AND u.SourceKind = 0
                         JOIN cfg.FormulaDef AS f WITH (INDEX(IX_FormulaDef_Table)) ON f.Id = u.SourceId AND f.IsDeleted = 0
@@ -252,6 +261,10 @@ internal static class StaleFormulaRegistries
     /// What an earlier run has calculated is known only from the record of the last one (<see cref="FullCalculation.RecordedOfFormulas"/>): without it every
     /// sheet but the one just calculated would be named after a run of the document followed by a run of one sheet.
     /// </para>
+    /// <para>
+    /// ⛔ The approval is sought by its key. No index holds the moment of the approval, so while the table was small the server read all approvals of the
+    /// database again for each table of a document (600 times for 200 documents) rather than look one line up.
+    /// </para>
     /// <para>⛔ <c>CASE</c>, not <c>OR</c>: the sheet is looked up only for a change between the moment of the month and the start of its run.</para>
     /// </remarks>
     /// <param name="at">Moment of the change.</param>
@@ -268,7 +281,7 @@ internal static class StaleFormulaRegistries
              WHEN EXISTS (SELECT 1
                             FROM cfg.TableDef AS ld
                             JOIN calc.CalculationRun AS lr ON lr.Id = x.RunId
-                            LEFT JOIN wf.ApprovalState AS st
+                            LEFT JOIN wf.ApprovalState AS st WITH (FORCESEEK, INDEX(UQ_ApprovalState))
                               ON st.DocumentId = x.DocumentId AND st.SheetDefId = ld.SheetDefId AND st.PeriodKey = {period}
                              AND (st.SheetCopyId = {table}.SheetCopyId OR (st.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
                            WHERE ld.Id = {table}.TableDefId
