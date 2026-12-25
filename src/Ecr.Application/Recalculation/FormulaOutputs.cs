@@ -109,4 +109,18 @@ public static class FormulaOutputs
             ? table.Rows.FirstOrDefault(r => r.Id == rowId)?.RowKeyValue
             : null;
     }
+
+    /// <summary>The row keys of the table by row id: for a caller that asks about all its formulas, <see cref="RowKeyOf"/> searches for each.</summary>
+    /// <param name="table">Table with its rows.</param>
+    internal static Dictionary<int, string> RowKeysOf(TableDef table)
+    {
+        var keys = new Dictionary<int, string>(table.Rows.Count);
+        foreach (var row in table.Rows)
+        {
+            // The first row of an id, as in RowKeyOf.
+            keys.TryAdd(row.Id, row.RowKeyValue);
+        }
+
+        return keys;
+    }
 }

@@ -40,6 +40,7 @@ public static class PublishedRanges
     /// <param name="table">Таблиця формули.</param>
     /// <param name="tables">Усі живі таблиці версії за <c>Id</c>.</param>
     /// <param name="resolver">Резолвер посилань знімка версії.</param>
+    /// <param name="rowKeys">Rows of the formulas of this run.</param>
     /// <param name="edges">Ребра цієї формули в графі версії за <c>SortOrder</c>.</param>
     /// <returns>
     /// Позиція посилання → ключі рядків; діапазону, для якого немає збереженого пробігу, у словнику
@@ -51,6 +52,7 @@ public static class PublishedRanges
         TableDef table,
         IReadOnlyDictionary<int, TableDef> tables,
         ReferenceResolver resolver,
+        FormulaRowKeys rowKeys,
         IReadOnlyDictionary<int, FormulaDependency> edges)
     {
         ArgumentNullException.ThrowIfNull(formula);
@@ -58,11 +60,12 @@ public static class PublishedRanges
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentNullException.ThrowIfNull(rowKeys);
         ArgumentNullException.ThrowIfNull(edges);
 
         var expander = new PublishedRangeExpander(edges);
         new DependencyExtractor(resolver, expander).Extract(
-            root, table.Id, FormulaOutputs.RowKeyOf(table, formula), tables,
+            root, table.Id, rowKeys.Of(table, formula), tables,
             diagnostics: null, formula.ColumnDefId);
 
         return expander.ByPosition;

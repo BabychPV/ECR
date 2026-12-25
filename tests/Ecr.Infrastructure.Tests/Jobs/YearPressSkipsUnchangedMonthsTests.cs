@@ -806,7 +806,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         totals?.Add((request.ChainDone?.Length ?? 0, request.ChainTotal));
         var before = await MaxRunIdAsync();
 
-        await using var db = builder.CreateContext();
+        await using var db = _interceptor is null ? builder.CreateContext() : Sql.CreateContext(_interceptor);
         var job = NewJob(builder, db, at, Scheduler(host), new FixedLease(step.Claim), host.Queue);
         _lastJob = job;
         try
@@ -841,11 +841,15 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             lease: lease,
             queue: queue,
             dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null,
+            completionHook: _completionHook,
+            logger: _logger,
             metadataCache: _metadata?.Invoke(db))
         {
             OwnerReadersProbe = _ownerReaders,
             CrossReadVersionLimit = _versionLimit ?? 64,
             StepBudgetMs = _stepBudget,
+            LaterMonths = _laterMonths,
+            BeforeWatching = _beforeWatching,
 
             // PR5 review: jobs other tests leave queued in the shared test queue must not make a press yield here.
             YieldToQueuedAfterMs = 0,
