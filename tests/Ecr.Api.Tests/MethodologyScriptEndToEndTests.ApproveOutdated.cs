@@ -75,6 +75,48 @@ public sealed partial class MethodologyScriptEndToEndTests
     }
 
     /// <summary>
+    /// "The number stays as it is and so does its mark": the next recalculation of the document leaves the approved sheet out, and the month still
+    /// says that its number is not of today's data. The value put back is what the number was made from, and the mark goes.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-outdated-mark-stays")]
+    public async Task The_mark_of_an_approval_with_old_numbers_outlives_the_next_recalculation()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, ["Document.View"], s, GrantLevel.Approve).ConfigureAwait(true);
+        using var admin = await SignInAsync(app, ["Document.View", "Calculation.View", AccessProfile.AdministerAllPermission], s, grant: null)
+            .ConfigureAwait(true);
+        var submitted = await WorkflowAsync(
+            approver, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+        await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 6m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+        var hash = (await OutOfDateAsync(approver, s).ConfigureAwait(true)).GetProperty("hash").GetString();
+        var approved = await ApproveAsync(approver, s, hash).ConfigureAwait(true);
+        Assert.True(approved.Status == HttpStatusCode.NoContent, approved.Body);
+
+        var kept = await StaleAfterRecalculationAsync().ConfigureAwait(true);
+        Assert.Equal(40m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
+        Assert.True(kept is [var only] && only == $"{s.PeriodKey}:approved:False", $"months: {string.Join(", ", kept)}; {app.ErrorsText}");
+
+        await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 4m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+        Assert.Empty(await StaleAfterRecalculationAsync().ConfigureAwait(true));
+
+        async Task<List<string>> StaleAfterRecalculationAsync()
+        {
+            await RecalculateAsync(app, u.Worker, s).ConfigureAwait(false);
+
+            // The answer of the calculation status is kept for a few seconds.
+            await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(false);
+            return await StaleMonthsAsync(admin, s).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// The approver may not see the sheet that changed: a number in the dialog, no name anywhere, and the approval still goes through. The
     /// approval of a person who saw it names it in the history only to those who see it.
     /// </summary>
