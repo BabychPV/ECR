@@ -1505,9 +1505,10 @@ BEGIN
         DELETE FROM @slot;
         DELETE FROM @acc;
         -- fx-month-rows-two-numbers: a year table with its months in rows is kept once, but shows its rows in every month, as before: like a table
-        -- with months in columns (0) that has none, so each month reads the year's first one.
+        -- with months in columns (0) that has none, so each month reads the year's first one. F75: with month columns it is read like (0) too.
         SET @layout = (SELECT CASE WHEN td.LayoutKind = 3 AND ltv.Layout = 1
-                                         AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
+                                         AND (EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
+                                              OR EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0))
                                    THEN 0 ELSE td.LayoutKind END
                          FROM cfg.TableDef AS td JOIN cfg.SheetDef AS lsd ON lsd.Id = td.SheetDefId
                          JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId WHERE td.Id = @id);
@@ -2088,12 +2089,10 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
 -- fx-year-table-stale-copy-in-wide-view: the page shows such a table with the values of the first month, whatever month it is opened for
 -- (MonthColumnRouter), so a later month is shown only where it has values of its own: a copy of the sheet, a project not kept by months.
--- A month column belongs to its month: a table that has one keeps every row that holds something.
+-- (A table with month columns or with its months in rows is not here: @layout.)
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR ' + CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = @id AND mc.IsDeleted = 0 AND mc.IsMonthColumn = 1) THEN N''
-                      ELSE N'(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ' END
-             + N'EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
+       OR (ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
 -- R4: a version with a table per month and an approval: the first month without the rows added after its approval (rpt.fn_LateRow).
              CASE WHEN @rc = 0 AND EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                             WHERE lsd.Id = @sheet AND ltv.WorkflowMode <> 1)
@@ -2145,7 +2144,8 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND mk.LayoutKind = 0) THEN 1 ELSE 0 END AS tinyint) AS y,
+                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND (mk.LayoutKind = 0
+                                                   OR EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = mk.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0))) THEN 1 ELSE 0 END AS tinyint) AS y,
                               CASE WHEN @rc = 0 THEN N'' END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
@@ -2427,15 +2427,16 @@ BEGIN
     -- ✎ L5 (D-NEW): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
     INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, OwnLayoutKind, Routed, Rc)
     SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version],
-           CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1   -- months in rows: as in the _vN procedure
-                     AND EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
-                THEN 0 ELSE td.LayoutKind END, td.LayoutKind,
+           CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1   -- months in rows or in columns: as in the _vN procedure
+                     AND (mcs.Has = 1 OR EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0))
+                THEN 0 ELSE td.LayoutKind END, CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1 AND mcs.Has = 1 THEN 0 ELSE td.LayoutKind END,
            CASE WHEN @MonthRouting = 1 OR tv.Layout = 1 THEN 1 ELSE 0 END,
            CASE WHEN tv.Layout = 1 THEN 1 ELSE 0 END
       FROM cfg.TableDef AS td
       JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
       JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
       JOIN cfg.Template AS t ON t.Id = tv.TemplateId
+     CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0) THEN 1 ELSE 0 END AS Has) AS mcs
      WHERE tv.Status IN (1, 2) AND td.IsDeleted = 0 AND sd.IsDeleted = 0;
 
     DECLARE @groups TABLE (
@@ -2916,9 +2917,6 @@ BEGIN
         DECLARE @ysTids nvarchar(max) = STUFF((SELECT N',' + CAST(TableDefId AS nvarchar(10)) FROM @gt
                            WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND LayoutKind = 3 AND Rc = 1 ORDER BY TableDefId
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
-        DECLARE @ysOwn nvarchar(200) = CASE WHEN EXISTS (SELECT 1 FROM @gt AS x JOIN cfg.ColumnDef AS mc ON mc.TableDefId = x.TableDefId AND mc.IsDeleted = 0 AND mc.IsMonthColumn = 1
-                                                          WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.LayoutKind = 3 AND x.Rc = 1) THEN N''
-                                            ELSE N'(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ' END;
         DECLARE @lateTids nvarchar(max) = STUFF((SELECT N',' + CAST(x.TableDefId AS nvarchar(10))
                             FROM @gt AS x JOIN cfg.TemplateVersion AS ltv ON ltv.Id = x.TemplateVersionId AND ltv.WorkflowMode <> 1
                            WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.Rc = 0 ORDER BY x.TableDefId
@@ -3604,7 +3602,7 @@ WHERE ti.TableDefId IN (', @tids, N')',
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'
   AND (ti.TableDefId NOT IN (', @ysTids, N')
        OR (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR ', @ysOwn, N'EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
+       OR (ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
              -- R4: the rows added after the approval, as in the versioned view; asked only for the versions that can have them.
              CASE WHEN @lateTids IS NULL THEN N'' ELSE CONCAT(N'
   AND (ti.TableDefId NOT IN (', @lateTids, N')
@@ -3746,7 +3744,7 @@ UNION ALL
             SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
         END
         -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
-        -- OwnLayoutKind: a table with its months in rows has no month columns, although it is read like one that has (LayoutKind).
+        -- OwnLayoutKind: a table with its months only in rows has no month columns, although it is read like one that has (LayoutKind).
         DECLARE @yearVersions nvarchar(max), @yearAll bit;
         SET @yearVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
                                     WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.OwnLayoutKind = 0

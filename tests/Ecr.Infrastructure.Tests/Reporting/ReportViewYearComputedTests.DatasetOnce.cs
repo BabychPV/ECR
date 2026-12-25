@@ -22,15 +22,18 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 public sealed partial class ReportViewYearComputedTests
 {
     [Theory]
-    [InlineData(ReportDatasetSourceShape.Wide, "N_M09")]
-    [InlineData(ReportDatasetSourceShape.MonthRows, "N")]
+    [InlineData(ReportDatasetSourceShape.Wide, "N_M09", TableLayoutKind.MonthsInColumns)]
+    [InlineData(ReportDatasetSourceShape.MonthRows, "N", TableLayoutKind.MonthsInColumns)]
+    [InlineData(ReportDatasetSourceShape.Wide, "N_M09", TableLayoutKind.PerPeriodInstance)]
+    [InlineData(ReportDatasetSourceShape.MonthRows, "N", TableLayoutKind.PerPeriodInstance)]
     [Trait("Requirement", "rpt-shared-value-once")]
-    public async Task A_sum_over_a_data_set_counts_a_value_of_a_year_sheet_once(ReportDatasetSourceShape shape, string september)
+    public async Task A_sum_over_a_data_set_counts_a_value_of_a_year_sheet_once(
+        ReportDatasetSourceShape shape, string september, TableLayoutKind layoutKind)
     {
         try
         {
             var (templateId, tpl) = await NewTemplateAsync();
-            var v = await AddMixedVersionAsync(templateId);
+            var v = await AddMixedVersionAsync(templateId, layoutKind: layoutKind);
             await SetLayoutAsync(v.VersionId, 1);
             var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
             var rows = new Dictionary<int, long>();
