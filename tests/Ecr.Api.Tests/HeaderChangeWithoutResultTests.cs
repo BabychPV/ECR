@@ -1,0 +1,26 @@
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// Sweep A-1: the header of a document changes, a formula reads it and a methodology reads the formula. The recalculation that the change
+/// queued fails for good or is cancelled: the month must not be submitted with the old number of the methodology as if it were the present one.
+/// </summary>
+[Collection("SqlServer")]
+public sealed class HeaderChangeWithoutResultTests(SqlServerFixture sql)
+{
+    /// <remarks>
+    /// <c>Succeeds</c> is the control: the same way with a job that calculates. The other two are expected to be red with
+    /// "The recalculation of the month ended with ..., the month keeps the old number: submitted with 204 ; OUT_A 10, Stale = False".
+    /// </remarks>
+    [Theory]
+    [InlineData(JobEnd.Succeeds)]
+    [InlineData(JobEnd.FailsForGood)]
+    [InlineData(JobEnd.IsCancelled)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-A-1")]
+    public Task Header_change_whose_recalculation_ends_without_a_result_leaves_no_old_number_that_looks_present(JobEnd end)
+        => new MethodologyScriptEndToEndTests(sql).HeaderChangeAsync(end);
+}
