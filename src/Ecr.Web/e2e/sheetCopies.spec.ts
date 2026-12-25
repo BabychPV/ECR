@@ -192,3 +192,47 @@ test('копія аркуша: додати -> вкладка «Назва 2» -
   await expect(page.getByRole('tab', { name: new RegExp(RenamedGroup) })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('sheet-copy-delete')).toHaveCount(0);
 });
+
+/**
+ * F58 (a tester, 3 of 3): the first value typed in a copy just added, without a reload, was saved and shown as "The server rejected
+ * this change"; the next value of the cell then met the person's own save. Everything here is done without a reload.
+ */
+test('sheet copy just added: the first and the second value of a cell are saved, and nothing says otherwise', async ({ page }) => {
+  await signIn(page);
+  const doc = await createCopyableDocument(page);
+  // The list of required inputs is read with the document, before the copy is there: that is the case.
+  const listRead = page.waitForResponse((answer) => answer.url().includes(`/documents/${String(doc.documentId)}/required-inputs?`), { timeout: 60_000 });
+  await page.goto(`/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`);
+  await listRead;
+
+  await page.getByTestId('sheet-copy-add').click();
+  await expect(page.getByRole('tab', { name: new RegExp(`${SheetName} 2(?! 2)`) })).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Add row' }).first().click();
+  const cell = page.locator('revo-grid revogr-data[type="rgRow"] [data-rgrow="0"][data-rgcol="0"]').first();
+  await expect(cell).toBeVisible({ timeout: 30_000 });
+
+  const isSave = (url: string, method: string): boolean => method === 'PATCH' && url.endsWith(`/documents/${String(doc.documentId)}/cells`);
+  const answers: number[] = [];
+  page.on('response', (answer) => {
+    if (isSave(answer.url(), answer.request().method())) answers.push(answer.status());
+  });
+  const refused = page.getByText(/NOT SAVED|The server rejected this change|Someone else changed/i);
+  const enter = async (value: string, count: number): Promise<void> => {
+    await cell.click();
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => answers.length, { message: `no request for "${value}"`, timeout: 30_000 }).toBe(count);
+    // The message came right after the answer; a second is enough for it to be drawn.
+    await page.waitForTimeout(1_000);
+    expect(await refused.allInnerTexts(), `after "${value}"`).toEqual([]);
+    await expect(cell).toContainText(value);
+  };
+
+  await enter('first', 1);
+  await enter('second', 2);
+  expect(answers).toEqual([200, 200]);
+
+  await page.reload();
+  await expect(cell).toContainText('second', { timeout: 60_000 });
+  expect(await refused.allInnerTexts()).toEqual([]);
+});
