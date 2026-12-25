@@ -398,6 +398,15 @@ public sealed partial class JobWorker(
                 continue;
             }
 
+            // ⛔ The stop came while the claim was on its way (the claim itself is not cancelled, see ClaimAsync). A job begun now would do its first
+            // step and be returned again, and the stop would wait for it: given back untouched, the next process takes it at once.
+            if (stopping.IsCancellationRequested)
+            {
+                await ReturnUnbegunAsync(job).ConfigureAwait(false);
+                slots.Release();
+                break;
+            }
+
             Prune();
             var phases = new JobPhaseClock { ClaimStarted = claimStarted, Claimed = Stopwatch.GetTimestamp() };
             running[job.Claim.Token] = RunAsync(job, phases, slots, stopping);
@@ -425,6 +434,22 @@ public sealed partial class JobWorker(
 
         var start = (int)((uint)turn % (uint)lanes.Length);
         return [.. lanes.Skip(start), .. lanes.Take(start)];
+    }
+
+    /// <summary>Puts a job that was claimed but not begun back into the queue; the stop goes on also when that fails.</summary>
+    /// <remarks>Without the return the job is free again when its lease ends.</remarks>
+    private async Task ReturnUnbegunAsync(ClaimedJob job)
+    {
+        try
+        {
+            await SettleAsync(job.Claim.JobId, q => q.ReleaseAsync(job.Claim, CancellationToken.None)).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The other jobs of the stopping worker are still waited for.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogWorkerFault(logger, job.Claim.JobId, ex);
+        }
     }
 
     private void Prune()
