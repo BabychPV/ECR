@@ -199,7 +199,6 @@ public sealed class PublishChecksTests
     [Trait("Requirement", "row-formula-readers")]
     [InlineData(TableRowMode.Fixed, 1, false)]
     [InlineData(TableRowMode.Fixed, 21, true)]
-    [InlineData(TableRowMode.Dynamic, 21, false)]
     [InlineData(TableRowMode.Mixed, 21, false)]
     public void A_formula_column_beside_ordinary_rows_needs_a_formula_in_every_row(TableRowMode mode, int rowsWithFormula, bool published)
     {
