@@ -20,7 +20,8 @@ namespace Ecr.Application.Workflow;
 /// <para>
 /// A number that nobody can make new does not count, and nothing is looked for behind it: that of an approved sheet, of a sheet the document does not have, of a
 /// month that no recalculation may write. Nor does a cause older than the submission of its sheet: the submission has calculated the formulas anew,
-/// without a run. The same goes for a run that is known to have calculated the sheet. What read them before is old none the less. In a year layout only the month itself is followed: the columns of the months are in one table there.
+/// without a run. The same goes for a run that is known to have calculated the sheet. What read them before is old none the less, and so on from reader to
+/// reader. In a year layout only the month itself is followed: the columns of the months are in one table there.
 /// </para>
 /// <para>
 /// ⛔ Only numbers of formulas are followed. A result of a methodology that is out of date in the sheet that is read is not a cause here: it is looked for
@@ -155,7 +156,7 @@ public sealed class OldNumbersRead(
             {
                 var source = (read.Formula.FormulaId, read.Month);
                 if (old.ContainsKey(source)
-                    || (_renewed.TryGetValue(source, out var renewedAt) && !(isOld && (HasSeen(sheet, renewedAt) || CalculatedAt(sheet) >= renewedAt))))
+                    || (_renewed.TryGetValue(source, out var renewedAt) && !(isOld && NewSince(sheet, renewedAt, ofSource: true) is not null)))
                 {
                     next.Enqueue(read);
                 }
@@ -291,12 +292,8 @@ public sealed class OldNumbersRead(
             {
                 foreach (var month in _months.Where(m => MonthOf(reader.Read, m) == read.Month))
                 {
-                    if (read.RenewedAt is { } at && CalculatedAt((reader.Formula.SheetDefId, month)) >= at)
-                    {
-                        continue; // A run has calculated the reader with the new number.
-                    }
-
-                    Add(reader.Formula, month, read.RenewedAt is null ? months : 1L << _months.IndexOf(month), read.RenewedAt);
+                    // Calculated with the new number, the reader is new itself, and what read it before is old.
+                    Add(reader.Formula, month, read.RenewedAt is null ? months : 1L << _months.IndexOf(month), read.RenewedAt, ofSource: true);
                 }
             }
         }
@@ -304,14 +301,15 @@ public sealed class OldNumbersRead(
         return old;
 
         // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
-        void Add(Node formula, int month, long months, DateTime? since)
+        // `ofSource`: what became new is the number of another formula, not a registry or a lost job.
+        void Add(Node formula, int month, long months, DateTime? since, bool ofSource = false)
         {
             if (frozen.Contains(month))
             {
                 return;
             }
 
-            var renewedAt = since is { } at ? NewSince((formula.SheetDefId, month), at) : null;
+            var renewedAt = since is { } at ? NewSince((formula.SheetDefId, month), at, ofSource) : null;
 
             // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
             if (LeftOut(known.GetValueOrDefault(month), formula.SheetDefId)
@@ -382,23 +380,26 @@ public sealed class OldNumbersRead(
 
     /// <summary>
     /// The one rule: since when the formulas of the sheet in the month are calculated with what changed at that moment - its submission that began to
-    /// calculate after it, or the last run that did, whichever was first. <c>null</c> - neither.
+    /// calculate after it, or a run that did (<see cref="CalculationFreshness.FormulasHoldSince"/>), whichever was first. <c>null</c> - neither.
     /// </summary>
     /// <remarks>
-    /// The run counts only if the month tells it of this very sheet: the tables that have not been calculated since a registry changed are named by the
-    /// month itself. ⛔ Not for the copy that is asked about: the run may have left it out and calculated the original.
+    /// After a registry or a lost job the run counts only if it is recorded of this very sheet: the tables that have not been calculated since are named by
+    /// the month itself. ⛔ Not for the copy that is asked about: the run may have left it out and calculated the original.
     /// </remarks>
-    private DateTime? NewSince((int SheetDefId, int Month) sheet, DateTime at)
+    /// <param name="sheet">Sheet and month.</param>
+    /// <param name="at">When it became new.</param>
+    /// <param name="ofSource">It is the number of another formula: the month names nobody who has not seen that, so any run that calculated the sheet counts.</param>
+    private DateTime? NewSince((int SheetDefId, int Month) sheet, DateTime at, bool ofSource = false)
     {
         DateTime? submitted = _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at ? submission.SubmittedAt : null;
-        var run = sheet.SheetDefId == readerCopy?.SheetDefId ? null : _known.GetValueOrDefault(sheet.Month)?.FormulasRecordedAt(sheet.SheetDefId);
-        return run >= at && !(submitted < run) ? run : submitted;
+        var run = !ofSource && sheet.SheetDefId == readerCopy?.SheetDefId
+            ? null
+            : _known.GetValueOrDefault(sheet.Month)?.FormulasHoldSince(sheet.SheetDefId, at, recorded: !ofSource);
+        return run is not null && !(submitted < run) ? run : submitted;
     }
 
     /// <summary>The number of the sheet is calculated with what was new at that moment.</summary>
     private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;
-
-    private DateTime? CalculatedAt((int SheetDefId, int Month) sheet) => _known.GetValueOrDefault(sheet.Month)?.FormulasCalculatedAt(sheet.SheetDefId);
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
     private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)

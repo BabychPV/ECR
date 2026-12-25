@@ -769,6 +769,24 @@ public sealed record CalculationFreshness(
         => FormulasRecordedAt(sheetDefId) ?? (NumbersSince is null && Sheets is null && RegistriesBeforeSheetRun.Count == 0 ? RunStartedAt : null);
 
     /// <summary>
+    /// Since when the formulas of a sheet are known to hold what was new at a moment; <c>null</c> - they do not, or it is not known. A sheet calculated once
+    /// more alone was calculated with the open sheets before, if they all hold it: then its number is as old as theirs, and nobody is behind it.
+    /// </summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="at">The moment.</param>
+    /// <param name="recorded">Only what a run has recorded of the sheet counts (<see cref="FormulasRecordedAt"/>).</param>
+    public DateTime? FormulasHoldSince(int sheetDefId, DateTime at, bool recorded)
+    {
+        var last = recorded ? FormulasRecordedAt(sheetDefId) : FormulasCalculatedAt(sheetDefId);
+        if (last is null || last < at)
+        {
+            return null;
+        }
+
+        return NumbersSince?.Whole is { } whole && whole >= at && whole < last ? whole : last;
+    }
+
+    /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
     /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
     /// </summary>
