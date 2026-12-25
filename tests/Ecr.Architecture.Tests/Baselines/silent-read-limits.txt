@@ -38,6 +38,7 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publica
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+told|src/Ecr.Api/Health/RecalcOutboxHealthCheck.cs|Take(DocumentsShown)|1|the line ends with "+N" for the documents not named
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
@@ -213,7 +214,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|perio
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|ScriptFieldReadsAsync(ReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
-bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
 bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
