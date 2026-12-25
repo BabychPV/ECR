@@ -384,11 +384,12 @@ public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
 
     private const string SharedCollection = "SqlServer";
 
-    /// <summary>
-    /// How much one test may let a file of the shared database grow, MB: one step (all files grow by 16). Two steps are the data of that
-    /// test alone, and the file keeps their size for all the tests after it.
-    /// </summary>
-    private const int MaxGrowthOfOneTestMb = 16;
+    /// <summary>How much one test may let a file of the shared database grow, MB: two steps of 16, the third is red.</summary>
+    /// <remarks>
+    /// Not one step: whether 20 MB take one step or two depends on what the tests before have left free, so the same test was green in one
+    /// pass and red in the next. A third step means more than 32 MB of its own, whatever came before.
+    /// </remarks>
+    private const int MaxGrowthOfOneTestMb = 32;
 
     /// <summary>Поріг заповнення журналу спільної бази, після якого тест закінчується CHECKPOINT-ом.</summary>
     private const int LogCheckpointPercent = 50;

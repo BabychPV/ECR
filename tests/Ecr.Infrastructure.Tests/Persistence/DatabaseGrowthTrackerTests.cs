@@ -9,7 +9,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// Діагностика росту спільної тестової бази (D-375): назвати тест, після якого виріс файл, і показати вміст бази.
 /// </summary>
 /// <remarks>
-/// ⚠ Предмет — приладдя, а не продукт. Один тест, що виростив файл понад крок, і тест, з яким файл перетнув стелю, червоніють самі. Але без нього клас, що росте після
+/// ⚠ Предмет — приладдя, а не продукт. Один тест, що виростив файл понад два кроки, і тест, з яким файл перетнув стелю, червоніють самі. Але без нього клас, що росте після
 /// <c>TestDatabaseSizeTests</c>, лишається невідомим (стеля наприкінці колекції піднята до 192 МБ).
 /// Мутації: <c>Observe</c> не оновлює <c>_last</c> → другий приріст дублює перший; не відрізає початкову точку →
 /// перший тест «виростив» усе, що розгорнула схема; <c>BuildReportAsync</c> не бере <c>TOP (10)</c> → червоний
@@ -45,16 +45,16 @@ public sealed class DatabaseGrowthTrackerTests(SqlServerFixture sql)
         Assert.Equal(new DatabaseGrowthEvent("DTests.Четвертий", "data", 72, 136), tracker.Events[1]);
     }
 
-    /// <summary>One step of a file is the work of all, two are the data of one test: that test is told, with the name of the file.</summary>
+    /// <summary>Two steps of a file may come from what was there before, a third is the data of the test: it is told, with the name of the file.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    [InlineData(16, false)]
-    [InlineData(32, true)]
-    public void A_test_that_lets_a_shared_file_grow_by_more_than_a_step_is_told_by_name(int growthMb, bool told)
+    [InlineData(32, false)]
+    [InlineData(48, true)]
+    public void A_test_that_lets_a_shared_file_grow_by_more_than_two_steps_is_told_by_name(int growthMb, bool told)
     {
         var grown = new DatabaseGrowthEvent("FillTests.Large", "Ecr_hot", 64, 64 + growthMb);
 
-        var fault = DatabaseGrowthTracker.Judge([grown], "BeforeTests.It", maxGrowthMb: 16, maxFileMb: 192, [grown]);
+        var fault = DatabaseGrowthTracker.Judge([grown], "BeforeTests.It", maxGrowthMb: 32, maxFileMb: 192, [grown]);
 
         Assert.Equal(told, fault is not null);
         if (told)
@@ -76,10 +76,10 @@ public sealed class DatabaseGrowthTrackerTests(SqlServerFixture sql)
         var passing = new DatabaseGrowthEvent("SecondTests.Fill", "Ecr_hot", 192, 208);
         var later = new DatabaseGrowthEvent("ThirdTests.Fill", "Ecr_hot", 208, 224);
 
-        Assert.Null(DatabaseGrowthTracker.Judge([earlier], string.Empty, 16, 192, [earlier]));
-        Assert.Null(DatabaseGrowthTracker.Judge([later], string.Empty, 16, 192, [earlier, passing, later]));
+        Assert.Null(DatabaseGrowthTracker.Judge([earlier], string.Empty, 32, 192, [earlier]));
+        Assert.Null(DatabaseGrowthTracker.Judge([later], string.Empty, 32, 192, [earlier, passing, later]));
 
-        var fault = DatabaseGrowthTracker.Judge([passing], string.Empty, 16, 192, [earlier, passing]);
+        var fault = DatabaseGrowthTracker.Judge([passing], string.Empty, 32, 192, [earlier, passing]);
         Assert.NotNull(fault);
         Assert.Contains("passed 192 MB with SecondTests.Fill", fault, StringComparison.Ordinal);
         Assert.Contains("- FirstTests.Fill: Ecr_hot 176 -> 192 MB", fault, StringComparison.Ordinal);
