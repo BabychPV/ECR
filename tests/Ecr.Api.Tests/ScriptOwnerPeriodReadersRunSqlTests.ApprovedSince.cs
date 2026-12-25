@@ -64,7 +64,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await RecordReadsAsync(world);
         await UnchangedRecordsAsync(world, from: 0, count: ApprovedReadsMark.WindowRows + 100, world.Doc.DocumentId);
         await ApproveAsync(world, 3, Now.AddMinutes(approvedAt));
-        await CalculatedAtAsync(world, 3, Now.AddMinutes(-1), Now.AddMinutes(approvedAt));
+
+        // Not before 9:00: that is when the methodologies are published, and a version published after the calculation names the month by itself.
+        await CalculatedAtAsync(world, 3, Now, Now.AddMinutes(approvedAt));
 
         Assert.Equal(named ? [Period(3)] : [], await MarkedAsync(world));
     }
