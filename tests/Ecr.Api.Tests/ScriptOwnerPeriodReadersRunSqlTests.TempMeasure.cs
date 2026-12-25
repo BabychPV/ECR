@@ -267,10 +267,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Fact]
     public async Task Temp_pages_of_each_statement()
     {
-        var file = Environment.GetEnvironmentVariable("ECR_PAGES_FILE")!;
-        var sizes = Environment.GetEnvironmentVariable("ECR_PAGES_SIZES")!.Split(',').Select(s => int.Parse(s, CultureInfo.InvariantCulture)).ToList();
+        int[] sizes = [1, 20, 200, 1];
         await AddOtherFormulasAsync(tables: 2);
-        var all = new List<object>();
+        var all = new List<(int Run, string Step, Cost Cost)>();
+        var run = 0;
         foreach (var documents in sizes)
         {
             var world = await ArrangeReadersAsync();
@@ -280,16 +280,33 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await CloseFebruaryAsync(world, approved: false);
             await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
             await RefreshStatisticsAsync(world);
+            run++;
             await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(10));
             await press.RefreshRegistryAsync();
             foreach (var step in new[] { "after the switch", "nothing new", "nothing new 2" })
             {
                 var cost = await CostOfAsync(step, 20, () => press.RunAsync(world, Period(2)));
-                all.Add(new { documents, step, commands = cost.Commands.Count, pages = cost.Pages, statements = cost.Statements });
+                all.Add((run, step, cost));
             }
         }
 
-        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(all));
+        foreach (var step in all.GroupBy(x => x.Step))
+        {
+            output.WriteLine($"## {step.Key}: " + string.Join(" | ", step.Select(x => $"{sizes[x.Run - 1]} documents: {x.Cost.Commands.Count} commands, {x.Cost.Pages} pages")));
+            foreach (var statement in step.SelectMany(x => x.Cost.Statements.Select(s => (x.Run, Text: Short(s.Text), s.Pages))).GroupBy(s => s.Text)
+                         .OrderByDescending(g => g.Sum(s => s.Pages)).Take(60))
+            {
+                output.WriteLine(string.Join(" | ", Enumerable.Range(1, sizes.Length).Select(
+                    r => $"{statement.Count(s => s.Run == r)}x {statement.Where(s => s.Run == r).Sum(s => s.Pages)}")) + " | " + statement.Key);
+            }
+        }
+    }
+
+    private static string Short(string text)
+    {
+        var plain = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Replace("exec sp_executesql N'", string.Empty, StringComparison.Ordinal);
+        plain = System.Text.RegularExpressions.Regex.Replace(plain.Split("',N'@")[0], @"[0-9]+", "#");
+        return plain[..Math.Min(plain.Length, 260)];
     }
 
     private async Task<World> ArrangeReadersAsync()
