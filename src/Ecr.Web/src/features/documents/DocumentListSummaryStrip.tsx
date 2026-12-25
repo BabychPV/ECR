@@ -4,6 +4,7 @@ import { useDocumentListSummary } from '@/features/documents/api';
 import { type DocumentStateFilter } from '@/features/documents/documentListApi';
 import { formatNumber, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { Hint } from '@/shared/ui/Hint';
 import { FilterInline } from '@/shared/ui/FilterBar';
 import { statusKey, statusTone, toneFills, type StatusTone } from '@/shared/ui/StatusBadge';
 import type { DocumentListFilters } from './documentListFilters';
@@ -195,8 +196,11 @@ export function DocumentListSummaryStrip({
         };
 
         return counter.state === null ? (
+          // F85: the only counter without a filter counts the numbers of the rows as they are shown; the hint says so.
           <div key={counter.id} {...marks}>
-            {content}
+            <Hint label={t('documents.summaryWithIssuesHint')} focusable>
+              {content}
+            </Hint>
           </div>
         ) : (
           // A real `<button>`: in the tab order, Enter/Space are native.
