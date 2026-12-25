@@ -103,6 +103,53 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         }
     }
 
+    /// <summary>
+    /// A year table whose older template version had a sheet for each month: the view over both versions takes every number from its own month,
+    /// which makes its rows wide. Every column of it is read at once, as before it did so.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData(TableLayoutKind.PerPeriodInstance)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    public async Task A_year_sheet_with_an_older_version_of_another_layout_gives_all_its_columns_at_once(TableLayoutKind older)
+    {
+        const int Groups = 29;
+        var columns = Enumerable.Range(1, Groups).SelectMany(g => Enumerable.Range(1, 12)
+            .Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var first = await AddColumnsVersionAsync(templateId, older, columns);
+        var year = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns, number: "2");
+        await SetLayoutAsync(year.VersionId, 1);
+        var doc = await NewDocumentAsync(year.VersionId, PeriodKind.Monthly);
+        var methodology = await BindAsync(year, columns);
+        var expected = columns.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+        for (var month = 1; month <= 12; month++)
+        {
+            await SeedPeriodAsync(doc, year, methodology, 209900 + month, columns.Where(c => c.Month == month).ToList(), expected);
+        }
+
+        await GenerateAsync(first.VersionId, routing: false);
+        await GenerateAsync(year.VersionId, routing: false);
+
+        var stable = Sanitize($"v_{tpl}_S_T");
+        var unreadable = new List<string>();
+        foreach (var view in new[] { stable, stable + "_v2" })
+        {
+            try
+            {
+                var rows = await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _RowKey = N'R1' AND _PeriodKey IN (209901, 209907)");
+                Assert.Equal(2, rows.Count);
+                Assert.All(rows, row => Same(expected, row));
+            }
+            catch (SqlException e)
+            {
+                unreadable.Add($"{(view == stable ? "over all versions" : "of the version")}: {e.Number} {e.Message}");
+            }
+        }
+
+        Assert.True(unreadable.Count == 0, string.Join("; ", unreadable));
+    }
+
     /// <summary>Other tables: a row a month and a year in one row, other widths (dates, texts, flags beside the numbers), numbers with a text result,
     /// and bindings with a condition, which the views read in another way.</summary>
     [Theory]
@@ -283,10 +330,10 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {expected.Count}: {string.Join("; ", wrong.Take(10))}");
     }
 
-    private async Task<Version> AddColumnsVersionAsync(int templateId, TableLayoutKind kind, List<WideColumn> wanted)
+    private async Task<Version> AddColumnsVersionAsync(int templateId, TableLayoutKind kind, List<WideColumn> wanted, string number = "1")
     {
         await using var db = _sql.CreateContext();
-        var version = new TemplateVersion(templateId, "1", 1, Now);
+        var version = new TemplateVersion(templateId, number, 1, Now);
         db.TemplateVersions.Add(version);
         await db.SaveChangesAsync();
         var sheet = new SheetDef(version.Id, EcrCode.Create("S"), Name("S"), 1);
