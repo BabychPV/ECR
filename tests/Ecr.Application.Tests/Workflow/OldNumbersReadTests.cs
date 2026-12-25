@@ -1,4 +1,5 @@
 // tests/Ecr.Application.Tests/Workflow/OldNumbersReadTests.cs
+using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
@@ -322,6 +323,69 @@ public sealed class OldNumbersReadTests
 
         _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
         Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>
+    /// C reads B, B reads A. A is calculated anew by its submission after the change and then approved: B still holds what it read before, although B is
+    /// open. The submission of B ends the refusal, and so does a run of the document: the month goes on naming A, which that run left out.
+    /// </summary>
+    /// <param name="afterRunOfOneSheet">A run of one sheet stands between the change and the submissions, so which sheets are old is not known.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_approved_source_submitted_after_the_change_leaves_its_readers_old(bool afterRunOfOneSheet)
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = afterRunOfOneSheet ? ["R1"] : [],
+        };
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_c.Sheet, CancellationToken.None)).Formulas);
+        Assert.Empty(await BehindAsync(_b.Sheet)); // Its own submission takes the number of A.
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _submitted.Remove((_b.Sheet, March));
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(10), RegistriesBeforeSheetRun = [] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>
+    /// A was submitted before the change, recalculated alone after it, and approved: B holds the old number of A. A run of the document that calculated
+    /// both ends it, and the next run of one sheet, after which nobody can tell what the one before it did, brings no refusal back.
+    /// </summary>
+    [Fact]
+    public async Task An_approved_source_recalculated_alone_leaves_its_readers_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-5));
+        _months[March] = Fresh() with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = ["R1"], RunStartedAt = Found.AddMinutes(1), Sheets = Calculated(a: 1, b: -60),
+        };
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with
+        {
+            ApprovedSheets = [_a.Sheet], RunStartedAt = Found.AddMinutes(10), Sheets = Calculated(a: 1, b: 10),
+        };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(20), RegistriesBeforeSheetRun = ["R1"] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        // The run of the document calculated A and B after the change, and only then A was submitted: the submission changed nothing.
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(12));
+        _months[March] = _months[March] with { Sheets = Calculated(a: 10, b: 10) };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        SheetMoments? Calculated(int a, int b) => SheetMoments.ReadEntries($$"""{"{{_a.Sheet}}":"{{Text(a)}}","{{_b.Sheet}}":"{{Text(b)}}"}""");
+        static string Text(int minutes) => Found.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
