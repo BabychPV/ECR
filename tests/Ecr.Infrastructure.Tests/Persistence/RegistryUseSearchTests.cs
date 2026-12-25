@@ -360,7 +360,7 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
                        @identity = MAX(CAST(c.is_identity AS int)),
                        @values = STRING_AGG(CAST(COALESCE(j.value,
                            CASE WHEN ty.name = N'nvarchar' AND c.max_length = -1 THEN N'N''{"en":"x"}'''
-                                WHEN u.IsUnique = 1 AND @id IS NOT NULL THEN N'N''x'' + CAST(' + @id + N' AS nvarchar(11))'
+                                WHEN u.IsUnique = 1 AND @id IS NOT NULL THEN N'N''x'' + CAST(' + @id COLLATE Latin1_General_BIN2 + N' AS nvarchar(11))'
                                 WHEN ty.name IN (N'nvarchar', N'varchar') THEN N'N''x'' + CAST(s.n AS nvarchar(9))'
                                 WHEN ty.name IN (N'datetime2', N'date') THEN N'''2026-01-01'''
                                 WHEN ty.name = N'bit' THEN N'0' ELSE N'1' END) AS nvarchar(max)), N',')
