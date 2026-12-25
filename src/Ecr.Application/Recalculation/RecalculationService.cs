@@ -671,6 +671,7 @@ public sealed class RecalculationService(
                         ChangedColumns = outputs.ChangedColumns,
                         SubmittedWritten = outputs.SubmittedWritten,
                         SubmittedYearWritten = outputs.SubmittedYearWritten,
+                        StartedAt = outputs.StartedAt,
                     },
                     ct,
                     sheetsHeld,
@@ -1732,7 +1733,9 @@ public sealed class RecalculationService(
             {
                 await WriteBatchAsync(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
-                    SubmitCorrelationOf(heldSheet), switchMarks)
+                    SubmitCorrelationOf(heldSheet)
+                        ?? (pending.StartedAt is { } startedAt ? Calculations.CalculationMark.Of(periodKey.Value, startedAt) : null),
+                    switchMarks)
                     .ConfigureAwait(false);
             }
 
@@ -1826,7 +1829,11 @@ public sealed class RecalculationService(
         HashSet<(int SheetDefId, long? CopyId)>? SubmittedWritten,
         HashSet<(int PeriodKey, int SheetDefId)>? SubmittedYearWritten,
         RowMonthLocks? RowMonths,
-        ApprovedMonthMarks? Marks = null);
+        ApprovedMonthMarks? Marks = null)
+    {
+        /// <summary>As <see cref="FormulaWriteOutputs.StartedAt"/>.</summary>
+        public DateTime? StartedAt { get; init; }
+    }
 
     /// <summary>✎ C-1 (далі C-5, C-11): що завантажувач періодів бере й віддає понад значення комірок.</summary>
     private sealed class PeriodLoadExtras

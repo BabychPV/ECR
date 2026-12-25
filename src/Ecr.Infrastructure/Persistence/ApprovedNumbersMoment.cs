@@ -34,6 +34,15 @@ internal static class ApprovedNumbersMoment
           ORDER BY e.Id DESC)
         """;
 
+    /// <summary>
+    /// Whether the numbers of an approval are of the run with this start. The two may be a millisecond apart: what is kept as text is cut
+    /// (<see cref="Application.Calculations.SheetMoments"/>), the database rounds. Nothing else of a document starts that near.
+    /// </summary>
+    /// <param name="moment">Since when the numbers of the approval hold what they read.</param>
+    /// <param name="startedAt">Start of a run; <c>null</c> - not known.</param>
+    public static bool IsStart(DateTime moment, DateTime? startedAt)
+        => startedAt is { } start && Math.Abs(moment.Ticks - start.Ticks) <= TimeSpan.TicksPerMillisecond;
+
     /// <summary>The approvals of a document with that moment, to be joined into a LINQ query: the same text, so the readers cannot differ.</summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>

@@ -1591,7 +1591,7 @@ public sealed partial class RecalculationJob(
                                     // gates and before the change checks, carry-over and the switch (one publication per month).
                                     if (pendingFormulas)
                                     {
-                                        var attemptOutputs = new FormulaWriteOutputs();
+                                        var attemptOutputs = new FormulaWriteOutputs { StartedAt = run.StartedAt };
                                         await formulas.ApplyDeferredAsync(
                                                 deferredFormulas!, period, attemptOutputs, token, HoldMonthOnceAsync,
                                                 sheetsHeld: sheetGate is not null && guards.Any(g => g.Sheets.Count > 0))
@@ -1721,7 +1721,7 @@ public sealed partial class RecalculationJob(
             {
                 foreach (var period in deferredFormulas.PendingPeriods)
                 {
-                    var outputs = new FormulaWriteOutputs();
+                    var outputs = new FormulaWriteOutputs { StartedAt = startedAt };
 
                     // «Approved too» with a moment: the month and the approvals are read again with the sheets held, as in a switch.
                     Func<CancellationToken, Task>? hold = request is { IncludeApproved: true, OverrideConfirmedAt: not null }
