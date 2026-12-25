@@ -74,10 +74,31 @@ internal static class FullCalculation
     /// SQL expression: every change up to this moment is in the numbers of the open sheets of the month (<see cref="NumbersSince.Whole"/>), <c>NULL</c> - the
     /// run has not recorded it: it was full, or from before the record. ⚠ Says nothing about an approved sheet, <see cref="Since"/> does.
     /// </summary>
+    /// <remarks>⛔ Private: what counts without the record is said here, in <see cref="OpenSheetsSince"/> and <see cref="OpenSheetsSinceOrAssumed"/>.</remarks>
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
-    public static string RecordedOfOpenSheets(string run)
+    private static string RecordedOfOpenSheets(string run)
         => $"TRY_CONVERT(datetime2(3), JSON_VALUE(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN {run}.ModulesProfileJson END, "
            + $"'$.{NumbersSince.ProfileKey}.{NumbersSince.WholeKey}'), 126)";
+
+    /// <summary>
+    /// Strict, SQL: since when the numbers of the open sheets hold every change, also in what they read of each other. A run without the record says it as
+    /// <see cref="Since"/>, <c>NULL</c> - not known. <see cref="HeldSince"/> is the same in memory.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string OpenSheetsSince(string run) => $"COALESCE({RecordedOfOpenSheets(run)}, {Since(run)})";
+
+    /// <summary>Lenient, SQL: as <see cref="OpenSheetsSince"/>, but a run without the record says it as <see cref="SinceOrAssumed"/>, so it always has a moment.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string OpenSheetsSinceOrAssumed(string run) => $"COALESCE({RecordedOfOpenSheets(run)}, {SinceOrAssumed(run)})";
+
+    /// <summary>SQL condition: after this run an open sheet may hold what another one held before it. Without the record only a run of one sheet says so.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string LeavesOpenSheetsBehind(string run) => $"({IsOfOneSheet(run)} OR {RecordedOfOpenSheets(run)} < {run}.StartedAt)";
+
+    /// <summary>SQL expression, <c>bit</c>: the run was asked for the document (1) or for one sheet (0); <c>NULL</c> - it recorded neither.</summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    public static string IsOfDocument(string run)
+        => $"CASE WHEN {Scope(run)} = {WholeDocument} THEN CAST(1 AS bit) WHEN {IsOfOneSheet(run)} THEN CAST(0 AS bit) END";
 
     /// <summary>
     /// SQL expression: the start of the last run that calculated the formulas of the sheet (<see cref="NumbersSince.Of"/>), <c>NULL</c> - the run has not
@@ -106,7 +127,7 @@ internal static class FullCalculation
 
     /// <summary>
     /// In memory: since when the numbers hold every change after a run that calculated only a part of the month - those of the open sheets
-    /// (<see cref="RecordedOfOpenSheets"/>) or of one sheet (<see cref="RecordedOfFormulas"/>). Without the record since the last full run,
+    /// (<see cref="OpenSheetsSince"/>) or of one sheet (<see cref="RecordedOfFormulas"/>). Without the record since the last full run,
     /// <c>null</c> - not known.
     /// </summary>
     /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>

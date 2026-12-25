@@ -105,18 +105,19 @@ internal static class StaleFormulaRegistries
     /// The registries that changed before the last run and after all open sheets were last calculated together, as one value in the shape of
     /// <see cref="Json"/> without the table: a run of ONE sheet stands between. What reads that sheet elsewhere was made from its old number, and the table
     /// that would tell so is the one just calculated. A run of the document ends it, also in a month with an approved sheet
-    /// (<see cref="FullCalculation.RecordedOfOpenSheets"/>); without that record the last run of one sheet is measured from the last full one. Only while a sheet of the month is open: with every sheet and copy approved no run is allowed, and nobody could end it. The sheets are
-    /// those of the tables the document has in the month, as for the job, so a month of an older template version is judged by its own.
+    /// (<see cref="FullCalculation.OpenSheetsSinceOrAssumed"/>). Only while a sheet of the month is open: with every sheet and copy approved no run is
+    /// allowed, and nobody could end it. The sheets are those of the tables the document has in the month, as for the job, so a month of an older template
+    /// version is judged by its own.
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string BeforeSheetRunJson(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ReadersOfChanged(One(document), period, $"WHERE {FullCalculation.IsOfOneSheet("r")} OR {FullCalculation.RecordedOfOpenSheets("r")} < r.StartedAt")}
+           FROM {ReadersOfChanged(One(document), period, $"WHERE {FullCalculation.LeavesOpenSheetsBehind("r")}")}
           WHERE rd.DataChangedAt <= x.StartedAt
             AND EXISTS (SELECT 1
                           FROM calc.CalculationRun AS sr
-                         WHERE sr.Id = x.RunId AND rd.DataChangedAt > COALESCE({FullCalculation.RecordedOfOpenSheets("sr")}, x.Since))
+                         WHERE sr.Id = x.RunId AND rd.DataChangedAt > {FullCalculation.OpenSheetsSinceOrAssumed("sr")})
             AND EXISTS (SELECT 1
                           FROM doc.TableInstance AS oi
                           JOIN cfg.TableDef AS od ON od.Id = oi.TableDefId

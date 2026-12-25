@@ -391,28 +391,14 @@ public sealed class OldNumbersRead(
     private DateTime? NewSince((int SheetDefId, int Month) sheet, DateTime at)
     {
         DateTime? submitted = _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at ? submission.SubmittedAt : null;
-        var run = sheet.SheetDefId == readerCopy?.SheetDefId ? null : RecordedAt(sheet);
+        var run = sheet.SheetDefId == readerCopy?.SheetDefId ? null : _known.GetValueOrDefault(sheet.Month)?.FormulasRecordedAt(sheet.SheetDefId);
         return run >= at && !(submitted < run) ? run : submitted;
     }
 
     /// <summary>The number of the sheet is calculated with what was new at that moment.</summary>
     private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;
 
-    /// <summary>
-    /// Start of the last run that is known to have calculated the formulas of the sheet. A run that recorded nothing at all was one of the whole month; one
-    /// that recorded something about other sheets only says nothing about this one.
-    /// </summary>
-    private DateTime? CalculatedAt((int SheetDefId, int Month) sheet)
-        => RecordedAt(sheet)
-           ?? (_known.GetValueOrDefault(sheet.Month) is { Sheets: null, NumbersSince: null, RegistriesBeforeSheetRun.Count: 0 } month ? month.RunStartedAt : null);
-
-    /// <summary>What the last run recorded of the sheet; <c>null</c> - it was full, or nothing is known of the sheet.</summary>
-    private DateTime? RecordedAt((int SheetDefId, int Month) sheet)
-    {
-        var month = _known.GetValueOrDefault(sheet.Month);
-        return month?.NumbersSince?.Of(sheet.SheetDefId)
-               ?? (month?.Sheets is { } sheets && sheets.Entries.TryGetValue(sheet.SheetDefId, out var moment) ? moment.At : null);
-    }
+    private DateTime? CalculatedAt((int SheetDefId, int Month) sheet) => _known.GetValueOrDefault(sheet.Month)?.FormulasCalculatedAt(sheet.SheetDefId);
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
     private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)

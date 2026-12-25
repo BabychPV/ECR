@@ -532,8 +532,7 @@ public sealed partial class RecalculationJob(
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
-                                      AND COALESCE({{Persistence.FullCalculation.RecordedOfOpenSheets("r")}}, {{Persistence.FullCalculation.Since("r")}})
-                                          > m.MarkedAt)
+                                      AND {{Persistence.FullCalculation.OpenSheetsSince("r")}} > m.MarkedAt)
                 """,
                 arguments))
             .SingleAsync(ct)
