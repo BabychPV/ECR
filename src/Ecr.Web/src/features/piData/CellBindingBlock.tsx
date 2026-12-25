@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Badge, Box, Group, Stack, Text } from '@mantine/core';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
+import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import type { CellBindingView } from './api';
 import { exactDecimal } from './RawPointsTable';
@@ -33,6 +34,11 @@ export function CellBindingBlock({
         )}
       </Group>
       <KeyValue items={bindingItems(binding, unit)} />
+      {binding.closedMonth != null && (
+        <Text size="sm" mt="xs" data-cell-binding-closed-month="">
+          {t('cellSource.yearMonthClosed', { month: formatPeriodKey(binding.closedMonth) })}
+        </Text>
+      )}
     </Box>
   );
 }

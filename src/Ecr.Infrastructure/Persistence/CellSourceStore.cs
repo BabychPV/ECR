@@ -208,6 +208,14 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     }
 
     /// <inheritdoc />
+    /// <remarks>One seek on UQ_TableInstance; asked only for a cell of another month.</remarks>
+    public Task<long?> OwnerInstanceAsync(long documentId, int tableDefId, int periodKey, CancellationToken ct)
+        => db.TableInstances.AsNoTracking()
+            .Where(i => i.PeriodKeyValue == periodKey && i.DocumentId == documentId && i.TableDefId == tableDefId && i.SheetCopyId == null)
+            .Select(i => (long?)i.Id)
+            .SingleOrDefaultAsync(ct);
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ ONE query (<c>D-603</c>, a performance requirement): the binding is a seek over the filtered unique index
     /// (column, row) among active ones; the anchor mapping and units by PK; the PI value by PK

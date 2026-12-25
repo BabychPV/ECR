@@ -1,0 +1,81 @@
+-- PIB:binding-scope ── ru/kz: a binding belongs to the template and acts in all its documents; a row of one document is not bound ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'err.ECR-INT-0422.bindingDocumentRow', N'ru', N'Строка не привязана: её добавили в одном документе, в шаблоне её нет, а привязка действует во всех документах шаблона. Попросите администратора шаблона добавить строку в шаблон или введите числа вручную.'),
+    (N'err.ECR-INT-0422.bindingDocumentRow', N'kz', N'Жол байланыстырылмады: ол бір құжатта қосылған, үлгіде жоқ, ал байланыстыру үлгінің барлық құжаттарында әрекет етеді. Үлгі әкімшісінен жолды үлгіге қосуды сұраңыз немесе сандарды қолмен енгізіңіз.'),
+    (N'err.ECR-INT-0422.bindingDocumentRow.title', N'ru', N'Строка есть только в одном документе'),
+    (N'err.ECR-INT-0422.bindingDocumentRow.title', N'kz', N'Жол тек бір құжатта бар'),
+    (N'piBinding.scopeAllDocuments', N'ru', N'Привязка принадлежит шаблону и заполняет эту строку во всех его документах, а не только в открытом. Если числа нужны только в одном документе, отмените и введите их там вручную.'),
+    (N'piBinding.scopeAllDocuments', N'kz', N'Байланыстыру үлгіге тиесілі және осы жолды тек ашық құжатта емес, үлгінің барлық құжаттарында толтырады. Сандар бір ғана құжатқа керек болса, бас тартыңыз да, оларды сол құжатта қолмен енгізіңіз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-scope ── кінець секції ──
+-- PIB:binding-scope ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'err.ECR-INT-0422.bindingDocumentRow', N'en', N'The row was not bound: it was added in one document and is not in the template, and a binding acts in all documents of the template. Ask a template administrator to add the row to the template, or enter the numbers by hand.', 1),
+    (N'err.ECR-INT-0422.bindingDocumentRow.title', N'en', N'The row is only in one document', 1),
+    (N'piBinding.scopeAllDocuments', N'en', N'The binding belongs to the template and fills this row in all its documents, not only in the one that is open. If only one document needs these numbers, cancel and enter them there by hand.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-scope ── кінець секції ──
+-- PIB:binding-year ── changed texts: cells of a year layout are bound to PI, only its old mappings are not converted ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'en', N'The table "{table}" routes months to their own periods: binding cells to PI is not supported there yet.', N'The mapping was not converted: the table "{table}" keeps the months of the year in their own periods, and such mappings are not converted. Remove the mapping and bind the cell to PI in the template.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'ru', N'Таблица «{table}» распределяет месяцы по своим периодам: привязка ячеек к PI здесь пока не поддерживается.', N'Сопоставление не переведено: таблица «{table}» хранит месяцы года в своих периодах, такие сопоставления не переводятся. Удалите сопоставление и привяжите ячейку к PI в шаблоне.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'kz', N'«{table}» кестесі айларды өз кезеңдеріне бөледі: мұнда ұяшықтарды PI-ге байланыстыру әзірге қолдау көрсетілмейді.', N'Сәйкестендіру ауыстырылмады: «{table}» кестесі жылдың айларын өз кезеңдерінде сақтайды, мұндай сәйкестендірулер ауыстырылмайды. Сәйкестендіруді жойып, ұяшықты үлгіде PI-ге байланыстырыңыз.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'en', N'Binding to PI is not available for this table', N'The mapping of this table is not converted'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'ru', N'Привязка к PI недоступна для этой таблицы', N'Сопоставление этой таблицы не переводится'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'kz', N'Бұл кесте үшін PI-ге байланыстыру қолжетімсіз', N'Бұл кестенің сәйкестендіруі ауыстырылмайды')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-year ── кінець секції ──
+-- PIB:binding-year-cells ── ru/kz: cells of a table kept once a year whose column has no month ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'piBinding.bindCell', N'ru', N'Привязать «{column}» к PI…'),
+    (N'piBinding.bindCell', N'kz', N'«{column}» бағанын PI-ге байланыстыру…'),
+    (N'piBinding.yearCellsHint', N'ru', N'Эта таблица ведётся один раз за год, поэтому к PI можно привязать и ячейку без месяца в столбце. Если у строки есть месяц, она получает число этого месяца; если нет — число самого нового месяца с данными. Такое число хранится в первом месяце года: когда этот месяц закрыт, число больше не меняется. Чтобы число бралось за определённый месяц, задайте месяц строке в шаблоне.'),
+    (N'piBinding.bindCellMenu', N'ru', N'Привязать ячейку к PI…'),
+    (N'piBinding.bindCellMenu', N'kz', N'Ұяшықты PI-ге байланыстыру…'),
+    (N'cellSource.yearMonthClosed', N'ru', N'Ячейка не обновлена: в ней одно число за весь год, оно хранится в периоде «{month}», а этот период закрыт. Попросите снова открыть его — следующий сбор данных запишет число из PI.'),
+    (N'cellSource.yearMonthClosed', N'kz', N'Ұяшық жаңартылмады: онда бүкіл жылға бір сан тұр, ол «{month}» кезеңінде сақталады, ал бұл кезең жабық. Оны қайта ашуды сұраңыз — деректердің келесі жиналуы PI санын жазады.'),
+    (N'piBinding.yearCellsHint', N'kz', N'Бұл кесте жылына бір рет жүргізіледі, сондықтан бағанында айы жоқ ұяшықты да PI-ге байланыстыруға болады. Жолдың айы болса, ол сол айдың санын алады; болмаса — деректері бар ең жаңа айдың санын алады. Мұндай сан жылдың бірінші айында сақталады: сол ай жабылған соң сан енді өзгермейді. Сан белгілі бір айдан алынуы үшін үлгіде жолға ай беріңіз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-year-cells ── кінець секції ──
+-- PIB:binding-year-cells ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'piBinding.bindCell', N'en', N'Bind "{column}" to PI…', 1),
+    (N'piBinding.yearCellsHint', N'en', N'This table is kept once a year, so a cell whose column has no month can be bound to PI too. A row with a month takes the number of that month; a row without one takes the number of the newest month with data. That number is kept in the first month of the year: once that month is closed, it no longer changes. To take the number of a certain month, give the row a month in the template.', 1),
+    (N'piBinding.bindCellMenu', N'en', N'Bind a cell to PI…', 1),
+    (N'cellSource.yearMonthClosed', N'en', N'The cell was not updated: it holds one number for the whole year, kept in {month}, and {month} is closed. Ask for {month} to be opened again; the next collection then writes the number of PI.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-year-cells ── кінець секції ──
+-- PIB:binding-not-month ── changed texts: what happened, why and what to do; a row counts its cells, not only those of months ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'piBinding.boundCount', N'en', N'{bound} of {total} months bound', N'{bound} of {total} cells bound'),
+    (N'piBinding.boundCount', N'ru', N'Привязано месяцев: {bound} из {total}', N'Привязано ячеек: {bound} из {total}'),
+    (N'piBinding.boundCount', N'kz', N'Байланысқан айлар: {total} ішінен {bound}', N'Байланысқан ұяшықтар: {total} ішінен {bound}'),
+    (N'err.ECR-INT-0422.bindingNotMonthColumn', N'en', N'The column "{column}" is not a month column (M1..M12): only month columns can be bound to PI.', N'The column "{column}" was not bound: it has no month, and in this table a PI tag gives one number per month. Bind a month column (M1..M12) or enter the number by hand.'),
+    (N'err.ECR-INT-0422.bindingNotMonthColumn', N'ru', N'Столбец «{column}» не месячный (M1..M12): к PI привязываются только месячные столбцы.', N'Столбец «{column}» не привязан: у него нет месяца, а в этой таблице тег PI даёт одно число за месяц. Привяжите месячный столбец (M1..M12) или введите число вручную.'),
+    (N'err.ECR-INT-0422.bindingNotMonthColumn', N'kz', N'«{column}» бағаны айлық емес (M1..M12): PI-ге тек айлық бағандар байланыстырылады.', N'«{column}» бағаны байланыстырылмады: оның айы жоқ, ал бұл кестеде PI тегі айына бір сан береді. Айлық бағанды (M1..M12) байланыстырыңыз немесе санды қолмен енгізіңіз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-not-month ── кінець секції ──

@@ -428,6 +428,9 @@ public sealed partial class PatchCellsHandler
             return null;
         }
 
+        // The values of PI the cells go back to are read again under their locks before the lists are laid out by months.
+        await ReconcileSourceRestoresAsync(context, changes, ct).ConfigureAwait(false);
+
         // ── 2. Екземпляри й рядки власників (створюються під замками) ────
         var instances = (await rowStore
                 .GetTableInstancesOfTableInYearAsync(

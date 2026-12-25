@@ -15,11 +15,12 @@ import {
  * must get into the grid chunk.
  */
 
-/** Monthly column of a template table that a binding can address. */
+/** Column of a template table that a binding can address. */
 export interface BindingMonthColumn {
   readonly id: number;
   readonly code: string;
-  readonly monthNumber: number;
+  /** `null` — the column has no month: a cell of the month of its row or of the whole year. */
+  readonly monthNumber: number | null;
   /** The column is computed by a formula — the server refuses with `bindingTargetIsFormula`. */
   readonly isFormula: boolean;
   /** The column is numeric (`Decimal`/`Int`) — otherwise `bindingTargetNotNumeric`. */
@@ -32,7 +33,7 @@ export interface BindingTarget {
   readonly rowKey: string;
   /** Row label; none — the key. */
   readonly rowLabel?: string | null | undefined;
-  /** All monthly columns of the table (M1..M12). */
+  /** All monthly columns of the table (M1..M12); for a cell without a month column — its column alone. */
   readonly monthColumns: readonly BindingMonthColumn[];
   /** The clicked cell; `null` — a row action (then always M1..M12). */
   readonly columnDefId?: number | null | undefined;
@@ -65,7 +66,20 @@ export function monthColumnsOf(columns: readonly TemplateColumnDto[]): BindingMo
       isFormula: c.formulaExpression !== null || FormulaTypes.includes(c.dataType),
       isNumeric: NumericTypes.includes(c.dataType),
     }))
-    .sort((a, b) => a.monthNumber - b.monthNumber);
+    .sort((a, b) => (a.monthNumber ?? 0) - (b.monthNumber ?? 0));
+}
+
+/** Entered numeric columns without a month: a table kept once a year binds their cells one by one (`CellBindingSupportDto.yearCells`). */
+export function yearColumnsOf(columns: readonly TemplateColumnDto[]): BindingMonthColumn[] {
+  return columns
+    .filter(
+      (c) =>
+        c.isMonthColumn !== true &&
+        (c.formulaExpression ?? null) === null &&
+        !FormulaTypes.includes(c.dataType) &&
+        NumericTypes.includes(c.dataType),
+    )
+    .map((c) => ({ id: c.id, code: c.code, monthNumber: null, isFormula: false, isNumeric: true }));
 }
 
 /** Columns the dialog will send: the whole row or only the clicked cell. */

@@ -27,7 +27,6 @@ namespace Ecr.Application.Tests.Sources;
 /// <see cref="Колонка_формула_409_нічого_не_пише"/>;</item>
 /// <item>у <c>CreateCellBindingsHandler</c> прибрати <c>LegacyMappedColumnsAsync</c> —
 /// <see cref="Комірка_з_наявним_мапінгом_поля_409"/>;</item>
-/// <item>там само прибрати <c>RefuseRoutedTable</c> — <see cref="Таблиця_Q17_409"/>;</item>
 /// <item>там само завжди заводити новий мапінг — <see cref="Наявний_мапінг_пари_використовується_а_не_заводиться_другий"/>;</item>
 /// <item>у <c>UpdateCellBindingHandler</c> не порівнювати <c>RowVersion</c> — <see cref="Зміна_застарілий_rowVersion_409"/>.</item>
 /// </list>
@@ -271,41 +270,34 @@ public sealed class CellBindingHandlersTests
         Assert.Equal("FLARE_99", refusal.Details!["rowKey"] as string);
         await _store.Received(1).TemplateRowExistsAsync(TableId, "FLARE_99", Arg.Any<CancellationToken>());
 
-        // Рядок шаблону є — прив'язка проходить; динамічна таблиця шаблон рядків не питає (рядки додає документ).
         var created = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
         Assert.Equal(12, created.Bindings.Count);
-
-        _table = Table(TableLayoutKind.PerPeriodInstance);
-        _store.ClearReceivedCalls();
-        var dynamic = await Create().HandleAsync(Command([101]) with { RowKey = "FLARE_99", DryRun = true }, CancellationToken.None);
-        Assert.Single(dynamic.Bindings);
-        await _store.DidNotReceive().TemplateRowExistsAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
+    /// <summary>A row that is not in the template was added in one document; the binding would bring it to all of them. The check says so too.</summary>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
-    public async Task Таблиця_Q17_409()
+    [InlineData(TableRowMode.Dynamic, true)]
+    [InlineData(TableRowMode.Dynamic, false)]
+    [InlineData(TableRowMode.Mixed, true)]
+    [InlineData(TableRowMode.Mixed, false)]
+    public async Task Row_of_one_document_is_refused(TableRowMode mode, bool dryRun)
     {
-        _table = Table(TableLayoutKind.MonthsInColumns);
-        _router.Enabled.Returns(true);
-        _router.AppliesToTable(Arg.Is<TableDef>(t => t.Id == TableId)).Returns(true);
+        _table = Table(TableLayoutKind.PerPeriodInstance, mode);
 
-        await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
+        await ExpectRefusalAsync<BusinessRuleException>(
+            Command([101]) with { RowKey = "FLARE_99", DryRun = dryRun }, "ECR-INT-0422", "err.ECR-INT-0422.bindingDocumentRow");
     }
 
-    /// <summary>
-    /// ✎ integ-pi-binding-next AC-1/AC-U: binding support is decided by the same rule as the write refusal (the router by
-    /// layout) — for "months in columns" and "instance per period" of a yearly version; a table outside routing can be
-    /// bound. Mutation: <c>IsRouted</c> → <c>false</c> turns both yearly tables red.
-    /// </summary>
+    /// <summary>pi-binding-year: a month column belongs to its month in a year layout too, so its cells are bound as in any other table.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
     [InlineData(TableLayoutKind.MonthsInColumns, true)]
     [InlineData(TableLayoutKind.PerPeriodInstance, true)]
     [InlineData(TableLayoutKind.PerPeriodInstance, false)]
-    public async Task Binding_support_follows_the_router_decision(TableLayoutKind layout, bool routed)
+    public async Task Month_columns_are_bound_in_every_layout(TableLayoutKind layout, bool routed)
     {
         _table = Table(layout);
         _router.Enabled.Returns(true);
@@ -313,14 +305,11 @@ public sealed class CellBindingHandlersTests
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Permission("Integration.Manage").Build());
 
-        var support = await new CellBindingSupportHandler(_store, _router, _access, _user).GetAsync(TableId, CancellationToken.None);
+        var support = await new CellBindingSupportHandler(_store, _access, _user).GetAsync(TableId, CancellationToken.None);
 
-        Assert.Equal((!routed, routed ? "piBinding.routedTable" : null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
-        if (routed)
-        {
-            // The same conclusion as the write: Q-17 is a refusal, not a binding.
-            await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
-        }
+        Assert.Equal((true, (string?)null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
+        var result = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
+        Assert.Equal(12, result.Bindings.Count);
     }
 
     [Fact]
@@ -330,7 +319,7 @@ public sealed class CellBindingHandlersTests
     {
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Build());
-        var handler = new CellBindingSupportHandler(_store, _router, _access, _user);
+        var handler = new CellBindingSupportHandler(_store, _access, _user);
         await Assert.ThrowsAsync<AccessDeniedException>(() => handler.GetAsync(TableId, CancellationToken.None));
 
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
@@ -521,7 +510,7 @@ public sealed class CellBindingHandlersTests
     // ── допоміжне ────────────────────────────────────────────────────────────
 
     private CreateCellBindingsHandler Create()
-        => new(_store, _sources, _access, _user, _uow, _audit, _clock, _router);
+        => new(_store, _sources, _access, _user, _uow, _audit, _clock);
 
     private UpdateCellBindingHandler Update()
         => new(_store, _sources, _access, _user, _uow, _audit, _clock);
