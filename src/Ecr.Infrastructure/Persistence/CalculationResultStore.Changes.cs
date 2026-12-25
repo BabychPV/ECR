@@ -9,10 +9,10 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed partial class CalculationResultStore
 {
     /// <summary>
-    /// Pairs "methodology : table instance" where the set of numbers of the new run (<c>@newRun</c>) and of the current runs
+    /// Triples "methodology : table instance : output" where the set of numbers of the new run (<c>@newRun</c>) and of the current runs
     /// (<c>@current</c>, JSON array) differs: a symmetric difference by two <c>EXCEPT</c>. Both sides are a seek on
     /// <c>(PeriodKey, DocumentId, CalculationRunId)</c>, like reading the current one. One string column
-    /// (<c>methodology:instance:numbers</c>, the instance is empty for a result without one), so as not to introduce a type for the query.
+    /// (<c>methodology:instance:numbers:output</c>, the instance is empty for a result without one), so as not to introduce a type for the query.
     /// </summary>
     private const string ChangedResultsSql = """
         WITH fresh AS (
@@ -29,11 +29,11 @@ public sealed partial class CalculationResultStore
                AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@current) j)
                AND mv.MethodologyId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@methodologies) j))
         SELECT CONCAT(d.MethodologyId, N':', d.TableInstanceId, N':',
-                      COUNT(DISTINCT CONCAT(d.SourceRowKey, N'|', d.OutputCode, N'|', d.Kind, N'|', d.SubstanceEntryId))) AS Value
+                      COUNT(DISTINCT CONCAT(d.SourceRowKey, N'|', d.OutputCode, N'|', d.Kind, N'|', d.SubstanceEntryId)), N':', d.OutputCode) AS Value
           FROM ((SELECT * FROM fresh EXCEPT SELECT * FROM actual)
                 UNION ALL
                 (SELECT * FROM actual EXCEPT SELECT * FROM fresh)) d
-         GROUP BY d.MethodologyId, d.TableInstanceId
+         GROUP BY d.MethodologyId, d.TableInstanceId, d.OutputCode
         """;
 
     /// <inheritdoc />
@@ -84,13 +84,14 @@ public sealed partial class CalculationResultStore
         return [.. changed.Select(ParseChangedScope)];
     }
 
-    /// <summary>Parses the <c>methodology:instance:numbers</c> row of the <see cref="ChangedResultsSql"/> query.</summary>
+    /// <summary>Parses the <c>methodology:instance:numbers:output</c> row of the <see cref="ChangedResultsSql"/> query.</summary>
     private static ChangedResultScope ParseChangedScope(string value)
     {
-        var parts = value.Split(':');
+        var parts = value.Split(':', 4);
         return new ChangedResultScope(
             int.Parse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture),
             parts[1].Length == 0 ? null : long.Parse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture),
-            int.Parse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture));
+            int.Parse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture),
+            parts[3]);
     }
 }
