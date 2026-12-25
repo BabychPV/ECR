@@ -352,14 +352,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>Approves the month as the handler does: with the newest row id of the moment.</summary>
-    private static async Task ApproveWithMarkAsync(World world, int sheetDefId, int month)
+    private static async Task ApproveWithMarkAsync(World world, int sheetDefId, int month, DateTime? at = null)
     {
         await using var db = world.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var content = await new ApprovedContentStore(db).CaptureAsync(sheetDefId, CancellationToken.None);
         var state = new ApprovalState(world.Doc.DocumentId, sheetDefId, Period(month));
-        state.Submit(userId: 5, Now);
-        state.Approve(userId: 6, Now);
+        state.Submit(userId: 5, at ?? Now);
+        state.Approve(userId: 6, at ?? Now);
         state.HoldApprovedContent(content.BindingSetId, content.RowMark);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
