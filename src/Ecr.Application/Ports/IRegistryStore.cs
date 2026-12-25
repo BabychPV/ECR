@@ -337,10 +337,12 @@ public interface IRegistryStore
     /// </remarks>
     /// <param name="registryDefId">Довідник-власник полів.</param>
     /// <param name="fieldCodes">Коди полів, чия ціль змінюється.</param>
+    /// <param name="switchedOffRuleIds">Rules that the same save switches off: they do not count. A rule that is already off never counts.</param>
     /// <param name="take">Скільки назв повернути в переліку; повна кількість — у <c>Total</c>.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<Common.UsageResponse> FindFieldChainConsumersAsync(
-        int registryDefId, IReadOnlyCollection<string> fieldCodes, int take, CancellationToken ct);
+        int registryDefId, IReadOnlyCollection<string> fieldCodes, IReadOnlyCollection<int> switchedOffRuleIds, int take,
+        CancellationToken ct);
 
     /// <summary>Додає запис; ідентифікатор з'являється після збереження.</summary>
     public void Add(RegistryEntry entry);
