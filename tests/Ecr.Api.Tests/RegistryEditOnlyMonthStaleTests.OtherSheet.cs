@@ -95,7 +95,8 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
     /// <summary>
     /// The month has just been opened and its recalculation could not be queued (the intent waits for the next attempt): sheet A holds a
-    /// value and no calculated number. Nobody submits or approves B until the month is calculated.
+    /// value and no calculated number. Nobody submits or approves B until the month is calculated. The refusal says that a month was opened, and
+    /// what it asks for is enough: after "Recalculate whole document" the stored recalculation still waits for the queue, but not for this document.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -103,9 +104,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-opened-period-intent-not-proven")]
-    public async Task A_sheet_of_a_month_whose_opening_recalculation_waits_is_not_approved_with_a_missing_number(bool alreadySubmitted)
+    public async Task A_sheet_of_a_month_whose_opening_recalculation_waits_is_held_until_a_person_recalculates_it(bool alreadySubmitted)
     {
-        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
         await AddEntryAsync(s, "E2").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
@@ -116,7 +117,6 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
         await StoreInputWithoutCalculationAsync(s).ConfigureAwait(true);
         await WaitingOpenedPeriodAsync(s).ConfigureAwait(true);
-
         if (alreadySubmitted)
         {
             await using var db = s.Builder.CreateContext();
@@ -126,25 +126,32 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             db.ApprovalStates.Add(state);
             _ = await db.SaveChangesAsync().ConfigureAwait(true);
         }
-        else
+
+        Task<HttpResponseMessage> ActAsync() => alreadySubmitted ? ApproveAsync(approver, s, b) : SubmitAsync(submitter, s, b.SheetDefId);
+
+        var refusal = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, ActAsync()).ConfigureAwait(true);
+        Assert.Contains("err.ECR-SUB-4221.openedMonthFailingNoRight", refusal, StringComparison.Ordinal);
+        Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"{s.PeriodKey / 100}-{s.PeriodKey % 100:D2}"), refusal, StringComparison.Ordinal);
+
+        await RecalculateAsync(app, author, s).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithTwoEntries).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
         {
-            await ExpectRefusedOrRightAsync(app, submitter, s, b).ConfigureAwait(true);
-            if (await StatusOfAsync(s, b).ConfigureAwait(true) != DocumentStatus.Submitted)
-            {
-                return;
-            }
+            var key = RecalcIntents.ForOpenedPeriods(s.Document.ProjectId, [s.PeriodKey]).DedupKey;
+            Assert.Equal(1, await db.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE DedupKey = {key} AND DispatchedAt IS NULL")
+                .SingleAsync().ConfigureAwait(true));
         }
 
-        using var approved = await approver.PostAsJsonAsync(
-            new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Document.DocumentId}/approve"), UriKind.Relative),
-            new { sheetDefId = b.SheetDefId, periodKey = s.PeriodKey, approved = true, reason = (string?)null }).ConfigureAwait(true);
-        var body = await approved.Content.ReadAsStringAsync().ConfigureAwait(true);
-        var number = await OutAsync(s, b).ConfigureAwait(true);
-        Assert.True(
-            approved.StatusCode == HttpStatusCode.UnprocessableEntity
-            || (approved.StatusCode == HttpStatusCode.NoContent && number == OutWithTwoEntries),
-            $"approve: {(int)approved.StatusCode}, OUT = {ShowNumber(number)}, a full recalculation gives {OutWithTwoEntries}\n{body}\n{app.ErrorsText}");
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, ActAsync()).ConfigureAwait(true);
+        Assert.Equal(OutWithTwoEntries, await OutAsync(s, b).ConfigureAwait(true));
     }
+
+    private static Task<HttpResponseMessage> ApproveAsync(HttpClient client, Scenario s, Reader b)
+        => client.PostAsJsonAsync(
+            new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Document.DocumentId}/approve"), UriKind.Relative),
+            new { sheetDefId = b.SheetDefId, periodKey = s.PeriodKey, approved = true, reason = (string?)null });
 
     private sealed record Reader(int SheetDefId, int TableDefId, int OutColumnId, long RowId);
 
