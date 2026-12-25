@@ -256,6 +256,23 @@ public sealed class OldNumbersReadTests
         Assert.Empty(await BehindAsync(_b.Sheet));
     }
 
+    /// <summary>
+    /// February is of an older template version: it names a table of that version. Which formula of this version stands for it is not known here, so any
+    /// that reads the registry may be old there.
+    /// </summary>
+    [Fact]
+    public async Task A_table_of_another_template_version_counts_for_the_whole_month()
+    {
+        const int tableOfOldVersion = 9001;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[202602] = Since(new ChangedFormulaRegistry("R1", tableOfOldVersion, SheetDefId: 9000));
+        Assert.Equal([202602], await BehindAsync(_b.Sheet));
+
+        // The sheet of that table is approved in February: no recalculation takes the mark away, and it must hold nobody.
+        _months[202602] = _months[202602] with { ApprovedSheets = [9000] };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
     /// <summary>A sheet reads the original of another sheet: a copy that was left out says nothing about that number.</summary>
     [Fact]
     public async Task A_change_that_only_a_copy_of_the_source_has_not_seen_holds_nobody()
