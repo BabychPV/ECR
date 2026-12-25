@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceIssuesAnyTests.TwoSources.cs
+using Ecr.Application.Calculations.Dto;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -36,8 +37,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
     }
 
     /// <summary>
-    /// The sheet of the first source was approved before both changes, the sheet of the second one between them. One row of the panel
-    /// stands for both sources and names the sheets of both.
+    /// The sheet of the first source was approved before both changes, the sheet of the second one between them. One row
+    /// stands for both sources and names the sheets of both; the panel shows its parts.
     /// </summary>
     /// <remarks>Red before the repair: only the sheet found for the first source is named.</remarks>
     [Fact]
@@ -58,25 +59,94 @@ public sealed partial class DocumentSourceIssuesAnyTests
     [Trait("Requirement", "sweep-B-1")]
     public async Task A_row_names_the_source_that_its_sheets_read()
     {
-        const int userId = 9;
         var w = await ArrangeTwoSourcesAsync(otherApprovedAt: Approved.AddHours(3));
         await ChangeAsync(w.Any.World.Source.DocumentId, w.Any.BoundColumnId, Approved.AddHours(2));
         await ChangeAsync(w.SecondSourceId, w.SecondColumnId, Approved.AddHours(4));
-        var land = w.Any.World.Land;
 
+        var issue = Assert.Single(await PanelAsync(w, deniedSheet: w.Any.World.Land.SheetDefId));
+        Assert.Equal(["Other sheet"], issue.ApprovedSheets!.Select(s => s.Values["en"]));
+        Assert.Equal(w.SecondSourceId, issue.SourceDocumentId);
+        Assert.Equal((Approved.AddHours(3), Approved.AddHours(4)), (issue.ApprovedAt!.Value, issue.SourceChangedAt!.Value));
+    }
+
+    /// <summary>
+    /// Each changed source is a row with its own sheet. A source the reader may not open does not hide the one he may open: its row has no
+    /// name.
+    /// </summary>
+    /// <remarks>Red before the repair: one row, about the first source only.</remarks>
+    [Theory]
+    [Trait("Requirement", "sweep-B-1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_changed_source_of_a_month_is_a_row_of_the_panel(bool firstSourceIsClosed)
+    {
+        var w = await ArrangeTwoSourcesAsync(otherApprovedAt: Approved.AddHours(3));
+        var first = w.Any.World.Source.DocumentId;
+        await ChangeAsync(first, w.Any.BoundColumnId, Approved.AddHours(2));
+        await ChangeAsync(w.SecondSourceId, w.SecondColumnId, Approved.AddHours(4));
+        await using var db = sql.CreateContext();
+        var firstSheet = (await db.SheetDefs.AsNoTracking().SingleAsync(s => s.Id == w.Any.World.Land.SheetDefId)).NameL10n.Values["en"];
+
+        var issues = await PanelAsync(w, closedSource: firstSourceIsClosed ? first : null);
+
+        Assert.Equal(
+            new (long?, string, DateTime?)[]
+            {
+                (firstSourceIsClosed ? (long?)null : first, firstSheet, Approved),
+                (w.SecondSourceId, "Other sheet", Approved.AddHours(3)),
+            }.OrderBy(x => x.Item2, StringComparer.Ordinal),
+            issues.Select(i => (i.SourceDocumentId, Assert.Single(i.ApprovedSheets!).Values["en"], i.ApprovedAt))
+                .OrderBy(x => x.Item2, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// The whole month is approved. One source changed under a sheet that was calculated apart, the other one, which must be approved, was
+    /// reopened, and that concerns the month. The panel shows only the other sheet: its row is about the second source.
+    /// </summary>
+    /// <remarks>Red before the repair: the sheets of the first source are not known then, and the row names that source.</remarks>
+    [Fact]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task A_row_about_the_month_does_not_hide_which_sheets_the_other_source_is_about()
+    {
+        var w = await ArrangeTwoSourcesAsync(otherApprovedAt: Approved, DocumentSourceState.ApprovedOnly);
+        await ChangeSourceRowAsync(w.Any);
+        await RecordApartAsync(w.Any);
+        Assert.Empty(await ListAsync(w.Any.World.Land.DocumentId));
+
+        await ChangeSourceRowAsync(w.Any);
+        await using (var db = sql.CreateContext())
+        {
+            var approval = await db.ApprovalStates.Where(s => s.DocumentId == w.SecondSourceId).Select(s => s.Id).SingleAsync();
+            await SourceIssueWorld.ReopenAsync(sql, approval, Approved.AddHours(3));
+        }
+
+        var issue = Assert.Single(await PanelAsync(w, deniedSheet: w.Any.World.Land.SheetDefId));
+        Assert.Equal(ISourceIssueReader.SourceChangedAfterApproval, issue.Kind);
+        Assert.Null(issue.ApprovedSheets);
+        Assert.Equal(w.SecondSourceId, issue.SourceDocumentId);
+    }
+
+    /// <summary>The rows of the panel for a reader of the project.</summary>
+    /// <param name="w">The world.</param>
+    /// <param name="deniedSheet">A sheet he does not see.</param>
+    /// <param name="closedSource">A source document he may not open.</param>
+    private async Task<IReadOnlyList<SourceIssueDto>> PanelAsync(TwoSources w, int? deniedSheet = null, long? closedSource = null)
+    {
+        const int userId = 9;
+        var land = w.Any.World.Land;
         await using var db = sql.CreateContext();
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var snapshot = await new MetadataCache(memory, db).GetAsync(land.TemplateVersionId, CancellationToken.None);
-        var profile = new AccessBuilder { UserId = userId }
+        var reader = new AccessBuilder { UserId = userId }
             .Permission(GetCalculationIssuesHandler.Permission)
-            .Grant(ResourceKind.Project, land.ProjectId, GrantLevel.Read)
-            .Deny(ResourceKind.Sheet, land.SheetDefId)
-            .Build();
+            .Grant(ResourceKind.Project, land.ProjectId, GrantLevel.Read);
+        var profile = (deniedSheet is { } denied ? reader.Deny(ResourceKind.Sheet, denied) : reader).Build();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(userId, Arg.Any<CancellationToken>()).Returns(profile);
         access.CanReadDocumentAsync(profile, Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         access.CanReadDocumentsAsync(profile, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(id => id, _ => EditDecision.Allow()));
+            .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(
+                id => id, id => id == closedSource ? EditDecision.Deny(EditDenyReason.NoGrant) : EditDecision.Allow()));
         access.ReadScopeAsync(profile, land.DocumentId, Arg.Any<CancellationToken>())
             .Returns(DocumentReadScope.For(profile, land.ProjectId, snapshot));
         var user = Substitute.For<ICurrentUser>();
@@ -84,14 +154,9 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var issues = Substitute.For<ICalculationIssueStore>();
         issues.ListAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<long?>(), Arg.Any<CancellationToken>()).Returns([]);
 
-        var result = await new GetCalculationIssuesHandler(
+        return (await new GetCalculationIssuesHandler(
                 issues, access, user, sourceIssues: new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db)))
-            .HandleAsync(land.DocumentId, March, null, CancellationToken.None);
-
-        var issue = Assert.Single(result.SourceIssues!);
-        Assert.Equal(["Other sheet"], issue.ApprovedSheets!.Select(s => s.Values["en"]));
-        Assert.Equal(w.SecondSourceId, issue.SourceDocumentId);
-        Assert.Equal((Approved.AddHours(3), Approved.AddHours(4)), (issue.ApprovedAt!.Value, issue.SourceChangedAt!.Value));
+            .HandleAsync(land.DocumentId, March, null, CancellationToken.None)).SourceIssues!;
     }
 
     /// <summary>One row, approved at the earliest of its sheets; the panel and the document list are told the same sheets.</summary>
@@ -110,15 +175,18 @@ public sealed partial class DocumentSourceIssuesAnyTests
 
     private sealed record TwoSources(AnyWorld Any, long SecondSourceId, int SecondColumnId, int OtherSheetId);
 
-    /// <summary>The month is calculated from both sources; the sheet of the first one is approved, the other one at the given moment.</summary>
-    private async Task<TwoSources> ArrangeTwoSourcesAsync(DateTime otherApprovedAt)
+    /// <summary>
+    /// The month is calculated from both sources; the sheet of the first one is approved, the other one at the given moment. When the
+    /// second source must be approved, it is, and there is no open sheet: only a month that is approved as a whole is compared with it.
+    /// </summary>
+    private async Task<TwoSources> ArrangeTwoSourcesAsync(DateTime otherApprovedAt, DocumentSourceState secondState = DocumentSourceState.Any)
     {
         SourceIssueWorld.World? second = null;
         var (otherSheet, otherTable) = (0, 0);
         var any = await ArrangeAsync(async (db, land, code) =>
         {
             // Created after the first source: the links of a document go by the id of the source template.
-            second = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+            second = await SourceIssueWorld.ArrangeAsync(sql, secondState);
             otherSheet = (await AddAsync(db, new SheetDef(land.TemplateVersionId, EcrCode.Create("SHEET_OTHER"), Text("Other sheet"), 3))).Id;
             otherTable = (await AddAsync(db, new TableDef(
                 otherSheet, EcrCode.Create("OTHER_TABLE"), Text("Other table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed))).Id;
@@ -149,7 +217,16 @@ public sealed partial class DocumentSourceIssuesAnyTests
 
         await ApproveLandAsync(any);
         await SourceIssueWorld.AddStateAsync(sql, land.DocumentId, otherSheet, March, Approved.AddHours(-1), otherApprovedAt);
-        await OpenSheetBesideAsync(any);
+        if (secondState == DocumentSourceState.Any)
+        {
+            await OpenSheetBesideAsync(any);
+        }
+        else
+        {
+            await SourceIssueWorld.AddStateAsync(
+                sql, second.Source.DocumentId, second.Source.SheetDefId, March, Approved.AddHours(-2), Approved.AddHours(-1));
+        }
+
         Assert.Empty(await ListAsync(land.DocumentId));
         return new TwoSources(any, second.Source.DocumentId, secondColumn, otherSheet);
     }

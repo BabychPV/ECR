@@ -45,13 +45,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
         await ApproveLandAsync(w);
         await OpenSheetBesideAsync(w);
         await ChangeSourceRowAsync(w);
-        await using (var db = sql.CreateContext())
-        {
-            var before = await db.CalculationRuns.Where(r => r.DocumentId == w.World.Land.DocumentId).Select(r => r.SourceStateJson).SingleAsync();
-            var states = DocumentSourceIssues.WithSheets(before, await StatesAsync(db, w), [(w.World.Land.SheetDefId, null)]);
-            Assert.NotEqual(before, states);
-            await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET SourceStateJson = {states} WHERE DocumentId = {w.World.Land.DocumentId}");
-        }
+        await RecordApartAsync(w);
 
         Assert.Empty(await ListAsync(w.World.Land.DocumentId));
 
@@ -101,6 +95,16 @@ public sealed partial class DocumentSourceIssuesAnyTests
             var named = await gate.ListSourceChangedPeriodsAsync(Asked(asked), CancellationToken.None);
             return (named.Count, counter.Tally.Snapshot());
         }
+    }
+
+    /// <summary>The run records that the first sheet of the consumer was calculated apart, from the source as it is now.</summary>
+    private async Task RecordApartAsync(AnyWorld w)
+    {
+        await using var db = sql.CreateContext();
+        var before = await db.CalculationRuns.Where(r => r.DocumentId == w.World.Land.DocumentId).Select(r => r.SourceStateJson).SingleAsync();
+        var states = DocumentSourceIssues.WithSheets(before, await StatesAsync(db, w), [(w.World.Land.SheetDefId, null)]);
+        Assert.NotEqual(before, states);
+        await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET SourceStateJson = {states} WHERE DocumentId = {w.World.Land.DocumentId}");
     }
 
     /// <summary>A second sheet of the consumer, submitted and not approved.</summary>
