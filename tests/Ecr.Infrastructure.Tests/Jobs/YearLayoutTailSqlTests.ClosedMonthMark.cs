@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -166,6 +167,78 @@ public sealed partial class YearLayoutTailSqlTests
     }
 
     /// <summary>
+    /// A table that holds its months in rows is kept once for the year, in the first month. A changed column does not tell whose row changed, the row of
+    /// the closed January too: "only figures of the year" is not proven, so it is not said.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task A_table_with_its_months_in_rows_is_not_said_to_have_only_figures_of_the_year_changed()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await ExecuteAsync(
+                $"UPDATE cfg.TableDef SET LayoutKind = {(int)TableLayoutKind.PerPeriodInstance} WHERE Id = {world.Doc.TableDefId};");
+            Assert.Equal("yearTotal", await KindOfChangedTotalAsync(world, copyId: null));
+
+            await ExecuteAsync($"UPDATE cfg.RowDef SET MonthNumber = {Anchor} WHERE TableDefId = {world.Doc.TableDefId};");
+            Assert.Equal("month", await KindOfChangedTotalAsync(world, copyId: null));
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>A copy of a sheet keeps a table of its own in every month, so its column without a month is a number of that month.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "recalc-window")]
+    public async Task A_column_without_a_month_in_a_copy_of_a_sheet_is_not_said_to_be_a_figure_of_the_year()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await IncludeSheetAsync(world);
+            Assert.Equal("yearTotal", await KindOfChangedTotalAsync(world, copyId: null));
+
+            long copy;
+            await using (var db = world.Builder.CreateContext())
+            {
+                (await db.SheetDefs.SingleAsync(s => s.Id == world.Doc.SheetDefId)).SetCopyable(true);
+                await db.SaveChangesAsync();
+                copy = (await new DocumentSheetCopyStore(db)
+                    .AddCopyAsync(world.Doc.DocumentId, world.Doc.SheetDefId, CancellationToken.None)).SheetCopyId;
+            }
+
+            await ExecuteAsync(
+                $"UPDATE doc.TableInstance SET SheetCopyId = {copy} " +
+                $"WHERE DocumentId = {world.Doc.DocumentId} AND PeriodKey = {Period(Anchor)} AND TableDefId = {world.Doc.TableDefId};");
+            Assert.Equal("month", await KindOfChangedTotalAsync(world, copy));
+        }
+        finally
+        {
+            await CleanupAsync(world);
+        }
+    }
+
+    /// <summary>What the log of the closed January says after a run that changed the column without a month.</summary>
+    private async Task<string?> KindOfChangedTotalAsync(World world, long? copyId)
+    {
+        await using (var db = world.Builder.CreateContext())
+        {
+            Assert.Equal(1, await SubmittedSheetRecalcLog.WriteInputClosedAsync(
+                db, new AuditWriter(db), new TestClock(DateTime.UtcNow), world.Doc.DocumentId, Period(Anchor),
+                [(world.Doc.TableDefId, world.Total)], causePeriodKey: null, CancellationToken.None));
+        }
+
+        return await InputClosedDetailAsync(world, Anchor, "$.kind", copyId);
+    }
+
+    /// <summary>
     /// Every sheet of the month of the card is submitted: another closed month of the year may still be a draft, so the marks are read, in one command.
     /// Before the marks of all months there was none in this one case.
     /// </summary>
@@ -262,7 +335,7 @@ public sealed partial class YearLayoutTailSqlTests
         return card!.Sheets!;
     }
 
-    private async Task<string?> InputClosedDetailAsync(World world, int month, string path)
+    private async Task<string?> InputClosedDetailAsync(World world, int month, string path, long? copyId = null)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -272,7 +345,7 @@ public sealed partial class YearLayoutTailSqlTests
         command.Parameters.AddWithValue("@p", path);
         command.Parameters.AddWithValue("@t", RecalculationSkips.AuditEntityType);
         command.Parameters.AddWithValue("@o", RecalculationSkips.AuditRecalculatedAfterInputClosed);
-        command.Parameters.AddWithValue("@c", RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month)));
+        command.Parameters.AddWithValue("@c", RecalculationSkips.AuditCorrelation(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month), copyId));
 
         return await command.ExecuteScalarAsync() as string;
     }
