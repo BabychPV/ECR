@@ -38,7 +38,7 @@ public sealed class UsageKindsTests
                 "methodologyConstant", "methodologyFormula", "methodologyIndirectRead", "methodologyOutput",
                 "methodologyPossibleRead",
                 "methodologyRequiredInput", "methodologyRowFilter", "methodologyRule", "methodologySubstance", "permitBinding",
-                "registryField", "registryRule", "reportDataset", "rowWindowMap", "sourceEntity", "templateColumn", "templateFormula", "unitConversion",
+                "registryField", "registryRule", "reportDataset", "rowWindowMap", "sourceEntity", "templateColumn", "templateFormula", "templateHeaderField", "unitConversion",
                 "validationRule",
             ],
             UsageKinds.All.Order(StringComparer.Ordinal));
