@@ -191,6 +191,89 @@ public sealed partial class MethodologyScriptEndToEndTests
         static bool IsSaid(JsonElement change, string name) => change.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
     }
 
+    /// <summary>
+    /// November reads a common column of the year, which is kept in January. The person sees the whole sheet in November and a part of it in
+    /// January, where the change was made: neither who made it nor when is told, in the dialog, the refusal and every history alike.
+    /// </summary>
+    /// <param name="seesJanuary">Nothing is closed in January: the person and the time are told.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public async Task A_change_made_in_a_month_seen_in_part_has_no_person_and_no_time(bool seesJanuary)
+        => await OnWorldAsync(InputPlace.CommonColumnOfTheYear, NoRecalculation.SwitchedOff, async (app, w, u) =>
+        {
+            var s = w.Month;
+            using var approver = await SignInAsync(app, ["Document.View"], s, GrantLevel.Approve).ConfigureAwait(false);
+            await CloseColumnInMonthAsync(s, GrantLevel.Approve, new PeriodKey(seesJanuary ? w.Edited.PeriodKey + 1 : w.Edited.PeriodKey)).ConfigureAwait(false);
+            var submitted = await SubmitMonthAsync(approver, w).ConfigureAwait(false);
+            Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+            await EditInputAsync(app, u, w).ConfigureAwait(false);
+
+            var shown = await OutOfDateAsync(approver, s).ConfigureAwait(false);
+            var change = Assert.Single(shown.GetProperty("changes").EnumerateArray());
+            Assert.Equal(w.Edited.PeriodKey, change.GetProperty("periodKey").GetInt32());
+            var refused = await ApproveAsync(approver, s, null).ConfigureAwait(false);
+            Assert.Equal(HttpStatusCode.Conflict, refused.Status);
+            var inRefusal = JsonDocument.Parse(refused.Body).RootElement.GetProperty("outOfDate").GetProperty("changes")[0];
+            var approved = await ApproveAsync(approver, s, shown.GetProperty("hash").GetString()).ConfigureAwait(false);
+            Assert.True(approved.Status == HttpStatusCode.NoContent, approved.Body);
+
+            // A reader of the history with the rights of the approver, and what an approver who saw more left there.
+            var told = new List<string> { $"dialog {IsSaid(change)}", $"refusal {IsSaid(inRefusal)}" };
+            await using (var db = s.Builder.CreateContext())
+            {
+                var full = JsonSerializer.Serialize(new
+                {
+                    k = OutOfDateFacts.Changed, n = 1, h = 0,
+                    s = new[] { new { i = s.Document.SheetDefId, s = "S", t = new Dictionary<string, string> { ["en"] = "S" }, m = w.Edited.PeriodKey, at = DateTime.UtcNow, by = "Person", w = "UserEdit" } },
+                });
+                Assert.Equal(1, await db.ApprovalEvents.Where(e => e.Reason!.StartsWith("outOfDate=") && e.DocumentId == s.Document.DocumentId)
+                    .ExecuteUpdateAsync(x => x.SetProperty(e => e.Reason, "outOfDate=" + full)).ConfigureAwait(false));
+            }
+
+            foreach (var path in new[] { "workflow/history", $"sheets/{s.Document.SheetDefId}/activity" })
+            {
+                // The year is opened by its anchor, so the event of November comes from the list of the other months.
+                foreach (var (month, year) in new[] { (s.PeriodKey, ""), (w.Edited.PeriodKey, "&year=true") })
+                {
+                    var text = await approver.GetStringAsync(new Uri(
+                        $"/api/v1/documents/{s.Document.DocumentId}/{path}?periodKey={month}{year}", UriKind.Relative)).ConfigureAwait(false);
+                    Assert.Contains("outOfDate=", text, StringComparison.Ordinal);
+                    told.Add($"{path}{year} {text.Contains("Person", StringComparison.Ordinal)}");
+                }
+            }
+
+            Assert.True(told.TrueForAll(t => t.EndsWith(seesJanuary.ToString(), StringComparison.Ordinal)), string.Join("; ", told));
+
+            static bool IsSaid(JsonElement change)
+                => change.TryGetProperty("changedAt", out var at) && at.ValueKind != JsonValueKind.Null;
+        }).ConfigureAwait(true);
+
+    /// <summary>One more role, for this month only, closes a common column of the sheet to everybody whose right on the project is this one.</summary>
+    private static async Task CloseColumnInMonthAsync(Stand s, GrantLevel level, PeriodKey month)
+    {
+        await using var db = s.Builder.CreateContext();
+        var users = await db.RoleAssignments.AsNoTracking()
+            .Where(a => a.UserId != null && db.ResourceGrants.Any(g => g.RoleId == a.RoleId && g.ResourceKind == ResourceKind.Project
+                                                                         && g.ResourceId == s.Document.ProjectId && g.Level == level))
+            .Select(a => a.UserId!.Value).Distinct().ToListAsync().ConfigureAwait(false);
+        var role = new Role(EcrCode.Create($"R{Guid.NewGuid():N}"[..12].ToUpperInvariant()), Name("One month"));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Column, s.Document.ColumnDefIds[0], GrantLevel.Read, isDeny: true));
+        foreach (var user in users)
+        {
+            var assignment = new RoleAssignment(role.Id, user, principalSid: null);
+            assignment.SetScope(RoleAssignmentScope.Create([s.Document.ProjectId], periodFrom: month, periodTo: month));
+            db.RoleAssignments.Add(assignment);
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     /// <summary>One more table in the sheet, which nothing reads.</summary>
     private static async Task AddTableAsync(EcrApiFactory app, Stand b)
     {
