@@ -105,7 +105,7 @@ public sealed partial class DocumentVersionMigrationTests
 
             Assert.Equal(
                 [change == "formula" ? MigrationRecalculation.TargetOf(s.Doc.ProjectId) : AutoTarget(s)],
-                jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)).Select(c => c.TargetKey));
+                RecalculationsOf(jobs, s).Select(c => c.TargetKey));
             Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
             Assert.True(await SheetStaleAsync(db, s).ConfigureAwait(true));
 
@@ -134,7 +134,7 @@ public sealed partial class DocumentVersionMigrationTests
 
             var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
 
-            Assert.DoesNotContain(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
+            Assert.Empty(RecalculationsOf(jobs, s));
             Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
         }
         finally

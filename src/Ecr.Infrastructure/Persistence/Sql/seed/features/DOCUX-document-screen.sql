@@ -101,8 +101,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'calcStatus.failedHint', N'kz', N'Соңғы қайта есептеу аяқталмады. «Қайталау» басыңыз; қате қайталанса, төмендегі кодты қолдау қызметіне жіберіңіз.'),
     (N'calcStatus.retry', N'ru', N'Повторить'),
     (N'calcStatus.retry', N'kz', N'Қайталау'),
-    (N'calcStatus.approvedMonths', N'ru', N'{months}: утверждённые показатели сохранены, данные, которые они могут использовать, изменены позже'),
-    (N'calcStatus.approvedMonths', N'kz', N'{months}: бекітілген көрсеткіштер сақталды, олар пайдалануы мүмкін деректер кейін өзгертілді'),
+    (N'calcStatus.approvedMonths', N'ru', N'{months}: утверждённые показатели сохранены, данные или версия методологии, которые они могут использовать, с тех пор изменились'),
+    (N'calcStatus.approvedMonths', N'kz', N'{months}: бекітілген көрсеткіштер сақталды, олар пайдалануы мүмкін деректер немесе әдістеме нұсқасы содан бері өзгерді'),
     (N'document.notices.conflict', N'ru', N'Другой пользователь изменил ячейки, которые вы правили, — выберите, какие значения оставить'),
     (N'document.notices.conflict', N'kz', N'Басқа пайдаланушы сіз түзеткен ұяшықтарды өзгертті — қай мәндерді қалдыруды таңдаңыз'),
     (N'document.notices.review', N'ru', N'Посмотреть'),
@@ -131,8 +131,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.notices.submitAgain', N'kz', N'Қайта тапсыру'),
     (N'calcStatus.upToDateIssues', N'ru', N'Рассчитано с проблемами {time}'),
     (N'calcStatus.upToDateIssues', N'kz', N'Ақаулармен есептелді {time}'),
-    (N'calcStatus.issuesHint', N'ru', N'Последний расчёт завершён, но часть строк не рассчитана. Причины — в сообщении над таблицей и во вкладке «Статус».'),
-    (N'calcStatus.issuesHint', N'kz', N'Соңғы есеп аяқталды, бірақ кейбір жолдар есептелмеді. Себептері — кесте үстіндегі хабарламада және «Күйі» қойындысында.'),
+    (N'calcStatus.issuesHint', N'ru', N'Последний расчёт завершён, но с проблемами: часть чисел не рассчитана или требует внимания. Что не так, почему и что делать — во вкладке «Замечания» справа; замечание может относиться к другому листу документа. Если о расчёте там ничего нет, не хватает только исходных данных в поданных или утверждённых месяцах: такие строки не считаются замечаниями. Чтобы их заполнить, месяц нужно сначала вернуть в работу; для этого нужно право возвращать документы.'),
+    (N'calcStatus.issuesHint', N'kz', N'Соңғы есеп аяқталды, бірақ ақаулар бар: кейбір сандар есептелмеді немесе назар аударуды қажет етеді. Не дұрыс емес, неліктен және не істеу керек — оң жақтағы «Ескертулер» қойындысында; ескерту құжаттың басқа парағына қатысты болуы мүмкін. Онда есеп туралы ештеңе болмаса, тек тапсырылған немесе бекітілген айларда бастапқы деректер жетіспейді: мұндай жолдар ескерту ретінде саналмайды. Оларды толтыру үшін алдымен айды жұмысқа қайтару керек; ол үшін құжаттарды қайтару құқығы керек.'),
     (N'grid.needsInput.hintMethodologyWarn', N'ru', N'Требуется для методологии «{methodologies}» — без этого значения строка не рассчитывается'),
     (N'grid.needsInput.hintMethodologyWarn', N'kz', N'«{methodologies}» әдістемесіне қажет — бұл мәнсіз жол есептелмейді'),
     (N'inspector.info.technicalAddress', N'ru', N'Технический адрес'),
@@ -197,7 +197,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'calcStatus.failed', N'en', N'Recalculation failed', 1),
     (N'calcStatus.failedHint', N'en', N'The last recalculation did not finish. Press Retry; if it fails again, send the code below to support.', 1),
     (N'calcStatus.retry', N'en', N'Retry', 1),
-    (N'calcStatus.approvedMonths', N'en', N'{months}: approved figures kept, data they may use was changed later', 1),
+    (N'calcStatus.approvedMonths', N'en', N'{months}: approved figures kept, data or a methodology version they may use has changed since', 1),
     (N'document.notices.conflict', N'en', N'Someone else changed cells you edited — choose which values to keep', 1),
     (N'document.notices.review', N'en', N'Review', 1),
     (N'document.notices.assignedToYou', N'en', N'Months assigned to you on this document: {count}', 1),
@@ -212,7 +212,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.notices.submitWaitsRecalc', N'en', N'Your edits are being recalculated — the sheet can be submitted as soon as the recalculation finishes (usually within a minute)', 1),
     (N'document.notices.submitAgain', N'en', N'Submit again', 1),
     (N'calcStatus.upToDateIssues', N'en', N'Calculated with issues {time}', 1),
-    (N'calcStatus.issuesHint', N'en', N'The last calculation finished, but some rows were not calculated. The reasons are in the message above the table and in the Status tab.', 1),
+    (N'calcStatus.issuesHint', N'en', N'The last calculation finished, but with issues: some numbers could not be calculated or need attention. What is wrong, why and what to do is on the «Issues» tab on the right; the issue may be on another sheet of the document. If that tab says nothing about the calculation, only input data is missing, in months already submitted or approved: such rows are not counted as issues. To fill them in, the month has to be returned for edits first; that needs the right to return documents.', 1),
     (N'grid.needsInput.hintMethodologyWarn', N'en', N'Needed by methodology “{methodologies}” — without this value the row is not calculated', 1),
     (N'inspector.info.technicalAddress', N'en', N'Technical address', 1),
     (N'inspector.info.valueWithId', N'en', N'{label} (id {id})', 1)
@@ -234,7 +234,16 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
      N'Расчёт завершён с проблемами в {months} · подача может быть отклонена'),
     (N'document.notices.calcTitleBlocked', N'kz',
      N'{months} ішінде есеп аяқталмады · жіберу қабылданбауы мүмкін',
-     N'{months} ішінде есеп ақаулармен аяқталды · жіберу қабылданбауы мүмкін')
+     N'{months} ішінде есеп ақаулармен аяқталды · жіберу қабылданбауы мүмкін'),
+    (N'calcStatus.issuesHint', N'en',
+     N'The last calculation finished, but some rows were not calculated. The reasons are in the message above the table and in the Status tab.',
+     N'The last calculation finished, but with issues: some numbers could not be calculated or need attention. What is wrong, why and what to do is on the «Issues» tab on the right; the issue may be on another sheet of the document. If that tab says nothing about the calculation, only input data is missing, in months already submitted or approved: such rows are not counted as issues. To fill them in, the month has to be returned for edits first; that needs the right to return documents.'),
+    (N'calcStatus.issuesHint', N'ru',
+     N'Последний расчёт завершён, но часть строк не рассчитана. Причины — в сообщении над таблицей и во вкладке «Статус».',
+     N'Последний расчёт завершён, но с проблемами: часть чисел не рассчитана или требует внимания. Что не так, почему и что делать — во вкладке «Замечания» справа; замечание может относиться к другому листу документа. Если о расчёте там ничего нет, не хватает только исходных данных в поданных или утверждённых месяцах: такие строки не считаются замечаниями. Чтобы их заполнить, месяц нужно сначала вернуть в работу; для этого нужно право возвращать документы.'),
+    (N'calcStatus.issuesHint', N'kz',
+     N'Соңғы есеп аяқталды, бірақ кейбір жолдар есептелмеді. Себептері — кесте үстіндегі хабарламада және «Күйі» қойындысында.',
+     N'Соңғы есеп аяқталды, бірақ ақаулар бар: кейбір сандар есептелмеді немесе назар аударуды қажет етеді. Не дұрыс емес, неліктен және не істеу керек — оң жақтағы «Ескертулер» қойындысында; ескерту құжаттың басқа парағына қатысты болуы мүмкін. Онда есеп туралы ештеңе болмаса, тек тапсырылған немесе бекітілген айларда бастапқы деректер жетіспейді: мұндай жолдар ескерту ретінде саналмайды. Оларды толтыру үшін алдымен айды жұмысқа қайтару керек; ол үшін құжаттарды қайтару құқығы керек.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO

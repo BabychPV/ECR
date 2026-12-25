@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -16,7 +17,8 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// The number of the year is kept in January. While another month is open it follows, whatever asks for the calculation: an edit
-/// (<c>LateRowYearNumber</c>), a button, a changed registry, the night. January being approved must not leave the old number there.
+/// (<c>LateRowYearNumber</c>), a button, the night. January being approved must not leave the old number there. Only when something else than a
+/// month changed since the approval, a registry here, the approved number stays with a mark (D-508, F61).
 /// </summary>
 public sealed partial class MonthMirrorRowsApiTests
 {
@@ -88,9 +90,19 @@ public sealed partial class MonthMirrorRowsApiTests
                         break;
                 }
 
+                var keeps = trigger == "registry";
+                if (keeps)
+                {
+                    await UntilAsync(async () => (await MarksAsync().ConfigureAwait(false)).Count > 0).ConfigureAwait(true);
+                    await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                }
+
                 await ExpectNumberAsync(
-                    s, app, client, page, ofRow ? s.ColumnCodes["PLAIN"] : "YF", ofRow ? TotalRow : s.RowKey, 10m, trigger).ConfigureAwait(true);
+                    s, app, client, page, ofRow ? s.ColumnCodes["PLAIN"] : "YF", ofRow ? TotalRow : s.RowKey, keeps ? 8m : 10m, trigger).ConfigureAwait(true);
                 await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(true);
+                Assert.Equal(
+                    keeps ? [(ofRow ? TotalRow : s.RowKey, FormulaError.YearApprovedCode)] : new List<(string?, string?)>(),
+                    await MarksAsync().ConfigureAwait(true));
 
                 // January's own number is the same row of the table, byte for byte, though it would be 15 today; and January is not marked.
                 Assert.Equal(before, await OwnCellsAsync(s, "M1").ConfigureAwait(true));
@@ -99,6 +111,8 @@ public sealed partial class MonthMirrorRowsApiTests
                     // A formula of a row makes January's own number too, and that one would be another today.
                     Assert.False(await MarkedAsync(client, s).ConfigureAwait(true));
                 }
+
+                Task<List<(string? Row, string? Code)>> MarksAsync() => EntriesAsync(client, s, ofRow ? "PLAIN" : "YF");
             },
             beforeStart: s => ofRow
                 ? OldNumbersOfTotalRowAsync(s, readsRegistry: trigger == "registry")

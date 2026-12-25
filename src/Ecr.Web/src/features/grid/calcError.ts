@@ -22,6 +22,9 @@ export const ApprovedNumberCode = '#APPROVED';
 /** The same in a cell that had no number when its month was approved (server: `FormulaError.NotCalculatedCode`): it is empty and says why. */
 export const NotCalculatedCode = '#NOTCALCULATED';
 
+/** A number all months of the year share, kept because some of them are approved (server: `FormulaError.YearApprovedCode`). */
+export const YearNumberCode = '#YEARAPPROVED';
+
 /** Whether an entry is the mark of an approved number. */
 export function isApprovedNumber(error: { readonly errorCode: string }): boolean {
   return error.errorCode === ApprovedNumberCode;
@@ -32,9 +35,14 @@ export function isNotCalculated(error: { readonly errorCode: string }): boolean 
   return error.errorCode === NotCalculatedCode;
 }
 
+/** Whether an entry is the mark of a number that all months share. */
+export function isYearNumber(error: { readonly errorCode: string }): boolean {
+  return error.errorCode === YearNumberCode;
+}
+
 /** Whether an entry is a mark of an approved month at all: a warning, never an error. */
 export function isMark(error: { readonly errorCode: string }): boolean {
-  return isApprovedNumber(error) || isNotCalculated(error);
+  return isApprovedNumber(error) || isNotCalculated(error) || isYearNumber(error);
 }
 
 /** Cell error state; `null` — no error. */
@@ -86,6 +94,7 @@ export function changedCellText(source: components['schemas']['FormulaErrorSourc
 export function calcErrorHint(error: CellCalcError): string {
   const when = formatDateTime(error.since);
   if (isNotCalculated(error)) return t('grid.calcError.notCalculated', { when });
+  if (isYearNumber(error)) return t('grid.calcError.yearNumber', { when });
   if (isApprovedNumber(error)) {
     return error.source === null || error.source === undefined
       ? t('grid.calcError.approvedHidden', { when })

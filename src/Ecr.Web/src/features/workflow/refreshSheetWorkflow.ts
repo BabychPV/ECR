@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
+import { retiredFieldReadsOf } from '@/features/documents/retiredReads/api';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 
 /** Sheet × period whose approval state changed. */
@@ -17,6 +18,8 @@ export interface SheetAddress {
  * - ⛔ AN-28/L8-02: slices of THIS sheet — `cellPermissions` depend on the state (`EditRules.CanEdit` →
  *   `DocumentSubmitted`); other sheets' slices are only marked stale;
  * - ✎ D-441: submission target and month-column statuses depend on the states of the sheet in ALL periods;
+ * - retired registry fields in Issues: an approved month says nothing, one given back does; for a year document every month counts.
+ *   Not awaited (a warning, not the state of the sheet);
  * - ✎ D-449: "Awaiting approval" / "Returned" in My tasks — not awaited (not this page).
  */
 export async function refreshSheetWorkflow(client: QueryClient, documentId: number, at: SheetAddress): Promise<void> {
@@ -40,6 +43,7 @@ export async function refreshSheetWorkflow(client: QueryClient, documentId: numb
     invalidateSlices(client, { documentId, periodKey: at.periodKey, sheetDefId: at.sheetDefId }),
     client.invalidateQueries({ queryKey: ['submission-target', documentId, at.sheetDefId] }),
   ]);
+  void client.invalidateQueries({ queryKey: retiredFieldReadsOf(documentId) });
   void client.invalidateQueries({ queryKey: ['approval-queue'] });
   void client.invalidateQueries({ queryKey: ['returned-sheets'] });
   // ✎ project-window (stage 6): "Project tasks" (sheets for archiving) also changes with submission/approval.

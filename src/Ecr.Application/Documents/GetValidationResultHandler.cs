@@ -114,7 +114,7 @@ public sealed class GetValidationResultHandler(
             ? await Issues.SheetMonthState.LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile)).ConfigureAwait(false)
+                SourceDocumentNames.For(access, profile), DocumentSheetVisibility.SeesMonthOf(access, profile, documentId)).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 
@@ -35,7 +36,8 @@ internal sealed class LockedMonthChanges
     /// <summary>Kind of a report item: empty rows an approved month would no longer show; the number is the rows.</summary>
     internal const string RowsDisappearKind = "LockedMonthRowsDisappear";
 
-    /// <summary>Kind of a report item: a total of the year with another formula; approved months show the new number.</summary>
+    /// <summary>Kind of a report item: a total of the year that is calculated in another way: by another formula, or from
+    /// months that are; approved months show the new number.</summary>
     internal const string YearTotalKind = "YearTotalFormula";
 
     /// <summary>What changes in the months without a refusal: empty rows, and totals of the year calculated by another formula.</summary>
@@ -138,33 +140,52 @@ internal sealed class LockedMonthChanges
                         || (l.IsApproved && readers.Contains(l.TargetSheetDefId)))));
             }
 
-            // The recalculation writes the first month; a sheet approved there is not written. A submitted month is recalculated
-            // anyway, with a mark (B79), so only the approved ones count.
-            var notRecalculated = year.Where(l => l.PeriodKey == first && l.IsApproved).Select(l => l.TargetSheetDefId).ToHashSet();
-            foreach (var total in plan.SharedFormulaColumnIds.Where(c => graph.IsTotal(c) && !plan.UnseenColumnIds.Contains(c)))
+            // The recalculation after the move writes the first month, and by the same rule: a formula of a table kept once for the year
+            // while any month is open, everything else while the first month is not approved. A submitted month is recalculated anyway,
+            // with a mark (B79), so only the approved ones count.
+            var writes = year.GroupBy(l => l.TargetSheetDefId).ToDictionary(sheet => sheet.Key, sheet =>
             {
-                // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it.
+                var states = sheet.ToDictionary(l => l.PeriodKey, l => l.IsApproved ? DocumentStatus.Approved : DocumentStatus.Submitted);
+                return (
+                    FirstMonth: SheetWriteRule.Writes(states.GetValueOrDefault(first), sheet.Key, writeSubmitted: true, writeApproved: false, approverEditSheets: null),
+                    Year: SheetWriteRule.WritesYear(
+                        periodKeys.Where(p => p / 100 == year.Key.Year).Select(p => states.GetValueOrDefault(p)), sheet.Key, writeSubmitted: true,
+                        writeApproved: false, approverEditSheets: null));
+            });
+            bool IsWritten(int column)
+                => graph.Find(column) is { } c
+                   && (!writes.TryGetValue(c.SheetDefId, out var written) || (graph.IsWrittenByYear(column) ? written.Year : written.FirstMonth));
+
+            // A static table and a result of a methodology follow the first month alone. A column whose formulas write only rows of months is left
+            // out: there the calculation goes by the month of the row, and an approved one keeps its rows.
+            bool IsRefused(int column)
+                => graph.IsWrittenByYear(column)
+                    ? SheetWriteRule.RefusesNewFormula(graph.KindOf(column), IsWritten(column))
+                    : !graph.IsTotal(column) && IsWritten(column);
+            var changed = plan.SharedFormulaColumnIds.Where(c => !graph.WritesOnlyRowsOfMonths(c)).ToList();
+            var formulas = changed.Where(IsRefused).ToList();
+            var copied = changesOf[year.Key].Where(c => c.Kind == LockedChangeKind.CopiedIntoFirstMonth).Select(c => c.ColumnDefId).Distinct().ToList();
+            var rewritten = graph.Downstream(formulas.Concat(copied), IsWritten).Where(c => !graph.WritesOnlyRowsOfMonths(c)).Concat(formulas).ToHashSet();
+
+            // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it: also a total that gets another
+            // number only because the open months are calculated with a changed shared one.
+            foreach (var total in graph.TotalsReached(changed.Concat(copied), IsWritten).Concat(changed.Where(graph.IsTotal)).Distinct()
+                         .Where(c => IsWritten(c) && !plan.UnseenColumnIds.Contains(c)))
+            {
                 var column = graph.Find(total)!;
-                if (!notRecalculated.Contains(column.SheetDefId))
+                foreach (var month in year.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
                 {
-                    foreach (var month in year.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
-                    {
-                        result.Notice(column.Path, YearTotalKind, 0, month.PeriodKey);
-                    }
+                    result.Notice(column.Path, YearTotalKind, 0, month.PeriodKey);
                 }
             }
 
-            var formulas = plan.SharedFormulaColumnIds
-                .Where(c => !graph.IsTotal(c) && graph.Find(c) is { } f && !notRecalculated.Contains(f.SheetDefId))
-                .ToList();
-            var copied = changesOf[year.Key].Where(c => c.Kind == LockedChangeKind.CopiedIntoFirstMonth).Select(c => c.ColumnDefId).Distinct();
-            var rewritten = graph.Downstream(formulas.Concat(copied), notRecalculated).Concat(formulas).ToHashSet();
             if (rewritten.Count == 0)
             {
                 continue;
             }
 
-            var approved = year.Where(l => l.IsApproved && l.PeriodKey != first).ToLookup(l => l.TargetSheetDefId);
+            // The first month too: it is approved here only when the year is written over it.
+            var approved = year.Where(l => l.IsApproved).ToLookup(l => l.TargetSheetDefId);
             foreach (var column in rewritten.Where(c => !plan.UnseenColumnIds.Contains(c)))
             {
                 result.Add(graph, column, approved[graph.Find(column)!.SheetDefId]);

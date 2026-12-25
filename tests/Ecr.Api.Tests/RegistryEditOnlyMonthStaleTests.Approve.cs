@@ -81,6 +81,10 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     /// The month of the submitted sheet has a run that saw everything, so its own state says that nothing in it is behind. Only the month it reads
     /// holds an old number: the person is asked all the same.
     /// </summary>
+    /// <remarks>
+    /// A lost job marks the month that reads it too: its formulas were to be worked out by the same job. Its own recalculation takes that mark away and
+    /// calculates it from the old number once more.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -98,11 +102,12 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
         await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
-        await RecalculateAsync(app, author, later).ConfigureAwait(true);
-        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
         _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, later, laterB.SheetDefId)).ConfigureAwait(true);
         await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        await RecalculateAsync(app, author, later).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(OutWithOneEntry, await OutAsync(later, laterB).ConfigureAwait(true));
 
         await using (var db = s.Builder.CreateContext())
         {
@@ -110,6 +115,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                 later.Document.DocumentId, later.PeriodKey, null, CancellationToken.None).ConfigureAwait(true);
             Assert.False(own.MayHaveSheetBehind, $"precondition: the month of the sheet itself is not behind: {own}");
             Assert.Empty(own.LostFormulaTables);
+            var read = await new MethodologyStore(db).GetCalculationFreshnessAsync(
+                s.Document.DocumentId, s.PeriodKey, null, CancellationToken.None).ConfigureAwait(true);
+            Assert.True(read.LostFormulaTables.Count > 0, $"precondition: the month that is read still holds the lost formulas: {read}");
         }
 
         var refused = await ExpectAsync(app, HttpStatusCode.Conflict, ApproveAsync(approver, later, laterB, confirmed: null)).ConfigureAwait(true);

@@ -383,6 +383,27 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// The views of a template version. The job of the host over all templates makes the same views and may take a template over; the generator then
+    /// asks to come again later (<see cref="Ecr.Infrastructure.Jobs.JobDeferredException"/>), as the queue does. After the last attempt its reason is the failure.
+    /// </summary>
+    private static async Task GenerateViewsAsync(Ecr.Infrastructure.Reporting.ReportViewGenerator generator, int templateVersionId)
+    {
+        const int attempts = 10;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await generator.GenerateAsync(templateVersionId, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+            catch (Ecr.Infrastructure.Jobs.JobDeferredException) when (attempt < attempts)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -413,8 +434,8 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(true)}");
 
         var generator = new Ecr.Infrastructure.Reporting.ReportViewGenerator(db);
-        await generator.GenerateAsync(s.Doc.TemplateVersionId, CancellationToken.None).ConfigureAwait(true);
-        await generator.GenerateAsync(s.TargetVersionId, CancellationToken.None).ConfigureAwait(true);
+        await GenerateViewsAsync(generator, s.Doc.TemplateVersionId).ConfigureAwait(true);
+        await GenerateViewsAsync(generator, s.TargetVersionId).ConfigureAwait(true);
 
         var templateCode = await db.Templates.AsNoTracking().Where(t => t.Id == s.Doc.TemplateId).Select(t => t.Code).SingleAsync().ConfigureAwait(true);
         var stable = $"v_{templateCode}_{s.Doc.SheetCode}_{s.SourceTableCode}";

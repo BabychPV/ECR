@@ -265,7 +265,8 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
                     ApprovedReadsMark.NewestSql,
                     new SqlParameter("@document", doc.DocumentId),
                     new SqlParameter("@year", 2026),
-                    new SqlParameter("@last", 3))
+                    new SqlParameter("@last", 3),
+                    new SqlParameter("@since", Now.AddDays(-1)))
                 .ToListAsync();
         }
 

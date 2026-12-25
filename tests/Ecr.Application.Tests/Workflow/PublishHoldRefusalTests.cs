@@ -171,10 +171,12 @@ public sealed class PublishHoldRefusalTests
     /// A month was opened and its recalculation cannot be queued: the refusal says so, names the months, and says what this reader can do about it.
     /// </summary>
     [Theory]
-    [InlineData(true, SourceCascadePendingCheck.OpenedMonthFailingMessageKey)]
-    [InlineData(false, SourceCascadePendingCheck.OpenedMonthFailingNoRightMessageKey)]
+    [InlineData(true, 0, SourceCascadePendingCheck.OpenedMonthFailingMessageKey)]
+    [InlineData(false, 0, SourceCascadePendingCheck.OpenedMonthFailingNoRightMessageKey)]
+    [InlineData(true, 202604, SourceCascadePendingCheck.OpenedMonthFailingHiddenMessageKey)]
+    [InlineData(true, 202605, SourceCascadePendingCheck.OpenedMonthFailingHiddenMessageKey)]
     [Trait("Requirement", "fx-opened-period-intent-not-proven")]
-    public async Task Opened_month_that_cannot_be_queued_says_so(bool mayRecalculate, string key)
+    public async Task Opened_month_that_cannot_be_queued_says_so(bool mayRecalculate, int hiddenMonth, string key)
     {
         var gate = Substitute.For<ISourceCascadePendingGate>();
         gate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(CascadePendingReason.OwnRecalculation);
@@ -182,16 +184,19 @@ public sealed class PublishHoldRefusalTests
             .Returns(new QueueHold(7, 5, new DateTime(2026, 5, 4, 10, 0, 0, DateTimeKind.Utc), 10, [202604, 202605]));
 
         var refusal = (await SourceCascadePendingCheck.FindAsync(
-            gate, DocumentId, Period, "Submit", CancellationToken.None, _ => Task.FromResult(mayRecalculate)))!.Details!;
+            gate, DocumentId, Period, "Submit", CancellationToken.None, _ => Task.FromResult(mayRecalculate),
+            seesMonth: (month, _) => Task.FromResult(month != hiddenMonth)))!.Details!;
 
+        var named = hiddenMonth == 0;
         Assert.Equal(
-            (key, "5", "10", "2026-04, 2026-05"), (refusal["messageKey"], refusal["attempts"], refusal["minutes"], refusal["months"]));
+            (key, "5", "10", named ? "2026-04, 2026-05" : null),
+            (refusal["messageKey"], refusal["attempts"], refusal["minutes"], refusal.GetValueOrDefault("months")));
         Assert.Contains(key, SheetMonthState.TransientGateKeys);
         Assert.DoesNotContain(key, SheetMonthState.ShortLivedGateKeys);
         var texts = Texts();
         foreach (var language in new[] { "en", "ru", "kz" })
         {
-            Assert.Equal("attempts,minutes,months", Names(texts[(key, language)]));
+            Assert.Equal(named ? "attempts,minutes,months" : "attempts,minutes", Names(texts[(key, language)]));
             Assert.Contains(texts[("nav.health", language)], texts[(key, language)], StringComparison.Ordinal);
             Assert.Contains(texts[("workflow.recalculateWholeDocument", language)], texts[(key, language)], StringComparison.Ordinal);
         }

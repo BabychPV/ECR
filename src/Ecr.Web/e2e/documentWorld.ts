@@ -11,6 +11,8 @@ export interface DocumentWorld extends World {
   readonly stale?: boolean;
   /** Every month is submitted by this person and waits for a decision of the one who looks. */
   readonly submittedBy?: string;
+  /** The person may write in the discussion of a table: its button stands in the head. */
+  readonly discussion?: boolean;
 }
 
 const Year = 2026;
@@ -21,7 +23,7 @@ const day = (key: number, last = false): string => new Date(Date.UTC(Math.floor(
 export async function openDocument(page: Page, world: DocumentWorld, language: Language): Promise<Locator> {
   const user = { userId: 1, userName: 'stand', displayName: 'Stand User', language, denies: [], grants: { 'Project:1': 'Manage' }, mustChangePassword: false, isSimulation: false, simulatedForUserId: null };
   const permissions = ['Document.View', 'Document.Edit', 'Document.Submit', 'Document.Approve', 'Document.Export', 'Document.Import', 'Document.Validate', 'Calculation.Recalculate', 'Calculation.View', 'Registry.View', 'Project.View'];
-  const status = (key: number): string => (world.submittedBy !== undefined || key === FirstMonth ? 'Submitted' : 'Draft');
+  const status = (key: number): string => ((world.submittedBy !== undefined && (world.year || key === FirstMonth)) || (world.year && key === FirstMonth) ? 'Submitted' : 'Draft');
   await serveWorld(page, world, language, (at) => {
     if (at === '/me') return { ...user, permissions };
     if (at === '/projects/1/periods') {
@@ -36,7 +38,7 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
     if (own === undefined) {
       return {
         businessKey: 'DOC-0001', createdAt: day(FirstMonth), id: WorldDocument, nameL10n: { values: { en: 'Yearly report of the site' } }, projectId: 1, sheetCount: 1,
-        sheetStates: { S1: 'Submitted' }, hasLateEdits: false, templateLayout: world.year ? 'YearWithMonthColumns' : null, resultsStale: world.stale ?? false, resultsStaleSince: null,
+        sheetStates: { S1: world.year ? 'Submitted' : status(FirstMonth) }, hasLateEdits: false, templateLayout: world.year ? 'YearWithMonthColumns' : null, resultsStale: world.stale ?? false, resultsStaleSince: null,
       };
     }
     if (own === '/header') {
@@ -51,11 +53,16 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
       return world.submittedBy === undefined ? [] : months.map((key) => ({ id: key, sheetCode: 'S1', sheetDefId: 1, sheetCopyId: null, periodKey: key, fromState: 'Draft', toState: 'Submitted', approvedBySubmitter: false, action: 'Submit', at: day(key, true), byDisplayName: world.submittedBy, byUserName: 'person', reason: null, stepOrdinal: null }));
     }
     if (own === '/recall') return { canRecall: true };
-    if (own === '/approver-edit') return { canApproverEdit: false };
+    if (/^\/tables\/[^/]+\/messages$/.test(own) && world.discussion === true) {
+      return { canModerate: false, canWrite: true, hasMoreBefore: false, lastMessageId: 0, lastReadMessageId: 0, messages: [], revision: 0 };
+    }
+    // The months of a document of a year say it themselves (`monthColumns`).
+    if (own === '/approver-edit') return { canApproverEdit: !world.year && world.submittedBy !== undefined };
+    if (own === '/discussions/summary' && world.discussion === true) return { canWrite: true, items: [] };
     if (own === '/period-reopen') return { active: null, canOpen: false, defaultOpenUntil: day(FirstMonth, true), denial: null, periodKey: FirstMonth };
     if (own === '/submission-target') {
       return {
-        targetPeriodKey: world.submittedBy === undefined ? FirstMonth + 1 : null, nextPeriodKey: null, periods: months.map((key) => ({ periodKey: key, state: 'Open', sheetStatus: status(key), submittable: status(key) === 'Draft' })),
+        targetPeriodKey: !world.year || world.submittedBy === undefined ? FirstMonth + 1 : null, nextPeriodKey: null, periods: months.map((key) => ({ periodKey: key, state: 'Open', sheetStatus: status(key), submittable: status(key) === 'Draft' })),
         anchorUnapprovedSourcePeriodKey: null,
         monthColumns: world.columns.flatMap((column) => {
           const key = months[Number(column.monthNumber ?? 0) - 1];

@@ -54064,7 +54064,7 @@ export interface components {
             changedBy: null | string;
             /**
              * Format: int32
-             * @description Month the changed value is kept under; `null` - another month, not known which.
+             * @description Month the changed value is kept under; `null` - another month, not known which, or one in which the person does not see the sheet.
              */
             periodKey: null | number;
             /** @description Its code. */

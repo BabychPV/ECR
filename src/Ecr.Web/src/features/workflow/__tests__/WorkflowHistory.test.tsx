@@ -205,6 +205,11 @@ describe('WorkflowHistory (embedded, діалог «More → History»)', () => 
       expect(rows[2]).toContain('total mismatch');
       expect(rows.join()).not.toMatch(/outOfDate=|cells=/);
     } finally {
+      // The texts stay in the module, and the other tests of this file read the keys: in another order they would find words.
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 'none', strings: {} }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })));
+      await loadCatalog(lang, 'private');
       setLanguage(before);
     }
   });

@@ -1142,7 +1142,7 @@ test.describe('WALK: прохід системою від А до Я', () => {
     });
 
     await record('workflow-approve', async () => {
-      const approve = page.getByRole('button', { name: /^Approve$/i }).first();
+      const approve = page.getByRole('button', { name: /^Approve(:|$)/i }).first();
       const present = (await approve.count()) > 0;
       if (present) await approve.click();
       await page.waitForTimeout(4_000);

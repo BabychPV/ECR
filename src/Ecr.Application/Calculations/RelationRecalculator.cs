@@ -47,7 +47,8 @@ public sealed record RelationRunInput(
 /// Значення збігається зі збереженим у базі: запису не потрібно, а раніше накопичений запис формули в цю
 /// комірку знімається.
 /// </param>
-public sealed record RelationCellWrite(long TargetInstanceId, CellRecord Record, bool Unchanged);
+/// <param name="Rollup">What the number is made of; <c>null</c> - not told.</param>
+public sealed record RelationCellWrite(long TargetInstanceId, CellRecord Record, bool Unchanged, RollupRelation? Rollup = null);
 
 /// <summary>
 /// ТОЧКА ІНТЕГРАЦІЇ зв'язків у перерахунок документа (D-230): <c>RecalculationService.RunAsync</c> кличе її
@@ -204,7 +205,8 @@ public sealed partial class RelationRecalculator(
                 : CellValueComparison.AreEqual(current, data);
 
             result[address] = new RelationCellWrite(
-                where.InstanceId, new CellRecord(address, relationWrite.TargetTableDefId, data), unchanged);
+                where.InstanceId, new CellRecord(address, relationWrite.TargetTableDefId, data), unchanged,
+                relations.Find(r => r.Code == relationWrite.RelationCode));
         }
 
         return [.. result.Values];

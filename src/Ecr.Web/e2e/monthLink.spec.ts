@@ -141,8 +141,8 @@ test('monthLink: a yearly document opened by a link to a month stands on that mo
   // A month with nothing to decide has no buttons of another month.
   await page.goto(open(6));
   await expectMonth(page, world, 6);
-  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Return for edits', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Approve(:|$)/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Return for edits(:|$)/ })).toHaveCount(0);
 
   // Choosing a month in the strip is in the address at once and asks the server for nothing.
   const asked: string[] = [];
@@ -216,15 +216,38 @@ test('monthLink: opening by a link to a month asks the server once more than ope
   await ok(await page.request.post('/api/v1/login/local', { data: Admin }), 'sign-in');
   const world = await arrange(page.request, true);
   let asked: string[] = [];
-  page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) asked.push(`${request.method()} ${new URL(request.url()).pathname}`); });
+  // Every request with its query, its moment and what came back: a request asked twice has to be named, the number alone does not say which.
+  let told: string[] = [];
+  let from = 0;
+  const inApi = (url: string): boolean => new URL(url).pathname.startsWith('/api/');
+  page.on('request', (request) => {
+    if (!inApi(request.url())) return;
+    const { pathname, search } = new URL(request.url());
+    asked.push(`${request.method()} ${pathname}`);
+    told.push(`${request.method()} ${pathname}${search} at ${String(Date.now() - from)} ms`);
+  });
+  page.on('response', (response) => {
+    if (inApi(response.url()) && response.status() >= 400) told.push(`${response.request().method()} ${new URL(response.url()).pathname} answered ${String(response.status())}`);
+  });
+  const details: string[][] = [];
+  /** The requests that went more often than when the document was opened without a month. */
+  const oftener = (all: readonly string[], base: readonly string[], list: readonly string[]): string => {
+    const times = (urls: readonly string[], url: string): number => urls.filter((one) => one === url).length;
+    const more = [...new Set(all)].filter((url) => times(all, url) > times(base, url));
+
+    return list.filter((line) => more.some((url) => line.startsWith(`${url} `) || line.startsWith(`${url}?`))).join('\n    ');
+  };
   const count = async (address: string): Promise<string[]> => {
     await page.goto('about:blank');
     asked = [];
+    told = [];
+    from = Date.now();
     await page.goto(address);
     await expect(page.getByTestId('document-head-month')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
     await expect(page.locator('revo-grid revogr-header .rgHeaderCell').first()).toBeVisible({ timeout: 60_000 });
     await page.waitForLoadState('networkidle');
+    details.push(told);
 
     return asked;
   };
@@ -233,10 +256,11 @@ test('monthLink: opening by a link to a month asks the server once more than ope
   const without = await count(base);
   const withMonth = await count(`${base}?periodKey=${String(world.year * 100 + 3)}&focusMonth=3`);
   const anchor = await count(`${base}?periodKey=${String(world.year * 100 + 1)}`);
-  const told = `requests: no month ${String(without.length)}, link to March ${String(withMonth.length)}, anchor ${String(anchor.length)}`;
-  test.info().annotations.push({ type: 'requests', description: told });
-  console.log(told, '| only with the link:', withMonth.filter((url) => !without.includes(url)).join(', '));
-  expect(withMonth.length, told).toBeLessThanOrEqual(without.length + 1);
+  const numbers = `requests: no month ${String(without.length)}, link to March ${String(withMonth.length)}, anchor ${String(anchor.length)}`;
+  const story = `${numbers}\n  oftener with the link than without a month:\n    ${oftener(withMonth, without, details[2] ?? [])}\n  oftener with the anchor:\n    ${oftener(anchor, without, details[3] ?? [])}`;
+  test.info().annotations.push({ type: 'requests', description: numbers });
+  console.log(story);
+  expect(withMonth.length, story).toBeLessThanOrEqual(without.length + 1);
 });
 
 test('monthLink: a document with a copy per month opens as before', async ({ page }) => {

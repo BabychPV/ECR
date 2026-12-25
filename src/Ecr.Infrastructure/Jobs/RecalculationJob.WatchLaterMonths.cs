@@ -170,11 +170,15 @@ public sealed partial class RecalculationJob
             }
         }
 
-        var itself = otherMonth
-                     || (await ChangedMonthsCoreAsync(
-                             request, [period], [period], [], reads, ct, new MonthProbe(period, previous.Id, seenUpTo, OwnChangesOnly: true))
-                         .ConfigureAwait(false)).Contains(period);
-        return itself ? NeededOther : null;
+        if (otherMonth)
+        {
+            return NeededOther;
+        }
+
+        // A mark of the month is a change it reads: leaving months out keeps it in the plan (MarkedByOtherMonthsAsync).
+        var own = new MonthProbe(period, previous.Id, seenUpTo, OwnChangesOnly: true);
+        var itself = await ChangedMonthsCoreAsync(request, [period], [period], [], reads, ct, own).ConfigureAwait(false);
+        return !itself.Contains(period) ? null : own.ReadsAChange ? NeededRead : NeededOther;
     }
 
     /// <summary>

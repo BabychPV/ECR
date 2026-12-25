@@ -321,7 +321,7 @@ BEGIN
                    ROW_NUMBER() OVER (PARTITION BY cd.Code ORDER BY cd.TableDefId DESC) AS N
               FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
               JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId
-              LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd) AS f ON f.ColumnDefId = cd.Id
+              LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd WHERE fd.IsDeleted = 0) AS f ON f.ColumnDefId = cd.Id
              WHERE cd.IsDeleted = 0) AS k
      GROUP BY k.Code;
     UPDATE d
@@ -402,6 +402,29 @@ BEGIN
                                           FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
     DECLARE @hasTotal nvarchar(max) = STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n WHERE n.IsTotal = 1
                                               ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+    -- A formula of a row without a column writes every column of its row that takes a number (FormulaOutputs.TotalsOfRows): a total in that row
+    -- only. In the rows beside it the same column holds an entered value, which counts for its own month.
+    DECLARE @totalRows nvarchar(max) = STUFF((SELECT N' OR (a.[_TemplateVersion] = N''' + REPLACE(y.TemplateVersion, N'''', N'''''')
+                                                   + N''' AND a.[_RowKey] IN (' + STUFF(k.List, 1, 2, N'') + N'))'
+                                                FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                                               CROSS APPLY (SELECT (SELECT N', N''' + REPLACE(rd.RowKey, N'''', N'''''') + N''''
+                                                                      FROM cfg.RowDef AS rd
+                                                                     WHERE rd.IsDeleted = 0
+                                                                       AND rd.Id IN (SELECT fd.RowDefId FROM cfg.FormulaDef AS fd
+                                                                                      WHERE fd.TableDefId = y.TableDefId AND fd.IsDeleted = 0
+                                                                                        AND fd.ColumnDefId IS NULL AND fd.Scope = 1)
+                                                                     ORDER BY rd.RowKey FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)') AS List) AS k
+                                               WHERE k.List IS NOT NULL
+                                               ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+    DECLARE @inTotalRow nvarchar(max) = CASE WHEN @totalRows IS NOT NULL THEN
+                                        STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n
+                                                WHERE n.Mo = 0 AND n.IsTotal = 0
+                                                  AND n.Name COLLATE DATABASE_DEFAULT IN (
+                                                      SELECT cd.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                                                        JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType IN (1, 2))
+                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') END;
+    IF @inTotalRow IS NOT NULL
+        SET @hasTotal = COALESCE(@hasTotal + N' OR ', N'') + N'((' + @totalRows + N') AND (' + @inTotalRow + N'))';
     DECLARE @hasShared nvarchar(max) = STUFF((SELECT N' OR ' + n.HasValue FROM @col AS n WHERE n.Mo = 0
                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
     -- Service columns: the keys of the row stand in the grouping (so a filter of the report reaches the tables), the others - of the first row.

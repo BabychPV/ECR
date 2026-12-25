@@ -20,6 +20,9 @@ test.describe.configure({ timeout: 300_000 });
 const cellAt = (page: Page, col: number, row: number) =>
   page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
 
+/** The chip of the header while it says «Calculated with issues». */
+const calculatedWithIssues = (page: Page) => page.locator('[data-testid="calc-status"][data-calc-issues="true"]');
+
 test('issues-fresh: filling the cell an issue pointed at clears the header, Issues and the inspector without F5; Validate agrees', async ({ page, browser }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -106,9 +109,8 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
 
   // AC-0: ≤ 5 с після кінця перерахунку — кнопка Issues «0», чип без «with issues», без F5.
   await expect(issuesButton, 'Issues не оновився сам після перерахунку').toHaveAttribute('data-inspector-issues', /^(0|none)$/, { timeout: 5_000 });
-  await expect(page.getByTestId('calc-status'), 'шапка лишилась «Calculated with issues»').not.toHaveAttribute('data-calc-issues', 'true', {
-    timeout: 5_000,
-  });
+  // With nothing wrong the header has no chip at all, so its absence is as good as a chip without the mark.
+  await expect(calculatedWithIssues(page), 'шапка лишилась «Calculated with issues»').toHaveCount(0, { timeout: 5_000 });
 
   // Інспектор: ні «Fill in …», ні вічного «Recalculating… issues will update».
   await issuesButton.click();
@@ -207,7 +209,7 @@ test('issues-fresh (tester route): on a new document the issue shows ≤ 20 s af
       /^(0|none)$/,
       { timeout: FromEditBudgetMs },
     );
-    await expect(page.getByTestId('calc-status')).not.toHaveAttribute('data-calc-issues', 'true', { timeout: 5_000 });
+    await expect(calculatedWithIssues(page)).toHaveCount(0, { timeout: 5_000 });
     test.info().annotations.push({ type: 'clear-after-edit-ms', description: String(Date.now() - fixedAt) });
   } finally {
     if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });

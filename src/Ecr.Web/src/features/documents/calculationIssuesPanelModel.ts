@@ -1,7 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { SourceIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
-import { isApprovedNumber, isNotCalculated } from '@/features/grid/calcError';
+import { isApprovedNumber, isNotCalculated, isYearNumber } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { localized } from '@/shared/i18n/localized';
 import type { UnmatchedRows } from './useUnmatchedRows';
@@ -49,6 +49,8 @@ export type IssueCauseKind =
   | 'approvedNumber'
   /** An empty cell of an approved month: the number would come today, but it did not exist when the month was approved. */
   | 'notCalculated'
+  /** A number all months share stays because some of them are approved; today it would be another one. */
+  | 'yearNumber'
   | 'unmatched'
   | 'rejected'
   | 'missingInputs'
@@ -267,6 +269,9 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     if (isNotCalculated(error)) {
       cause = causeOf('notCalculated', 'notCalculated', 'cells', null);
       cause.count += 1;
+    } else if (isYearNumber(error)) {
+      cause = causeOf('yearNumber', 'yearNumber', 'cells', null);
+      cause.count += 1;
     } else if (isApprovedNumber(error)) {
       cause = causeOf('approvedNumber', 'approvedNumber', 'cells', null);
       cause.count += 1;
@@ -382,6 +387,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     yearOutdated: 12,
     approvedNumber: 12,
     notCalculated: 12,
+    yearNumber: 12,
     inactive: 13,
   };
 

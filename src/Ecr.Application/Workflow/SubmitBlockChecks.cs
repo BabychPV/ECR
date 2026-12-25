@@ -48,6 +48,9 @@ public static class SubmitBlockChecks
     /// <summary>The same for a person who may not calculate the whole document: the text says whom to ask.</summary>
     public const string StaleMonthsNoRightMessageKey = "err.ECR-SUB-4221.staleSourceMonthsNoRight";
 
+    /// <summary>The same when the person may not see one of those months: none is named, a colleague who sees them all has to look.</summary>
+    public const string StaleMonthsHiddenMessageKey = "err.ECR-SUB-4221.staleSourceMonthsHidden";
+
     /// <summary>
     /// Whether the message says that the numbers of a sheet don't hold its inputs (out of date, or never calculated). A recalculation
     /// clears both, so a stored one is always replaced by what is true now.
@@ -59,7 +62,8 @@ public static class SubmitBlockChecks
 
     /// <summary>Whether the message says that the sheet reads old numbers of other months: this month alone may look up to date then.</summary>
     /// <param name="messageKey">Key of the message.</param>
-    public static bool IsAboutOtherMonths(string? messageKey) => messageKey is StaleMonthsMessageKey or StaleMonthsNoRightMessageKey;
+    public static bool IsAboutOtherMonths(string? messageKey)
+        => messageKey is StaleMonthsMessageKey or StaleMonthsNoRightMessageKey or StaleMonthsHiddenMessageKey;
 
     /// <summary>Осиротілі рядки (ФВ-8.13), відмова подання; <c>null</c> — немає.</summary>
     /// <remarks>
@@ -387,16 +391,25 @@ public static class SubmitBlockChecks
     private static async Task<BusinessRuleException> StaleMonthsAsync(
         IAccessDecisionService access, AccessProfile profile, IReadOnlyList<int> months, long documentId, CancellationToken ct)
     {
+        const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
+        var seesMonth = Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId);
         var mayCalculateAll = true;
         foreach (var month in months)
         {
+            // Which month is behind is not told to a person whose role does not reach it.
+            if (!await seesMonth(month, ct).ConfigureAwait(false))
+            {
+                return new BusinessRuleException(
+                    ErrorCodes.SubmitBlocked, message, new Dictionary<string, object?> { ["messageKey"] = StaleMonthsHiddenMessageKey });
+            }
+
             mayCalculateAll = mayCalculateAll && await Documents.RecalculateDocumentHandler
                 .MayRecalculateWholeAsync(access, profile, documentId, new(month), ct).ConfigureAwait(false);
         }
 
         return new BusinessRuleException(
             ErrorCodes.SubmitBlocked,
-            "The sheet cannot be submitted: it reads numbers of other months that are out of date.",
+            message,
             new Dictionary<string, object?>
             {
                 ["messageKey"] = mayCalculateAll ? StaleMonthsMessageKey : StaleMonthsNoRightMessageKey,

@@ -33,7 +33,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <list type="bullet">
 /// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
 /// another cell are not counted while the cell with the error is there, else once per source cell;</item>
-/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>), or that it never had (<see cref="FormulaError.NotCalculatedCode"/>), is a warning, one for each cell;</item>
+/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>), or that it never had (<see cref="FormulaError.NotCalculatedCode"/>), or that all months share (<see cref="FormulaError.YearApprovedCode"/>), is a warning, one for each cell;</item>
 /// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
 /// <item>rows skipped by the activity filter are not issues;</item>
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
@@ -214,9 +214,9 @@ internal static class DocumentIssueCounts
         -- Sheets whose first month of the year is approved: what is worked out there stays as it is.
         DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = {(int)CellDataType.Calculated};
         DECLARE @approved TABLE (DocumentId bigint NOT NULL, SheetDefId int NOT NULL, PeriodKey int NOT NULL, j int NOT NULL, ApprovedRowMark bigint NULL,
-                                 ApprovedAt datetime2(3) NULL, PRIMARY KEY (DocumentId, PeriodKey, SheetDefId));
-        INSERT INTO @approved (DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt)
-        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt
+                                 ApprovedAt datetime2(3) NULL, SheetCopyId bigint NULL, PRIMARY KEY (DocumentId, PeriodKey, SheetDefId));   -- copy: NULL, asked by ApprovedNumbersMoment
+        INSERT INTO @approved (DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt, SheetCopyId)
+        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt, a.SheetCopyId
         FROM @docs x
         {OutdatedYearResults.ApprovalsSql};
 
@@ -290,7 +290,7 @@ internal static class DocumentIssueCounts
         INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
         SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
                CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
-               CASE WHEN e.ErrorCode IN (N'{FormulaError.ApprovedCode}', N'{FormulaError.NotCalculatedCode}') THEN 1 ELSE 0 END,
+               CASE WHEN e.ErrorCode IN (N'{FormulaError.ApprovedCode}', N'{FormulaError.NotCalculatedCode}', N'{FormulaError.YearApprovedCode}') THEN 1 ELSE 0 END,
                ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
         FROM @docs x
         JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo

@@ -11,7 +11,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.tree.tablesFilled', N'ru', N'Заполнено таблиц: {filled} из {total}'),
     (N'grid.tree.tablesFilled', N'kz', N'Толтырылған кестелер: {filled} / {total}'),
     (N'grid.tree.issues', N'ru', N'Замечаний: {count}'),
-    (N'grid.tree.issues', N'kz', N'Ескертпелер: {count}'),
+    (N'grid.tree.issues', N'kz', N'Ескертулер: {count}'),
     (N'grid.tree.nothingFound', N'ru', N'Нет таблиц, подходящих под фильтр.'),
     (N'grid.tree.nothingFound', N'kz', N'Сүзгіге сәйкес кесте жоқ.'),
     (N'grid.tree.clearFilter', N'ru', N'Сбросить фильтр'),
