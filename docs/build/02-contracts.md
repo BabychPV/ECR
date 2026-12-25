@@ -9013,7 +9013,8 @@ reopened, or a person leaves the approved one.
   formula whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
 - A submission calculates its own sheet and reads what the others hold. So another sheet counts only if it was calculated before the sheet that
   holds the number, or by the same calculation; when a formula of that other sheet reads a further sheet, only by the same calculation. A calculated
-  number of another sheet is compared since the number itself was calculated, and not since the approval.
+  number without a month counts as changed by every record since the number itself was calculated, also one that was changed back, if it stands on
+  another sheet or another sheet takes part: which of its values was approved isn't recorded.
 - A lost job of formulas (`FormulasNotWorkedOut` of the first month) that no such calculation followed makes the answer unknown.
 - A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
   asked: such a formula is `Unknown` for the caller.

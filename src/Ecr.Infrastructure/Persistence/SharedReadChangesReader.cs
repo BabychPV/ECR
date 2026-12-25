@@ -126,8 +126,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                                             OR (@far = 0 AND s.Id <> @sheet AND b.At <= DATEADD(SECOND, -@margin, a.At)))) AS o) AS x
          WHERE a.SheetDefId = @sheet;
 
-        -- A number without a month on another sheet is calculated with that sheet alone too, and the number that reads it is not: what became of it is
-        -- compared since the number itself was calculated. On its own sheet both are calculated together.
+        -- A number without a month on another sheet is calculated with that sheet alone too, and the number that reads it is not: every record of it
+        -- since the number itself was calculated counts. On its own sheet both are calculated together, unless a number of another sheet stands between.
         UPDATE c
            SET Since = IIF(@known < @from, @known, IIF(@known IS NULL, '0001-01-01', @from))
           FROM @c AS c
@@ -268,6 +268,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
             SELECT TOP (@answer + 1) a.Kind, a.RowKey, a.Id
               FROM (SELECT CAST({CellLine} AS tinyint) AS Kind, v.RowKey, v.ColumnDefId AS Id
                       FROM (SELECT w.TableRowId, w.RowKey, m.IsNow AS ColumnDefId, w.IsNow,
+                                   -- The value the number was approved with may stand between the first record and the last, so the ends say nothing.
+                                   MAX(IIF(w.ByCalculation = 1 AND c.Since < @from, 1, 0)) OVER (PARTITION BY w.TableRowId, m.IsNow) AS IsBefore,
                                    FIRST_VALUE(w.Was) OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS Was,
                                    ROW_NUMBER() OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt DESC, w.Id DESC) AS N
                               FROM @w AS w
@@ -277,11 +279,12 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                       LEFT JOIN doc.TableRow AS tr ON tr.PeriodKey = @period AND tr.Id = v.TableRowId
                       LEFT JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = tr.TableInstanceId
                      WHERE v.N = 1 AND ti.SheetCopyId IS NULL
-                       AND ISNULL(v.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
-                       -- A text is compared letter by letter, elsewhere 0.5 is 0.50.
-                       AND NOT (d.DataType <> {(byte)CellDataType.String} AND TRY_CONVERT(decimal(38,12), v.Was) IS NOT NULL
-                                AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL
-                                AND TRY_CONVERT(decimal(38,12), v.Was) = TRY_CONVERT(decimal(38,12), v.IsNow))
+                       AND (v.IsBefore = 1
+                            OR (ISNULL(v.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
+                                -- A text is compared letter by letter, elsewhere 0.5 is 0.50.
+                                AND NOT (d.DataType <> {(byte)CellDataType.String} AND TRY_CONVERT(decimal(38,12), v.Was) IS NOT NULL
+                                         AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL
+                                         AND TRY_CONVERT(decimal(38,12), v.Was) = TRY_CONVERT(decimal(38,12), v.IsNow))))
                        AND NOT EXISTS (SELECT 1 FROM @r AS r WHERE r.TableRowId = v.TableRowId AND r.IsNew = 1 AND r.IsGone = 1)
                     UNION ALL
                     SELECT CAST({CellLine} AS tinyint), r.RowKey, c.Id
