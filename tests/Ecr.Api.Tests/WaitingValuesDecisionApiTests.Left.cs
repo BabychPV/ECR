@@ -70,7 +70,9 @@ public sealed partial class WaitingValuesDecisionApiTests
             var sent = new ConcurrentQueue<string>();
             using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
             {
-                if (Measuring.Value is not { Value: true })
+                // The settings of the application (a maintenance window and the like) are kept for seconds and read again by whatever request
+                // comes next: a page of values does not ask for them.
+                if (Measuring.Value is not { Value: true } || command.CommandText.Contains("SystemSetting", StringComparison.Ordinal))
                 {
                     return false;
                 }
