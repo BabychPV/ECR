@@ -13,7 +13,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 {
     /// <summary>
     /// After the change both tables are named. A run of the first sheet only does not calculate what reads its formula on other sheets, so no table is
-    /// told: any formula that reads the registry may still stand behind an old number. A run of the document leaves out the approved second sheet,
+    /// told, only the sheet it left out: any formula that reads the registry may still stand behind an old number. A run of the document leaves out the approved second sheet,
     /// and then only its table is named, whatever ran before. A change after a run of one sheet names both tables again: nobody has seen it.
     /// </summary>
     [Fact]
@@ -35,7 +35,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             both.OrderBy(r => r.TableDefId));
 
         await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
-        Assert.Equal([new ChangedFormulaRegistry(registry)], await FormulaRegistriesAsync(arranged));
+        Assert.Equal([new ChangedFormulaRegistry(registry, SheetDefId: arranged.SecondSheetId)], await FormulaRegistriesAsync(arranged));
 
         await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(3));
         Assert.Equal(both, await FormulaRegistriesAsync(arranged));
