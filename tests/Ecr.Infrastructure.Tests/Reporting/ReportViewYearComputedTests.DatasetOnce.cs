@@ -124,13 +124,15 @@ public sealed partial class ReportViewYearComputedTests
     /// The row beside such a total keeps a value a person entered. It belongs to January and is approved with it, whatever September is: otherwise
     /// a report of approved numbers loses the row.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(FormulaScope.Row)]
+    [InlineData(FormulaScope.Cell)] // the same with a formula of one cell
     [Trait("Requirement", "row-formula-readers")]
-    public async Task An_entered_shared_value_beside_a_total_of_a_row_has_the_status_of_its_month()
+    public async Task An_entered_shared_value_beside_a_total_of_a_row_has_the_status_of_its_month(FormulaScope scope)
     {
         try
         {
-            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: FormulaScope.Row);
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: scope);
             await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: true, rowKey: "R2");
             await StatesAsync(doc, v.TableId, (209901, 2), (209909, 0));
             var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "PLAIN_M09");
