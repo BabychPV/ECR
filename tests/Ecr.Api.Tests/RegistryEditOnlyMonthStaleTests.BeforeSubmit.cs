@@ -61,6 +61,11 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
 
+        // Somebody recalculates only the month of the sheet: its own mark goes, the number it reads is as old as before.
+        await RecalculateAsync(app, author, later).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, later).ConfigureAwait(true);
+        Assert.False((await FreshnessAsync(later).ConfigureAwait(true)).Stale, "precondition: the month of the sheet itself is up to date");
+
         var said = await SaidBeforeAsync(app, submitter, later, asked, copy).ConfigureAwait(true);
         var refused = await ExpectAsync(
             app, HttpStatusCode.UnprocessableEntity,
