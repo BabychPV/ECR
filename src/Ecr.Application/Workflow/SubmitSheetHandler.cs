@@ -422,18 +422,14 @@ public sealed class SubmitSheetHandler(
         // робив N походів у базу під винятковим блокуванням подання
         // (`SubmitSheetQueryCountTests`). Семантика та сама — «бодай одна
         // таблиця аркуша прив'язана».
-        var sheetHasMethodologyBinding = false;
         IReadOnlyList<int> boundMethodologyIds = [];
         if (tables.Count > 0)
         {
             boundMethodologyIds = await methodologies
                 .GetMethodologyIdsBoundToTablesAsync(tables.Keys, ct)
                 .ConfigureAwait(false) ?? [];
-            sheetHasMethodologyBinding = boundMethodologyIds is { Count: > 0 };
-        }
 
-        if (sheetHasMethodologyBinding)
-        {
+            // Also without a methodology: a formula of the sheet may read an old number of another sheet (OtherSheetRegistryNumbers).
             // ⛔ Застарілість результатів методологій — спільна перевірка з «Перевірити» (SubmitBlockChecks).
             var staleRefusal = await SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 methodologies, versions, scriptRuntime, access, profile, snapshot, templateVersionId,

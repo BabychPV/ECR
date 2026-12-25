@@ -330,6 +330,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             .ConfigureAwait(false);
 
         var messages = new List<ValidationMessage>();
+        var registryNumbers = new Workflow.OtherSheetRegistryNumbers(
+            deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey);
         foreach (var sheet in snapshot.Sheets)
         {
             var tableIds = sheet.Tables.Where(t => !t.IsDeleted && presentTables.Contains(t.Id)).Select(t => t.Id).ToList();
@@ -343,7 +345,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
-                tableIds, bound, documentId, periodKey, ct).ConfigureAwait(false);
+                tableIds, bound, documentId, periodKey, ct, registryNumbers).ConfigureAwait(false);
             if (stale is null)
             {
                 continue;

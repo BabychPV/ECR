@@ -4,7 +4,7 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// The intents of <c>itg.RecalcOutbox</c> that will queue a recalculation of documents of a project: a version migration that changed
-/// formulas, or the months whose rows it changed. <see cref="SourceCascadePendingGate"/> reads them like the job they turn into
+/// formulas, the months whose rows it changed, or the months that were opened. <see cref="SourceCascadePendingGate"/> reads them like the job they turn into
 /// (<see cref="ProjectMonthsJobs"/>).
 /// </summary>
 /// <remarks>
@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Jobs;
 internal static class ProjectRecalcIntents
 {
     /// <summary>The kinds as a list of SQL literals (varchar, as the column).</summary>
-    public const string Kinds = $"'{RecalcIntents.MigrationRecalc}', '{RecalcIntents.DocumentPeriods}'";
+    public const string Kinds = $"'{RecalcIntents.MigrationRecalc}', '{RecalcIntents.DocumentPeriods}', '{RecalcIntents.OpenedPeriod}'";
 
     /// <summary>
     /// Rows <c>(DedupKey, Id, Attempts, AvailableAt)</c>: the unclaimed intents that hold the document <c>@doc</c> in the year of <c>@period</c>. A seek per
@@ -26,7 +26,9 @@ internal static class ProjectRecalcIntents
          CROSS APPLY (
                {WaitingPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', owner.ProjectId)")}
                UNION ALL
-               {WaitingPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}) AS waiting
+               {WaitingPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}
+               UNION ALL
+               {WaitingPart(RecalcIntents.OpenedPeriod, "o.DedupKey >= CONCAT(N'project', owner.ProjectId, N':') AND o.DedupKey < CONCAT(N'project', owner.ProjectId, N':z') AND o.DedupKey LIKE CONCAT(N'project', owner.ProjectId, N':%')")}) AS waiting
          WHERE owner.Id = @doc
         """;
 
@@ -40,6 +42,8 @@ internal static class ProjectRecalcIntents
         {OfProjectsPart(RecalcIntents.MigrationRecalc, "o.DedupKey = CONCAT(N'project', p.Id)")}
         UNION ALL
         {OfProjectsPart(RecalcIntents.DocumentPeriods, "o.DedupKey >= CONCAT(N'project', p.Id, N':') AND o.DedupKey < CONCAT(N'project', p.Id, N':z') AND o.DedupKey LIKE CONCAT(N'project', p.Id, N':%')")}
+        UNION ALL
+        {OfProjectsPart(RecalcIntents.OpenedPeriod, "o.DedupKey >= CONCAT(N'project', p.Id, N':') AND o.DedupKey < CONCAT(N'project', p.Id, N':z') AND o.DedupKey LIKE CONCAT(N'project', p.Id, N':%')")}
         """;
 
     /// <summary>Whether the intent <c>o</c> of one of <see cref="Kinds"/> is of a project of <c>@projects</c>.</summary>
@@ -59,7 +63,11 @@ internal static class ProjectRecalcIntents
                             FROM OPENJSON(CASE WHEN ISJSON(o.PayloadJson) = 1 THEN o.PayloadJson END, '$.documents')
                                  WITH (documentId bigint, periodKeys nvarchar(max) AS JSON) AS named
                            CROSS APPLY OPENJSON(named.periodKeys) AS month
-                           WHERE named.documentId = {document} AND CAST(month.[value] AS int) / 100 = {year})))
+                           WHERE named.documentId = {document} AND CAST(month.[value] AS int) / 100 = {year}))
+          OR (o.Kind = '{RecalcIntents.OpenedPeriod}' AND o.DedupKey LIKE CONCAT(N'project', {project}, N':%')
+              AND EXISTS (SELECT 1
+                            FROM OPENJSON(CASE WHEN ISJSON(o.PayloadJson) = 1 THEN o.PayloadJson END, '$.periodKeys') AS opened
+                           WHERE TRY_CAST(opened.[value] AS int) / 100 = {year})))
         """;
 
     private static string OfProjectsPart(string kind, string key) => $"""
