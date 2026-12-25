@@ -186,6 +186,19 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(item?.why).toContain('inspector.issues.calc.sourceOutdatedClosed.why');
   });
 
+  /** One sheet is approved, the month is not: the item names the sheet to reopen, and the same month without it keeps the text of the month. */
+  it('a source changed under an approved sheet of an open month: the text names the sheet, not the month', () => {
+    const changed = { ...notApprovedSource, kind: 'SourceChangedAfterApproval', sourceChangedAt: '2026-12-05T11:00:00Z' };
+    const [bySheet] = buildDocumentIssues(sources({ calc: [month({ sourceIssues: [{ ...changed, approvedSheets: [A.sheetNameL10n, B.sheetNameL10n] }] })] })).items;
+    expect(bySheet?.problem).toContain('inspector.issues.calc.sourceChangedSheet.problem');
+    expect(bySheet?.problem).toContain('sheets=Sheet A, Sheet B');
+    expect(bySheet?.why).toContain('inspector.issues.calc.sourceChangedSheet.why');
+
+    const [byMonth] = buildDocumentIssues(sources({ calc: [month({ sourceIssues: [changed] })] })).items;
+    expect(byMonth?.problem).toContain('inspector.issues.calc.sourceChangedData.problem');
+    expect(byMonth?.why).toContain('inspector.issues.calc.sourceChanged.why');
+  });
+
   it('сироти без живих рядків сіток — вид «link» зі своїм «чому»; «приховане» лишається «приховане» (не шапка)', () => {
     const { items } = buildDocumentIssues(sources({ messages: [gate(GateKeys.orphans), gate(null)] }));
 

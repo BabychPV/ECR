@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -69,6 +70,25 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             kinds.Contains(ISourceIssueReader.SourceChangedAfterApproval),
             $"The approved sheet keeps 0.81, the source holds 0.95, and the panel does not name it: [{string.Join(", ", kinds)}]"
             + $" (before the change: [{string.Join(", ", before)}])");
+
+        // With another sheet open the month is not approved, so the row names the sheet to reopen.
+        var sheet = await db.SheetDefs.AsNoTracking().Where(x => x.Id == s.Consumer.SheetDefId).Select(x => x.NameL10n).SingleAsync().ConfigureAwait(true);
+        Assert.Equal(otherSheetApproved ? [] : [sheet.Values["en"]], await StaleSheetsAsync(app, author, s).ConfigureAwait(true));
+    }
+
+    /// <summary>English names of the approved sheets the first row about a changed source names.</summary>
+    private static async Task<List<string?>> StaleSheetsAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        using var panel = JsonDocument.Parse(await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.GetAsync(new Uri(
+                    $"/api/v1/documents/{s.Consumer.DocumentId}/calculation-issues?periodKey={PeriodKeyValue}", UriKind.Relative)))
+            .ConfigureAwait(false));
+        var row = panel.RootElement.GetProperty("sourceIssues").EnumerateArray()
+            .First(i => i.GetProperty("kind").GetString() == ISourceIssueReader.SourceChangedAfterApproval);
+        return row.TryGetProperty("approvedSheets", out var sheets) && sheets.ValueKind == JsonValueKind.Array
+            ? [.. sheets.EnumerateArray().Select(x => x.GetProperty("values").GetProperty("en").GetString())]
+            : [];
     }
 
     private static async Task SubmitSheetAsync(EcrApiFactory app, HttpClient client, Scenario s, int sheetDefId)
