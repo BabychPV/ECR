@@ -397,8 +397,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>
     /// A script that names the column of February by its code reads February in every month it is calculated in, so an edit of February wakes
     /// them all. The number of one that fills the column of February is shown in February only, and nothing else is woken, unless
-    /// another methodology takes it in every month or a column of another month has the code of an output. With a table per month each month
-    /// shows its own number in the column of February.
+    /// another methodology takes it in every month or a column of another month has the code of an output. With a table per month the
+    /// other months read their own table and need no calculation; the press calculates them all the same, because it does not know whether the
+    /// installation keeps typed months in one place (Collection:MonthColumnRouting). A pass too many, not an old number.
     /// </summary>
     /// <param name="fills">The month whose column the script fills; 0 - a column of the year.</param>
     /// <param name="others">Who else has its number in other months.</param>
