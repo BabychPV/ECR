@@ -313,6 +313,12 @@ public sealed partial class MonthMirrorRowsApiTests
                 if (registry)
                 {
                     var code = await RegistryOfAsync(db, s).ConfigureAwait(false);
+
+                    // The registry is older than the calculations of the test, and younger than the document.
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE doc.Document SET CreatedAt = DATEADD(HOUR, -2, CreatedAt) WHERE Id = {s.Doc.DocumentId};
+                        UPDATE cfg.RegistryDef SET DataChangedAt = DATEADD(HOUR, -1, SYSUTCDATETIME()) WHERE Id = {code.RegistryId};
+                        """).ConfigureAwait(false);
                     var count = $"REGCOUNT('{code.Code}', 1 = 1)";
                     var expression = text?.Invoke(formula, count) ?? $"({formula}) * ({(total ? 1 : 2)} + {count})";
                     await db.FormulaDefs.Where(f => f.Id == code.FormulaId)
