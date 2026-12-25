@@ -1,6 +1,8 @@
 using System.Net;
 using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +50,7 @@ public sealed partial class DependentMonthsApiTests
             using var writer = await SignInAsync(settled, s.Writer).ConfigureAwait(true);
             _ = await ExpectAsync(settled, HttpStatusCode.OK, PatchAsync(writer, s, (Fuel, 50m))).ConfigureAwait(true);
             await DocumentRecalculationWait.UntilSettledAsync(settled, s.Doc.DocumentId, March).ConfigureAwait(true);
+            await KeepSubmittedAsync(settled, s, sheet).ConfigureAwait(true);
         }
 
         Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(true));
@@ -72,6 +75,24 @@ public sealed partial class DependentMonthsApiTests
         Assert.True(shown is [(March, 77m)], $"The new process has not calculated the change. {text}");
         Assert.True(
             status == DocumentStatus.Submitted ? !answer.IsSuccessStatusCode : answer.IsSuccessStatusCode, $"The answer is not the state. {text}");
+    }
+
+    /// <summary>
+    /// Stores the content of March as its submission does. Without it the approval takes the sheet for a changed one, calculates it itself,
+    /// and the lost job is not seen.
+    /// </summary>
+    private static async Task KeepSubmittedAsync(EcrApiFactory app, Scenario s, int sheet)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var content = scope.ServiceProvider.GetRequiredService<ApprovalSnapshotRefresh>();
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+            async ct =>
+            {
+                await content.EnterAsync(s.Doc.DocumentId, sheet, new PeriodKey(March), ct).ConfigureAwait(false);
+                Assert.True(
+                    await content.RefreshAsync(s.Doc.DocumentId, sheet, new PeriodKey(March), s.WriterId, Now, ct).ConfigureAwait(false));
+            },
+            CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>A process saves 77 and queues the recalculation; the process ends before the job does.</summary>
