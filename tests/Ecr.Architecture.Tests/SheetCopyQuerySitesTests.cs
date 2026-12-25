@@ -204,6 +204,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── перерахунок і Q-17 (RS5): «вид» копії, каскад усередині копії ──
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] =
             "формули — усі «види» (RecalculationService); методології, стани подання й гейти — лише оригінал",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.BeforeApproval.cs"] =
+            "approvals of the originals (OriginalOnly): a copy of the sheet keeps its months apart and has no number of the year that an approved month holds",
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = "a copy of the sheet keeps its months apart: only originals are asked (SheetCopyId IS NULL)",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.InProcessChain.cs"] =
             "is this document a source - instances of the ORIGINAL only (SheetCopyId == null), the same rule as the hook's own query "

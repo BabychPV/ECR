@@ -9037,6 +9037,8 @@ reopened, or a person leaves the approved one.
 - A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
   that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
   younger. A calculation counts from five minutes earlier than its moment, and a job of it only if it began five minutes before the approval. A
+  calculation after the approval replaces that one, so each calculation of the first month hands on in its profile what the last one before the
+  approval knew (`numbersBeforeApproval`). A
   formula whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
 - A submission calculates its own sheet and reads what the others hold. So another sheet counts only if it was calculated before the sheet that
   holds the number, or by the same calculation; when a formula of that other sheet reads a further sheet, only by the same calculation. A calculated

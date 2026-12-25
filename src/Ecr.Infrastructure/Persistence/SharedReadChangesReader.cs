@@ -62,12 +62,14 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
 
     /// <summary>
     /// When the sheet <c>s</c> was calculated in the first month, for a <c>VALUES</c>: the moment, whether it is one of a calculation, whether it
-    /// is exact. A calculation after the approval is no answer, but it may know the moment of a sheet it left out.
+    /// is exact. A calculation after the approval is no answer, but it may know the moment of a sheet it left out, and what the calculation before the
+    /// approval knew of all sheets.
     /// </summary>
     /// <remarks>Only the current calculation is asked: the ones before it are removed soon, and no index finds them.</remarks>
     private static readonly string Moments = $"""
         (s.At, 0, 0), (d.CreatedAt, 0, 1), ({FullCalculation.RecordedOfSheet("r", "s.Id")}, 1, 0),
-                                     (CASE WHEN NOT {WasApproved} THEN {FullCalculation.SinceOfSheet("r", "s.Id")} END, 1, 0)
+                                     (CASE WHEN NOT {WasApproved} THEN {FullCalculation.SinceOfSheet("r", "s.Id")} END, 1, 0),
+                                     ({FullCalculation.RecordedBeforeApproval("r", "@sheet", "s.Id")}, 1, 0)
         """;
 
     /// <summary>The moments at which the calculation wrote, with their records: one more record than the limit at the most.</summary>

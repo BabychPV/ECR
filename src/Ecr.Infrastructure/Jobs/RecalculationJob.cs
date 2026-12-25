@@ -870,6 +870,7 @@ public sealed partial class RecalculationJob(
         // The approved sheets this run leaves out, by period: the rest of a partly calculated month records the source state per sheet.
         IReadOnlyDictionary<int, HashSet<int>> leftOut = new Dictionary<int, HashSet<int>>();
         var formulaPeriods = new HashSet<int>();
+        var hasApprovedMonth = false;
         JobProgressMessageEnvelope? summary = null;
 
         async Task<(Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> RunForAsync(int periodKey)
@@ -881,7 +882,7 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.FullAsOfUtc, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
@@ -890,7 +891,8 @@ public sealed partial class RecalculationJob(
                         ? null
                         : new(
                             previous.StartedAt, previous.ModulesProfileJson,
-                            Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson));
+                            Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson),
+                            previous.FinishedAt);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                     if (LaterMonths != UnreadChanges.Off)
@@ -1188,6 +1190,7 @@ public sealed partial class RecalculationJob(
                 // ✎ W15z M7 (огляд b11 №3): періоди з будь-яким затвердженим станом (оригінал чи копія) — їхні числа прогін
                 // не переписує, тож межа входів періоду не вища за межу попереднього актуального прогону.
                 var approvedStatePeriods = request.DocumentId > 0 ? approvedMonths : [];
+                hasApprovedMonth = approvedStatePeriods.Count > 0;
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedStatePeriods = approvedStatePeriods;
@@ -1503,6 +1506,14 @@ public sealed partial class RecalculationJob(
                             previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty, run.StartedAt));
                         runProfile.RecordNumbersSince(NumbersSinceAfter(
                             request, previousRuns.GetValueOrDefault(period), run.StartedAt, formulaPeriods.Contains(period), leftOut.GetValueOrDefault(period) ?? []));
+                    }
+
+                    // F130: this run replaces the one an approved number of the year is known from.
+                    if (hasApprovedMonth
+                        && await NumbersBeforeApprovalAsync(request, period, previousRuns.GetValueOrDefault(period), ct)
+                            .ConfigureAwait(false) is { } beforeApproval)
+                    {
+                        runProfile.RecordNumbersBeforeApproval(beforeApproval);
                     }
 
                     var watermark = EffectiveInputsWatermark(
