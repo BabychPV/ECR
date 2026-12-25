@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -113,7 +114,8 @@ public sealed class GetRegistryDefinitionHandler(
                     f.LevelId,
                     f.LevelId is { } levelId ? levelCodes.GetValueOrDefault(levelId) : null,
                     naeTree && Nae.NaeTreeSchema.ReadOnlyFields.Contains(f.Code),
-                    f.SystemRole))
+                    f.SystemRole,
+                    f.IsRetired))
                 .ToList(),
             Relations(definition, fields, byId, linkKinds, profile),
             rules
@@ -684,6 +686,7 @@ public sealed class SaveRegistryDefinitionHandler(
         }
 
         var keyPlan = ApplyKeys(definition, existingKeys, dto.Keys);
+        RefuseNewUseOfRetiredFields(definition, keyPlan);
 
         // ⛔ Обов'язковість перевіряється ПІСЛЯ застосування, на цілому описі:
         // довідник без жодного ключового поля не має бізнес-ключа, і його
@@ -756,6 +759,7 @@ public sealed class SaveRegistryDefinitionHandler(
             // читає готові ребра.
             if (ruleCompiler is not null && graph is not null)
             {
+                await RefuseRetiredFieldRulesAsync(ruleCompiler, definition, applied, innerCt).ConfigureAwait(false);
                 await registries
                     .ReplaceRuleUsesAsync(definition.Id, RuleUses(ruleCompiler, definition, applied, graph), innerCt)
                     .ConfigureAwait(false);
@@ -764,6 +768,49 @@ public sealed class SaveRegistryDefinitionHandler(
         }, ct).ConfigureAwait(false);
 
         return definition.DefinitionVersion;
+    }
+
+    /// <summary>A save must not give a retired field a key, a role or the key flag back.</summary>
+    private static void RefuseNewUseOfRetiredFields(RegistryDef definition, KeyPlan plan)
+    {
+        var inKeys = plan.Created.SelectMany(k => k.Fields).Select(f => f.Id)
+            .Concat(plan.Reactivated.SelectMany(k => k.Fields).Select(f => f.RegistryFieldDefId))
+            .ToHashSet();
+        if (definition.Fields.FirstOrDefault(
+                f => f.IsRetired && (f.IsKey || f.SystemRole is not null || inKeys.Contains(f.Id))) is { } used)
+        {
+            throw new BusinessRuleException(
+                "ECR-REG-0422",
+                $"Field {used.Code} of registry {definition.Code} is retired and cannot be given a key or a role.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REG-0422.retiredFieldUse",
+                    ["registryCode"] = definition.Code,
+                    ["fieldCode"] = used.Code,
+                });
+        }
+    }
+
+    /// <summary>A saved rule must not read a retired field (<see cref="Retirement.RetiredFieldGuard"/>).</summary>
+    private Task RefuseRetiredFieldRulesAsync(
+        Rules.RegistryRuleCompiler compiler, RegistryDef definition, IReadOnlyList<RegistryRuleDef> rules, CancellationToken ct)
+    {
+        List<(string Reader, IReadOnlyList<RegistryFieldRead> Reads)> readers =
+        [
+            .. rules.Where(r => r.IsActive && r.RuleKind != RegistryRuleKind.UniqueWithin)
+                .Select(rule => (
+                    definition.Code + "." + rule.Code,
+                    (IReadOnlyList<RegistryFieldRead>)
+                    [
+                        .. compiler.ComputedReadsOf(rule, definition.Code),
+                        .. compiler.UsesOf(rule, definition.Code)
+                            .Where(u => u.FieldPath is not null)
+                            .Select(u => new RegistryFieldRead(u.RegistryCode, u.FieldPath!.Split('.'))),
+                    ])),
+        ];
+        return readers.Exists(r => r.Reads.Count > 0)
+            ? Retirement.RetiredFieldGuard.RefuseAsync(registries, _ => readers, ct, definition)
+            : Task.CompletedTask;
     }
 
     /// <summary>

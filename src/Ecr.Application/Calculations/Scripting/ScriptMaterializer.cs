@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Retirement;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -30,7 +31,14 @@ public sealed record ScriptMaterialization(
     IReadOnlyList<int> DependencyMethodologyIds,
     IReadOnlyList<CalculationBinding>? Added = null,
     IReadOnlyList<string>? RowTables = null,
-    IReadOnlyList<int>? LiveTableIds = null);
+    IReadOnlyList<int>? LiveTableIds = null)
+{
+    /// <summary>
+    /// Asks again about retired registry fields and keeps the rows of the registries locked until the commit; call right before
+    /// the version is published.
+    /// </summary>
+    public Func<CancellationToken, Task>? HoldRetiredFields { get; init; }
+}
 
 /// <summary>
 /// Матеріалізація скрипта в «дитячі» таблиці версії (MS, план 5.1, 13.1, 13.9): виходи, речовини, імпорти, таблиці
@@ -124,10 +132,16 @@ public sealed class ScriptMaterializer(
 
         // ✎ D-568: поля власної таблиці, які читає скрипт (прохід читача — RecalculationJob.ReaderPeriodsOfOwnersAsync).
         await methodologies.ReplaceScriptReadFieldsAsync(versionId, await ReadFieldsAsync(script, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, ct).ConfigureAwait(false);
+        await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, hold: false, ct)
+            .ConfigureAwait(false);
         await ReplaceDerivedRulesAsync(versionId, script, environment.RowTables, ct).ConfigureAwait(false);
 
-        return new ScriptMaterialization(added.Count, bound, dependencies, added);
+        return new ScriptMaterialization(added.Count, bound, dependencies, added)
+        {
+            HoldRetiredFields = registries is null
+                ? null
+                : token => RefuseRetiredFieldReadsAsync(versionId, methodologyId, script, environment.RowTables, hold: true, token),
+        };
     }
 
     /// <summary>
@@ -237,7 +251,8 @@ public sealed class ScriptMaterializer(
             .Order()
             .ToList();
         await methodologies.ReplaceDependenciesAsync(methodologyId, dependencies, ct).ConfigureAwait(false);
-        await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, ct).ConfigureAwait(false);
+        await ReplaceRegistryUsesAsync(versionId, methodologyId, script, environment.RowTables, hold: true, ct)
+            .ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт.
         await methodologies.ReplaceScriptReadFieldsAsync(versionId, await ReadFieldsAsync(script, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
@@ -412,12 +427,44 @@ public sealed class ScriptMaterializer(
     public Task WriteRegistryUsesAsync(int versionId, int methodologyId, CompiledScript script, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(script);
-        return ReplaceRegistryUsesAsync(versionId, methodologyId, script, [], ct);
+        return ReplaceRegistryUsesAsync(versionId, methodologyId, script, [], hold: true, ct);
+    }
+
+    /// <summary>A published script must not read a retired registry field (<c>RetiredFieldGuard</c>).</summary>
+    private async Task RefuseRetiredFieldReadsAsync(
+        int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, bool hold,
+        CancellationToken ct)
+    {
+        var sourceReads = SourceDocumentFieldReads.Of(ScriptRegistryScopes.Roots(script));
+        if (!script.NeedsRegistries && script.Imports.Count == 0 && sourceReads.Count == 0)
+        {
+            return;
+        }
+
+        var bound = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false) ?? [];
+        var tables = bound.Select(b => b.TableDefId).Concat(rowTables.Select(t => t.TableDefId)).Distinct().ToList();
+        IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
+        var reader = (await methodologies.FindByVersionAsync(versionId, ct).ConfigureAwait(false))?.Code ?? "script";
+        await RetiredFieldGuard.RefuseAsync(
+            registries!,
+            shapes =>
+            [
+                (reader, [.. RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary),
+                    .. sourceReads]),
+            ],
+            ct,
+            hold: hold).ConfigureAwait(false);
     }
 
     private async Task ReplaceRegistryUsesAsync(
-        int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, CancellationToken ct)
+        int versionId, int methodologyId, CompiledScript script, IReadOnlyList<LiveTable> rowTables, bool hold,
+        CancellationToken ct)
     {
+        if (registries is not null)
+        {
+            await RefuseRetiredFieldReadsAsync(versionId, methodologyId, script, rowTables, hold, ct).ConfigureAwait(false);
+        }
+
         if (registryUses is null || registries is null)
         {
             return;

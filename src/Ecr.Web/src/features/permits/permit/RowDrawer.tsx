@@ -234,7 +234,8 @@ export function RowDrawer({
         {formErrors.length > 0 && <Banner tone="danger" text={formErrors.join(' ')} />}
         {picker.failed !== null && <Banner tone="warning" text={t('permits.page.row.pickersFailed')} />}
         <RowFields
-          fields={fields}
+          // A retired field: read only on a row that exists, absent from a new one.
+          fields={isNew ? fields.filter((field) => field.source.isRetired !== true) : fields}
           form={form}
           errors={errors}
           onChange={changeField}

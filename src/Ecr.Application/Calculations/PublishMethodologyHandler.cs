@@ -1920,11 +1920,14 @@ public sealed class PublishMethodologyHandler(
                 if (order is not null)
                 {
                     await order.EnterMethodologyAsync(token).ConfigureAwait(false);
-                    added =
-                    [
-                        .. added,
-                        .. await scriptChecks.FollowNewTablesAsync(methodology, version, from, checkedScript, token).ConfigureAwait(false),
-                    ];
+                    var followed = await scriptChecks
+                        .FollowNewTablesAsync(methodology, version, from, checkedScript, token).ConfigureAwait(false);
+                    if (followed is not null)
+                    {
+                        checkedScript = followed;
+                        added = [.. added, .. followed.Added ?? []];
+                    }
+
                     await uow.SaveChangesAsync(token).ConfigureAwait(false);
                 }
 
@@ -1933,6 +1936,12 @@ public sealed class PublishMethodologyHandler(
                     switchedOff = await PublicationApprovedBindings
                         .GuardAsync(added, bindingMonths, bindings, uow, token).ConfigureAwait(false);
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
+                }
+
+                // The registry rows are locked here, after the golden set, so that entries can be saved while it runs.
+                if (checkedScript?.HoldRetiredFields is { } holdRetiredFields)
+                {
+                    await holdRetiredFields(token).ConfigureAwait(false);
                 }
 
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);

@@ -4,6 +4,7 @@ import { t } from '@/shared/i18n';
 import { DecimalInput } from '@/shared/ui/DecimalInput';
 import { DateField } from './DateField';
 import { foldedFields, FurtherTextMax, type FurtherField, type FurtherValues } from './furtherModel';
+import { furtherText } from './furtherText';
 import { localName } from './names';
 import './permit.css';
 
@@ -47,8 +48,11 @@ function Field({ field, value, error, onChange }: {
  */
 export function FurtherFields({ fields, values, errors, onChange }: FurtherFieldsProps): JSX.Element {
   const [open, setOpen] = useState(false);
-  const folded = open ? [] : foldedFields(fields);
-  const shown = fields.filter((field) => !folded.includes(field));
+  const live = fields.filter((field) => field.isRetired !== true);
+  // A retired field is shown only where the permit has a value of it, and never as an input of a new one.
+  const retired = fields.filter((field) => field.isRetired === true && (field.value ?? '') !== '');
+  const folded = open ? [] : foldedFields(live);
+  const shown = live.filter((field) => !folded.includes(field));
   const flags = shown.filter((field) => field.dataType === 'Bool');
 
   return (
@@ -77,6 +81,18 @@ export function FurtherFields({ fields, values, errors, onChange }: FurtherField
             />
           ))}
         </Group>
+      )}
+      {retired.length > 0 && (
+        <div className="pp-fields">
+          {retired.map((field) => (
+            <TextInput
+              key={field.code}
+              label={`${localName(field.nameL10n) || field.code} (${t('registries.field.retired')})`}
+              value={furtherText(field)}
+              readOnly
+            />
+          ))}
+        </div>
       )}
       {folded.length > 0 && (
         <Group>

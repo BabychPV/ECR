@@ -227,7 +227,9 @@ public sealed record AirSubstanceDto(
 /// <param name="Code">Column (registry field) code, e.g. <c>FILE_B</c>.</param>
 /// <param name="NameL10n">Display name by language.</param>
 /// <param name="DataType"><c>String</c>, <c>Int</c>, <c>Decimal</c>, <c>Date</c>, <c>Bool</c> or <c>Lookup</c>.</param>
-public sealed record AirAddedColumnDto(string Table, string Code, IReadOnlyDictionary<string, string> NameL10n, string DataType);
+/// <param name="IsRetired">The field is retired: its values are shown, not edited.</param>
+public sealed record AirAddedColumnDto(
+    string Table, string Code, IReadOnlyDictionary<string, string> NameL10n, string DataType, bool? IsRetired = null);
 
 /// <summary>One source (NAE) of a permit with its substances.</summary>
 /// <param name="Id">Row id in <c>AIR_SOURCES</c>.</param>
