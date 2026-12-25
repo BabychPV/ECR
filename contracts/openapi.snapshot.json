@@ -19191,9 +19191,9 @@
           }
         },
         "required": [
-          "causePeriodKey",
+          "periodKey",
           "kind",
-          "periodKey"
+          "causePeriodKey"
         ],
         "type": "object"
       },
