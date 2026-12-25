@@ -701,7 +701,7 @@ public sealed record FormulaRecalculationRequest(
 /// </param>
 /// <param name="OfEdit">
 /// fx-common-column-freshness: a source ("a column changed in another month") found by the job of an edit, not by a full recalculation. Only
-/// for these the months that read the result are marked: the run of a full recalculation would find its own months out of date.
+/// for these a job that fails for good marks the months it was to calculate; the numbers a job has written mark their readers either way.
 /// </param>
 public sealed record DirtyCell(
     long RowId, int ColumnDefId, int? TableDefId = null, int? SourcePeriod = null, int? Hops = null,
