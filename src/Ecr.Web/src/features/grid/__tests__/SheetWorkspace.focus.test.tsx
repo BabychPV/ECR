@@ -107,6 +107,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Also after a case that failed: with its timers left behind the next one waits forever.
+  vi.useRealTimers();
   window.localStorage.clear();
   document.querySelectorAll('revogr-edit').forEach((node) => node.remove());
 });
@@ -135,9 +137,11 @@ describe('панель таблиць: згортання', () => {
     expect(screen.getByTestId('table-navigator').hidden).toBe(false);
   });
 
-  it('«Сховати» → смужка, вибір пам’ятається, фокус на кнопці смужки; розгорнути — назад', () => {
-    vi.useFakeTimers();
+  it('«Сховати» → смужка, вибір пам’ятається, фокус на кнопці смужки; розгорнути — назад', async () => {
     show(Three);
+    // The panel is loaded with the first case that shows it; with the timers stopped it would never come.
+    await screen.findByTestId('table-navigator-hide');
+    vi.useFakeTimers();
 
     fireEvent.click(screen.getByTestId('table-navigator-hide'));
     act(() => {
@@ -154,7 +158,6 @@ describe('панель таблиць: згортання', () => {
     expect(screen.getByTestId('table-navigator').hidden).toBe(false);
     expect(window.localStorage.getItem('ecr.tableNavigator.hidden')).toBe('0');
     expect(document.activeElement).toBe(screen.getByTestId('table-navigator-hide'));
-    vi.useRealTimers();
   });
 });
 
@@ -201,7 +204,6 @@ describe('таблиця на весь екран', () => {
     });
     expect(new URLSearchParams(search).get('full')).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId('sheet-full-toggle'));
-    vi.useRealTimers();
   });
 
   it('клік, що прийшов ДО перемальовки після виходу, знову вмикає режим (а не вимикає вдруге)', () => {
