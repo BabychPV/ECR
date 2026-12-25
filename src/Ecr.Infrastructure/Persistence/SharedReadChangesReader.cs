@@ -33,10 +33,9 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         SET NOCOUNT ON;
         DECLARE @unknown bit = 0;
         DECLARE @c TABLE (Id int NOT NULL PRIMARY KEY);
-        DECLARE @k TABLE (IsRow bit NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL, PRIMARY KEY (IsRow, ChangedAt, Id));
+        DECLARE @k TABLE (IsRow bit NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL);
         DECLARE @w TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
-                          RowKey nvarchar(100) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
-                          PRIMARY KEY (TableRowId, ColumnDefId, ChangedAt, Id));
+                          RowKey nvarchar(100) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL);
         DECLARE @r TABLE (TableRowId bigint NOT NULL PRIMARY KEY, RowKey nvarchar(100) NOT NULL, TableDefId int NOT NULL,
                           TableInstanceId bigint NOT NULL, IsNew bit NOT NULL, IsGone bit NOT NULL);
         DECLARE @m TABLE (IsTable bit NOT NULL, Was int NOT NULL, IsNow int NULL, PRIMARY KEY (IsTable, Was));
@@ -48,7 +47,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
             IF HAS_PERMS_BY_NAME(N'arc.AuditCellChange', N'OBJECT', N'SELECT') = 1
             BEGIN
                 IF EXISTS (SELECT 1 FROM arc.AuditCellChange AS a WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                            WHERE a.DocumentId = @document AND a.PeriodKey = @period AND a.ChangedAt > @from)
+                            WHERE a.DocumentId = @document AND a.PeriodKey = @period AND a.ChangedAt >= @from)
                     SET @unknown = 1;
             END
             ELSE IF @from < DATEADD(MONTH, -@archived, SYSUTCDATETIME())
@@ -60,12 +59,12 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                 SELECT TOP (@rows + 1) x.IsRow, x.ChangedAt, x.Id
                   FROM (SELECT CAST(0 AS bit) AS IsRow, c.ChangedAt, c.Id
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                         WHERE c.DocumentId = @document AND c.PeriodKey = @period AND c.ChangedAt > @from
+                         WHERE c.DocumentId = @document AND c.PeriodKey = @period AND c.ChangedAt >= @from
                            AND c.Origin NOT IN (N'{CellChangeOrigins.CalcError}', N'{CellChangeOrigins.CalcErrorResolved}')
                         UNION ALL
                         SELECT CAST(1 AS bit), r.ChangedAt, r.Id
                           FROM aud.RowChange AS r WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
-                         WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt > @from) AS x;
+                         WHERE r.DocumentId = @document AND r.PeriodKey = @period AND r.ChangedAt >= @from) AS x;
                 IF @@ROWCOUNT > @rows SET @unknown = 1;
             END
         END
@@ -99,11 +98,11 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                                       JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
                                       JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId);
             INSERT INTO @m (IsTable, Was, IsNow)
-            SELECT DISTINCT 0, w.ColumnDefId, w.ColumnDefId FROM @w AS w JOIN @c AS c ON c.Id = w.ColumnDefId;
+            SELECT 0, o.Id, o.Id FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w) AS o WHERE EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id);
             INSERT INTO @m (IsTable, Was, IsNow)
             SELECT 0, d.Id, n.Id
-              FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w WHERE NOT EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = w.ColumnDefId)) AS o
-              JOIN cfg.ColumnDef AS d ON d.Id = o.Id
+              FROM (SELECT DISTINCT w.ColumnDefId AS Id FROM @w AS w) AS o
+              JOIN cfg.ColumnDef AS d ON d.Id = o.Id AND NOT EXISTS (SELECT 1 FROM @c AS c WHERE c.Id = o.Id)
               JOIN cfg.TableDef AS t ON t.Id = d.TableDefId
               JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.TemplateVersionId <> @version
               LEFT JOIN cfg.SheetDef AS s2 ON s2.TemplateVersionId = @version AND s2.Code = s.Code
@@ -119,6 +118,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
               LEFT JOIN cfg.TableDef AS t2 ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
             OPTION (LOOP JOIN);
             IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
+            DELETE FROM @m WHERE IsTable = 0 AND IsNow NOT IN (SELECT c.Id FROM @c AS c);
         END
 
         IF @unknown = 1
@@ -130,8 +130,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                                    FIRST_VALUE(w.Was) OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS Was,
                                    ROW_NUMBER() OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt DESC, w.Id DESC) AS N
                               FROM @w AS w
-                              JOIN @m AS m ON m.IsTable = 0 AND m.Was = w.ColumnDefId
-                              JOIN @c AS c ON c.Id = m.IsNow) AS v
+                              JOIN @m AS m ON m.IsTable = 0 AND m.Was = w.ColumnDefId) AS v
                       JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
                       LEFT JOIN doc.TableRow AS tr ON tr.PeriodKey = @period AND tr.Id = v.TableRowId
                       LEFT JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = tr.TableInstanceId
@@ -155,7 +154,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                       FROM (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON(@formulas) AS j) AS f
                      WHERE EXISTS (SELECT 1
                                      FROM cfg.RegistryUse AS u
-                                     JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > @since
+                                     JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt >= @from
                                     WHERE u.SourceKind = {Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource} AND u.SourceId = f.Id)) AS a
             OPTION (LOOP JOIN);
         """;
@@ -172,8 +171,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
             return new SharedReadChanges(false, new HashSet<(string, int)>(), new HashSet<int>());
         }
 
-        // The journal has whole milliseconds: "after the moment" is "after its millisecond", and a value of the type of the column lets the
-        // server skip the months of the journal before it.
+        // The moments of the journal and of a registry are whole milliseconds. One in the millisecond of the approval counts as later: a change
+        // too many only leaves the number as it is. A value of the type of the column lets the server skip the months of the journal before it.
         var from = since.AddTicks(-(since.Ticks % TimeSpan.TicksPerMillisecond));
         var lines = await db.Database
             .SqlQueryRaw<Line>(
@@ -181,7 +180,6 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                 new SqlParameter("@document", documentId),
                 new SqlParameter("@period", firstPeriodKey),
                 new SqlParameter("@from", SqlDbType.DateTime2) { Scale = 3, Value = from },
-                new SqlParameter("@since", SqlDbType.DateTime2) { Value = since },
                 new SqlParameter("@archived", RetentionSettings.MinAuditMonths),
                 new SqlParameter("@rows", MaxRecords),
                 new SqlParameter("@answer", MaxAnswer),

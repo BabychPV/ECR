@@ -24,6 +24,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Period = 202601;
+    // Between two milliseconds, as a clock gives it: the journal keeps the millisecond before it.
     private static readonly DateTime Approved = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc).AddTicks(4_567);
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
 
@@ -200,6 +201,35 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         Assert.Equal([formulas[1]], found.Formulas);
     }
 
+    /// <summary>What happened first within one millisecond can't be told: it counts as changed.</summary>
+    [Fact]
+    public async Task A_value_changed_in_the_millisecond_of_the_approval_counts()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await CellAsync(doc, 0, 1, "5", "6", minutes: 0);
+
+        Assert.Equal([(RowKeyOf(doc, 0), doc.ColumnDefIds[1])], (await FindAsync(doc)).Cells);
+    }
+
+    [Fact]
+    public async Task A_row_deleted_in_the_millisecond_of_the_approval_counts()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await RowAsync(doc, 2, RowChangeAction.Deleted, minutes: 0);
+
+        Assert.Equal([(RowKeyOf(doc, 2), doc.ColumnDefIds[1])], (await FindAsync(doc, columns: [doc.ColumnDefIds[1]])).Cells);
+    }
+
+    [Fact]
+    public async Task A_registry_changed_in_the_millisecond_of_the_approval_counts()
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_050_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved);
+
+        Assert.Equal([formula], (await FindAsync(doc, formulas: [formula])).Formulas);
+    }
+
     /// <summary>The records of values and of rows count together.</summary>
     [Theory]
     [InlineData(SharedReadChangesReader.MaxRecords - 1, false)]
@@ -219,6 +249,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     /// <summary>Whole months of the journal go to the archive; a change there would be missed.</summary>
     [Theory]
     [InlineData(-1, false)]
+    [InlineData(0, true)]
     [InlineData(1, true)]
     public async Task A_record_in_the_archive_since_the_approval_is_unknown(int minutes, bool unknown)
     {
