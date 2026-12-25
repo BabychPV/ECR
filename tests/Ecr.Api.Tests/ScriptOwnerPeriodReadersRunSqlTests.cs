@@ -215,7 +215,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
 
         Assert.Empty(await StaleMonthsAsync(world));
         await SetInputAsync(world, month: 2, 30m);
-        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
         await later.RefreshRegistryAsync();
         await later.RunAsync(world, periodKey: null);
 
@@ -1018,13 +1018,26 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
 
     private Harness NewHarness() => new(sql.ConnectionString, Now);
 
+    /// <summary>Every look at the clock is a little later than the one before, as in a real run.</summary>
+    private sealed class RunningClock(TestClock clock) : Ecr.Domain.Abstractions.IClock
+    {
+        public DateTime UtcNow
+        {
+            get
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(10));
+                return clock.UtcNow;
+            }
+        }
+    }
+
     /// <summary>Справжній контейнер; планувальник записує coalesced-проходи замість Quartz.</summary>
     private sealed class Harness : IAsyncDisposable
     {
         private readonly ServiceProvider _provider;
         private readonly TestClock _clock;
 
-        public Harness(string connectionString, DateTime now)
+        public Harness(string connectionString, DateTime now, bool running = false)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = connectionString })
@@ -1048,7 +1061,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             services.AddEcrCalculations();
             services.AddEcrApplication();
             services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
-            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(_clock = new TestClock(now));
+            _clock = new TestClock(now);
+            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
         }
