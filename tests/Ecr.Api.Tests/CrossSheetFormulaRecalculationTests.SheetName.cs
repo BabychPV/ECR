@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
-using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
@@ -93,8 +92,6 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await using var db = s.Builder.CreateContext();
         var sheetA = await db.SheetDefs.SingleAsync(x => x.Id == s.Document.SheetDefId).ConfigureAwait(false);
         sheetA.SetCopyable(true);
-        db.DocumentSheets.Add(new DocumentSheet(s.Document.DocumentId, s.Document.SheetDefId));
-        db.DocumentSheets.Add(new DocumentSheet(s.Document.DocumentId, await SheetBAsync(s).ConfigureAwait(false)));
         await db.ResourceGrants
             .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId)
             .ExecuteUpdateAsync(x => x.SetProperty(g => g.Level, GrantLevel.Submit)).ConfigureAwait(false);
