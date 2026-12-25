@@ -13,7 +13,7 @@ export function retiredAdvice(reads: RetiredFieldReads): string {
  * One entry of Issues for each calculation and retired field it reads. An approved month says nothing: it does not change.
  */
 export function retiredReadIssues(reads: RetiredFieldReads | undefined, yearLayout: boolean): readonly IssueItem[] {
-  if (reads === undefined || !Array.isArray(reads.items) || reads.monthApproved) return [];
+  if (reads == null || !Array.isArray(reads.items) || reads.monthApproved) return [];
 
   return reads.items.map((read, index): IssueItem => ({
     id: `retired:${String(index)}`,

@@ -13,7 +13,7 @@ export default function RetiredReadsNotice({ documentId, periodKey }: { document
     queryFn: () => getRetiredFieldReads(documentId, periodKey, false),
     retry: false,
   });
-  if (data === undefined || !Array.isArray(data.items) || data.items.length === 0) return null;
+  if (data == null || !Array.isArray(data.items) || data.items.length === 0) return null;
 
   const names = [...new Set(data.items.map((read) => localized(read.fieldName)))];
   const first = `${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''}`;
