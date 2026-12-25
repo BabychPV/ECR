@@ -181,7 +181,7 @@ public sealed partial class BindingMonthStoreCostTests
         Assert.Contains("RowChange KEY X", locks);
         Assert.All(
             locks.Where(l => !l.EndsWith(" IS", StringComparison.Ordinal) && !l.EndsWith(" Sch-S", StringComparison.Ordinal)),
-            l => Assert.Contains(l, new[] { "RowChange OBJECT IX", "RowChange PAGE IX", "RowChange KEY X" }));
+            l => Assert.True(l is "RowChange OBJECT IX" or "RowChange PAGE IX" or "RowChange KEY X", l));
     }
 
     /// <summary>Another connection marks the months of the document as the save of its header does; to wait for a lock 5 s is an error.</summary>
