@@ -36,11 +36,14 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
     private const int CommandSeconds = 300;
 
+    /// <summary>Bit m for month m: the sheet reads every later month.</summary>
+    private const int AnyLater = 0b1_1111_1111_1110;
+
     private static readonly DateTime Start = new(2026, 3, 2, 8, 0, 0, DateTimeKind.Utc);
 
     private sealed record Target(int N, int PeriodKey, DateTime Since);
 
-    private sealed record Read(int N, int C, bool S);
+    private sealed record Read(int N, int C, bool S, int L);
 
     private sealed record Hit(int N, DateTime Since);
 
@@ -63,8 +66,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         [
             .. Enumerable.Range(0, Months * Sheets).SelectMany(n => columns
                 .Where((_, i) => i / ColumnsPerSheet != n % Sheets)
-                .Select(c => new Read(n, c.Id, true))
-                .Prepend(new Read(n, 0, true))),
+                .Select(c => new Read(n, c.Id, true, AnyLater))
+                .Prepend(new Read(n, 0, true, AnyLater))),
         ];
 
         var dear = new List<string>();
@@ -103,10 +106,10 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
     [Fact]
     public async Task Only_a_value_that_is_not_the_approved_one_names_the_sheet()
     {
-        var (documentId, columns) = await ColumnsAsync(1, [.. Enumerable.Repeat(CellDataType.Decimal, 5)]);
+        var (documentId, columns) = await ColumnsAsync(1, [.. Enumerable.Repeat(CellDataType.Decimal, 6)]);
         var (_, ofOtherTemplate) = await ColumnsAsync(1, [CellDataType.Decimal]);
-        var (untouched, changed, putBack, again, copied, other) =
-            (columns[0].Id, columns[1].Id, columns[2].Id, columns[3].Id, columns[4].Id, ofOtherTemplate[0].Id);
+        var (untouched, changed, putBack, again, copied, later, other) =
+            (columns[0].Id, columns[1].Id, columns[2].Id, columns[3].Id, columns[4].Id, columns[5].Id, ofOtherTemplate[0].Id);
         const int original = 1;
         const int copy = 2;
         Entry[] journal =
@@ -119,18 +122,21 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
             new(202602, copy, copied, Start.AddMinutes(1), "7", "8"),
             new(202602, original, other, Start.AddMinutes(1), "7", "8"),
             new(202603, original, changed, Start.AddMinutes(4), "1", "2"),
+            new(202604, original, later, Start.AddMinutes(6), "7", "8"),
         ];
-        (string State, int Column, int ApprovedAfterMinutes, bool SameMonth, DateTime? Named)[] states =
+        (string State, int Column, int ApprovedAfterMinutes, bool SameMonth, int Later, DateTime? Named)[] states =
         [
-            ("nothing changed", untouched, 0, true, null),
-            ("changed after the approval", changed, 0, false, Start.AddMinutes(1)),
-            ("changed and put back", putBack, 0, true, null),
-            ("returned after the change and approved again", changed, 3, false, null),
-            ("approved again and changed once more", again, 3, true, Start.AddMinutes(5)),
-            ("approved between the change and the way back", putBack, 1, true, Start.AddMinutes(2)),
-            ("a copy of a sheet was changed", copied, 0, false, Start.AddMinutes(1)),
-            ("a sheet of another template that reads its own column", other, 0, false, Start.AddMinutes(1)),
-            ("another sheet of the approved month was changed", changed, 3, true, Start.AddMinutes(4)),
+            ("nothing changed", untouched, 0, true, 0, null),
+            ("changed after the approval", changed, 0, false, 0, Start.AddMinutes(1)),
+            ("changed and put back", putBack, 0, true, 0, null),
+            ("returned after the change and approved again", changed, 3, false, 0, null),
+            ("approved again and changed once more", again, 3, true, 0, Start.AddMinutes(5)),
+            ("approved between the change and the way back", putBack, 1, true, 0, Start.AddMinutes(2)),
+            ("a copy of a sheet was changed", copied, 0, false, 0, Start.AddMinutes(1)),
+            ("a sheet of another template that reads its own column", other, 0, false, 0, Start.AddMinutes(1)),
+            ("another sheet of the approved month was changed", changed, 3, true, 0, Start.AddMinutes(4)),
+            ("a later month that is not read was changed", later, 0, true, 1 << 5, null),
+            ("a later month that is read was changed", later, 0, false, 1 << 4, Start.AddMinutes(6)),
         ];
         await using var connection = await OpenAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
@@ -139,7 +145,7 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         var hits = await CompareAsync(
             transaction, documentId,
             [.. states.Select((s, n) => new Target(n, 202603, Start.AddMinutes(s.ApprovedAfterMinutes)))],
-            [.. states.SelectMany((s, n) => new[] { new Read(n, 0, s.SameMonth), new Read(n, s.Column, s.SameMonth) })],
+            [.. states.SelectMany((s, n) => new[] { new Read(n, 0, s.SameMonth, s.Later), new Read(n, s.Column, s.SameMonth, s.Later) })],
             ApprovedReadsMark.WindowRows);
 
         Assert.Equal(
@@ -184,8 +190,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         [
             .. targets.SelectMany(t => columns
                 .Where(_ => random.Next(8) == 0)
-                .Select(c => new Read(t.N, c.Id, random.Next(2) == 0))
-                .Prepend(new Read(t.N, 0, random.Next(2) == 0))),
+                .Select(c => new Read(t.N, c.Id, random.Next(2) == 0, random.Next(AnyLater + 2)))
+                .Prepend(new Read(t.N, 0, random.Next(2) == 0, random.Next(AnyLater + 2)))),
         ];
         await using var connection = await OpenAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
@@ -211,16 +217,17 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         var hits = new List<Hit>();
         foreach (var target in targets)
         {
-            var read = reads.Where(r => r.N == target.N).ToDictionary(r => r.C, r => r.S);
+            var read = reads.Where(r => r.N == target.N).ToDictionary(r => r.C);
 
-            // A year has records up to its last approved month only; a later one is no month the target reads anyway.
-            bool Seen(int period, bool sameMonth)
-                => period / 100 == target.PeriodKey / 100 && (period < target.PeriodKey || (sameMonth && period == target.PeriodKey));
+            bool Seen(int period, Read by)
+                => period / 100 == target.PeriodKey / 100
+                   && (period < target.PeriodKey || (by.S && period == target.PeriodKey)
+                       || (period > target.PeriodKey && (by.L & (1 << (period % 100))) != 0));
 
             var first = windows
                 .SelectMany(w => w.Value)
                 .Where(e => e.Origin is not (CellChangeOrigins.CalcError or CellChangeOrigins.CalcErrorResolved) && e.At > target.Since
-                            && read.TryGetValue(e.Column, out var same) && Seen(e.PeriodKey, same))
+                            && read.TryGetValue(e.Column, out var by) && Seen(e.PeriodKey, by))
                 .GroupBy(e => (e.PeriodKey, e.Row, e.Column))
                 .Select(g => (g.Key, Ordered: g.OrderBy(e => e.At).ThenBy(e => e.Id).ToList()))
                 .Where(c => !Same(c.Ordered[0].Was, c.Ordered[^1].IsNow, isText[c.Key.Column]))
@@ -347,6 +354,7 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         command.Parameters.AddWithValue("@targets", JsonSerializer.Serialize(targets));
         command.Parameters.Add(new SqlParameter("@since", SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) });
         command.Parameters.AddWithValue("@rows", rows);
+        command.Parameters.AddWithValue("@later", true);
         if (reads is not null)
         {
             command.Parameters.AddWithValue("@columns", JsonSerializer.Serialize(reads));
