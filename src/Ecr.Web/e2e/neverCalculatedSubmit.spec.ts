@@ -20,7 +20,8 @@ test('never-calculated-submit: the button says why, "Recalculate first" opens it
     const editor = await editorContext(browser, Editor.password);
     let doc;
     try {
-      doc = await arrange(page, editor.request);
+      // Every input is there: the calculation is the only thing missing for the submission.
+      doc = await arrange(page, editor.request, '6');
     } finally {
       await editor.close();
     }
