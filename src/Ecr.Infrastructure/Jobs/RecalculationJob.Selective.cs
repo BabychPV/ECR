@@ -1078,9 +1078,9 @@ public sealed partial class RecalculationJob
     /// (<c>[Period:#k]</c>, k пізніше) — задача формул, як і в повному ланцюжку (<c>EnqueueReadersAsync</c>).
     /// </remarks>
     private async Task<IReadOnlyList<int>> ExtendWithLaterReadersAsync(
-        RecalculationRequest request, int step, IReadOnlyList<int> open, IReadOnlyList<int> remaining, CancellationToken ct)
+        long documentId, int step, IReadOnlyList<int> open, IReadOnlyList<int> remaining, CancellationToken ct)
     {
-        var reads = await CrossReadsAsync(request.DocumentId, ct).ConfigureAwait(false);
+        var reads = await CrossReadsAsync(documentId, ct).ConfigureAwait(false);
         var later = open.Where(q => q > step && !remaining.Contains(q) && reads(step, q)).ToList();
         return later.Count == 0 ? remaining : [.. remaining.Concat(later).Distinct().Order()];
     }

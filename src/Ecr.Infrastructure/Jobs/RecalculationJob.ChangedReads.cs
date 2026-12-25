@@ -7,6 +7,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Binding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -558,6 +559,27 @@ public sealed partial class RecalculationJob
             // Whoever read this month before counts as behind; the list starts again from this run.
             profile.NumbersHistory = MonthNumbersHistory.After(null, runId, null, setup.Setup, setup.Tables);
             return new MonthChange(null, null, Failed: true);
+        }
+    }
+
+    /// <summary>
+    /// The later open months that read a month whose calculation failed, by "month reads month": what it had already changed (its formulas
+    /// are committed before the methodologies run) is not known.
+    /// </summary>
+    /// <remarks>⛔ Runs while the failure is on its way out and must not replace it: if the readers cannot be asked, every later month.</remarks>
+    private async Task<IReadOnlyList<int>> LaterReadersOfFailedStepAsync(
+        long documentId, int step, IReadOnlyList<int> open, CancellationToken ct)
+    {
+        try
+        {
+            return await ExtendWithLaterReadersAsync(documentId, step, open, [], ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The failure of the step is thrown further; not knowing its readers means calculating them all.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogMonthChangesNotKnown(logger ?? NullLogger<RecalculationJob>.Instance, ex, documentId, step);
+            return [.. open.Where(p => p > step)];
         }
     }
 

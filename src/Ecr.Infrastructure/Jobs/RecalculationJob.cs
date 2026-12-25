@@ -1735,7 +1735,7 @@ public sealed partial class RecalculationJob(
             }
             else if (extendAfterStep is { } extend && (stepNumbersChanged ?? stepFormulasChanged))
             {
-                remaining = await ExtendWithLaterReadersAsync(request, extend.Step, extend.Open, remaining, ct)
+                remaining = await ExtendWithLaterReadersAsync(request.DocumentId, extend.Step, extend.Open, remaining, ct)
                     .ConfigureAwait(false);
                 chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
             }
@@ -2003,7 +2003,11 @@ public sealed partial class RecalculationJob(
             // детерміновану помилку повтор не виправить.
             if (chain && request.CascadePeriods is not null && stepPeriod is { } failedStep)
             {
-                int[] rest = [.. remaining.Concat(request.CascadeAppend ?? []).Where(p => p != failedStep).Distinct().Order()];
+                // Months may be left out: the plan never held the readers of this step, they join only after a successful one.
+                var behind = LaterMonths == UnreadChanges.Skip && !request.ForceFull
+                    ? await LaterReadersOfFailedStepAsync(request.DocumentId, failedStep, openPeriods, ct).ConfigureAwait(false)
+                    : [];
+                int[] rest = [.. remaining.Concat(request.CascadeAppend ?? []).Concat(behind).Where(p => p != failedStep).Distinct().Order()];
                 if (rest.Length > 0)
                 {
                     JobFailureFollowUp.Attach(
