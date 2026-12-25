@@ -291,6 +291,59 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
         Assert.NotEmpty(await ColumnsAsync(version2.WideView + "_m"));   // ✎ D-573: і «місяць - рядок» поряд (входить у вимір v1/v2)
     }
 
+    /// <summary>What the four generations and the old way of joining a text cost, in counters of the session.</summary>
+    [Fact]
+    public async Task Zz_counters()
+    {
+        foreach (var n in new[] { 1100, 2200 })
+        {
+            var b = await BuildAsync(monthCalculated: 0, plainNonMonth: n);
+            await Show($"stable {n}", g => ExpectBudgetFailureAsync(g.GenerateStableViewsAsync(b.TemplateId, b.Doc.TemplateVersionId, CancellationToken.None)));
+        }
+
+        foreach (var n in new[] { 400, 800 })
+        {
+            var b = await BuildAsync(monthCalculated: 0, plainNonMonth: n);
+            await Show($"version {n}", g => g.GenerateAsync(b.Doc.TemplateVersionId, CancellationToken.None));
+        }
+
+        foreach (var n in new[] { 400, 800, 1100, 2200 })
+        {
+            await using var db = GeneratorContext(LinearGuardTimeoutSeconds);
+            await db.Database.OpenConnectionAsync();
+            for (var i = 0; i < 2; i++)
+            {
+                var before = await Counters(db);
+                await db.Database.ExecuteSqlAsync($"DECLARE @s nvarchar(max) = N'', @i int = 0; WHILE @i < {n} BEGIN SET @s = @s + REPLICATE(N'x', 200) + CAST(@i AS nvarchar(10)); SET @i += 1; END;");
+                Print($"joined {n}", before, await Counters(db));
+            }
+        }
+
+        async Task Show(string name, Func<ReportViewGenerator, Task> run)
+        {
+            await using var db = GeneratorContext(LinearGuardTimeoutSeconds);
+            await db.Database.OpenConnectionAsync();
+            for (var i = 0; i < 3; i++)
+            {
+                var before = await Counters(db);
+                await run(new ReportViewGenerator(db));
+                Print(name, before, await Counters(db));
+            }
+        }
+
+        void Print(string name, long[] before, long[] after)
+            => output.WriteLine($"COUNT {name}: logical reads {after[0] - before[0]}, writes {after[1] - before[1]}, cpu ms {after[2] - before[2]}");
+
+        static async Task<long[]> Counters(EcrDbContext db)
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT logical_reads, writes, CAST(cpu_time AS bigint) FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            await using var reader = await command.ExecuteReaderAsync();
+            await reader.ReadAsync();
+            return [reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2)];
+        }
+    }
+
     private async Task<TimeSpan> MinTimeAsync(Func<ReportViewGenerator, Task> run)
     {
         var best = TimeSpan.MaxValue;
