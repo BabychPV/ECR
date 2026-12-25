@@ -197,7 +197,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
     [InlineData(CellDataType.Decimal, 3, 0)]      // own cell, owner's cell, own computed cell
-    [InlineData(CellDataType.Calculated, 4, 2)]   // own cell, owner's cell, two results; and its text in the two cells
+    [InlineData(CellDataType.Calculated, 4, 0)]   // own cell, owner's cell, two results; a month column gives no text, so its text is in no row
     public async Task Numbers_go_in_blocks_from_the_first_column_that_does_not_fit(CellDataType type, int layers, int texts)
     {
         var bytes = Convert.ToInt32((await QueryAsync("SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID(N'doc.CellValue') AND name = N'ValueNumeric'"))[0][0], CultureInfo.InvariantCulture);
