@@ -12,6 +12,20 @@ another layout.
 - a year table whose template has versions of another layout (months in rows, a sheet for each month): each row follows the layout of its version;
 - an entered month column that a formula writes into, and a column that is entered in one version and calculated in another.
 
+In the row of one month, the column of another month can change in three ways:
+- it was empty, now it shows the number stored for that month;
+- it showed a number although nothing is stored for that month, now it is empty;
+- it showed another month's number, now it shows its own.
+
+A column that belongs to the whole year, a value chosen from a list for example, now stands in the row of every month and not only in the first,
+as in every other year table. ⚠ A report that adds such a column over the rows of all months gets twelve times the number now: take "Rows by month"
+or one row a year for a sum. This concerns only year tables whose template has versions of another layout.
+
+**Very wide tables.** A view with so many calculated columns that the server refused to read all of them (error 8618) can now be read whole. The
+view then reads its numbers in blocks; the names, the order and the types of the columns do not change. The generator decides by the calculated
+width of a row, never by the name of a table. Reading a very wide view takes more processor time than before, and so does the first reading after the server has
+restarted or the views were built again.
+
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. The views are built again in the background after the update.
 
 **Building the views.** The background job of one template has 30 minutes instead of 5, does not build again what is current, and is repeated later
