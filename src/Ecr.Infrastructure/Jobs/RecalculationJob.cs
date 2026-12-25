@@ -1654,7 +1654,7 @@ public sealed partial class RecalculationJob(
                                     {
                                         monthChanges[period] = await RecordMonthChangesAsync(
                                                 run.Id, request.DocumentId, period, previousRunIds.GetValueOrDefault(period), profile, StepResultsAsync,
-                                                carryOvers.GetValueOrDefault(period), setup, token)
+                                                guards, goneResults, carryOvers.GetValueOrDefault(period), setup, token)
                                             .ConfigureAwait(false);
                                     }
 

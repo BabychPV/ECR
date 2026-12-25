@@ -81,9 +81,10 @@ public sealed partial class RecalculationJob
     };
 
     /// <summary>The run of a month that is current before the switch.</summary>
+    /// <remarks><c>HasOthers</c> is answered only if it was asked (<see cref="CurrentMonthRunsAsync"/>).</remarks>
     private sealed record MonthRun(
         long Id, int Period, long? DocumentId, long? CellChangeWatermark, long? InputsWatermark, DateTime Started, DateTime Ended,
-        string? Profile, DateTime? FullAsOf)
+        string? Profile, DateTime? FullAsOf, bool HasOthers)
     {
         /// <summary>What the month changed, run by run; <c>null</c> - a run before the update or of the whole project.</summary>
         public MonthNumbersHistory? History { get; } = DocumentId is null ? null : MonthNumbersHistory.Read(Profile);
@@ -107,23 +108,43 @@ public sealed partial class RecalculationJob
         return r => (r.Status == current && r.PeriodKey != period) || r.Id == runId;
     }
 
+    /// <summary>The present run of each month: of the document or, without one, of the whole project.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periods">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="probe">See <see cref="CurrentAsOf"/>.</param>
+    /// <param name="othersThan">
+    /// Methodologies: asks in the same command whether a current run has a result of a table by any other one (<see cref="MonthRun.HasOthers"/>).
+    /// </param>
     private async Task<Dictionary<int, MonthRun>> CurrentMonthRunsAsync(
-        long documentId, IReadOnlyCollection<int> periods, CancellationToken ct, MonthProbe? probe = null)
+        long documentId, IReadOnlyCollection<int> periods, CancellationToken ct, MonthProbe? probe = null, List<int>? othersThan = null)
     {
         var keys = periods.ToList();
         var projectId = _projectOf is { } known && known.Document == documentId
             ? known.Project
             : await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstAsync(ct).ConfigureAwait(false);
-        var runs = await db.CalculationRuns.AsNoTracking()
+        var found = db.CalculationRuns.AsNoTracking()
             .Where(CurrentAsOf(probe))
             .Where(r => r.ProjectId == projectId && r.PeriodKey != null && keys.Contains(r.PeriodKey.Value)
-                        && (r.DocumentId == null || r.DocumentId == documentId))
-            .Select(r => new MonthRun(
-                r.Id, r.PeriodKey!.Value, r.DocumentId, r.CellChangeWatermark, r.InputsCellChangeWatermark, r.StartedAt,
-                r.FinishedAt ?? r.StartedAt, r.ModulesProfileJson, r.FullAsOfUtc))
+                        && (r.DocumentId == null || r.DocumentId == documentId));
+        var asked = othersThan is null
+            ? found.Select(r => new { Run = r, HasOthers = false })
+            : found.Select(r => new
+            {
+                Run = r,
+                HasOthers = db.CalculationResults.Any(
+                    x => x.PeriodKey == r.PeriodKey && x.DocumentId == documentId && x.CalculationRunId == r.Id && x.TableInstanceId != null
+                         && db.MethodologyVersions.Any(v => v.Id == x.MethodologyVersionId && !othersThan.Contains(v.MethodologyId))),
+            });
+        var runs = await asked
+            .Select(a => new MonthRun(
+                a.Run.Id, a.Run.PeriodKey!.Value, a.Run.DocumentId, a.Run.CellChangeWatermark, a.Run.InputsCellChangeWatermark, a.Run.StartedAt,
+                a.Run.FinishedAt ?? a.Run.StartedAt, a.Run.ModulesProfileJson, a.Run.FullAsOfUtc, a.HasOthers))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
+
+        // The numbers of a document can lie in a run of the whole project beside its own: any of them counts.
+        return runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)! with { HasOthers = g.Any(r => r.HasOthers) });
     }
 
     /// <summary>The project of the step's document, as the step knows it from its request or its first read; without it one command more each time.</summary>
@@ -581,11 +602,13 @@ public sealed partial class RecalculationJob
     /// </summary>
     private async Task<MonthChange> RecordMonthChangesAsync(
         long runId, long documentId, int period, long? comparedWith, ModuleProfile profile, Func<Task<IReadOnlyList<ChangedResultScope>>> different,
-        IReadOnlyCollection<ResultCarryOver>? carryOver, (string? Setup, string? Tables) setup, CancellationToken ct)
+        IReadOnlyList<SheetGuard> guards, Dictionary<long, List<GoneResult>> gone, IReadOnlyCollection<ResultCarryOver>? carryOver,
+        (string? Setup, string? Tables) setup, CancellationToken ct)
     {
         try
         {
-            return await ReadMonthChangeAsync(runId, documentId, period, comparedWith, profile, different, carryOver, setup, ct).ConfigureAwait(false);
+            return await ReadMonthChangeAsync(runId, documentId, period, comparedWith, profile, different, guards, gone, carryOver, setup, ct)
+                .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -658,17 +681,32 @@ public sealed partial class RecalculationJob
     /// <param name="comparedWith">The run of the month that was current before this one was calculated.</param>
     /// <param name="profile">Profile of the new run, not stored yet.</param>
     /// <param name="different">The comparison of the old and the new results; the switch makes it once for everybody who asks.</param>
+    /// <param name="guards">What the run calculated.</param>
+    /// <param name="gone">
+    /// The results that go with the switch, as far as they are read. A document without any is told here, by the read of its present run:
+    /// <paramref name="different"/> needs no command for it (<see cref="ReadGoneAsync"/>).
+    /// </param>
     /// <param name="carryOver">What the switch carries over.</param>
     /// <param name="setup">What the run was calculated with, taken before it read its inputs.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task<MonthChange> ReadMonthChangeAsync(
         long runId, long documentId, int period, long? comparedWith, ModuleProfile profile, Func<Task<IReadOnlyList<ChangedResultScope>>> different,
-        IReadOnlyCollection<ResultCarryOver>? carryOver, (string? Setup, string? Tables) setup, CancellationToken ct)
+        IReadOnlyList<SheetGuard> guards, Dictionary<long, List<GoneResult>> gone, IReadOnlyCollection<ResultCarryOver>? carryOver,
+        (string? Setup, string? Tables) setup, CancellationToken ct)
     {
+        var calculated = gone.ContainsKey(documentId)
+            ? null
+            : guards.Where(g => g.DocumentId == documentId).SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
+
         // Without a run of the document before this one there is nothing to compare with, whatever has become current meanwhile.
         var previous = comparedWith is null
             ? null
-            : (await CurrentMonthRunsAsync(documentId, [period], ct).ConfigureAwait(false)).GetValueOrDefault(period);
+            : (await CurrentMonthRunsAsync(documentId, [period], ct, othersThan: calculated).ConfigureAwait(false)).GetValueOrDefault(period);
+        if (calculated is not null && previous is { HasOthers: false })
+        {
+            gone[documentId] = [];
+        }
+
         previous = previous is { DocumentId: not null } ? previous : null;
         IReadOnlyCollection<int>? columns = null;
 
