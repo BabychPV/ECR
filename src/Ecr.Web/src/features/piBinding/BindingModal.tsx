@@ -193,6 +193,11 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
     <>
       <FormModal opened={opened} onClose={onClose} title={title} size="lg" guard={false}>
         <Stack gap="sm" data-testid="binding-modal">
+          {notSupported === null && (
+            <Alert color="statusInfo" role="note" data-testid="binding-scope">
+              {t('piBinding.scopeAllDocuments')}
+            </Alert>
+          )}
           {notSupported !== null ? (
             <Alert color="statusWarning" role="status" data-testid="binding-not-supported">
               {t('piBinding.routedTable', { table: notSupported.table })}
@@ -383,8 +388,8 @@ function CheckResult({ check, target }: { readonly check: RowCheck; readonly tar
               const conflict = check.conflicts.get(c.id);
 
               return (
-                <Table.Tr key={c.id} data-month={c.monthNumber} data-conflict={conflict?.messageKey ?? ''}>
-                  <Table.Td>M{c.monthNumber}</Table.Td>
+                <Table.Tr key={c.id} data-month={c.monthNumber ?? ''} data-conflict={conflict?.messageKey ?? ''}>
+                  <Table.Td>{c.monthNumber === null ? '—' : `M${String(c.monthNumber)}`}</Table.Td>
                   <Table.Td ff="monospace">{c.code}</Table.Td>
                   <Table.Td>
                     {conflict === undefined ? (

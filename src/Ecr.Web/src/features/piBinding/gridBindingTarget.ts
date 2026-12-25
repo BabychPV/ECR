@@ -48,7 +48,7 @@ export function sliceMonthColumns(
     });
   }
 
-  return result.sort((a, b) => a.monthNumber - b.monthNumber);
+  return result.sort((a, b) => (a.monthNumber ?? 0) - (b.monthNumber ?? 0));
 }
 
 /**

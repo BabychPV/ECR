@@ -194,21 +194,22 @@ public sealed class ManualCellsHandler(
         var ordered = TableRowOrder.Of(rowIds, open.Table).ConvertAll(r => r.RowKey);
         var bound = (await bindings.ForVersionAsync(open.Instance.TemplateVersionId, ct).ConfigureAwait(false)).ForTable(open.Table.Id);
         var possible = ManualCellIndex.CanHoldManualValues(FormulaOverride.FormulaOverridePolicy.For(open.Table), bound is { Count: > 0 });
-        var cells = possible ? await MarksAsync(open, mask, ct).ConfigureAwait(false) : [];
+        var cells = possible ? await MarksAsync(open, mask, [.. bound.Values.Select(b => b.ColumnDefId)], ct).ConfigureAwait(false) : [];
         return ManualCellIndex.Of(ordered, mask, [.. columns.Select(c => c.Id)], cells);
     }
 
     /// <summary>
-    /// The marks the slice shows, as it looks for them: a calculated column kept in another month has its marks there, and a copy of a
-    /// sheet keeps its own.
+    /// The marks the slice shows, as it looks for them: a column kept in another month, calculated or bound to PI, has its marks there, and
+    /// a copy of a sheet keeps its own.
     /// </summary>
     private async Task<IEnumerable<(string? RowKey, int ColumnId)>> MarksAsync(
-        GetTableSliceHandler.OpenedTable open, SliceCellMask mask, CancellationToken ct)
+        GetTableSliceHandler.OpenedTable open, SliceCellMask mask, HashSet<int> boundColumns, CancellationToken ct)
     {
         var instance = open.Instance;
         var period = new PeriodKey(instance.PeriodKey);
         var owners = instance.SheetCopyId is null
-            ? await FormulaOverride.ComputedColumnOwners.ForAsync(monthRouter, open.AnyPeriod.ProjectId, open.Table, period, ct).ConfigureAwait(false)
+            ? await FormulaOverride.ComputedColumnOwners
+                .ForAsync(monthRouter, open.AnyPeriod.ProjectId, open.Table, period, ct, boundColumns).ConfigureAwait(false)
             : null;
         return owners is { Count: > 0 }
             ? (await marks.ReadRoutedInstanceCellsAsync(instance.TableInstanceId, instance.DocumentId, open.Table.Id, period, owners, ct)

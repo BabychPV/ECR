@@ -112,7 +112,7 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | code"] =
             (2, "the same: cells that wait for a confirmation or belong to an approved month"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | column.Code"] =
-            (4, "the same address, as the key of a planned cell"),
+            (5, "the same address, as the key of a planned cell"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | s.SheetCode"] =
             (1, "fx-integration-approved-month: the sheet whose approved month holds a value of a source back, for the coverage journal of the integration (its readers see the collected values as well); not a refusal to a person"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | target.PeriodKey.Value"] =

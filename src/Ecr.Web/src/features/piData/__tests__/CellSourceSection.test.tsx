@@ -241,6 +241,18 @@ describe('CellSourceSection', () => {
     expect(requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/points?'))).toBe(true);
   });
 
+  it('pi-binding-year: a number of the year kept in a closed month — the block says why the cell is not updated', async () => {
+    serve(200, { ...Fed, binding: { ...Binding, override: null, closedMonth: 202601 } });
+    show();
+    expect((await screen.findByText(/cellSource\.yearMonthClosed/)).closest('[data-cell-binding-closed-month]')).not.toBeNull();
+    cleanup();
+
+    serve(200, { ...Fed, binding: { ...Binding, override: null } });
+    show();
+    expect(await screen.findByText(/cellSource\.piValue/)).toBeTruthy();
+    expect(screen.queryByText(/cellSource\.yearMonthClosed/)).toBeNull();
+  });
+
   it('D-603: прив\'язана комірка — проміжок вікна, згортка, значення PI проти комірки і ручне значення з причиною', async () => {
     serve(200, { ...Fed, binding: Binding });
     show();

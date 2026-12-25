@@ -165,6 +165,18 @@ public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decima
 
     /// <summary>Code of the source the value comes from, for the journal of changes; <c>null</c> — not known.</summary>
     public string? Source { get; init; }
+
+    /// <summary>
+    /// The cell belongs to the month it is written from, though the table keeps it in the first month of the year: a row with a month. The
+    /// state of the first month says nothing about it.
+    /// </summary>
+    public bool OwnMonth { get; init; }
+
+    /// <summary>
+    /// The binding of a number of the whole year and the start of the window it was folded for; <c>null</c> — not such a number. The number of a
+    /// later month that is stored meanwhile is not written over.
+    /// </summary>
+    public (int BindingId, DateTime WindowStartUtc)? YearWindow { get; init; }
 }
 
 /// <summary>Row from an integration: key and typed column values (HSE301 A5a).</summary>
