@@ -104,13 +104,13 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // AC-D: the cascade recalculated the month — its numbers are the new version's (× 3, not v1's 20/10), nothing stale,
         // and equal to a fresh recalculation.
-        var cascaded = (await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Select(r => $"{r.Output}|{r.Value:0.####}|{r.Stale}").ToArray();
+        var cascaded = (await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Select(r => FormattableString.Invariant($"{r.Output}|{r.Value:0.####}|{r.Stale}")).ToArray();
         Assert.Equal(["OUT_A|30|False", "OUT_A|15|False"], cascaded);
         Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.Equal(
             cascaded,
-            (await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Select(r => $"{r.Output}|{r.Value:0.####}|{r.Stale}").ToArray());
+            (await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Select(r => FormattableString.Invariant($"{r.Output}|{r.Value:0.####}|{r.Stale}")).ToArray());
     }
 
     private async Task<Created> NewVersionAsync(HttpClient client, Created source)

@@ -184,7 +184,8 @@ public sealed partial class YearResultInApprovedMonthTests
             if (value.Key.EndsWith("WriteCommandBefore", StringComparison.Ordinal)
                 && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand { CommandText: var text }
                 && Names.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase))
-                && !IsRevisionOfBindings(text))
+                && !IsRevisionOfBindings(text)
+                && !text.Contains("ecr:jobqueue", StringComparison.Ordinal))   // The queue looks for work by the clock, whatever is measured.
             {
                 _seen.Enqueue(text);
             }

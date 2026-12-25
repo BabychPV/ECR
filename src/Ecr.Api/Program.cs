@@ -300,6 +300,7 @@ builder.Services.AddScoped<Ecr.Api.Health.IRecalculationWorkerProbe, Ecr.Api.Hea
 // F-4: база часових поясів ОС — лише попередження (Degraded), старт не блокується.
 builder.Services.AddSingleton<Ecr.Api.Health.ITimeZoneOffsetProvider, Ecr.Api.Health.SystemTimeZoneOffsetProvider>();
 builder.Services.AddSingleton<Ecr.Api.Health.HealthResultCache>();
+builder.Services.AddSingleton<Ecr.Api.Health.ReportDatasetsUnknownSince>();
 builder.Services.AddSingleton<Ecr.Api.Startup.AirTypeStartupStatus>();
 builder.Services.AddHealthChecks()
     .AddCheck<Ecr.Api.Health.DatabaseHealthCheck>("db", tags: ["db", "ready"])

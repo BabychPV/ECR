@@ -462,7 +462,7 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
 
         var rows = (await QueryAsync(
                 $"SELECT _RowKey, Mon, PermitCode, Value, _PermitSource FROM rpt.[ds_{code}] WHERE _DocumentId = {kit.DocumentId} ORDER BY _RowKey, Mon, PermitCode"))
-            .Select(r => $"{r[0]}|{r[1]}|{r[2]}|{Convert.ToDecimal(r[3], CultureInfo.InvariantCulture):0.##}|{r[4]}").ToList();
+            .Select(r => FormattableString.Invariant($"{r[0]}|{r[1]}|{r[2]}|{Convert.ToDecimal(r[3], CultureInfo.InvariantCulture):0.##}|{r[4]}")).ToList();
 
         Assert.Equal(
             [$"R1|2|A{tag}|4|row", $"R1|3|A{tag}|5.5|row", $"R1|3|B{tag}|6.5|row", $"R1|4|B{tag}|7|row", $"R2|3|A{tag}|2|row"],
@@ -522,7 +522,7 @@ public sealed class DocumentCellsByPermitViewTests(SqlServerFixture sql)
             Assert.True(result.Action == "Created", $"{result.Action}: {result.Warning}");
             return (await QueryAsync(
                     $"SELECT Mon, PermitCode, V FROM rpt.[ds_{code}] WHERE _DocumentId = {kit.DocumentId} AND V IS NOT NULL ORDER BY Mon"))
-                .Select(r => $"{r[0]}|{r[1]}|{Convert.ToDecimal(r[2], CultureInfo.InvariantCulture):0.##}").ToList();
+                .Select(r => FormattableString.Invariant($"{r[0]}|{r[1]}|{Convert.ToDecimal(r[2], CultureInfo.InvariantCulture):0.##}")).ToList();
         }
 
         // «Як записано»: колонка дозволу немісячна, у місячних рядках вʼюхи її немає — дозвіл порожній.

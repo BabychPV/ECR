@@ -600,7 +600,7 @@ public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
             .Select(c => new { c.TableRowId, c.ColumnDefId, c.ValueNumeric, c.ValueString })
             .ToListAsync();
         return [.. cells
-            .Select(c => $"{c.TableRowId}|{c.ColumnDefId}|{c.ValueNumeric:0.####}|{c.ValueString}")
+            .Select(c => FormattableString.Invariant($"{c.TableRowId}|{c.ColumnDefId}|{c.ValueNumeric:0.####}|{c.ValueString}"))
             .Order(StringComparer.Ordinal)];
     }
 
@@ -688,7 +688,7 @@ public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
             .SelectMany(t => t.Rows)
             .SelectMany(r => r.Values)
             .Where(v => v.Kind == "output" && v.Error is null)
-            .Select(v => $"{v.Name}|{decimal.Parse(v.Text, System.Globalization.CultureInfo.InvariantCulture):0.####}")
+            .Select(v => FormattableString.Invariant($"{v.Name}|{decimal.Parse(v.Text, System.Globalization.CultureInfo.InvariantCulture):0.####}"))
             .Order(StringComparer.Ordinal)];
 
     // ───── стенд ─────
@@ -871,7 +871,7 @@ public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
         await using var db = f.Builder.CreateContext();
         var rows = await new CalculationResultStore(db, new TestClock(Now))
             .ReadCurrentAsync(f.Document.DocumentId, f.Document.PeriodKey.Value, default);
-        return [.. rows.Select(r => $"{r.OutputCode}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.OutputCode}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
     }
 
     private async Task RunJobAsync(TestDocument document, int? sheetDefId)

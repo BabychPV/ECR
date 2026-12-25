@@ -565,8 +565,14 @@ public sealed class DocumentReadScope
            && (!_tablesOfSheet.TryGetValue(sheetDefId, out var tables)
                || tables.TrueForAll(t => CanReadTable(t) && _columnsOfTable[t].TrueForAll(CanReadColumn)));
 
+    /// <summary>Whether the sheet is seen in this month and in that of a change: the month of the change is told only then.</summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="changedIn">Month the changed value is kept under; <c>null</c> - only this month is asked.</param>
+    public bool CanReadSheet(int sheetDefId, int? changedIn)
+        => CanReadSheet(sheetDefId) && (changedIn is not { } month || InPeriod(new PeriodKey(month)).CanReadSheet(sheetDefId));
+
     /// <summary>
-    /// The same for a change that lies in another month: the sheet has to be seen as a whole in this month and in that one.
+    /// <see cref="SeesWholeSheet(int)"/> for a change that lies in another month: the sheet has to be seen as a whole in this month and in that one.
     /// </summary>
     /// <param name="sheetDefId">Sheet.</param>
     /// <param name="changedIn">Month the changed value is kept under; <c>null</c> - some month of the same year, so every one of them is asked.</param>

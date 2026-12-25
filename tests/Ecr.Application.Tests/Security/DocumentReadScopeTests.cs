@@ -177,7 +177,7 @@ public sealed class DocumentReadScopeTests
     {
         var january = PeriodKey.Create(2026, 1);
         var open = Reader().Build();
-        var closed = new AccessProfile
+        AccessProfile ClosedInJanuary(string deny) => new()
         {
             CacheKey = open.CacheKey,
             UserId = open.UserId,
@@ -194,7 +194,7 @@ public sealed class DocumentReadScopeTests
                     Narrowed =
                     [
                         new NarrowedAccess(
-                            null, january, january, new Dictionary<string, GrantLevel>(), new HashSet<string> { $"{ResourceKind.Column}:{Col1b}" },
+                            null, january, january, new Dictionary<string, GrantLevel>(), new HashSet<string> { deny },
                             new HashSet<int>(), new HashSet<string>()),
                     ],
                 },
@@ -208,7 +208,16 @@ public sealed class DocumentReadScopeTests
         }
 
         Assert.Equal((true, true, true, true), Sees(open));
-        Assert.Equal((true, false, true, false), Sees(closed));
+        Assert.Equal((true, false, true, false), Sees(ClosedInJanuary($"{ResourceKind.Column}:{Col1b}")));
+
+        (bool Own, bool January, bool February) Reads(AccessProfile profile)
+        {
+            var november = DocumentReadScope.For(profile, Project, Snapshot).InPeriod(PeriodKey.Create(2026, 11));
+            return (november.CanReadSheet(SheetA, null), november.CanReadSheet(SheetA, january.Value), november.CanReadSheet(SheetA, 202602));
+        }
+
+        Assert.Equal((true, true, true), Reads(open));
+        Assert.Equal((true, false, true), Reads(ClosedInJanuary($"{ResourceKind.Sheet}:{SheetA}")));
     }
 
     [Fact]
