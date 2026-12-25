@@ -8,6 +8,8 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -31,21 +33,40 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>A delayed job that has not started is not here: <see cref="QuartzDelayedJobRecovery"/> queues it itself.</para>
 /// </remarks>
-public sealed partial class LostRecalculations(EcrDbContext db, IRecalcOutbox outbox, IBackgroundJobScheduler scheduler, IClock clock)
+public sealed partial class LostRecalculations(
+    EcrDbContext db, IRecalcOutbox outbox, IBackgroundJobScheduler scheduler, IClock clock, ILogger<LostRecalculations>? logger = null)
 {
+    /// <summary>How long a recalculation waits that was lost <see cref="RecalcOutbox.AlertAttempts"/> times: the service stays up meanwhile.</summary>
+    public static readonly TimeSpan LostTooOftenWait = TimeSpan.FromDays(1);
+
+    /// <summary>What the health check shows for a recalculation that was lost.</summary>
+    internal const string LostError = "The process ended before the recalculation did.";
+
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
     private static readonly string[] Recalculations =
     [
         typeof(IFormulaRecalculationJob).FullName!, typeof(IRecalculationJob).FullName!, typeof(IRegistryImpactRecalculationJob).FullName!,
     ];
 
-    // One waiting intent per key (UX_RecalcOutbox_Dedup). Attempts stay: a recalculation that ends its process each time is seen.
-    private const string ReopenSql = """
+    // One waiting intent per key (UX_RecalcOutbox_Dedup). Attempts stay, and each lost one makes the next wait longer:
+    // a recalculation that ends its process each time must leave the service up long enough for a person to sign in.
+    // From AlertAttempts on it is tried once in LostTooOftenWait. It is never given up: nothing but the calculation may free the month.
+    private static readonly string WaitSql = "CASE "
+        + string.Concat(Enumerable.Range(0, RecalcOutbox.AlertAttempts).Select(attempts => string.Create(
+            CultureInfo.InvariantCulture, $"WHEN Attempts = {attempts} THEN {(attempts == 0 ? 0 : (int)RecalcOutbox.BackoffAfter(attempts).TotalSeconds)} ")))
+        + string.Create(CultureInfo.InvariantCulture, $"ELSE {(int)LostTooOftenWait.TotalSeconds} END");
+
+    // @error is NULL when a person stops the service: that is no failure. Otherwise the health check `recalcoutbox` shows it.
+    private static readonly string ReopenSql = $"""
         WITH closed AS (
-            SELECT o.Kind, o.DedupKey, o.DispatchedAt, o.ClaimedUntil, o.AvailableAt,
+            SELECT o.Id, o.Kind, o.DedupKey, o.DispatchedAt, o.ClaimedUntil, o.AvailableAt, o.Attempts, o.LastError,
                    ROW_NUMBER() OVER (PARTITION BY o.Kind, o.DedupKey ORDER BY o.Id DESC) AS Newest
               FROM itg.RecalcOutbox AS o
              WHERE o.DispatchedAt >= @since)
-        UPDATE closed SET DispatchedAt = NULL, ClaimedUntil = NULL, AvailableAt = @available
+        UPDATE closed SET DispatchedAt = NULL, ClaimedUntil = NULL, AvailableAt = CASE WHEN @error IS NULL THEN @available ELSE DATEADD(second, {WaitSql}, @available) END,
+               LastError = CASE WHEN Attempts > 0 THEN @error END
+        OUTPUT inserted.Id, inserted.Kind, inserted.Attempts
          WHERE Newest = 1
            AND NOT EXISTS (SELECT 1 FROM itg.RecalcOutbox AS w WITH (UPDLOCK, HOLDLOCK)
                             WHERE w.Kind = closed.Kind AND w.DedupKey = closed.DedupKey AND w.DispatchedAt IS NULL AND w.ClaimedUntil IS NULL);
@@ -76,16 +97,20 @@ public sealed partial class LostRecalculations(EcrDbContext db, IRecalcOutbox ou
         if (lost.Min(j => j.CreatedAt) is { } since)
         {
             var now = clock.UtcNow;
-            await db.Database
-                .ExecuteSqlRawAsync(
+            var reopened = await db.Database
+                .SqlQueryRaw<Reopened>(
                     ReopenSql,
-                    [
-                        // datetime2, as the column: datetime rounds, and an intent of the same moment would be missed.
-                        new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = since },
-                        new SqlParameter("@available", ending ? now + RecalcOutbox.CallerGrace : now),
-                    ],
-                    ct)
+
+                    // datetime2, as the column: datetime rounds, and an intent of the same moment would be missed.
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = since },
+                    new SqlParameter("@available", System.Data.SqlDbType.DateTime2) { Value = ending ? now + RecalcOutbox.CallerGrace : now },
+                    new SqlParameter("@error", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.ErrorMaxLength) { Value = ending ? DBNull.Value : LostError })
+                .ToListAsync(ct)
                 .ConfigureAwait(false);
+            foreach (var intent in reopened.Where(i => !ending && i.Attempts >= RecalcOutbox.AlertAttempts))
+            {
+                LogLostAgain(_logger, intent.Id, intent.Kind, intent.Attempts);
+            }
         }
 
         var targets = await TargetsAsync([.. lost.Where(j => j.DocumentId is not null).Select(j => (j.DocumentId!.Value, j.JobId))], ct)
@@ -121,6 +146,12 @@ public sealed partial class LostRecalculations(EcrDbContext db, IRecalcOutbox ou
                 select (month.ProjectId, new CalculationTarget(month.Id, new PeriodKey(month.PeriodKeyValue)))).Distinct(),
         ];
     }
+
+    private sealed record Reopened(long Id, string Kind, int Attempts);
+
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "The recalculation of intent {IntentId} ({Kind}) was lost with its process again, {Attempts} attempts so far. The month stays held, and it is tried again in a day: find out why the process ends.")]
+    private static partial void LogLostAgain(ILogger logger, long intentId, string kind, int attempts);
 
     /// <summary>The month a job is for (<c>doc5-p202603…</c>); <c>null</c> - the job is for more than one month.</summary>
     /// <param name="jobId">Type, target and a unique part.</param>

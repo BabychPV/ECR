@@ -222,9 +222,11 @@ public sealed partial class RecurringScheduleService(
         }
 
         var me = JobProgressStore.CurrentInstanceId;
-        var running = scope.ServiceProvider.GetRequiredService<EcrDbContext>().JobProgresses
-            .Where(j => j.State == "Running" && j.InstanceId == me);
-        await lost.StoreAsync(running, ending: true, ct).ConfigureAwait(false);
+
+        // The waiting ones too: one that starts before the signal is cancelled by it, and the next start would not see it.
+        var left = scope.ServiceProvider.GetRequiredService<EcrDbContext>().JobProgresses
+            .Where(j => (j.State == "Running" || j.State == "Queued") && j.InstanceId == me);
+        await lost.StoreAsync(left, ending: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
