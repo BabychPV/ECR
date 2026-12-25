@@ -28,7 +28,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// February is the control of the return: it has no row of its own until the return adds one, and that is recorded. The first month holds
-    /// the rows of the year and gets none, so its return records the rows it left out until then.
+    /// the rows of the year and gets none, so its return records the rows it left out until then. The number stands in the column of the month: one of the
+    /// whole year counts the added row anyway.
     /// </summary>
     [Theory]
     [InlineData(1, LateRowStory.ReadSheetReturned)]
@@ -43,7 +44,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
         var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], "V");
         await PublishOnAsync(
-            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, Code("X", month)), "Z",
             $"rows from {world.TableCode};\ntable Src = {read.Code};\noutput Z: kg = Sum(Src.V) * 2;");
         await SetCellAsync(world, read, month: 1, row: 0, "V", 10m);
         await RunMonthAsync(world, month, minutes: 0);
@@ -78,21 +79,49 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             $"Month {month} of the reader is approved with {approved}, a calculation gives {today} today, and nothing says so ({story}).");
     }
 
+    /// <summary>Which columns the script of the open sheet fills.</summary>
+    public enum FilledColumns
+    {
+        /// <summary>One of January.</summary>
+        OfTheMonth,
+
+        /// <summary>One without a month: the first month keeps it for the whole year.</summary>
+        OfTheYear,
+
+        /// <summary>Both, in one pass over the same rows.</summary>
+        Both,
+    }
+
     /// <summary>
-    /// The read sheet of January is approved and stays so; a row is added to the year after it. January neither shows nor counts the row
-    /// (<c>LateRowRule</c>), so another sheet of January that is still open does not count it either.
+    /// The read sheet of January is approved with a row of 10 and stays so; a row of 20 is added to the year after it. January neither shows nor
+    /// counts the new row (<c>LateRowRule</c>), so a number of January on another, open sheet does not count it either. The page of the year does
+    /// show it, and a number of the year is calculated only with January: it counts the rows of the whole year.
     /// </summary>
-    [Fact]
+    /// <remarks>
+    /// Mutations: one list of rows for all outputs - the first two cases or the last one are red, whichever list it is.
+    /// </remarks>
+    [Theory]
+    [InlineData(FilledColumns.OfTheMonth)]
+    [InlineData(FilledColumns.OfTheYear)]
+    [InlineData(FilledColumns.Both)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", LateRows)]
-    public async Task An_open_sheet_does_not_count_a_row_that_the_approved_sheet_it_reads_does_not_have()
+    public async Task An_open_sheet_counts_a_row_added_after_the_approval_of_the_sheet_it_reads_only_in_a_number_of_the_year(FilledColumns filled)
     {
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
         var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], "V");
-        await PublishOnAsync(
-            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
-            $"rows from {world.TableCode};\ntable Src = {read.Code};\noutput Z: kg = Sum(Src.V) * 2;");
+        var (ofMonth, ofYear) = (filled != FilledColumns.OfTheYear, filled != FilledColumns.OfTheMonth);
+        var text = $"rows from {world.TableCode};\ntable Src = {read.Code};"
+                   + (ofMonth ? "\noutput M: kg = Sum(Src.V) * 2;" : string.Empty)
+                   + (ofYear ? "\noutput Z: kg = Sum(Src.V) * 3;" : string.Empty);
+        var methodologyId = await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, ofMonth ? Code("X", 1) : "ZRES"), ofMonth ? "M" : "Z", text);
+        if (filled == FilledColumns.Both)
+        {
+            await AddOutputAsync(world, methodologyId, "Z", await ColumnIdAsync(world, "ZRES"));
+        }
+
         await SetCellAsync(world, read, month: 1, row: 0, "V", 10m);
         await ApproveWithMarkAsync(world, read.SheetDefId, 1);
         var late = await AddLateRowAsync(world, read, 20m);
@@ -105,11 +134,25 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         await RunMonthAsync(world, 1, minutes: 2);
 
-        var value = await ReaderValueAsync(world, 1);
+        var wanted = (ofMonth ? "M|20 " : string.Empty) + (ofYear ? "Z|90 " : string.Empty);
+        var found = (ofMonth ? await ReaderValueAsync(world, 1, "M") + " " : string.Empty) + (ofYear ? await ReaderValueAsync(world, 1) + " " : string.Empty);
         Assert.True(
-            value == "Z|20",
-            $"January of the read sheet is approved with one row of 10; a row of 20 was added later and is not part of it. The open sheet that sums "
-            + $"January shows {value} instead of Z|20.");
+            found == wanted,
+            $"The read sheet is approved for January with a row of 10, a row of 20 was added later. M (twice the sum) is of January, Z (three times the "
+            + $"sum) of the year: {found}instead of {wanted}({filled}).");
+    }
+
+    /// <summary>One more output of the script, bound to a column of the table that the script goes through.</summary>
+    private static async Task AddOutputAsync(World world, int methodologyId, string output, int columnId)
+    {
+        await using var db = world.Builder.CreateContext();
+        var version = await db.MethodologyVersions.AsNoTracking().SingleAsync(v => v.MethodologyId == methodologyId);
+        var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        var row = new Ecr.Domain.Entities.Calculations.MethodologyOutput(version.Id, EcrCode.Create(output), unitId, 2);
+        row.SetPerSubstance(false);
+        db.MethodologyOutputs.Add(row);
+        db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(world.Doc.TableDefId, columnId, methodologyId, output, "{}"));
+        await db.SaveChangesAsync();
     }
 
     // ── steps ────────────────────────────────────────────────────────────
