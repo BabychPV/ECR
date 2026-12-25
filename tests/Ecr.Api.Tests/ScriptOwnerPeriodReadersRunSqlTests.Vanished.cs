@@ -84,7 +84,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             await ApproveAsync(world, 3);
         }
 
-        await SwitchSourceOffAsync(world, Now.AddMinutes(5));
+        await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
 
         await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(10));
         await press.RefreshRegistryAsync();
@@ -104,6 +104,31 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         await NoOldNumberLooksCurrentAsync(world, queued);
+    }
+
+    /// <summary>
+    /// Switched off and on again before the next calculation: the number is the same, so nobody is out of date. The case where it stays off is
+    /// <see cref="A_month_that_read_a_column_which_is_switched_off_does_not_look_current"/>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_column_switched_off_and_on_again_before_the_calculation_marks_nobody()
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await BindSecondColumnAsync(world);
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 3);
+        await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
+        await SwitchSourceAsync(world, isActive: true, Now.AddMinutes(6));
+
+        await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await press.RefreshRegistryAsync();
+        await press.RunAsync(world, periodKey: Period(2));
+
+        Assert.Equal((0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
+        Assert.DoesNotContain(Period(1), await OutOfDateMonthsAsync(world));
     }
 
     /// <summary>The number goes once: a second calculation of February finds nothing gone and calls no month out of date again.</summary>
@@ -162,20 +187,21 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>What the settings save: the binding and the record of its change.</summary>
-    private static async Task SwitchSourceOffAsync(World world, DateTime at)
+    private static async Task SwitchSourceAsync(World world, bool isActive, DateTime at)
     {
         await using var db = world.Builder.CreateContext();
         var binding = await db.CalculationBindings
             .Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02")
             .OrderBy(b => b.Id)
             .FirstAsync();
-        binding.Update(binding.MatchJson, isActive: false);
+        var before = binding.IsActive;
+        binding.Update(binding.MatchJson, isActive);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
             $"""
             INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangedByUserId)
             VALUES ({at}, 0, {CalculationBindingChange.BindingEntityType}, {binding.Id}, 1, N'Update',
-                    {JsonSerializer.Serialize(new { isActive = true })}, {JsonSerializer.Serialize(new { isActive = false })}, 1)
+                    {JsonSerializer.Serialize(new { isActive = before })}, {JsonSerializer.Serialize(new { isActive })}, 1)
             """);
     }
 
