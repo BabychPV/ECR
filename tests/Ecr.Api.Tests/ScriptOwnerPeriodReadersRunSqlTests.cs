@@ -552,8 +552,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     /// month costs one more, however many wait for it.
     /// </summary>
     /// <remarks>
-    /// The first edit costs one of its own: with an empty journal nobody looked which later months the approved sheet reads. The nine edits
-    /// after it cost none, because it does not read March.
+    /// The first edit costs one of its own: with an empty journal nobody looked which later months the approved sheet reads. Not so when a library that
+    /// somebody imports has a version newer than the approval, one of another test in the same database: then the first answer has looked already. The
+    /// nine edits after it cost none, because the sheet does not read March.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -567,17 +568,21 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Task<int[][]> TenAsync() => Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() => MarkedAsync(world, cache))));
 
         await TenAsync();
+        Assert.Equal(1, cache.Kept);
+        var kept = 0;
         for (var edit = 1; edit <= 10; edit++)
         {
             await JournalAsync(world, month: 3, "10", "11", minutes: edit);
             Assert.All(await TenAsync(), Assert.Empty);
+            kept = edit == 1 ? cache.Kept : kept;
+            Assert.True(
+                cache.Kept == kept && kept <= 2,
+                $"after edit {edit} of March ten readers have cost {cache.Kept} comparisons: 1 before it, {kept} after the first edit, at most 2 allowed");
         }
-
-        Assert.Equal(2, cache.Kept);
 
         await JournalAsync(world, month: 1, "10", "11", minutes: 11);
         Assert.All(await TenAsync(), marked => Assert.Equal([Period(2)], marked));
-        Assert.Equal(3, cache.Kept);
+        Assert.Equal(kept + 1, cache.Kept);
     }
 
     /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
@@ -593,18 +598,20 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Empty(await MarkedAsync(world, cache));
         Assert.Equal(1, cache.Kept);
 
-        // The first record ever: only now it is looked which later months the approved sheet reads.
+        // The first record ever: only now it is looked which later months the approved sheet reads, unless a newer version of a library that another
+        // test left in the database had it looked at before.
         await JournalAsync(world, month: 3, "10", "11", minutes: 1);
         Assert.Empty(await MarkedAsync(world, cache));
-        Assert.Equal(2, cache.Kept);
+        var kept = cache.Kept;
+        Assert.InRange(kept, 1, 2);
 
         await JournalAsync(world, month: 3, "11", "12", minutes: 2);
         Assert.Empty(await MarkedAsync(world, cache));
-        Assert.Equal(2, cache.Kept);
+        Assert.Equal(kept, cache.Kept);
 
         await JournalAsync(world, month: 1, "10", "11", minutes: 3);
         Assert.Equal([Period(2)], await MarkedAsync(world, cache));
-        Assert.Equal(3, cache.Kept);
+        Assert.Equal(kept + 1, cache.Kept);
     }
 
     /// <summary>A value changed before the approval is part of what was approved.</summary>

@@ -90,6 +90,10 @@ internal static partial class ApprovedReadsMark
     /// records there are and the newest one. The versions are those of the methodologies bound on the approved sheets and of any library.
     /// Then the approvals of the original sheets, from the index of the document alone; a return says when it was.
     /// </summary>
+    /// <remarks>
+    /// Both seeks are named, from the sheet to its tables to their bindings: without them, or with the second alone, the server read the bindings of
+    /// all templates, once for each version, on every question.
+    /// </remarks>
     private static readonly string RecordedSql = $"""
         SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At, CAST(0 AS bigint) AS Records, CAST(0 AS bigint) AS Newest
           FROM aud.StructureChange AS c
@@ -110,9 +114,9 @@ internal static partial class ApprovedReadsMark
           FROM calc.MethodologyVersion AS v
          WHERE v.PublishedAt > @since AND v.Status {InForce}
            AND v.MethodologyId IN (SELECT b.MethodologyId
-                                     FROM cfg.CalculationBinding AS b
-                                     JOIN cfg.TableDef AS t ON t.Id = b.TableDefId
-                                     JOIN OPENJSON(@sheets) AS j ON t.SheetDefId = CAST(j.[value] AS int)
+                                     FROM OPENJSON(@sheets) AS j
+                                     JOIN cfg.TableDef AS t WITH (FORCESEEK (UQ_TableDef (SheetDefId))) ON t.SheetDefId = CAST(j.[value] AS int)
+                                     JOIN cfg.CalculationBinding AS b WITH (FORCESEEK (IX_CalculationBinding_Table (TableDefId))) ON b.TableDefId = t.Id
                                     WHERE b.IsActive = 1
                                    UNION
                                    SELECT i.ImportedMethodologyId FROM calc.MethodologyImport AS i)
