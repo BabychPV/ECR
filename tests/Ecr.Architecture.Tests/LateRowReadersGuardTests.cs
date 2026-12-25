@@ -133,6 +133,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = (Use.Whole, 3, "Whether two months keep the same rows and values, once after the update; shows nothing."),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (Use.Store, 21, "The rows themselves; it creates them and answers for an instance. Never filter here: the first month holds the rows of the whole year."),
         ["src/Ecr.Infrastructure/Persistence/RuleCoverageReader.cs"] = (Use.Whole, 1, "Combinations of values no rule covers."),
+        ["src/Ecr.Infrastructure/Persistence/SharedReadChangesReader.cs"] = (Use.Known, 1, "Whether the row of a journal record stands in a copy of the sheet, by its id. A late row counts as a change: a kept number is kept once more, and no row is shown."),
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] = (Use.Known, 2, "Which rows changed since a moment, so that an open page reads them again."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedSourceDocuments.cs"] = (Use.Known, 2, "The archived twin of SourceDocumentCompositionReader."),
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] = (Use.Known, 2, "Values of month columns; an approved month takes none for a late row."),

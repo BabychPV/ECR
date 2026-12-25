@@ -39,6 +39,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Application/Documents/ShownTableBindings.cs"] = (Use.Result, 2, "Header of a table: ReadWithoutVersionsAsync first; the two are for a store without approvals."),
         ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] = (Use.Planning, 1, "Required inputs of the rows an edit touches; an approved month is not edited."),
         ["src/Ecr.Application/Ports/IApprovedResultBindings.cs"] = (Use.Result, 2, "The way of every result reader: the approval first, then the present bindings or the archive's copy."),
+        ["src/Ecr.Application/Recalculation/SharedNumberLocks.cs"] = (Use.Approval, 1, "The row mark of the approval, to keep the shared numbers only of the rows the approval covers; reads no bindings."),
         ["src/Ecr.Application/Workflow/OutOfDateApproval.cs"] = (Use.Planning, 1, "Which inputs a submitted sheet reads, to tell the person who approves that they changed; it is not approved yet and no result is shown."),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs"] = (Use.Planning, 1, "The sheet that is being submitted; it is not approved yet."),
         ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Planning, 1, "Order of the methodologies in one run; an approved sheet is not calculated."),

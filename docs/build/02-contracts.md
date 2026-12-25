@@ -7712,6 +7712,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ Квіз 16.11 (вибір людини, як його передав координатор): річний підсумок якоря — не затверджене число, доки не
   затверджено ВСІ місяці; тож якір перераховується (з позначкою поданим місяцям), поки рік затверджено не цілком, а
   затверджені МІСЯЧНІ значення не змінюються ніколи. Рік затверджено цілком — якір пропускається (ні запису, ні позначки).
+  ✎ 25.12 (F61, `D-508`): це діє лише для ПІДСУМКУ. Інше спільне число, яке показує затверджений місяць, лишається:
+  без місяців у формулі — завжди, з місяцями — коли змінилося ще щось, що вона читає (`SheetWriteRule.KeepsShared`).
+  Комірка якоря дістає `calcErrors[].errorCode = "#YEARAPPROVED"` (попередження, як `#APPROVED`), якщо сьогодні число було б іншим.
+  Поля відповіді й `recalculatedAfterSubmission` не змінюються: затверджений місяць його не дістає.
   Правка погоджувача (D-442) знімає позначку лише своєму аркушу × МІСЯЦЮ правки; інші подані місяці того ж аркуша її
   отримують (доти — дефект: губив увесь рік аркуша).
   ⚠ Зміна результату без `TableInstanceId` (записаного до D-401) відноситься до всіх таблиць, до яких методологія
@@ -9000,4 +9004,21 @@ reopened, or a person leaves the approved one.
 - A change of another month is named only when the methodologies of the sheet read that column. When no such change is found,
   `periodKey` and `changedBy` are `null`: "another month", nobody is named.
 - `IChangedInputStore`: which sheets and registries changed after a calculation. The number of commands is fixed.
+- No new database objects, no migration.
+
+### What the shared numbers of a year read, changed since the approval (F61)
+
+- `ISharedReadChanges`: which of the asked columns and formulas of the first month changed since the approval. One command; the journals of values
+  and of rows are read for one document and one month from that moment on, at most 2,000 records together.
+- `Unknown` means "can't tell": more records than that, a part of the journal is in the archive, or a column of an earlier template version
+  has no namesake in the present one. The caller treats it as changed.
+- A change in the same millisecond as the moment counts. A value that was changed back is not a change. An added or deleted row changes
+  every asked column of its table. What the calculation wrote counts only in the columns asked as calculated.
+- A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
+  that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
+  younger. A calculation counts from five minutes earlier than its moment. A formula whose registries are not recorded (`cfg.RegistryUse`) counts
+  as changed.
+- A lost job of formulas (`FormulasNotWorkedOut` of the first month) that no such calculation followed makes the answer unknown.
+- A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
+  asked: such a formula is `Unknown` for the caller.
 - No new database objects, no migration.
