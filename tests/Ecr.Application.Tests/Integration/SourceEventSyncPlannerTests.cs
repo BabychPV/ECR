@@ -2,6 +2,7 @@
 using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Xunit;
@@ -271,6 +272,37 @@ public sealed class SourceEventSyncPlannerTests
         var allHandedOff = SourceEventSyncPlanner.Plan(
             Input([], [moved], [January]) with { OtherTemplateIds = new HashSet<string> { "MOVED" } });
         Assert.False(allHandedOff.SourceEmpty);
+    }
+
+    /// <summary>
+    /// MOVED is read from a sibling template now and its link waits there to be taken over. A new event with the same start and equipment
+    /// (or name) is another event: it gets a row of its own. The control: MOVED is in no template any more, so it was re-created.
+    /// </summary>
+    /// <param name="element">Equipment of both events; <c>null</c>: they are compared by name.</param>
+    /// <param name="elsewhere">The sibling template returns MOVED.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-N-3")]
+    [InlineData("site/flare-1", true)]
+    [InlineData(null, true)]
+    [InlineData("site/flare-1", false)]
+    [InlineData(null, false)]
+    public void New_event_does_not_take_the_link_of_an_event_that_a_sibling_template_returns(string? element, bool elsewhere)
+    {
+        var key = SourceEventLink.NormalizeElement(element);
+        string[] returnedBySibling = [elsewhere ? "MOVED" : "X"];
+        string[] handedOff = elsewhere ? ["MOVED"] : [];
+        var input = Input([Ev("NEW", Start, Start.AddMinutes(15), element: element)], [Linked("MOVED", "EF-MOVED", element: key)], [January])
+            with { OtherTemplateIds = returnedBySibling.ToHashSet(StringComparer.OrdinalIgnoreCase) };
+
+        var plan = SourceEventSyncPlanner.Plan(input);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(elsewhere ? ("EF-NEW", false) : ("EF-MOVED", true), (item.RowKey, item.IsRekey));
+        Assert.Equal(handedOff, plan.HandedOff!.Select(h => h.SourceEventId));
+
+        // The waiting link holds the key "start + equipment": the new one must not store it too (UX_SEL_NaturalKey).
+        Assert.Equal(elsewhere ? null : key, item.ElementToStore);
     }
 
     [Theory]

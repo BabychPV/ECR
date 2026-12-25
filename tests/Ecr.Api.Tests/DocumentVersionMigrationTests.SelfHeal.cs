@@ -32,7 +32,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         using var baseApp = new EcrApiFactory(sql);
         using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(
-            services => services.AddScoped<IBackgroundJobScheduler>(_ => jobs)));
+            services => RecordedQueue.Install(services, jobs)));
         using var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true);
 
         var response = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);

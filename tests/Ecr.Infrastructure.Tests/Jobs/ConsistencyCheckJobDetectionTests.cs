@@ -386,6 +386,40 @@ public sealed partial class ConsistencyCheckJobDetectionTests(SqlServerFixture s
     }
 
     /// <summary>
+    /// A formula of a row, as the template screen makes it (without a column), fills this column in its own row. The column is reported while a row
+    /// has none.
+    /// </summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task A_formula_column_filled_by_the_formulas_of_the_rows_is_reported_until_every_row_has_one(int rowsWithFormula, bool reported)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(rowCount: 3, ct: CancellationToken.None);
+        var (columnId, _, _) = await AddColumnAsync(builder, doc, CellDataType.Formula);
+        await using (var db = builder.CreateContext())
+        {
+            foreach (var row in doc.RowDefIds.Take(rowsWithFormula))
+            {
+                var formula = new FormulaDef(doc.TableDefId, FormulaScope.Row, "1", ExpressionDialect.Template);
+                formula.AssignRow(row);
+                db.FormulaDefs.Add(formula);
+            }
+
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await SetVersionStatusAsync(builder, doc, TemplateVersionStatus.Published);
+
+        await RunJobAsync();
+
+        Assert.Equal(reported, await FindIssueAsync("UNSOURCED_FORMULA_COLUMN", "cfg.ColumnDef", columnId) is not null);
+    }
+
+    /// <summary>
     /// Переводить версію документа в <paramref name="status"/> доменними
     /// переходами (<c>Deprecated</c> — через <c>Published</c>).
     /// </summary>
