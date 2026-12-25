@@ -57,14 +57,20 @@ public sealed class SourceDocumentReader(
         ArgumentNullException.ThrowIfNull(templateCode);
 
         // Стан-ворота шаблону-джерела (cfg.Template.SourceState); «лише затверджене» — споживач бачить лише затверджені місяці.
-        var state = await db.Templates.AsNoTracking()
-            .Where(t => t.Code == templateCode)
-            .Select(t => (DocumentSourceState?)t.SourceState)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // A setting of the template, as its tables: read once per job (outside a job every time).
+        var state = await CalculationJobCache.SharedReadAsync(
+            $"source-template-state:{templateCode.ToUpperInvariant()}:g{CalculationJobCache.Current?.ForeignGeneration}",
+            () => db.Templates.AsNoTracking()
+                .Where(t => t.Code == templateCode)
+                .Select(t => (DocumentSourceState?)t.SourceState)
+                .FirstOrDefaultAsync(ct),
+            ct).ConfigureAwait(false);
         var approvedOnly = state == DocumentSourceState.ApprovedOnly;
 
         var loader = new SourceDocumentCompositionReader(db, results, templateCode, cache, logger);
-        var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
+
+        // Only the year asked for: a yearly job asks 12 to 14 times, and the other years, archived ones among them, would be read each time.
+        var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId, (year, year)).ConfigureAwait(false);
         if (!years.Contains(year))
         {
             return null;

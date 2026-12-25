@@ -11,13 +11,22 @@ namespace Ecr.Infrastructure.Persistence;
 internal static class ArchivedSourceDocuments
 {
     /// <summary>A table of an original sheet of a source document in one archived month.</summary>
-    internal sealed record Instance(long Id, long DocumentId, int TableDefId, int PeriodKey, bool Monthly, DateTime ModifiedAt, DateTime DocumentModifiedAt);
+    /// <remarks>
+    /// <c>ArchiveRunId</c> - the last completed move or return of the month: other numbers can get into the archive only through a later one.
+    /// <c>HasSnapshot</c> - the archive holds the calculated numbers of the month too (<c>arc.CalcSnapshotPeriod</c>); without it they stayed live.
+    /// </remarks>
+    internal sealed record Instance(
+        long Id, long DocumentId, int TableDefId, int PeriodKey, bool Monthly, DateTime ModifiedAt, DateTime DocumentModifiedAt,
+        long? ArchiveRunId, bool HasSnapshot);
 
     /// <summary>A row of such a table.</summary>
     internal sealed record Row(long Id, int PeriodKey, long TableInstanceId, string RowKey, DateTime ModifiedAt);
 
     /// <summary>A number in such a row.</summary>
     internal sealed record Cell(long TableRowId, int ColumnDefId, decimal Value);
+
+    /// <summary>A calculated number of a row of such a table.</summary>
+    internal sealed record Result(long TableInstanceId, string RowKey, string OutputCode, decimal Value);
 
     /// <summary>The tables of the documents in the months that are the archive's; no project or no years means all of them.</summary>
     /// <remarks>
@@ -31,18 +40,20 @@ internal static class ArchivedSourceDocuments
         var instances = await db.Database
             .SqlQuery<Instance>($"""
                 SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey, CAST(CASE WHEN p.PeriodKind = {(byte)Domain.Enums.PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly,
-                       i.ModifiedAt, d.ModifiedAt AS DocumentModifiedAt
+                       i.ModifiedAt, d.ModifiedAt AS DocumentModifiedAt, moved.Id AS ArchiveRunId,
+                       CAST(CASE WHEN EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS s WHERE s.PeriodKey = i.PeriodKey) THEN 1 ELSE 0 END AS bit) AS HasSnapshot
                   FROM arc.TableInstance AS i
                   JOIN doc.Document AS d ON d.Id = i.DocumentId
                   JOIN doc.Project AS p ON p.Id = d.ProjectId AND p.ExcludeFromSources = 0
+                 OUTER APPLY (SELECT TOP (1) r.Id, r.Direction
+                                FROM itg.ArchiveRun AS r
+                               WHERE r.ProjectId = p.Id AND r.Status = N'Completed' AND r.FromPeriodKey <= i.PeriodKey AND r.ToPeriodKey >= i.PeriodKey
+                               ORDER BY r.StartedAt DESC, r.Id DESC) AS moved
                  WHERE i.SheetCopyId IS NULL AND i.PeriodKey BETWEEN {from} AND {to}
                    AND i.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({JsonSerializer.Serialize(tableDefIds)}) AS j)
                    AND ({projectId} IS NULL OR d.ProjectId = {projectId})
                    AND (NOT EXISTS (SELECT 1 FROM doc.TableInstance AS l WHERE l.PeriodKey = i.PeriodKey AND l.DocumentId = i.DocumentId)
-                        OR (SELECT TOP (1) r.Direction
-                              FROM itg.ArchiveRun AS r
-                             WHERE r.ProjectId = p.Id AND r.Status = N'Completed' AND r.FromPeriodKey <= i.PeriodKey AND r.ToPeriodKey >= i.PeriodKey
-                             ORDER BY r.StartedAt DESC, r.Id DESC) = {Domain.Entities.Integration.ArchiveRun.ToArchive})
+                        OR moved.Direction = {Domain.Entities.Integration.ArchiveRun.ToArchive})
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
         return instances.ConvertAll(i => i with
@@ -84,6 +95,38 @@ internal static class ArchivedSourceDocuments
                    AND c.ValueNumeric IS NOT NULL AND c.IsEmpty = 0
                 """)
             .ToListAsync(ct);
+
+    /// <summary>
+    /// The calculated numbers of the tables from the archive's copy, for months that have one (<see cref="Instance.HasSnapshot"/>): the move deletes
+    /// them from the live results. The run of a month is chosen by the rule of the live ones, the order is that of the live read.
+    /// </summary>
+    /// <remarks>One statement for the runs of a document, however many months it has (a year of a source is one document), and one for all numbers.</remarks>
+    public static async Task<List<Result>> ResultsAsync(EcrDbContext db, IReadOnlyCollection<Instance> instances, CancellationToken ct)
+    {
+        var runs = new List<long[]>();
+        foreach (var document in instances.GroupBy(i => i.DocumentId))
+        {
+            var months = document.Select(i => i.PeriodKey).Distinct().ToList();
+            var ofDocument = await ArchivedCalculationSnapshotStore.SnapshotRunsAsync(db, document.Key, months, ct).ConfigureAwait(false);
+            runs.AddRange(months.SelectMany(month => CurrentRunSelection
+                .Effective([.. ofDocument.Where(r => r.PeriodKey == month)], document.Key, month)
+                .Select(r => new[] { month, document.Key, r.Id })));
+        }
+
+        return runs.Count == 0
+            ? []
+            : await db.Database
+                .SqlQuery<Result>($"""
+                    SELECT r.TableInstanceId, r.SourceRowKey AS RowKey, r.OutputCode, r.Value
+                      FROM OPENJSON({JsonSerializer.Serialize(runs)}) WITH (PeriodKey int '$[0]', DocumentId bigint '$[1]', RunId bigint '$[2]') AS k
+                      JOIN arc.CalculationResult AS r ON r.PeriodKey = k.PeriodKey AND r.DocumentId = k.DocumentId AND r.CalculationRunId = k.RunId
+                     WHERE r.PeriodKey BETWEEN {instances.Min(i => i.PeriodKey)} AND {instances.Max(i => i.PeriodKey)}
+                       AND r.TableInstanceId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({JsonSerializer.Serialize(instances.Select(i => i.Id))}) AS j)
+                       AND r.SourceRowKey IS NOT NULL
+                     ORDER BY r.PeriodKey, r.SourceRowKey, r.OutputCode, r.TableInstanceId, r.SubstanceEntryId
+                    """)
+                .ToListAsync(ct).ConfigureAwait(false);
+    }
 
     private static string Keys(IEnumerable<Instance> instances) => JsonSerializer.Serialize(instances.Select(i => new[] { i.PeriodKey, i.Id }));
 }
