@@ -75,6 +75,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Theory]
     [InlineData(Change.InputOfTheYear, 3, true)]
     [InlineData(Change.InputOfTheMonth, 3, true)]
+    [InlineData(Change.InputOfTheMonth, 1, true)]
+    [InlineData(Change.NewVersion, 3, true)]
     [InlineData(Change.InputOfTheYear, 3, false)]
     [InlineData(Change.InputOfTheMonth, 3, false)]
     [InlineData(Change.NewVersion, 3, false)]
