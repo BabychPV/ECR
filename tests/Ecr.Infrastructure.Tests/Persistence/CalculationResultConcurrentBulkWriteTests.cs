@@ -32,11 +32,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// (1205 у кожному прогоні з 5) і <see cref="Індекси_таблиць_розрахунку_без_сторінкових_замків"/>.
 /// </para>
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "L1b-D1")]
 public sealed class CalculationResultConcurrentBulkWriteTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Writers = 6;
 
