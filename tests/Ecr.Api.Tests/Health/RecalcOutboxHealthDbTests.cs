@@ -76,6 +76,38 @@ public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql) : IAsyncLife
             Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// The card says which documents and months wait, when the next attempt is and what a person can do; a document the reader may not open
+    /// is only counted.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
+    public async Task Card_names_the_documents_and_months_that_wait()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var (open, hidden) = (await builder.BuildAsync(209501), await builder.BuildAsync(209501));
+        string name;
+        await using (var db = sql.CreateContext())
+        {
+            name = await db.Documents.Where(d => d.Id == open.DocumentId).Select(d => d.BusinessKey).SingleAsync();
+        }
+
+        await AddAsync($"project{open.ProjectId}:sha:AB", createdMinutesAgo: 90, availableInMinutes: 80, attempts: 10, "The process ended before the recalculation did.");
+        var payload = $$"""
+            {"projectId":{{open.ProjectId}},"documents":[{"documentId":{{open.DocumentId}},"periodKeys":[209501,209503]},{"documentId":{{hidden.DocumentId}},"periodKeys":[209501]}]}
+            """;
+        await ExecuteAsync($"UPDATE itg.RecalcOutbox SET PayloadJson = {payload}");
+
+        var card = await CheckAsync(administrator: true, closed: hidden.DocumentId);
+
+        Assert.Contains($"{name} (", card.Description, StringComparison.Ordinal);
+        Assert.Contains("2095-01, 2095-03; +1", card.Description, StringComparison.Ordinal);
+        Assert.Contains("2026-05-04 11:20 UTC", card.Description, StringComparison.Ordinal);
+        Assert.Contains("restart the ECR service", card.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, (await CheckAsync(administrator: false)).Description, StringComparison.Ordinal);
+    }
+
     /// <summary>Nobody takes the due ones: the dispatcher does not run. While others are dispatched, the line moves.</summary>
     [Theory]
     [InlineData(-16, null, true)]

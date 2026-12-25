@@ -133,6 +133,13 @@ public sealed partial class RecalcOutboxTests
         Assert.Equal(0, await outbox.DispatchOnceAsync(CancellationToken.None));
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
+
+        // Lost once more: a person removes the cause and restarts the service, and does not wait another day.
+        await Lost(db, outbox, clock).StoreAsync(Only(db, job), ending: false, CancellationToken.None);
+        clock.Advance(TimeSpan.FromHours(1));
+        await Lost(db, outbox, clock).StoreAsync(Only(db), ending: true, CancellationToken.None);
+        clock.Advance(RecalcOutbox.CallerGrace);
+        Assert.Equal(1, await outbox.DispatchOnceAsync(CancellationToken.None));
     }
 
     /// <summary>What another way keeps already is not stored twice.</summary>

@@ -358,20 +358,29 @@ public sealed class TableRelationTests(SqlServerFixture sql)
             .AnyAsync(r => r.Code == version.RelationCode && r.SourceTableDefId == version.SourceTableDefId));
     }
 
-    [Fact]
+    /// <summary>A role of its own may edit templates without the right to read them: it gets the number of the table.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-2.12")]
-    public async Task A_relation_of_a_table_with_itself_is_refused_with_the_name_of_the_table()
+    public async Task A_relation_of_a_table_with_itself_names_the_table_to_a_reader_of_templates(bool readsTemplates)
     {
         var version = await DraftAsync();
 
         await using var db = Context();
-        var refusal = await Assert.ThrowsAsync<DomainException>(() => Save(db).HandleAsync(
+        var save = Save(db);
+        if (!readsTemplates)
+        {
+            _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 9 }.Permission("Template.Edit").Build());
+        }
+
+        var refusal = await Assert.ThrowsAsync<DomainException>(() => save.HandleAsync(
             version.VersionId, version.RelationCode, Command(version) with { TargetTableDefId = version.SourceTableDefId }, CancellationToken.None));
 
         Assert.Equal("err.ECR-TMPL-0422.relationSelfLink", refusal.Details!["messageKey"]);
-        Assert.Equal($"Main ({version.SourceCode})", Assert.IsType<LocalizedText>(refusal.Details["tableName"]).Get("en"));
+        Assert.Equal(readsTemplates ? $"Main ({version.SourceCode})" : null, Assert.IsType<LocalizedText>(refusal.Details["tableName"]).Get("en"));
     }
 
     [Fact]
