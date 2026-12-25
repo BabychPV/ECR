@@ -12363,6 +12363,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/retired-field-reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence
+         *     before a month is given back; with `year=true`, the months of the year that are not approved. Right
+         *     `Document.View`. Empty when nothing retired is read.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                    year?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RetiredFieldReadsDto"];
+                        "text/json": components["schemas"]["RetiredFieldReadsDto"];
+                        "text/plain": components["schemas"]["RetiredFieldReadsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/revalidate": {
         parameters: {
             query?: never;
@@ -43169,6 +43227,12 @@ export interface components {
             approved: boolean;
             confirmedImpact?: null | components["schemas"]["ConfirmedImpactRequest"];
             /**
+             * @description `outOfDate.hash` of the same answer: the person knows that the numbers are out of date and approves them as they are. Without it,
+             *     or when the facts are different by now, such a sheet is refused (`409 err.ECR-DOC-0409.approvalOutOfDate`,
+             *     `…approvalOutOfDateChanged`) with the facts in `outOfDate`.
+             */
+            confirmedOutOfDate?: null | string;
+            /**
              * @description ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (`statusRevision` з `GET …/changes`); інша на
              *     момент рішення — `409 err.ECR-DOC-0409.approvalStateChanged` (з поточною `statusRevision`). Необов'язкова:
              *     без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
@@ -46113,6 +46177,7 @@ export interface components {
             items: components["schemas"]["SheetActivityItem"][];
             /** @description Cursor of the next page; `null` — the end. */
             nextCursor: null | string;
+            outOfDate?: null | components["schemas"]["OutOfDateFacts"];
             /**
              * Format: date-time
              * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
@@ -53991,6 +54056,81 @@ export interface components {
              */
             skippedOwnerInactive: number;
         };
+        /** @description A sheet changed after the calculation the numbers come from. */
+        OutOfDateChange: {
+            /** @description Origin of the change, as in the history of the sheet. */
+            cause: string;
+            /**
+             * Format: date-time
+             * @description Last change, UTC; `null` - kept back: the person sees only a part of the sheet, in the month approved or in that of the change, and the change may lie in the rest.
+             */
+            changedAt: null | string;
+            /** @description Who made it; `null` - the system, or kept back together with the time. */
+            changedBy: null | string;
+            /**
+             * Format: int32
+             * @description Month the changed value is kept under; `null` - another month, not known which.
+             */
+            periodKey: null | number;
+            /** @description Its code. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description Its name. */
+            sheetName: components["schemas"]["LocalizedText"];
+        };
+        /** @description Why the numbers of a submitted sheet are out of date; the dialog and the refusal without a confirmation show the same. */
+        OutOfDateFacts: {
+            /** @description Sheets read by this one that were not calculated again. */
+            behind: components["schemas"]["OutOfDateSource"][];
+            /**
+             * Format: date-time
+             * @description When the numbers were calculated; `null` - never.
+             */
+            calculatedAt: null | string;
+            /** @description Sheets changed since then, newest first; those the person sees only a part of at the end. */
+            changes: components["schemas"]["OutOfDateChange"][];
+            /** @description Mark of these facts; goes back with the approval as the confirmation. */
+            hash: string;
+            /**
+             * Format: int32
+             * @description How many more sheets there are that the person may not see.
+             */
+            hiddenSheets: number;
+            /** @description Registries changed since then, by code. */
+            registries: components["schemas"]["OutOfDateRegistry"][];
+            /** @description string OutOfDateFacts.Changed or string OutOfDateFacts.NeverCalculated. */
+            state: string;
+        };
+        /** @description A registry the calculation uses and which changed after it. */
+        OutOfDateRegistry: {
+            /**
+             * Format: date-time
+             * @description Last change, UTC.
+             */
+            changedAt: string;
+            /** @description Its code. */
+            code: string;
+            /** @description Its name. */
+            name: components["schemas"]["LocalizedText"];
+        };
+        /** @description A sheet whose results are read and which was not calculated after its own inputs changed. */
+        OutOfDateSource: {
+            /** @description It was never calculated in this month. */
+            neverCalculated: boolean;
+            /** @description Its code. */
+            sheetCode: string;
+            /**
+             * Format: int32
+             * @description Sheet.
+             */
+            sheetDefId: number;
+            /** @description Its name. */
+            sheetName: components["schemas"]["LocalizedText"];
+        };
         /**
          * @description Поведінка поза вікном доступу до періоду (ФВ-2.16).
          * @enum {unknown}
@@ -59506,6 +59646,33 @@ export interface components {
         RetireRegistryFieldRequest: {
             /** @description Reason for the journal. */
             reason: string;
+        };
+        /** @description One calculation that reads one retired field. */
+        RetiredFieldReadDto: {
+            /** @description Field. */
+            fieldName: components["schemas"]["LocalizedText"];
+            /** @description The name of the field is computed in the text: it may read this field. */
+            mayRead: boolean;
+            /** @description The asked months that are calculated with this reader. */
+            periodKeys: number[];
+            /** @description Names of the reader, outermost first: sheet, table, column; or the methodology. */
+            readerName: components["schemas"]["LocalizedText"][];
+            /** @description Registry of the field. */
+            registryName: components["schemas"]["LocalizedText"];
+            /**
+             * Format: date-time
+             * @description When the field was retired.
+             */
+            retiredAt: string;
+        };
+        /** @description What of the calculations of a month, or of the months of a year, reads a retired registry field. */
+        RetiredFieldReadsDto: {
+            /** @description The person who asks may bring a field back. */
+            canBringBack: boolean;
+            /** @description One entry for each reader and field; empty when no retired field is read. */
+            items: components["schemas"]["RetiredFieldReadDto"][];
+            /** @description Every sheet is approved for the asked month; false for a year. */
+            monthApproved: boolean;
         };
         /** @description Тіло повернення на доопрацювання. */
         ReturnEditAssignmentRequest: {

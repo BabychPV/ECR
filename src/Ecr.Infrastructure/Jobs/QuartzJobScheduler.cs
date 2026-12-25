@@ -98,6 +98,9 @@ public sealed partial class QuartzJobScheduler(
     /// </remarks>
     public const string RecurringKey = "ecr.recurring";
 
+    /// <summary>In the context of a running job: its row stays open when it is interrupted (<see cref="InterruptAllAsync(bool, CancellationToken)"/>).</summary>
+    public const string StaysOpenKey = "ecr.staysOpen";
+
     /// <summary>
     /// Скільки тіл задач злиття, що впали остаточно, тримає процес для ручного перезапуску
     /// (огляд O1, косметика) — далі найстаріше забувається.
@@ -1445,6 +1448,10 @@ public sealed partial class QuartzJobScheduler(
     /// <summary>
     /// Надсилає скасування КОЖНІЙ задачі, що зараз виконується в цьому процесі (U8).
     /// </summary>
+    /// <param name="recalculationsStored">
+    /// Whether the recalculations of this process are stored for the next one. <c>false</c> - the storing failed: the row of an interrupted
+    /// recalculation stays open. It is all that is left of the work, and the next start finds it as it finds one of a process that crashed.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки задач отримали сигнал.</returns>
     /// <remarks>
@@ -1455,7 +1462,7 @@ public sealed partial class QuartzJobScheduler(
     /// скасуванням задача встигає вийти через свою гілку
     /// <c>OperationCanceledException</c> і записати <c>Cancelled</c>.
     /// </remarks>
-    public async Task<int> InterruptAllAsync(CancellationToken ct)
+    public async Task<int> InterruptAllAsync(bool recalculationsStored, CancellationToken ct)
     {
         if (schedulerFactory is null)
         {
@@ -1472,6 +1479,11 @@ public sealed partial class QuartzJobScheduler(
 
         foreach (var executing in await instance.GetCurrentlyExecutingJobs(ct).ConfigureAwait(false))
         {
+            if (!recalculationsStored && LostRecalculations.IsRecalculation(executing.JobDetail.JobDataMap.GetString(JobCodeKey)))
+            {
+                executing.Put(StaysOpenKey, true);
+            }
+
             if (await instance.Interrupt(executing.JobDetail.Key, ct).ConfigureAwait(false))
             {
                 interrupted++;

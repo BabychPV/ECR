@@ -39,6 +39,7 @@ public sealed class DocumentsController(
     Application.Documents.CalculationYear.ExportCalculationYearHandler exportCalculationYear,
     GetCalculationRunStatusHandler calculationRunStatus,
     GetCalculationIssuesHandler calculationIssues,
+    Ecr.Application.Registries.Retirement.GetRetiredFieldReadsHandler retiredFieldReads,
     GetCalculationStepsHandler calculationSteps,
     ExportDocumentHandler export,
     DownloadExportHandler downloadExport,
@@ -543,7 +544,8 @@ public sealed class DocumentsController(
         await approve
             .HandleAsync(
                 id, request.SheetDefId, request.PeriodKey, request.Approved, request.Reason, request.SheetCopyId,
-                ToConfirmation(request.ConfirmedImpact), request.ExpectedStatusRevision, ct, request.SeenChanges)
+                ToConfirmation(request.ConfirmedImpact), request.ExpectedStatusRevision, ct, request.SeenChanges,
+                request.ConfirmedOutOfDate)
             .ConfigureAwait(false);
 
         return NoContent();
@@ -899,6 +901,18 @@ public sealed class DocumentsController(
         => Ok(await calculationIssues.HandleAsync(id, periodKey, sheetCopyId, ct, year).ConfigureAwait(false));
 
     /// <summary>
+    /// What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence
+    /// before a month is given back; with <c>year=true</c>, the months of the year that are not approved. Right
+    /// <c>Document.View</c>. Empty when nothing retired is read.
+    /// </summary>
+    [HttpGet("{id:long}/retired-field-reads")]
+    [ProducesResponseType<Ecr.Application.Registries.Retirement.RetiredFieldReadsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RetiredFieldReads(
+        long id, [FromQuery] int periodKey, CancellationToken ct, [FromQuery] bool year = false)
+        => Ok(await retiredFieldReads.HandleAsync(id, periodKey, year, ct).ConfigureAwait(false));
+
+    /// <summary>
     /// ✎ D-565 (PERF-03): кроки розрахунку одного рядка в актуальному прогоні — «який крок упав і з якими входами» для
     /// проблеми <c>StepError</c>. Право <c>Calculation.View</c>.
     /// </summary>
@@ -1102,10 +1116,15 @@ public sealed record SheetWorkflowRequest(
 /// was read refuse the approval (<c>409 err.ECR-DOC-0409.changedSinceSeen</c> with <c>count</c>). Optional: without it the server
 /// doesn't compare.
 /// </param>
+/// <param name="ConfirmedOutOfDate">
+/// <c>outOfDate.hash</c> of the same answer: the person knows that the numbers are out of date and approves them as they are. Without it,
+/// or when the facts are different by now, such a sheet is refused (<c>409 err.ECR-DOC-0409.approvalOutOfDate</c>,
+/// <c>…approvalOutOfDateChanged</c>) with the facts in <c>outOfDate</c>.
+/// </param>
 public sealed record ApproveSheetRequest(
     int SheetDefId, int PeriodKey, bool Approved, string? Reason, long? SheetCopyId = null,
     ConfirmedImpactRequest? ConfirmedImpact = null, string? ExpectedStatusRevision = null,
-    string? SeenChanges = null);
+    string? SeenChanges = null, string? ConfirmedOutOfDate = null);
 
 /// <summary>B80 N5: запит явного перерахунку затверджених залежних.</summary>
 /// <param name="SheetDefId">Аркуш-джерело.</param>

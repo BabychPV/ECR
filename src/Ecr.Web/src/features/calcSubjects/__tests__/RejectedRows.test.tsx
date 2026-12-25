@@ -175,7 +175,9 @@ describe('відхилені рядки й місяць без результа�
     );
   });
 
-  it('рядок без правила методології — перекладена причина, а не англійський текст рушія', () => {
+  it('рядок без правила методології — перекладена причина, а не англійський текст рушія', async () => {
+    serve([]);
+    await loadCatalog('en', 'private');
     const text = rejectionReason(
       { rowNumber: 1, rowKey: 'EV1', rule: 'no methodology rule of the stream matched the row', missingSourceCode: null, missingSourceName: null, ruleCode: 'noMethodologyRule' },
       209712,

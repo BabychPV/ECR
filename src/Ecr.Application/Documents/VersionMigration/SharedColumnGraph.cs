@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 
 namespace Ecr.Application.Documents.VersionMigration;
@@ -33,6 +34,7 @@ internal sealed class SharedColumnGraph
     private readonly Dictionary<int, HashSet<int>> _readers = [];
 
     private readonly HashSet<int> _totals = [];
+    private readonly HashSet<int> _writtenByYear = [];
     private readonly GeneralInputDependents _readerSheets;
 
     /// <param name="target">The version the documents move to.</param>
@@ -58,8 +60,12 @@ internal sealed class SharedColumnGraph
                 var byId = live.ToDictionary(c => c.Id);
                 foreach (var formula in table.Formulas.Where(f => !f.IsDeleted))
                 {
-                    targetsOfFormula[formula.Id] =
-                        (sheet.Id, [.. VersionMigrationPlanner.TargetColumnsOf(formula, byId).Select(c => c.Id)]);
+                    List<int> targets = [.. VersionMigrationPlanner.TargetColumnsOf(formula, byId).Select(c => c.Id)];
+                    targetsOfFormula[formula.Id] = (sheet.Id, targets);
+                    if (AnnualPeriodRule.IsKeptOnce(table.LayoutKind))
+                    {
+                        _writtenByYear.UnionWith(targets.Where(c => !byId[c].IsMonthColumn));
+                    }
                 }
             }
         }
@@ -107,6 +113,12 @@ internal sealed class SharedColumnGraph
     /// <summary>Whether the value is a total of the year (see the remarks of the class).</summary>
     public bool IsTotal(int columnDefId) => _totals.Contains(columnDefId);
 
+    /// <summary>
+    /// Whether a formula writes the column while any month of the year is open (<see cref="SheetWriteRule.WritesYear"/>). A static table, and
+    /// a column with a result of a methodology, follow the state of the first month.
+    /// </summary>
+    public bool IsWrittenByYear(int columnDefId) => _writtenByYear.Contains(columnDefId);
+
     /// <summary>Sheets with a formula that reads the column directly (rule of B79 for a shared entered value).</summary>
     public IReadOnlySet<int> ReaderSheets(int columnDefId)
         => _columns.TryGetValue(columnDefId, out var column) ? _readerSheets.ReaderSheets(column.TableDefId, columnDefId) : new HashSet<int>();
@@ -138,11 +150,13 @@ internal sealed class SharedColumnGraph
 
     /// <summary>
     /// Shared columns, no totals, that the recalculation writes anew when <paramref name="sources"/> change; the sources themselves
-    /// are not in the result. A sheet nobody recalculates (its first month is approved) stops the way.
+    /// are not in the result. A column nobody writes stops the way.
     /// </summary>
-    public IReadOnlyCollection<int> Downstream(IEnumerable<int> sources, IReadOnlySet<int> notRecalculatedSheets)
+    /// <param name="sources">Columns with another value.</param>
+    /// <param name="isWritten">Whether the recalculation writes a column.</param>
+    public IReadOnlyCollection<int> Downstream(IEnumerable<int> sources, Func<int, bool> isWritten)
         => [.. Reach(sources, node => node < 0 || (_columns.TryGetValue(node, out var c) && !c.IsMonth && !_totals.Contains(node)
-                                                   && !notRecalculatedSheets.Contains(c.SheetDefId)))
+                                                   && isWritten(node)))
             .Where(node => node > 0)];
 
     private void Add(int source, int reader)

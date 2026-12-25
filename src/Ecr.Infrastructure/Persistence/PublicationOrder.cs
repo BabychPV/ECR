@@ -17,13 +17,20 @@ public sealed class PublicationOrder(EcrDbContext db) : IPublicationOrder
     /// <summary>Key of the refusal: the other publication took too long.</summary>
     public const string BusyKey = "err.ECR-DOC-4091.publicationBusy";
 
-    /// <inheritdoc />
-    public Task EnterTemplateAsync(CancellationToken ct) => EnterAsync("Exclusive", ct);
+    /// <summary>Name of the lock of retirements and library publications.</summary>
+    public const string RetiredFieldsResource = "ecr.retired-fields";
 
     /// <inheritdoc />
-    public Task EnterMethodologyAsync(CancellationToken ct) => EnterAsync("Shared", ct);
+    public Task EnterTemplateAsync(CancellationToken ct) => EnterAsync(Resource, "Exclusive", BusyKey, ct);
 
-    private async Task EnterAsync(string mode, CancellationToken ct)
+    /// <inheritdoc />
+    public Task EnterMethodologyAsync(CancellationToken ct) => EnterAsync(Resource, "Shared", BusyKey, ct);
+
+    /// <inheritdoc />
+    public Task EnterRetiredFieldsAsync(CancellationToken ct)
+        => EnterAsync(RetiredFieldsResource, "Exclusive", LockWaitGuard.MessageKey, ct);
+
+    private async Task EnterAsync(string resource, string mode, string busyKey, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
         {
@@ -35,7 +42,7 @@ public sealed class PublicationOrder(EcrDbContext db) : IPublicationOrder
             "EXEC @rc = sp_getapplock @Resource = @res, @LockMode = @mode, @LockOwner = N'Transaction', @LockTimeout = @timeout;",
             [
                 result,
-                new SqlParameter("@res", Resource),
+                new SqlParameter("@res", resource),
                 new SqlParameter("@mode", mode),
                 new SqlParameter("@timeout", LockWaitGuard.LockTimeoutMs),
             ],
@@ -44,8 +51,8 @@ public sealed class PublicationOrder(EcrDbContext db) : IPublicationOrder
         {
             throw new ConcurrencyConflictException(
                 ErrorCodes.SheetBusy,
-                "Another publication is being saved. Nothing was saved; try again in a moment.",
-                new Dictionary<string, object?> { ["messageKey"] = BusyKey });
+                "Another change of the same kind is being saved. Nothing was saved; try again in a moment.",
+                new Dictionary<string, object?> { ["messageKey"] = busyKey });
         }
     }
 }

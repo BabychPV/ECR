@@ -5,6 +5,7 @@ using System.Text.Json;
 using Ecr.Application.Permits.AirLimits;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Nae;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
@@ -316,11 +317,52 @@ public sealed class RegistryRestorePurgeHttpTests(SqlServerFixture sql)
         if (kind == RegistryEntryHardReferences.ChildEntries)
         {
             // Leaves first, then the parent goes too.
-            Assert.Equal(HttpStatusCode.NoContent, (await PurgeAsync(client, f, f.Nodes["SRC1"].Id)).StatusCode);
-            Assert.Equal(HttpStatusCode.NoContent, (await PurgeAsync(client, f, f.Nodes["SRC2"].Id)).StatusCode);
-            Assert.Equal(HttpStatusCode.NoContent, (await PurgeAsync(client, f, target.Id)).StatusCode);
+            await AssertPurgedAsync(client, f, f.Nodes["SRC1"].Id);
+            await AssertPurgedAsync(client, f, f.Nodes["SRC2"].Id);
+            await AssertPurgedAsync(client, f, target.Id);
             Assert.False(await ExistsAsync(target.Id));
         }
+    }
+
+    /// <summary>
+    /// The keys of a match rule are numbers of columns. An entry with the number of such a column is not used by the rule; one that the rule
+    /// compares with is.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Purge__a_match_rule_uses_the_entry_it_compares_with_not_the_column_of_the_same_number(bool compared)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, View, EditData);
+        var f = await SeedAsync();
+        var target = f.Nodes["SRC1"].Id;
+        Assert.Equal(HttpStatusCode.OK, (await RetireAsync(client, f, target, "2026-01-01", cascade: true)).StatusCode);
+
+        // No column and no entry has the number int.MaxValue.
+        var rule = compared ? $$"""{"{{int.MaxValue}}":"{{target}}"}""" : $$"""{"{{target}}":"X"}""";
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(202601, columnCount: 1, rowCount: 1);
+        await using (var db = new EcrDbContext(Options()))
+        {
+            var methodology = new Methodology(EcrCode.Create($"PM{f.Tag}"), Name("Match rule"));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[0], methodology.Id, "OUT", rule));
+            await db.SaveChangesAsync();
+        }
+
+        if (!compared)
+        {
+            await AssertPurgedAsync(client, f, target);
+            return;
+        }
+
+        using var used = await PurgeAsync(client, f, target);
+        var problem = await ProblemAsync(used, 409, "err.ECR-REG-0409.entryUsed");
+        Assert.Equal(1, problem.GetProperty("referenceKinds").GetProperty(RegistryEntryHardReferences.MatchRules).GetInt32());
     }
 
     // ---- DB-level FK coverage ------------------------------------------------------------------------------------------
@@ -420,6 +462,14 @@ public sealed class RegistryRestorePurgeHttpTests(SqlServerFixture sql)
 
     private static Task<HttpResponseMessage> PurgeAsync(HttpClient client, Fixture f, long id)
         => client.DeleteAsync(Url(f, $"entries/{id}/purge"));
+
+    private static async Task AssertPurgedAsync(HttpClient client, Fixture f, long id)
+    {
+        using var response = await PurgeAsync(client, f, id);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.NoContent,
+            $"Entry {id} was not deleted: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+    }
 
     private static Task<HttpResponseMessage> RetireAsync(HttpClient client, Fixture f, long id, string on, bool cascade)
         => client.PostAsJsonAsync(Url(f, $"entries/{id}/retire"), new { on, cascade });

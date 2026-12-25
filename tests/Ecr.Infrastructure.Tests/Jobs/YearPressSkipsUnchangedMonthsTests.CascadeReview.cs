@@ -207,7 +207,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private async Task RunWorkerUntilIdleAsync(TestDocumentBuilder builder, string target)
     {
         var services = new ServiceCollection();
-        services.AddScoped(_ => Sql.CreateContext());
+        services.AddScoped(_ => _interceptor is null ? Sql.CreateContext() : Sql.CreateContext(_interceptor));
         services.AddSingleton<IClock, SystemClock>();
         services.AddScoped<IJobQueue>(sp => new DbJobQueue(sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<IClock>()));
         services.AddScoped<IJobProgressStore>(sp => new JobProgressStore(sp.GetRequiredService<EcrDbContext>()));

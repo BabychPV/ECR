@@ -32,6 +32,8 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
     [InlineData(new[] { 1, 2, 3 })]
+    [InlineData(new[] { 1 })]
+    [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
     public async Task A_formula_changed_by_the_new_version_does_not_change_an_approved_month(int[] approved)
     {
@@ -47,15 +49,16 @@ public sealed partial class MonthMirrorRowsApiTests
                     var answer = await move.Content.ReadAsStringAsync().ConfigureAwait(true);
                     if (move.StatusCode == HttpStatusCode.OK)
                     {
-                        await UntilAsync(async () => await ShownInJanuaryAsync(client, page).ConfigureAwait(false) != 500m).ConfigureAwait(true);
+                        await AfterTheMoveAsync(client, page).ConfigureAwait(true);
                     }
 
                     var shown = await ShownInJanuaryAsync(client, page).ConfigureAwait(true);
                     var marked = await MarkedAsync(client, s).ConfigureAwait(true);
+                    var entries = await EntriesAsync(client, s, MovedColumn).ConfigureAwait(true);
                     Assert.True(
                         shown == 500m,
                         $"Approved months {string.Join(", ", approved)} showed 500 and show {shown} after the move; the move answered "
-                        + $"{(int)move.StatusCode}, January is marked: {marked}. {await StateAsync(s).ConfigureAwait(true)}");
+                        + $"{(int)move.StatusCode}, January is marked: {marked}, its issues: [{string.Join(", ", entries)}]. {await StateAsync(s).ConfigureAwait(true)}");
 
                     Assert.True(move.StatusCode == HttpStatusCode.Conflict, $"{(int)move.StatusCode}: {answer} {app.ErrorsText}");
                     var problem = JsonDocument.Parse(answer).RootElement;
@@ -81,6 +84,8 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
     [InlineData(new[] { 1, 2, 3 })]
+    [InlineData(new[] { 1 })]
+    [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
     public async Task A_total_with_another_formula_is_named_before_the_move(int[] approved)
     {
@@ -123,6 +128,19 @@ public sealed partial class MonthMirrorRowsApiTests
             .ConfigureAwait(false);
         await response.Content.LoadIntoBufferAsync().ConfigureAwait(false);
         return response;
+    }
+
+    /// <summary>The jobs of the move have ended, so a number and a mark they write are there, and the page opens again.</summary>
+    private static async Task AfterTheMoveAsync(HttpClient client, YearlyPage page)
+    {
+        await UntilAsync(() => NothingRunsAsync(page.S)).ConfigureAwait(false);
+        await UntilAsync(async () =>
+        {
+            using var answer = await client.GetAsync(new Uri(
+                $"/api/v1/documents/{page.S.Doc.DocumentId}/tables/{page.TableInstanceId}?periodKey={Jan}", UriKind.Relative)).ConfigureAwait(false);
+            return answer.StatusCode != HttpStatusCode.Conflict;
+        }).ConfigureAwait(false);
+        await UntilAsync(() => NothingRunsAsync(page.S)).ConfigureAwait(false);
     }
 
     private static async Task<decimal?> ShownInJanuaryAsync(HttpClient client, YearlyPage page)
