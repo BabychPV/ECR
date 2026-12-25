@@ -401,8 +401,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     }
 
     /// <summary>
-    /// The same for one month before anything is known of it: one command when nothing is out of date, the sheets are asked only when
-    /// something may be.
+    /// The same for one month before anything is known of it: the sheets are asked in full only when the month may be out of date or
+    /// one of them reads an old number of another month.
     /// </summary>
     /// <param name="deps">Dependencies of the check.</param>
     /// <param name="metadata">Structure of the version.</param>
@@ -420,11 +420,6 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         ArgumentNullException.ThrowIfNull(rows);
 
         var ofMonth = await FreshnessAsync(deps.Methodologies, documentId, key.Value, tableDefIds: null, ct).ConfigureAwait(false);
-        if (!ofMonth.MayHaveSheetBehind)
-        {
-            return [];
-        }
-
         var instances = (await rows.GetTableInstancesAsync(documentId, key, ct).ConfigureAwait(false))
             .Where(i => i.SheetCopyId is null && onlyTables?.Contains(i.TableDefId) != false)
             .ToList();
@@ -435,8 +430,27 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var versionId = instances[0].TemplateVersionId;
         var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-        return await LiveStaleMessagesAsync(
-            deps, snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, key.Value, ct).ConfigureAwait(false);
+        var tables = instances.Select(i => i.TableDefId).ToHashSet();
+        return ofMonth.MayHaveSheetBehind || await ReadsOldNumberAsync().ConfigureAwait(false)
+            ? await LiveStaleMessagesAsync(deps, snapshot, versionId, tables, documentId, key.Value, ct).ConfigureAwait(false)
+            : [];
+
+        // The month itself may be up to date while a sheet reads an old number of another month: the submission is refused for that too.
+        async Task<bool> ReadsOldNumberAsync()
+        {
+            var oldNumbers = new Workflow.OldNumbersRead(
+                deps.Methodologies, deps.Versions, snapshot, versionId, documentId, key.Value, deps.Periods,
+                yearLayout: deps.MonthRouter?.RoutesComputedVersion(versionId) == true, asked: ofMonth, workflow: deps.Workflow);
+            foreach (var sheet in snapshot.Sheets.Where(s => s.Tables.Any(t => !t.IsDeleted && tables.Contains(t.Id))))
+            {
+                if ((await oldNumbers.MonthsBehindAsync(sheet.Id, ct).ConfigureAwait(false)).Count > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     /// <summary>

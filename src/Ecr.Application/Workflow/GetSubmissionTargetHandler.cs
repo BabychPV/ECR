@@ -252,7 +252,7 @@ public sealed class GetSubmissionTargetHandler(
             if (!shared.OutOfDate.TryGetValue(period.PeriodKey, out var found))
             {
                 found = await Documents.Issues.SheetMonthState.LiveStaleMessagesOfMonthAsync(
-                    new(methodologies, templateVersions, scriptRuntime, access, profile, periodStates, monthRouter),
+                    new(methodologies, templateVersions, scriptRuntime, access, profile, periodStates, monthRouter, workflow),
                     metadata, rowStore, shared.IncludedSheets is null ? tables : null, documentId, PeriodKey.Parse(period.PeriodKey), ct)
                     .ConfigureAwait(false);
                 shared.OutOfDate[period.PeriodKey] = found;
