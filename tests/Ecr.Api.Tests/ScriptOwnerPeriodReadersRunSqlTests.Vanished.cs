@@ -1,0 +1,114 @@
+// tests/Ecr.Api.Tests/ScriptOwnerPeriodReadersRunSqlTests.Vanished.cs
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <content>
+/// F57: the number of February is gone, because nothing is bound to its column any more. Whatever was worked out from it in another month is an old
+/// number: it is calculated again, or the month is shown as out of date.
+/// </content>
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
+{
+    private const string VanishedNumber = "fx-vanished-number-readers";
+
+    /// <summary>The reader passes are queued and lost, or they run.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_month_that_read_a_number_which_is_gone_does_not_look_current(bool deleted, bool passesRun)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        await UnbindSourceAsync(world, deleted);
+
+        await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await press.RefreshRegistryAsync();
+        await press.RunAsync(world, periodKey: Period(2));
+        var queued = press.Passes.Select(p => p.PeriodKey!.Value).Order().ToArray();
+        if (passesRun)
+        {
+            await press.RunPassesAsync(world);
+        }
+
+        Assert.Equal("M02×0", await ReaderValueAsync(world, 2, "M02"));
+        await NoOldNumberLooksCurrentAsync(world, queued);
+    }
+
+    /// <summary>An approved month keeps its number and is named, as after any other change of February.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task An_approved_month_that_read_a_number_which_is_gone_is_out_of_date()
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 3);
+        await UnbindSourceAsync(world, deleted: false);
+
+        await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await press.RefreshRegistryAsync();
+        await press.RunAsync(world, periodKey: Period(2));
+        await press.RunPassesAsync(world);
+
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        await NoOldNumberLooksCurrentAsync(world, []);
+    }
+
+    /// <summary>The number goes once: a second calculation of February finds nothing gone and calls no month out of date again.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_number_that_is_gone_already_wakes_nobody()
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        await UnbindSourceAsync(world, deleted: false);
+        await using (var year = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true))
+        {
+            await year.RefreshRegistryAsync();
+            await year.RunAsync(world, periodKey: null);
+            await year.RunPassesAsync(world);
+        }
+
+        await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(20), running: true);
+        await press.RefreshRegistryAsync();
+        await press.RunAsync(world, periodKey: Period(2));
+
+        Assert.DoesNotContain(Period(1), await OutOfDateMonthsAsync(world));
+        Assert.DoesNotContain(Period(3), await OutOfDateMonthsAsync(world));
+    }
+
+    private static async Task NoOldNumberLooksCurrentAsync(World world, int[] queued)
+    {
+        var outOfDate = await OutOfDateMonthsAsync(world);
+        var wrong = new List<string>();
+        for (var month = 1; month <= 3; month++)
+        {
+            var value = await ReaderValueAsync(world, month);
+            if (value == "Z|20" && !outOfDate.Contains(Period(month)))
+            {
+                wrong.Add($"month {month} shows {value}");
+            }
+        }
+
+        Assert.True(
+            wrong.Count == 0,
+            $"{string.Join(", ", wrong)} and looks current; out of date: [{string.Join(", ", outOfDate)}]; passes: [{string.Join(", ", queued)}]");
+    }
+
+    private static async Task UnbindSourceAsync(World world, bool deleted)
+    {
+        await using var db = world.Builder.CreateContext();
+        var binding = db.CalculationBindings.Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02");
+        Assert.Equal(1, deleted ? await binding.ExecuteDeleteAsync() : await binding.ExecuteUpdateAsync(u => u.SetProperty(b => b.IsActive, false)));
+    }
+}
