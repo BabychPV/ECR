@@ -22,7 +22,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// on version 2.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class PermitUsageAfterMoveTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class PermitUsageAfterMoveTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int April = 202604;
     private const int May = 202605;
@@ -286,11 +286,13 @@ public sealed class PermitUsageAfterMoveTests(SqlServerFixture sql, ITestOutputH
         await db.SaveChangesAsync();
     }
 
-    /// <summary>A document with April and <paramref name="olderMonths"/> on version 1 and June on version 2 of its template.</summary>
-    private async Task<MovedDocument> MoveAsync(int[] olderMonths, int rowCount = 2)
+    /// <summary>
+    /// A document with the first month and <paramref name="olderMonths"/> on version 1 and the last month on version 2 of its template.
+    /// </summary>
+    private async Task<MovedDocument> MoveAsync(int[] olderMonths, int rowCount = 2, int first = April, int last = June)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var old = await builder.BuildAsync(periodKey: April, columnCount: 2, rowCount: rowCount);
+        var old = await builder.BuildAsync(periodKey: first, columnCount: 2, rowCount: rowCount);
         foreach (var month in olderMonths)
         {
             await builder.AddPeriodInstanceAsync(old, new PeriodKey(month));
@@ -319,7 +321,7 @@ public sealed class PermitUsageAfterMoveTests(SqlServerFixture sql, ITestOutputH
             newColumns = [.. columns.Select(c => c.Id)];
         }
 
-        var june = await builder.AddPeriodInstanceAsync(old with { TableDefId = newTableId }, new PeriodKey(June));
+        var june = await builder.AddPeriodInstanceAsync(old with { TableDefId = newTableId }, new PeriodKey(last));
         return new MovedDocument(builder, old, newTableId, newColumns, june.RowKeys);
     }
 
