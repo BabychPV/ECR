@@ -259,6 +259,7 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
     (N'document.issueErrors.unknownHint', N'kz', N'Құжат кестелерінде тексеру қателері бар. «Ескертпелерді» ашу үшін басыңыз.', N'Құжат кестелерінде тексеру қателері бар. «Ескертулерді» ашу үшін басыңыз.'),
     (N'inspector.issues.scopeLabel', N'kz', N'Ескертпелерді көрсету', N'Ескертулерді көрсету'),
     (N'document.notices.showIssues', N'kz', N'Ескертпелерді көрсету', N'Ескертулерді көрсету'),
+    (N'grid.tree.issues', N'kz', N'Ескертпелер: {count}', N'Ескертулер: {count}'),
     (N'documents.calculationReasonsMore', N'kz', N'Мұнда көрсетілмеген тағы себептер: {count}. Барлығы ескертпелерде.', N'Мұнда көрсетілмеген тағы себептер: {count}. Барлығы ескертулерде.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
