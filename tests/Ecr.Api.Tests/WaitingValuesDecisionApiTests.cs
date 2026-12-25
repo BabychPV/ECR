@@ -11,10 +11,13 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -421,6 +424,245 @@ public sealed partial class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             await using var db = builder.CreateContext();
             await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
             await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
+    /// The approved number stays what it was when a value of the source begins to wait, when it is left as approved, and when that is taken
+    /// back. The cell itself is read after each step: the issues would say only that the decision is over.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_approved_number_is_the_same_after_every_step(bool shared)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
+            layoutKind: shared ? TableLayoutKind.MonthsInColumns : TableLayoutKind.PerPeriodInstance, monthColumns: shared ? 12 : 0);
+        try
+        {
+            var month = shared ? Later : First;
+            var rowKey = await PrepareAsync(builder, doc, yearLayout: shared, shared, month);
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true);
+            await ObserveAsync(builder, doc, rowKey, "7.5", new WaitingBlocker(doc.SheetDefId, null, [month], shared));
+            Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, month));
+
+            using var app = CreateApp(routing: false);
+            using var client = await SignInAsync(app, decider);
+            var issue = Assert.Single(
+                (await GetJsonAsync(app, client, $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={month}"))
+                .GetProperty("waitingValues").EnumerateArray());
+            var stamp = issue.GetProperty("stamp").GetString()!;
+            foreach (var left in new[] { true, false })
+            {
+                var done = await client.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{doc.DocumentId}/waiting-values/decision", UriKind.Relative),
+                    new { sheetDefId = doc.SheetDefId, periodKey = month, stamp, left });
+                Assert.True(done.StatusCode == HttpStatusCode.NoContent, $"{done.StatusCode}: {app.ErrorsText}");
+                Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, month));
+            }
+        }
+        finally
+        {
+            await using var db = builder.CreateContext();
+            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
+    /// The whole way through the queue of the application: a number is collected for an approved month and waits; the month is reopened
+    /// by a person, and the jobs of that alone bring the number into the cell and take the line away.
+    /// </summary>
+    [Fact]
+    public async Task A_collected_number_waits_and_the_reopening_of_the_month_brings_it_into_the_cell()
+    {
+        const int january = 202601;
+        var fromUtc = new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc); // the first midnight of the site (+05:00)
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(january, columnCount: 2, rowCount: 1);
+        var tag = Guid.NewGuid().ToString("N")[..10];
+        await using var db = builder.CreateContext();
+        db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
+        db.CellValues.Add(new CellValue(
+            new CellAddress(doc.PeriodKey, doc.RowIds[0], doc.ColumnDefIds[1]), doc.TableDefId, new CellValueData { ValueNumeric = 3m }));
+        var source = new DataSource(
+            EcrCode.Create($"WvSrc{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "test source" }),
+            ExternalTransport.PiWebApi, "https://example.test", "secret");
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync();
+        var entity = new SourceEntity(source.Id, $"WvEnt{tag}", RegistrySourceKind.External);
+        entity.Deactivate();
+        db.SourceEntities.Add(entity);
+        await db.SaveChangesAsync();
+        var map = EntityFieldMap.ToColumn(entity.Id, "Value", doc.ColumnDefIds[1]);
+        map.SetMaterialization(
+            await db.TableRows.Where(r => r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync(), AggregationKind.Sum);
+        db.EntityFieldMaps.Add(map);
+        (await db.Periods.SingleAsync(p => p.ProjectId == doc.ProjectId)).AdvanceTo(PeriodState.Open, Approved);
+        var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, january);
+        state.Submit(userId: 1, Approved.AddHours(-1));
+        state.Approve(userId: 1, Approved);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        var collected = new CollectionStore(db, new TestClock(DateTime.UtcNow));
+        var run = await collected.StartRunAsync(entity.Id, fromUtc, fromUtc.AddDays(31), false, null, CancellationToken.None);
+        await collected.UpsertRawPointsAsync(
+            run, entity.Id,
+            [
+                new SourceDataPoint("Value", fromUtc.AddDays(9), 3m, null, null, "Good"),
+                new SourceDataPoint("Value", fromUtc.AddDays(10), 4m, null, null, "Good"),
+            ],
+            CancellationToken.None);
+
+        async Task<(decimal? Number, string Waiting)> SeenAsync()
+        {
+            await using var read = builder.CreateContext();
+            return (
+                await read.CellValues.Where(v => v.PeriodKeyValue == january && v.TableRowId == doc.RowIds[0] && v.ColumnDefId == doc.ColumnDefIds[1])
+                    .Select(v => v.ValueNumeric).SingleAsync(),
+                string.Join(';', await read.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).Select(w => w.Value).ToListAsync()));
+        }
+
+        async Task UntilAsync((decimal?, string) wanted, EcrApiFactory app)
+        {
+            var until = DateTime.UtcNow.AddMinutes(2);
+            while (await SeenAsync() != wanted && DateTime.UtcNow < until)
+            {
+                await Task.Delay(200);
+            }
+
+            var seen = await SeenAsync();
+            Assert.True(seen == wanted, $"wanted {wanted}, seen {seen}; {app.ErrorsText}");
+        }
+
+        try
+        {
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true, wholeProject: true);
+            using var app = CreateApp(routing: false);
+            using var client = await SignInAsync(app, decider);
+
+            string job;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                job = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IMaterializeCollectedDataJob>(
+                    $"wv-{tag}",
+                    new MaterializeTask(
+                        entity.Id, doc.ProjectId, doc.DocumentId, doc.TableInstanceId, january, fromUtc, fromUtc.AddDays(31)),
+                    CancellationToken.None);
+            }
+
+            await UntilAsync((3m, "7"), app);
+            for (var until = DateTime.UtcNow.AddMinutes(1);
+                 await db.JobProgresses.AsNoTracking().AnyAsync(j => j.JobId == job && (j.State == "Queued" || j.State == "Running"));
+                 await Task.Delay(200))
+            {
+                Assert.True(DateTime.UtcNow < until, $"{job} is still running: {app.ErrorsText}");
+            }
+
+            using var reopened = await client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{doc.DocumentId}/reopen", UriKind.Relative),
+                new { sheetDefId = doc.SheetDefId, periodKey = january, reason = "correction" });
+            Assert.True(reopened.IsSuccessStatusCode, $"{reopened.StatusCode}: {await reopened.Content.ReadAsStringAsync()} {app.ErrorsText}");
+            await UntilAsync((7m, string.Empty), app);
+        }
+        finally
+        {
+            await db.RawDataPoints.Where(p => p.SourceEntityId == entity.Id).ExecuteDeleteAsync();
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>
+    /// The source brings another value after the request has read the list and before the decision is saved: the stamp still fits, so only the
+    /// comparison of each value as it is saved sees it. Nothing is decided, and the history says nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_value_brought_while_the_decision_is_being_saved_is_not_decided()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            First, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed, layoutKind: TableLayoutKind.PerPeriodInstance);
+        try
+        {
+            var rowKey = await PrepareAsync(builder, doc, yearLayout: false, shared: false, First);
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true);
+            var blocker = new WaitingBlocker(doc.SheetDefId, null, [First], false);
+            await ObserveAsync(builder, doc, rowKey, "7.5", blocker);
+
+            var fired = 0;
+            using var app = CreateApp(routing: false);
+            using var racing = app.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+                services.AddScoped(sp => RacingStore.Over(
+                    ActivatorUtilities.CreateInstance<WaitingValueStore>(sp),
+                    async () =>
+                    {
+                        if (Interlocked.Exchange(ref fired, 1) == 0)
+                        {
+                            await ObserveAsync(builder, doc, rowKey, "8", blocker);
+                        }
+                    }))));
+            using var client = racing.CreateClient();
+            var login = await client.PostAsJsonAsync(
+                new Uri("/api/v1/login/local", UriKind.Relative), new { userName = decider.Name, password = decider.Password });
+            Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+
+            var url = $"/api/v1/documents/{doc.DocumentId}/calculation-issues?periodKey={First}";
+            var stamp = Assert.Single((await GetJsonAsync(app, client, url)).GetProperty("waitingValues").EnumerateArray())
+                .GetProperty("stamp").GetString()!;
+            await RefusedAsync(
+                await client.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{doc.DocumentId}/waiting-values/decision", UriKind.Relative),
+                    new { sheetDefId = doc.SheetDefId, periodKey = First, stamp, left = true }),
+                "waitingSourceChanged");
+            Assert.Equal(1, fired);
+
+            await using (var db = builder.CreateContext())
+            {
+                var line = Assert.Single(await db.WaitingCellValues.AsNoTracking().Where(w => w.DocumentId == doc.DocumentId).ToListAsync());
+                Assert.Equal(("8", (DateTime?)null, (string?)null), (line.Value, line.LeftAt, line.LeftApproved));
+                Assert.False(await db.ApprovalEvents.AsNoTracking()
+                    .AnyAsync(e => e.DocumentId == doc.DocumentId && e.Action == ApprovalAction.WaitingValuesDecided));
+            }
+
+            Assert.Equal((DocumentStatus.Approved, 3m), await StateAndNumberAsync(builder, doc, First));
+            var issue = Assert.Single((await GetJsonAsync(app, client, url)).GetProperty("waitingValues").EnumerateArray());
+            Assert.False(issue.GetProperty("left").GetBoolean());
+        }
+        finally
+        {
+            await using var db = builder.CreateContext();
+            await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
+            await db.WaitingCellValues.Where(w => w.DocumentId == doc.DocumentId).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>The store of waiting values with a step just before it saves a decision.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from this type at run time, so it can't be sealed.
+    private class RacingStore : System.Reflection.DispatchProxy
+#pragma warning restore CA1852
+    {
+        private IWaitingValueStore _inner = null!;
+        private Func<Task> _before = null!;
+
+        public static IWaitingValueStore Over(IWaitingValueStore inner, Func<Task> before)
+        {
+            var proxy = Create<IWaitingValueStore, RacingStore>();
+            var racing = (RacingStore)(object)proxy;
+            racing._inner = inner;
+            racing._before = before;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(IWaitingValueStore.LeaveAsync))
+            {
+                Task.Run(_before).GetAwaiter().GetResult();
+            }
+
+            return targetMethod.Invoke(_inner, args);
         }
     }
 
