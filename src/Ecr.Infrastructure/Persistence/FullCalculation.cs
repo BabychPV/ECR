@@ -108,10 +108,11 @@ internal static class FullCalculation
     /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
     public static string RecordedOfFormulas(string run, string sheetDefId)
         => $"""
-           (SELECT TRY_CONVERT(datetime2(3), COALESCE(MAX(CASE WHEN ns.[key] = CAST({sheetDefId} AS nvarchar(12)) THEN ns.[value] END),
-                                                      MAX(CASE WHEN ns.[key] = N'{NumbersSince.DocumentKey}' THEN ns.[value] END)), 126)
+           (SELECT TOP (1) TRY_CONVERT(datetime2(3), ns.[value], 126)
               FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
-                                 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}') END) AS ns)
+                                 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}') END) AS ns
+             WHERE ns.[key] IN (CAST({sheetDefId} AS nvarchar(12)), N'{NumbersSince.DocumentKey}') AND ns.[value] IS NOT NULL
+             ORDER BY CASE WHEN ns.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
            """;
 
     /// <summary>SQL condition: the run is known to have calculated everything. ⚠ Not met by a run from before the column.</summary>
