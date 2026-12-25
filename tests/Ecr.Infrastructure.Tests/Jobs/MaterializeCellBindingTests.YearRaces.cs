@@ -28,15 +28,17 @@ public sealed partial class MaterializeCellBindingTests
     /// <remarks>
     /// The order is set by the store: the person's transaction runs to its end inside the first call of the writer that comes after its plan.
     /// Mutation: take the look at the marks out of <c>OwnerCellsAtCommit</c> - the job writes 754 over 5 and the mark stays. The same number is
-    /// green without it: the job changes nothing then.
+    /// green without it: the job changes nothing then. With March open (3) the person touches the row of March too, so the writer takes the
+    /// document out by its version; the other one must still be written in the batch, not one by one.
     /// </remarks>
     [Theory]
-    [InlineData(5)]
-    [InlineData(754)]
+    [InlineData(5, 1)]
+    [InlineData(754, 1)]
+    [InlineData(5, 3)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "pi-binding-year")]
-    public async Task A_number_typed_over_while_the_job_writes_stays(int typed)
+    public async Task A_number_typed_over_while_the_job_writes_stays(int typed, int openMonth)
     {
         var stand = await RowOfMarchAsync(documents: 2);
         await using var cleanup = stand;
@@ -44,15 +46,22 @@ public sealed partial class MaterializeCellBindingTests
         var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
         await stand.PointsAsync(Local2026, 90 * 24, _ => 1m);
         var meanwhile = new Meanwhile();
-        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile));
+        var batches = new Meanwhile();
+        await using var provider = await YearProviderAsync(s =>
+        {
+            Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile);
+            Interrupt<ICellPatcher>(s, nameof(ICellPatcher.ApplyIntegrationBatchAsync), batches);
+        });
         await RunMonthAsync(provider, stand, 3);
         Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
 
         await stand.PointsAsync(Local2026.AddDays(65).AddMinutes(30), 10, _ => 1m);
-        meanwhile.Next = () => TypeOverAsync(stand, column, binding.Id, typed);
+        meanwhile.Next = () => TypeOverAsync(stand, stand.Chain.TableInstanceId, column, binding.Id, typed, openMonth);
+        batches.Calls = 0;
         await RunMonthAsync(provider, stand, 3);
 
         Assert.Equal(1, meanwhile.Ran);
+        Assert.Equal(1, batches.Calls);
         Assert.Equal([(202601, column, (decimal?)typed)], await NumbersAsync(stand));
         Assert.Equal("UserEdit", await stand.LastOriginAsync(column));
         Assert.Equal(754m, (await stand.SourceValuesAsync(stand.Chain.TableInstanceId))[binding.Id].Value);
@@ -62,6 +71,39 @@ public sealed partial class MaterializeCellBindingTests
         await RunMonthAsync(provider, stand, 3);
         Assert.Equal([(202601, column, (decimal?)typed)], await NumbersAsync(stand));
         Assert.Equal(764m, (await OtherDocumentAsync(stand, column)).Value);
+    }
+
+    /// <summary>Several documents of one batch are typed over at once: they are left out together, not one transaction each.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task Documents_typed_over_at_once_cost_one_transaction_more()
+    {
+        var stand = await RowOfMarchAsync(documents: 4);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.PointsAsync(Local2026, 90 * 24, _ => 1m);
+        var transactions = new Meanwhile();
+        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), transactions));
+        await RunMonthAsync(provider, stand, 3);
+
+        await stand.PointsAsync(Local2026.AddDays(65).AddMinutes(30), 10, _ => 1m);
+        transactions.Next = async () =>
+        {
+            foreach (var instance in stand.Instances.Where((_, i) => i != 1))
+            {
+                await TypeOverAsync(stand, instance, column, binding.Id, 5m);
+            }
+        };
+        transactions.Calls = 0;
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal(1, transactions.Ran);
+        Assert.Equal(754m, (await OtherDocumentAsync(stand, column)).Value);
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal(2, transactions.Calls);
     }
 
     /// <summary>
@@ -182,21 +224,29 @@ public sealed partial class MaterializeCellBindingTests
     }
 
     /// <summary>What the page of January leaves behind: the number, its mark, the journal and a new version of January's row.</summary>
-    private static async Task TypeOverAsync(Stand stand, int column, int bindingId, decimal typed)
+    private static async Task TypeOverAsync(
+        Stand stand, long instance, int column, int bindingId, decimal typed, int openMonth = 1)
     {
         await using var db = new TestDocumentBuilder(stand.Db.Database.GetConnectionString()!).CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var (row, period) = (stand.Chain.RowIds[0], stand.Chain.PeriodKey.Value);
+        var period = stand.Chain.PeriodKey.Value;
+        var document = await db.TableInstances.Where(i => i.PeriodKeyValue == period && i.Id == instance).Select(i => i.DocumentId).SingleAsync();
+        var row = await db.TableRows.Where(r => r.PeriodKeyValue == period && r.TableInstanceId == instance).Select(r => r.Id).SingleAsync();
+        var opened = 202600 + openMonth;
         db.CellFormulaOverrides.Add(CellFormulaOverride.ReplacingPi(
-            new CellAddress(stand.Chain.PeriodKey, row, column), stand.Chain.TableInstanceId, bindingId,
+            new CellAddress(stand.Chain.PeriodKey, row, column), instance, bindingId,
             "manual instead of PI (test)", await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll));
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {period} AND Id = {row};
+            UPDATE r SET ModifiedAt = SYSUTCDATETIME()
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE {openMonth} <> 1 AND r.PeriodKey = {opened} AND i.DocumentId = {document};
             UPDATE doc.CellValue SET ValueNumeric = {typed} WHERE PeriodKey = {period} AND TableRowId = {row} AND ColumnDefId = {column};
             INSERT INTO aud.CellChange
                 (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
-            SELECT SYSUTCDATETIME(), {period}, {stand.Chain.DocumentId}, Id, RowKey, {column}, N'744', {typed.ToString(System.Globalization.CultureInfo.InvariantCulture)}, 1, N'UserEdit', 0
+            SELECT SYSUTCDATETIME(), {period}, {document}, Id, RowKey, {column}, N'744', {typed.ToString(System.Globalization.CultureInfo.InvariantCulture)}, 1, N'UserEdit', 0
               FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row};
             """);
         await transaction.CommitAsync();
@@ -222,8 +272,12 @@ public sealed partial class MaterializeCellBindingTests
 
         public int Ran { get; private set; }
 
+        /// <summary>How often the watched method was called.</summary>
+        public int Calls { get; set; }
+
         public void Run()
         {
+            Calls++;
             if (Next is { } next)
             {
                 Next = null;
