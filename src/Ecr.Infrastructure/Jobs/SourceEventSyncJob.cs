@@ -1970,7 +1970,8 @@ public sealed partial class SourceEventSyncJob(
 
         await using var delete = connection.CreateCommand();
         delete.Transaction = tx;
-        delete.CommandText = """
+        delete.CommandText = $"""
+            {JournalOrder.Enter("SELECT @document AS DocumentId, @period AS PeriodKey")}
             -- ⛔ D-11: позначки «ручне замість формули» (D-461) рядка — без FK на рядок, як і стилі.
             DELETE o
               FROM doc.CellFormulaOverride AS o
@@ -1993,7 +1994,7 @@ public sealed partial class SourceEventSyncJob(
             INSERT INTO aud.RowChange
                 (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
                  ChangedByUserId, Origin, CorrelationId)
-            SELECT @now, @document, r.PeriodKey, r.TableInstanceId, ti.TableDefId, r.Id, r.RowKey, @deleted, @user, @origin, @run
+            SELECT {JournalOrder.Moment("@now", "@document", "@period")}, @document, r.PeriodKey, r.TableInstanceId, ti.TableDefId, r.Id, r.RowKey, @deleted, @user, @origin, @run
               FROM doc.TableRow AS r
               JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
              WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey;

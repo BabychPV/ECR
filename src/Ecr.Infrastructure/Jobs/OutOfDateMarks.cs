@@ -76,16 +76,26 @@ public static class OutOfDateMarks
         var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
         var marked = 0;
         var now = at ?? clock.UtcNow;
+
+        // A mark tells about a change that is not in the journal by itself (a setting, a published version): never earlier than the start of a run that
+        // has not read it. A moment that the caller names is meant as it is: a run that is already there may take the mark away.
+        FormattableString InOrder(FormattableString sql) => JournalOrder.Ordered(
+            sql, "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
+            "m.d", "m.p");
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
             var own = await db.Database
                 .ExecuteSqlAsync(
-                    $"""
+                    InOrder($"""
+                    SET NOCOUNT ON;
+                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json};
+                    /*journal: enter*/
+                    SET NOCOUNT OFF;
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
-                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
-                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                    SELECT /*journal: moment*/, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON(@sheets) WITH (d bigint, p int, s int) AS m
                      CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
                                     FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
@@ -103,7 +113,7 @@ public static class OutOfDateMarks
                                         WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
                                           AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
                     OPTION (RECOMPILE)
-                    """,
+                    """),
                     ct)
                 .ConfigureAwait(false);
 
@@ -118,11 +128,15 @@ public static class OutOfDateMarks
             // UQ_TableInstance per month (a division of the key cannot seek and read the whole table: 14,000 reads per sheet). A mark that is not written is the error the marks are there to close.
             marked += await db.Database
                 .ExecuteSqlAsync(
-                    $"""
+                    InOrder($"""
+                    SET NOCOUNT ON;
+                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json};
+                    /*journal: enter*/
+                    SET NOCOUNT OFF;
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
-                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
-                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                    SELECT /*journal: moment*/, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON(@sheets) WITH (d bigint, p int, s int) AS m
                      CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
                                     FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(n)
                                     JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -145,7 +159,7 @@ public static class OutOfDateMarks
                                         WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
                                           AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
                     OPTION (RECOMPILE)
-                    """,
+                    """),
                     ct)
                 .ConfigureAwait(false);
         }

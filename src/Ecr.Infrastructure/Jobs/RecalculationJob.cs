@@ -1133,6 +1133,25 @@ public sealed partial class RecalculationJob(
                     refusedMonths = RefusedPlannedMonths(request, refused);
                 }
 
+                if (request.DocumentId > 0 && periods.Count > 0)
+                {
+                    // Before the first input is read, after the last wait for another job: the rows of the runs first, then the saves that
+                    // did not see them (JournalOrder).
+                    foreach (var period in periods)
+                    {
+                        await RunForAsync(period).ConfigureAwait(false);
+                    }
+
+                    if (!await JournalOrder.WrittenAsync(db, request.DocumentId, ct).ConfigureAwait(false))
+                    {
+                        await DropRunsAsync(periodRuns, ct).ConfigureAwait(false);
+                        throw new JobDeferredException(
+                            RecalculationDocumentLock.DeferDelay,
+                            "A change of the document is still being saved; recalculation deferred.",
+                            JournalOrder.Resource(request.DocumentId));
+                    }
+                }
+
                 IReadOnlyList<int> methodologyScope = periods;
 
                 // ⛔ RC15 (P2-A): перерахунок УСЬОГО документа пропускає ЗАТВЕРДЖЕНІ аркуші: ні їхні комірки
@@ -5561,6 +5580,17 @@ public sealed partial class RecalculationJob(
                     .ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>Removes the runs of this step that have calculated nothing: a run put off leaves no trace.</summary>
+    private async Task DropRunsAsync(
+        SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> periodRuns, CancellationToken ct)
+    {
+        var unused = periodRuns.Values.Select(entry => entry.Run).ToList();
+        periodRuns.Clear();
+        await CalculationIssueRunCleanup.DeleteForRunsAsync(db, [.. unused.Select(run => run.Id)], ct).ConfigureAwait(false);
+        db.CalculationRuns.RemoveRange(unused);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Бере ексклюзивний лок документа на весь час задачі.</summary>

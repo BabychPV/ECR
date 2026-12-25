@@ -49,6 +49,7 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
             var count = Math.Min(MaxRowsPerBatch, changes.Count - offset);
             await using var command = CreateCommand();
             var values = new string[count];
+            var months = new string[count];
             for (var i = 0; i < count; i++)
             {
                 var c = changes[offset + i];
@@ -66,14 +67,23 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
                 command.Parameters.Add($"@o{i}", SqlDbType.NVarChar, OriginLength).Value = c.Origin;
                 command.Parameters.Add($"@x{i}", SqlDbType.NVarChar, CorrelationIdLength).Value =
                     (object?)c.CorrelationId ?? DBNull.Value;
+                months[i] = $"(@d{i}, @p{i})";
                 values[i] = $"(@t{i}, @d{i}, @p{i}, @ti{i}, @td{i}, @r{i}, @k{i}, @a{i}, @u{i}, @o{i}, @x{i})";
             }
 
+            // A row changes the inputs as a cell does: never journaled before the start of a run that has not read it (JournalOrder).
             command.CommandText = $"""
+                SET NOCOUNT ON;
+                {JournalOrder.Enter($"SELECT DocumentId, PeriodKey FROM (VALUES {string.Join(", ", months)}) AS v (DocumentId, PeriodKey)")}
                 INSERT INTO aud.RowChange
                     (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
                      ChangedByUserId, Origin, CorrelationId)
-                VALUES {string.Join(",\n", values)};
+                SELECT {JournalOrder.Moment("v.ChangedAt", "v.DocumentId", "v.PeriodKey")},
+                       v.DocumentId, v.PeriodKey, v.TableInstanceId, v.TableDefId, v.TableRowId, v.RowKey, v.Action,
+                       v.ChangedByUserId, v.Origin, v.CorrelationId
+                  FROM (VALUES {string.Join(",\n", values)}) AS v
+                       (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                        ChangedByUserId, Origin, CorrelationId);
                 """;
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }

@@ -1535,10 +1535,10 @@ public sealed class RowStore(
         }
 
         var tableIds = System.Text.Json.JsonSerializer.Serialize(tables);
-        var added = (await db.Database.SqlQuery<int>(
+        var added = (await db.Database.SqlQuery<int>(JournalOrder.Ordered(
                 $"""
                 SET NOCOUNT ON;
-                DECLARE @period int = {periodKey.Value}, @first int = {anchor.Value}, @document bigint = {documentId};
+                DECLARE @period int = {periodKey.Value}, @first int = {anchor.Value}, @document bigint = {documentId}, @at datetime2(3) = {at};
                 DECLARE @added TABLE (Id bigint NOT NULL PRIMARY KEY, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL);
 
                 INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
@@ -1553,15 +1553,17 @@ public sealed class RowStore(
                 WHERE  NOT EXISTS (SELECT 1 FROM doc.TableRow m
                                    WHERE m.PeriodKey = @period AND m.TableInstanceId = mi.Id AND m.RowKey = y.RowKey);
 
+                /*journal: enter*/
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                       Action, ChangedByUserId, Origin, CorrelationId)
-                SELECT {at}, @document, @period, a.TableInstanceId, ti.TableDefId, a.Id, a.RowKey,
+                SELECT /*journal: moment*/, @document, @period, a.TableInstanceId, ti.TableDefId, a.Id, a.RowKey,
                        {(byte)RowChangeAction.Added}, {userId}, {CellChangeOrigins.UserEdit}, {correlationId}
                 FROM   @added a
                 JOIN   doc.TableInstance ti ON ti.PeriodKey = @period AND ti.Id = a.TableInstanceId;
 
                 SELECT COUNT(*) AS Value FROM @added;
-                """)
+                """,
+                "@at", "SELECT @document AS DocumentId, @period AS PeriodKey WHERE EXISTS (SELECT 1 FROM @added)", "@document", "@period"))
             .ToListAsync(ct)
             .ConfigureAwait(false)).Single();
         if (added > 0)
