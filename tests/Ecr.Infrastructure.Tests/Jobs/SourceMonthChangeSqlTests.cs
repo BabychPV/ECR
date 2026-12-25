@@ -176,6 +176,7 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
     /// <summary>
     /// Changes in a table without month columns: the statement reads each change and the columns of the table a few times, not the columns
     /// of the table for every change and every month. Tables of other templates add nothing.
+    /// A database of its own: green alone, it counted 4,302 pages after the classes of batch 19 had filled the shared journal.
     /// </summary>
     [Fact]
     public async Task The_columns_of_a_table_are_not_read_for_every_change_and_month()
@@ -183,34 +184,42 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
         const int columns = 40;
         const int changes = 60;
         var ct = CancellationToken.None;
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var source = await builder.BuildAsync(columnCount: columns, ct: ct);
-        var other = await builder.BuildAsync(monthColumns: 12, ct: ct);
-        await using var db = sql.CreateContext();
-        await CellChangesAsync(
-            db, source.DocumentId, Anchor, [.. Enumerable.Range(0, changes).Select(i => source.ColumnDefIds[i % columns])], CellChangeOrigins.UserEdit, At, ct);
-        (int P, DateTime Since, long Document, int? Covering, int? Anchor)[] rows =
-            [.. Enumerable.Range(1, 12).Select(m => (202600 + m, At.AddMinutes(-m), source.DocumentId, (int?)-2, (int?)Anchor))];
-        await db.Database.OpenConnectionAsync(ct);
-
-        var before = await PagesAsync(db, rows, ct);
-        for (var i = 0; i < 30; i++)
+        var own = SqlServerFixture.WithOwnDatabase("_srcmonthcols");
+        await own.InitializeAsync();
+        try
         {
-            await builder.AddTableAsync(other, TableLayoutKind.MonthsInColumns, monthColumns: 12, ct: ct);
+            var builder = new TestDocumentBuilder(own.ConnectionString);
+            var source = await builder.BuildAsync(columnCount: columns, ct: ct);
+            var other = await builder.BuildAsync(monthColumns: 12, ct: ct);
+            await using var db = own.CreateContext();
+            await CellChangesAsync(
+                db, source.DocumentId, Anchor, [.. Enumerable.Range(0, changes).Select(i => source.ColumnDefIds[i % columns])], CellChangeOrigins.UserEdit, At, ct);
+            (int P, DateTime Since, long Document, int? Covering, int? Anchor)[] rows =
+                [.. Enumerable.Range(1, 12).Select(m => (202600 + m, At.AddMinutes(-m), source.DocumentId, (int?)-2, (int?)Anchor))];
+            await db.Database.OpenConnectionAsync(ct);
+
+            var before = await PagesAsync(db, rows, ct);
+            for (var i = 0; i < 30; i++)
+            {
+                await builder.AddTableAsync(other, TableLayoutKind.MonthsInColumns, monthColumns: 12, ct: ct);
+            }
+
+            var after = await PagesAsync(db, rows, ct);
+
+            // A seek of a small table is two or three pages: a change and its column, a column of the table - each a few seeks. The journal
+            // of rows is asked once per month of the consumer, in each of its partitions from that time on.
+            var partitions = (await db.Database.SqlQuery<int>(
+                $"SELECT f.fanout - $PARTITION.pf_AuditByMonth({At.AddMinutes(-12)}) + 1 AS Value FROM sys.partition_functions AS f WHERE f.name = N'pf_AuditByMonth'")
+                .ToListAsync(ct)).Single();
+            Assert.True(
+                before <= (10 * (changes + columns)) + (3 * rows.Length * partitions),
+                $"{before} pages for {changes} changes in a table of {columns} columns, {partitions} partitions of the journal");
+            Assert.True(after <= before + 10, $"{before} pages before, {after} after 30 tables of another template");
         }
-
-        var after = await PagesAsync(db, rows, ct);
-
-        // A seek of a small table is two or three pages: a change and its column, a column of the table - each a few seeks. The journal
-        // of rows is asked once per month of the consumer, in each of its partitions from that time on: the neighbours of this class
-        // stretch it by years.
-        var partitions = (await db.Database.SqlQuery<int>(
-            $"SELECT f.fanout - $PARTITION.pf_AuditByMonth({At.AddMinutes(-12)}) + 1 AS Value FROM sys.partition_functions AS f WHERE f.name = N'pf_AuditByMonth'")
-            .ToListAsync(ct)).Single();
-        Assert.True(
-            before <= (10 * (changes + columns)) + (3 * rows.Length * partitions),
-            $"{before} pages for {changes} changes in a table of {columns} columns, {partitions} partitions of the journal");
-        Assert.True(after <= before + 10, $"{before} pages before, {after} after 30 tables of another template");
+        finally
+        {
+            await own.DisposeAsync();
+        }
     }
 
     /// <summary>
