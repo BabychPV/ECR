@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { useDrawnTables } from '@/features/grid/drawnTables';
+import { requestIssuesTab } from '../notices/useOpenStatus';
 import {
   calcStatusOf,
   NoPreviousMonths,
@@ -141,6 +142,7 @@ export function CalcStatusChip({
   const shown = previousShown(previousMonths, useDrawnTables());
   // The explanation is the chip description (`aria-describedby`), not part of the name: «Recalculate» remains the name of the action button only.
   const detailId = useId();
+  const [hintOpen, setHintOpen] = useState(false);
   const view = calcStatusOf(server, card, local);
   const { status } = view;
   const previousState = shown !== null;
@@ -148,10 +150,16 @@ export function CalcStatusChip({
   const notes = recalculatedAfterInputClosed
     ? [...notesOf(view), { text: t('calcStatus.recalculatedAfterInputClosed'), hint: undefined }]
     : notesOf(view);
-  if (status.kind === 'unknown' && notes.length === 0 && !previousState) return null;
-  if (status.kind === 'upToDate' && issuesPending && !previousState && notes.length === 0) return null;
+  // The hint is open only while there is one: when it goes (the chip too), it is shut, so a later hint never opens by itself and
+  // never takes the focus from the cell.
+  const shut = (): null => {
+    if (hintOpen) setHintOpen(false);
+    return null;
+  };
+  if (status.kind === 'unknown' && notes.length === 0 && !previousState) return shut();
+  if (status.kind === 'upToDate' && issuesPending && !previousState && notes.length === 0) return shut();
   // ✎ doc-head-a2 (mockup A″): «✓ Calculated 10:42» — the ordinary state, not visible in the header; the chip — only when something is wrong.
-  if (quiet && status.kind === 'upToDate' && !issues && !previousState && notes.length === 0) return null;
+  if (quiet && status.kind === 'upToDate' && !issues && !previousState && notes.length === 0) return shut();
 
   // ✎ DOCUX: up to date, but with calculation problems — a warning, not a neutral «✓».
   const withIssues = status.kind === 'upToDate' && issues;
@@ -215,6 +223,7 @@ export function CalcStatusChip({
   })();
   const details = [hint, ...(shown === null ? [] : [...previousText(shown, server?.year != null, view.active), origin])].filter((part) => part !== null);
   const detail = details.length === 0 ? null : details.join(' · ');
+  if (detail === null) shut();
   const action = status.kind === 'stale' ? t('workflow.recalculate') : status.kind === 'failed' ? t('calcStatus.retry') : null;
 
   return (
@@ -233,7 +242,7 @@ export function CalcStatusChip({
         </Text>
       )}
       {label !== null && (
-        <Popover position="bottom-start" withArrow shadow="md" width={360} disabled={detail === null}>
+        <Popover position="bottom-start" withArrow shadow="md" width={360} disabled={detail === null} opened={hintOpen} onChange={setHintOpen} trapFocus={withIssues} returnFocus={withIssues}>
           <Popover.Target>
             <Badge
               component="button"
@@ -245,6 +254,7 @@ export function CalcStatusChip({
               bg={look.bg}
               styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: detail === null ? 'default' : 'pointer', border: `1px solid ${look.border}`, ...(previousState ? { minWidth: 'min-content' } : {}) }, ...(previousState ? { label: KeepsLastWords } : {}) }}
               data-testid="calc-status-chip"
+              onClick={() => setHintOpen(detail !== null && !hintOpen)}
               // The words may be hidden for lack of room (`useHeadFit`): the hint says them.
               title={label}
               aria-describedby={detail === null ? undefined : detailId}
@@ -272,6 +282,19 @@ export function CalcStatusChip({
                     {part}
                   </Text>
                 ))}
+                {/* F67: the reasons are on the Issues tab; the words that say so have the way there. */}
+                {withIssues && (
+                  <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => {
+                      setHintOpen(false);
+                      requestIssuesTab();
+                    }}
+                  >
+                    {t('document.notices.showIssues')}
+                  </Button>
+                )}
               </Stack>
             </Popover.Dropdown>
           )}
