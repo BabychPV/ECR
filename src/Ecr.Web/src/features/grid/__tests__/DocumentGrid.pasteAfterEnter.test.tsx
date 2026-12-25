@@ -73,7 +73,8 @@ const slice: TableSliceDto = {
 async function show(): Promise<HTMLElement> {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(JSON.stringify(slice), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    // A save on its way: these tests look at what the paste put into the store, before the server has it.
+    vi.fn(async (_url: string, init?: RequestInit) => init?.method === 'PATCH' ? new Promise<Response>(() => undefined) : new Response(JSON.stringify(slice), { status: 200, headers: { 'Content-Type': 'application/json' } })),
   );
 
   render(
