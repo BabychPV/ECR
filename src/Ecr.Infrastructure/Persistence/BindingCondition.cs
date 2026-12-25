@@ -7,34 +7,92 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// The condition of a binding (<c>cfg.CalculationBinding.MatchJson</c>) in SQL: which rows of the table show the result. The same rule as
-/// <see cref="MethodologyRuleMatcher"/> has for the page and for the scripts.
+/// <see cref="MethodologyRuleMatcher"/> has for the page and for the scripts, letter by letter: a server ignores blanks at the end of a text it compares,
+/// so a sign follows on both sides, and a key is the number of a column as it is written, not one that can be read as it.
 /// </summary>
+/// <remarks>No braces in the statements: EF would take them for a parameter.</remarks>
 internal static class BindingCondition
 {
-    /// <summary>The pairs for <see cref="Holds"/>; <c>null</c> - the condition holds for every row.</summary>
+    /// <summary>A pair of a condition: the column and the text of its value.</summary>
+    /// <param name="K">Id of the column, as it is written.</param>
+    /// <param name="V">Text of the value.</param>
+    internal readonly record struct Pair(string K, string? V);
+
+    /// <summary>The pairs that a row has to meet; <c>null</c> - the condition holds for every row.</summary>
     /// <param name="matchJson">The condition; a broken one holds for no row. <c>null</c> - not known.</param>
-    public static string? Pairs(string? matchJson)
+    public static IReadOnlyList<Pair>? PairsOf(string? matchJson)
         => matchJson is null || CalculatedResultMatching.IsCatchAll(matchJson) ? null
             : MethodologyRuleMatcher.CanonicalPairs(matchJson) is { } pairs
-                ? JsonSerializer.Serialize(pairs.Select(p => new { K = p.Key, V = p.Value }))
-                : JsonSerializer.Serialize(new[] { new { K = string.Empty, V = (string?)null } });
+                ? [.. pairs.Select(p => new Pair(p.Key, p.Value))]
+                : [new Pair(string.Empty, null)];
 
-    /// <summary>The condition holds for a row, by the values the row has now.</summary>
+    /// <summary><see cref="PairsOf"/> for <see cref="Holds"/>.</summary>
+    /// <param name="matchJson">As in <see cref="PairsOf"/>.</param>
+    public static string? Pairs(string? matchJson) => PairsOf(matchJson) is { } pairs ? JsonSerializer.Serialize(pairs) : null;
+
+    /// <summary>The condition holds for a row, by the values the row has now. For rows of many documents.</summary>
     /// <param name="pairs">SQL of the pairs (<see cref="Pairs"/>); NULL holds for every row.</param>
     /// <param name="table">Table.</param>
     /// <param name="document">Document.</param>
     /// <param name="period">Month of the result.</param>
     /// <param name="copy">Copy of the sheet, 0 - the original.</param>
     /// <param name="rowKey">Key of the row.</param>
-    /// <remarks>
-    /// In a table that is kept once a year a month column has its values in its own month and every other column in the first month of the year. Every
-    /// step is a seek by a key; the price is that of the pairs times the rows asked for. No braces: EF would take them for a parameter.
-    /// </remarks>
+    /// <remarks>Every step is a seek by a key; the price is that of the pairs times the rows asked for.</remarks>
     public static string Holds(string pairs, string table, string document, string period, string copy, string rowKey) => $"""
         NOT EXISTS (SELECT 1 FROM OPENJSON({pairs}) WITH (K nvarchar(400), V nvarchar(4000)) AS cp
                      WHERE NOT EXISTS (
                        SELECT 1
-                         FROM cfg.ColumnDef AS cc
+                         FROM {Kept(table, document, period, copy)}
+                        CROSS APPLY (SELECT 1 AS X WHERE {HasValue("ci.PeriodKey", "ci.Id", "cc.Id", "cp.V", rowKey)}) AS h))
+        """;
+
+    /// <summary>
+    /// For the rows of one document and month: fills <c>@at</c> with the place of every pair, in the month and in each copy of the sheet, once.
+    /// Then <see cref="Meets"/> asks a row. A pair without a place (no such column) holds for no row.
+    /// </summary>
+    /// <remarks>
+    /// Parameters: <c>@conditions</c> (N - number of the condition, T - table, K and V - the pair), <c>@document</c>, <c>@periodKey</c>; the tables also
+    /// come from <c>@cols (T)</c>: a result may have no table instance.
+    /// </remarks>
+    public static readonly string PlacesSql = $"""
+        DECLARE @at TABLE (N int NOT NULL, Copy bigint NOT NULL, V nvarchar(4000) NULL, K int NULL, P int NULL, I bigint NULL);
+        INSERT INTO @at (N, Copy, V, K, P, I)
+        SELECT cp.N, s.Copy, cp.V, h.K, h.P, h.I
+          FROM OPENJSON(@conditions) WITH (N int, T int, K nvarchar(400), V nvarchar(4000)) AS cp
+          JOIN (SELECT o.TableDefId AS T, ISNULL(o.SheetCopyId, 0) AS Copy
+                  FROM doc.TableInstance AS o
+                 WHERE o.PeriodKey = @periodKey AND o.DocumentId = @document
+                 UNION
+                SELECT n.T, 0 FROM @cols AS n) AS s ON s.T = cp.T
+         OUTER APPLY (SELECT cc.Id AS K, ci.PeriodKey AS P, ci.Id AS I FROM {Kept("cp.T", "@document", "@periodKey", "s.Copy")}) AS h
+        OPTION (RECOMPILE, LOOP JOIN);
+        """;
+
+    /// <summary>The condition holds for a row, by the values it has now; asked of <c>@at</c> (<see cref="PlacesSql"/>).</summary>
+    /// <param name="condition">SQL of the number of the condition; NULL holds for every row.</param>
+    /// <param name="copy">Copy of the sheet, 0 - the original.</param>
+    /// <param name="rowKey">Key of the row.</param>
+    public static string Meets(string condition, string copy, string rowKey) => $"""
+        NOT EXISTS (SELECT 1 FROM @at AS a
+                     WHERE a.N = {condition} AND a.Copy = {copy} AND NOT {HasValue("a.P", "a.I", "a.K", "a.V", rowKey)})
+        """;
+
+    /// <summary>A cell the condition is about was changed since <c>@since</c>, so today's values don't say which rows met it then.</summary>
+    /// <remarks>One seek per row and pair, and only the partitions since then: a journal of the document may be long, a table is not.</remarks>
+    public const string ChangedSince = """
+        EXISTS (SELECT 1
+                  FROM doc.TableRow AS mr
+                  JOIN aud.CellChange AS mc WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                    ON mc.DocumentId = @document AND mc.TableRowId = mr.Id AND mc.ColumnDefId = a.K AND mc.ChangedAt >= @since
+                 WHERE mr.PeriodKey = a.P AND mr.TableInstanceId = a.I)
+        """;
+
+    /// <summary>
+    /// The column of the pair <c>cp</c> and the table instance that keeps its values: <c>FROM</c> and <c>WHERE</c>. In a table that is kept once a year a month
+    /// column has its values in its own month and every other column in the first month of the year.
+    /// </summary>
+    private static string Kept(string table, string document, string period, string copy) => $"""
+        cfg.ColumnDef AS cc WITH (FORCESEEK (PK_ColumnDef (Id)))
                          JOIN cfg.TableDef AS ct ON ct.Id = cc.TableDefId
                          JOIN cfg.SheetDef AS cs ON cs.Id = ct.SheetDefId
                          JOIN cfg.TemplateVersion AS cv ON cv.Id = cs.TemplateVersionId
@@ -47,13 +105,18 @@ internal static class BindingCondition
                                                           JOIN doc.Period AS cm ON cm.ProjectId = cd.ProjectId
                                                            AND cm.PeriodKey BETWEEN {period} / 100 * 100 + 1 AND {period} / 100 * 100 + 99
                                                          WHERE cd.Id = {document}) END
-                         JOIN doc.TableRow AS cr1
-                           ON cr1.PeriodKey = ci.PeriodKey AND cr1.TableInstanceId = ci.Id AND cr1.IsDeleted = 0
-                          AND cr1.RowKey = {rowKey} COLLATE DATABASE_DEFAULT
-                         JOIN doc.CellValue AS cl ON cl.PeriodKey = cr1.PeriodKey AND cl.TableRowId = cr1.Id AND cl.ColumnDefId = cc.Id
-                        WHERE cc.Id = TRY_CAST(cp.K AS int) AND cc.TableDefId = {table}
-                          AND COALESCE(cl.ValueString, CONVERT(nvarchar(60), cl.ValueNumeric), CONVERT(nvarchar(20), cl.ValueRegistryEntryId),
-                                       CASE cl.ValueBool WHEN 1 THEN N'True' WHEN 0 THEN N'False' END) COLLATE Latin1_General_BIN2
-                              = cp.V COLLATE Latin1_General_BIN2))
+                          AND cc.Id = TRY_CAST(cp.K AS int) AND cp.K + N'|' = CONVERT(nvarchar(11), cc.Id) + N'|' AND cc.TableDefId = {table}
+        """;
+
+    /// <summary>The cell of a row has the text, as <see cref="MethodologyRuleMatcher.Text"/> writes it.</summary>
+    private static string HasValue(string period, string instance, string column, string text, string rowKey) => $"""
+        EXISTS (SELECT 1
+                  FROM doc.TableRow AS cr1
+                  JOIN doc.CellValue AS cl ON cl.PeriodKey = cr1.PeriodKey AND cl.TableRowId = cr1.Id AND cl.ColumnDefId = {column}
+                 WHERE cr1.PeriodKey = {period} AND cr1.TableInstanceId = {instance} AND cr1.IsDeleted = 0
+                   AND cr1.RowKey = {rowKey} COLLATE DATABASE_DEFAULT
+                   AND COALESCE(cl.ValueString, CONVERT(nvarchar(60), cl.ValueNumeric), CONVERT(nvarchar(20), cl.ValueRegistryEntryId),
+                                CASE cl.ValueBool WHEN 1 THEN N'True' WHEN 0 THEN N'False' END) COLLATE Latin1_General_BIN2 + N'|'
+                       = {text} COLLATE Latin1_General_BIN2 + N'|')
         """;
 }
