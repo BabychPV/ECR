@@ -47,7 +47,7 @@ public sealed class ListDocumentsSourceChangedTests
     {
         Page(Doc(1, "Approved"), Doc(2, "Approved"));
         _reader.ListSourceChangedPeriodsAsync(Arg.Any<IReadOnlyDictionary<long, IReadOnlyList<int>>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<long, IReadOnlyList<int>> { [1] = [Period] });
+            .Returns(Changed((1, null)));
 
         var result = await Handler(_reader).HandleAsync(null, Period, null, mine: false, hasLateEdits: null, new CursorRequest(50), default);
 
@@ -70,7 +70,7 @@ public sealed class ListDocumentsSourceChangedTests
         };
         Page(Doc(1, "Approved"), Doc(2, "Approved", "Submitted"), year, Doc(4, "Submitted", "Draft"));
         _reader.ListSourceChangedPeriodsAsync(Arg.Any<IReadOnlyDictionary<long, IReadOnlyList<int>>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<long, IReadOnlyList<int>>());
+            .Returns(Changed());
 
         await Handler(_reader).HandleAsync(null, Period, null, mine: false, hasLateEdits: null, new CursorRequest(50), default);
 
@@ -106,12 +106,15 @@ public sealed class ListDocumentsSourceChangedTests
             Doc(3, "Approved"),
             Doc(4, "Draft") with { ErrorCount = 0, WarningCount = 0, IssuesAtLeast = true });
         _reader.ListSourceChangedPeriodsAsync(Arg.Any<IReadOnlyDictionary<long, IReadOnlyList<int>>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<long, IReadOnlyList<int>> { [1] = [Period], [3] = [Period] });
+            .Returns(Changed((1, null), (3, null)));
 
         var result = await Handler(_reader).HandleAsync(null, Period, null, mine: false, hasLateEdits: null, new CursorRequest(50), default);
 
         Assert.Equal(new bool?[] { true, false, null, true }, result.Items.Select(d => d.IssuesAtLeast));
     }
+
+    private static Dictionary<long, IReadOnlyList<SourceChangedPeriod>> Changed(params (long DocumentId, IReadOnlyList<int>? Sheets)[] documents)
+        => documents.ToDictionary(d => d.DocumentId, d => (IReadOnlyList<SourceChangedPeriod>)[new SourceChangedPeriod(Period, d.Sheets)]);
 
     private ListDocumentsHandler Handler(ISourceIssueReader? reader)
         => new(_documents, _access, _user, Substitute.For<IDocumentListSummaryStore>(), sourceIssues: reader);

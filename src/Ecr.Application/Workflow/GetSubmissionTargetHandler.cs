@@ -458,7 +458,7 @@ internal sealed class PeriodMemoSourceIssueReader(ISourceIssueReader inner, int 
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<SourceChangedPeriod>>> ListSourceChangedPeriodsAsync(
         IReadOnlyDictionary<long, IReadOnlyList<int>> approved, CancellationToken ct)
         => inner.ListSourceChangedPeriodsAsync(approved, ct);
 

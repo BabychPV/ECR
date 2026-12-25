@@ -3,6 +3,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 

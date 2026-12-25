@@ -278,6 +278,23 @@ internal sealed partial class DocumentSourceIssues
     /// <param name="SheetDefIds">The approved sheets that hold the older numbers; <c>null</c> - the month as a whole.</param>
     private sealed record StaleApproval(DateTime ApprovedAt, IReadOnlyList<int>? SheetDefIds);
 
+    /// <summary>The sheets several findings are about; <c>null</c> - one of them is about the month as a whole.</summary>
+    internal static IReadOnlyList<int>? SheetsOf(IEnumerable<SourceIssueFinding> findings)
+    {
+        var sheets = new SortedSet<int>();
+        foreach (var finding in findings)
+        {
+            if (finding.SheetDefIds is not { } own)
+            {
+                return null;
+            }
+
+            sheets.UnionWith(own);
+        }
+
+        return [.. sheets];
+    }
+
     /// <summary>These sheets, or <c>null</c> when none of them has a moment of approval.</summary>
     private static StaleApproval? StaleOf(List<SheetApproval> sheets, bool wholeMonth)
         => EarliestApproval(sheets) is { } at

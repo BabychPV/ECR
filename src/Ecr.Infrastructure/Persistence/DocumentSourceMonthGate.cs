@@ -233,11 +233,11 @@ public sealed class DocumentSourceMonthGate(
     /// ✎ F5-R (D-570): один екземпляр <see cref="DocumentSourceIssues"/> на всю сторінку — обраний документ-джерело року
     /// й таблиці зв'язки кешуються між документами; граф без жодного ребра «джерело → споживач» — жодного запиту.
     /// </remarks>
-    public async Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<SourceChangedPeriod>>> ListSourceChangedPeriodsAsync(
         IReadOnlyDictionary<long, IReadOnlyList<int>> approved, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(approved);
-        var result = new Dictionary<long, IReadOnlyList<int>>();
+        var result = new Dictionary<long, IReadOnlyList<SourceChangedPeriod>>();
         if (approved.All(a => a.Value.Count == 0)
             || (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Count == 0)
         {
@@ -249,9 +249,9 @@ public sealed class DocumentSourceMonthGate(
         {
             var changed = (await issues.ListAsync(documentId, approved[documentId], ct).ConfigureAwait(false))
                 .Where(f => f.Row.Kind == ISourceIssueReader.SourceChangedAfterApproval)
-                .Select(f => f.Row.PeriodKey)
-                .Distinct()
-                .Order()
+                .GroupBy(f => f.Row.PeriodKey)
+                .OrderBy(p => p.Key)
+                .Select(p => new SourceChangedPeriod(p.Key, DocumentSourceIssues.SheetsOf(p)))
                 .ToList();
             if (changed.Count > 0)
             {

@@ -179,7 +179,7 @@ public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
         await ChangeAsync(w.World.Source.DocumentId, w.BoundColumnId, Approved.AddHours(3));
 
         var changed = await gate.ListSourceChangedPeriodsAsync(request, CancellationToken.None);
-        Assert.Equal([March], changed[w.World.Land.DocumentId]);
+        Assert.Equal([March], changed[w.World.Land.DocumentId].Select(p => p.PeriodKey));
         Assert.False(changed.ContainsKey(other.DocumentId));
     }
 

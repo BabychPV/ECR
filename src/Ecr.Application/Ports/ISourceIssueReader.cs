@@ -50,6 +50,11 @@ public sealed record SourceIssueRow(
 /// <param name="NameL10n">Its name.</param>
 public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
 
+/// <summary>A period of a document whose source changed after an approval, for the document list.</summary>
+/// <param name="PeriodKey">Period of the document.</param>
+/// <param name="ApprovedSheetIds">The approved sheets it is about; <c>null</c> - the month as a whole.</param>
+public sealed record SourceChangedPeriod(int PeriodKey, IReadOnlyList<int>? ApprovedSheetIds);
+
 /// <summary>✎ land-gas-silent-zero: місяць документа-споживача, порахований на місяці джерела без складу.</summary>
 /// <param name="PeriodKey">Період документа-споживача.</param>
 /// <param name="MonthNumber">Місяць (1-12), який період читає з джерела.</param>
@@ -181,6 +186,6 @@ public interface ISourceIssueReader
     /// <param name="approved">Document - its periods where at least one sheet may be approved (the others need not be asked about).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Документ → такі періоди за зростанням; документа без них у словнику немає.</returns>
-    public Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListSourceChangedPeriodsAsync(
+    public Task<IReadOnlyDictionary<long, IReadOnlyList<SourceChangedPeriod>>> ListSourceChangedPeriodsAsync(
         IReadOnlyDictionary<long, IReadOnlyList<int>> approved, CancellationToken ct);
 }

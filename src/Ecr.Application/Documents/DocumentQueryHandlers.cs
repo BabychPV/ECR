@@ -349,7 +349,7 @@ public sealed class ListDocumentsHandler(
         }
 
         var changed = await sourceIssues.ListSourceChangedPeriodsAsync(approved, ct).ConfigureAwait(false);
-        return [.. page.Select(d => changed.TryGetValue(d.Id, out var periods) ? d with { SourceChangedPeriods = periods } : d)];
+        return [.. page.Select(d => changed.TryGetValue(d.Id, out var periods) ? d with { SourceChangedPeriods = [.. periods.Select(p => p.PeriodKey)] } : d)];
     }
 
     /// <summary>

@@ -118,7 +118,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
     private async Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> ListedAsync(IReadOnlyList<long> documents)
     {
         await using var db = sql.CreateContext();
-        return await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
+        var changed = await new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db))
             .ListSourceChangedPeriodsAsync(Asked(documents), CancellationToken.None);
+        return changed.ToDictionary(d => d.Key, d => (IReadOnlyList<int>)[.. d.Value.Select(p => p.PeriodKey)]);
     }
 }
