@@ -9,6 +9,7 @@ using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -44,7 +45,69 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         ending.Arm(end);
         await PatchHeaderAsync(app, u.Worker, s, header, "7").ConfigureAwait(true);
-        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 14, Stale = False").ConfigureAwait(true);
+        await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 14, Stale = False", $"version{m.VersionId}").ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The process is stopped in order while the job of the header change runs. The next one has the work: the month is held until it is done
+    /// and then goes with the new number, nobody asks for anything.
+    /// </summary>
+    internal async Task HeaderChangeLeftToTheNextProcessAsync(ITestOutputHelper output)
+    {
+        const string header = "FACTOR";
+        const string formula = "F_FACTOR";
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
+        await AddHeaderFormulaAsync(s, header, formula).ConfigureAwait(true);
+        var ending = new JobEnding(s.Document.DocumentId);
+        await using (var app = AppWith(ending))
+        {
+            var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+            await PatchHeaderAsync(app, u.Worker, s, header, "5").ConfigureAwait(true);
+            await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+            var m = await CreateScriptVersionAsync(u.Author, "L").ConfigureAwait(true);
+            await SaveTextAsync(u.Author, m, $"rows from {s.TableCode};\noutput OUT_A : t = row.{formula} * 2;").ConfigureAwait(true);
+            await AddGoldenAsync(u.Author, m, s, rowIndex: 0, value: 10m, extra: [(formula, 5m)], expected: """{"OUT_A":10}""").ConfigureAwait(true);
+            await PublishAsync(u.Publisher, m).ConfigureAwait(true);
+            await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+            await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+            ending.Arm(JobEnd.IsCancelled);
+            await PatchHeaderAsync(app, u.Worker, s, header, "7").ConfigureAwait(true);
+            await ending.Reached.WaitAsync(Deadline).ConfigureAwait(true);
+        }
+
+        ending.Arm(JobEnd.Succeeds);
+        using var next = AppWith(ending);
+        var worker = await SignInAsync(next, ["Document.View", "Calculation.View"], s, GrantLevel.Write).ConfigureAwait(true);
+        var submitter = await SignInAsync(next, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(true);
+        var waiting = await WaitingAsync(s).ConfigureAwait(true);
+        output.WriteLine($"right after the start: {(int)status} {body}\n{waiting}");
+        Assert.True(
+            status == HttpStatusCode.UnprocessableEntity && body.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, StringComparison.Ordinal),
+            $"The month is not held for the recalculation left to this process: {(int)status} {body}\n{waiting}");
+
+        var until = DateTime.UtcNow + (Deadline * 2); // What a stopping process leaves is taken after a minute (RecalcOutbox.CallerGrace).
+        while (status != HttpStatusCode.NoContent)
+        {
+            Assert.True(DateTime.UtcNow < until, $"The month is held for ever: {(int)status} {body}\n{await WaitingAsync(s).ConfigureAwait(true)}\n{next.ErrorsText}");
+            await Task.Delay(1000).ConfigureAwait(true);
+            (status, body) = await SubmitAsync(submitter, s).ConfigureAwait(true);
+        }
+
+        output.WriteLine($"later: {(int)status}\n{await WaitingAsync(s).ConfigureAwait(true)}");
+        Assert.Equal(["OUT_A 14, Stale = False"], await ShownAsync(worker, s).ConfigureAwait(true));
+    }
+
+    /// <summary>Jobs of the document and the stored intents that become jobs.</summary>
+    private static async Task<string> WaitingAsync(Stand s)
+    {
+        var jobs = await JobsAsync(s).ConfigureAwait(false);
+        var named = $"\"documentId\":{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)},";
+        await using var db = s.Builder.CreateContext();
+        var intents = await db.RecalcOutbox.AsNoTracking()
+            .Where(i => i.DispatchedAt == null && i.PayloadJson.Contains(named)).Select(i => i.Kind + " " + i.DedupKey).ToListAsync().ConfigureAwait(false);
+        return $"jobs: {string.Join(", ", jobs)}; intents: {string.Join(", ", intents)}";
     }
 
     /// <summary>The bindings of the calculated table are switched off, then the header changes and its job succeeds.</summary>

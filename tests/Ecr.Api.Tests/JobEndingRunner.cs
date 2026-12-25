@@ -74,11 +74,13 @@ internal sealed class JobEnding(long documentId)
         Arm(JobEnd.Succeeds);
         await using var db = createContext();
         var id = documentId.ToString(CultureInfo.InvariantCulture);
+
+        // ⛔ Deleted, not closed: a process that starts opens every intent again that was closed after the oldest lost job of ANY document.
         var (named, dedup) = ($"\"documentId\":{id},", $"doc{id}:");
         await db.Database.ExecuteSqlAsync(
             $"""
-            UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME(), ClaimedUntil = NULL
-             WHERE DispatchedAt IS NULL AND (CHARINDEX({named}, PayloadJson) > 0 OR LEFT(DedupKey, LEN({dedup})) = {dedup} OR DedupKey = {intent})
+            DELETE FROM itg.RecalcOutbox
+             WHERE (CHARINDEX({named}, PayloadJson) > 0 OR LEFT(DedupKey, LEN({dedup})) = {dedup} OR DedupKey = {intent})
             """).ConfigureAwait(false);
         var job = $"~doc{id}-";
         var lost = await db.JobProgresses

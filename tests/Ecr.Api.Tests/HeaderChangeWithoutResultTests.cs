@@ -1,5 +1,6 @@
 using Ecr.TestKit;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -8,7 +9,7 @@ namespace Ecr.Api.Tests;
 /// queued fails for good or is cancelled: the month must not be submitted with the old number of the methodology as if it were the present one.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class HeaderChangeWithoutResultTests(SqlServerFixture sql)
+public sealed class HeaderChangeWithoutResultTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     /// <remarks>
     /// <c>Succeeds</c> is the control: the same way with a job that calculates. The others were red before the fix with
@@ -24,6 +25,14 @@ public sealed class HeaderChangeWithoutResultTests(SqlServerFixture sql)
     [Trait("Requirement", "sweep-A-1")]
     public Task Header_change_whose_recalculation_ends_without_a_result_leaves_no_old_number_that_looks_present(JobEnd end)
         => new MethodologyScriptEndToEndTests(sql).HeaderChangeAsync(end);
+
+    /// <summary>A process stopped in order leaves the recalculation to the next one: the month waits for it, and not for ever.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-A-1")]
+    public Task Header_change_left_to_the_next_process_holds_the_month_until_it_is_calculated_there()
+        => new MethodologyScriptEndToEndTests(sql).HeaderChangeLeftToTheNextProcessAsync(output);
 
     /// <summary>
     /// The month has a calculation, and its table is bound to nothing any more: the job of the change has nothing to calculate there, but it
