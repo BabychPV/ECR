@@ -1372,11 +1372,11 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return new ResultBindings([], []);
         }
 
-        var (live, approved) = await ApprovedBindingReads
+        var (live, approved, ofYear) = await ApprovedBindingReads
             .ReadAsync(db, _approvedSets, documentId, periodKeys, tableDefIds, present, ct)
             .ConfigureAwait(false);
         List<int> methodologyIds =
-            [.. live.Concat(approved.SelectMany(a => a.Items)).Select(b => b.MethodologyId).Distinct()];
+            [.. live.Concat(approved.SelectMany(a => a.Items)).Concat(ofYear.SelectMany(y => y.Items)).Select(b => b.MethodologyId).Distinct()];
         if (methodologyIds.Count == 0)
         {
             return new ResultBindings([], [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, []))]);
@@ -1394,7 +1394,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         return new ResultBindings(
             [.. live.Select(Full)],
-            [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, [.. a.Items.Select(Full)]))]);
+            [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, [.. a.Items.Select(Full)]))],
+            [.. ofYear.Select(y => new YearTableBindings(y.Year, y.TableDefId, y.ColumnDefIds, [.. y.Items.Select(Full)]))]);
     }
 
     /// <summary>All versions of the methodologies: a withdrawn one is still the one that calculated its months.</summary>
@@ -1466,7 +1467,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > m.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson,
+                       CASE WHEN {2} = CAST(0 AS bit) AND m.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "{1}")}} END AS RunlessRegistriesJson
                   FROM (SELECT 1 AS One) AS o
                  OUTER APPLY (
                       SELECT TOP (1)
@@ -1499,6 +1501,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
         if (rows[0].RunId is not { } runId)
         {
+            // fx-registry-change-month-without-run: a month without a run, its formula cells calculated by edits, is judged by its rows.
+            if (!filterTables && ofFormulas.Count == 0)
+            {
+                ofFormulas = FormulaRegistries(rows[0].RunlessRegistriesJson);
+            }
+
             return OfRun(Freshness(null, null, ofFormulas), rows[0].StartedAt, rows[0].LastInputAt, rows[0].SheetsJson, rows[0].ApprovedSheets, rows[0].IncludedSheets);
         }
 
@@ -1574,7 +1582,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > x.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson,
+                       CASE WHEN {2} = CAST(0 AS bit) AND x.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "p.PeriodKey")}} END AS RunlessRegistriesJson
                   FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
                        SELECT TOP (1)
@@ -1651,9 +1660,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         foreach (var row in rows)
         {
+            // fx-registry-change-month-without-run: as for one month.
+            var ofFormulas = FormulaRegistries(row.FormulaRegistriesJson);
+            if (row.RunId is null && ofFormulas.Count == 0)
+            {
+                ofFormulas = FormulaRegistries(row.RunlessRegistriesJson);
+            }
+
             var freshness = Freshness(
                 row.CalculatedAt, row.InputsChangedAt,
-                [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. FormulaRegistries(row.FormulaRegistriesJson)]);
+                [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. ofFormulas]);
             result[row.PeriodKey] = OfRun(freshness, row.StartedAt, row.LastInputAt, row.SheetsJson, row.ApprovedSheets, row.IncludedSheets);
         }
 
@@ -1716,7 +1732,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         => new(
             Utc(calculatedAt),
             Utc(changed.Select(c => (DateTime?)c.ChangedAt).Append(inputsChangedAt).Max()),
-            [.. changed.Select(c => c.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
+            [.. changed.Select(c => c.Code).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
 
     /// <summary>What the last run of the month says about single sheets (<see cref="CalculationFreshness.OfSheet"/>); without one it was never calculated.</summary>
     private static CalculationFreshness OfRun(CalculationFreshness freshness, DateTime? startedAt, DateTime? lastInputAt, string? sheetsJson, string? approvedSheets, string? includedSheets)
@@ -1761,7 +1777,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
         int PeriodKey, long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson);
+        DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1830,7 +1846,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// </remarks>
     public sealed record FreshnessRow(
         long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
-        DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson);
+        DateTime? LastInputAt, string? SheetsJson, string? ApprovedSheets, string? IncludedSheets, int ChangedRegistries, string? FormulaRegistriesJson, string? RunlessRegistriesJson);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);

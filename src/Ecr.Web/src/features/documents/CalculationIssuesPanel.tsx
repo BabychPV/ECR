@@ -118,6 +118,7 @@ function causeTitle(cause: IssueCause): string {
     case 'stepError':
       return t('document.calcIssues.stepError.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
     case 'yearHeld':
+    case 'yearHeldMethodology':
     case 'yearOutdated':
       return t('inspector.issues.calc.yearHeld.problem', { columns: namesOf(cause.indicators, 4) });
     case 'yearMissing':
@@ -133,7 +134,10 @@ function causeDetail(cause: IssueCause): string {
   if (cause.source !== undefined) return cause.source.label ?? '';
   if (cause.kind === 'yearMissing') return t('inspector.issues.calc.yearMissing.why', { months: cause.subjects.join(', ') });
   if (cause.kind === 'yearOutdated') return t('inspector.issues.calc.yearOutdated.why', { months: cause.subjects.join(', ') });
-  if (cause.kind === 'yearHeld') {
+  if (cause.kind === 'yearHeldMethodology' && cause.subjects.length > 0) {
+    return t('inspector.issues.calc.yearHeld.whyMethodology', { months: cause.subjects.join(', ') });
+  }
+  if (cause.kind === 'yearHeld' || cause.kind === 'yearHeldMethodology') {
     return cause.subjects.length > 0
       ? t('inspector.issues.calc.yearHeld.why', { months: cause.subjects.join(', ') })
       : t('inspector.issues.calc.yearHeld.whyReleased');

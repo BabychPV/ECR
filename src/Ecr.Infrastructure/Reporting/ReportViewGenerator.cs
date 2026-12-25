@@ -39,18 +39,23 @@ public sealed partial class ReportViewGenerator(
     /// <summary>
     /// AN-155d: <paramref name="onlyIfChanged"/> — лише старт застосунку: процедури самі порівнюють відбиток входів (шаблони,
     /// колонки, прив'язки, прапор, текст процедур) з відбитком останньої успішної повної генерації й пропускають роботу,
-    /// якщо нічого не змінилося. Публікація версії і DBA — завжди повна генерація (<c>false</c>).
+    /// якщо нічого не змінилося. <c>false</c> — завжди повна генерація.
     /// </summary>
     public Task GenerateAsync(int? templateVersionId, bool onlyIfChanged, CancellationToken ct)
         => RunAsync(templateVersionId, templateViews: true, stableViews: true, stableTemplateId: null, onlyIfChanged, ct);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A step of the job (<see cref="Infrastructure.Jobs.ReportViewsJob"/>): what is current already isn't made again (the run over all templates at the start and
+    /// the job of a template often follow each other), and there is time for the largest template, because nobody waits for the answer.
+    /// </remarks>
     public Task GenerateVersionViewsAsync(int templateVersionId, CancellationToken ct)
-        => RunAsync(templateVersionId, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: false, ct);
+        => RunAsync(templateVersionId, templateViews: true, stableViews: false, stableTemplateId: null, onlyIfChanged: true, ct, background: true);
 
     /// <inheritdoc />
+    /// <remarks>As <see cref="GenerateVersionViewsAsync"/>.</remarks>
     public Task GenerateStableViewsAsync(int templateId, int anchorVersionId, CancellationToken ct)
-        => RunAsync(anchorVersionId, templateViews: false, stableViews: true, stableTemplateId: templateId, onlyIfChanged: false, ct);
+        => RunAsync(anchorVersionId, templateViews: false, stableViews: true, stableTemplateId: templateId, onlyIfChanged: true, ct, background: true);
 
     /// <inheritdoc />
     public Task GenerateAllAsync(bool onlyIfChanged, CancellationToken ct)
@@ -83,8 +88,10 @@ public sealed partial class ReportViewGenerator(
     /// <param name="stableTemplateId">Не <c>null</c> — виклик ЛИШЕ стабільних вʼюх цього шаблону (окремий ключ збою).</param>
     /// <param name="onlyIfChanged">AN-155d.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="background">A step of the job: the time limit is the one of the run over all templates.</param>
     private async Task RunAsync(
-        int? templateVersionId, bool templateViews, bool stableViews, int? stableTemplateId, bool onlyIfChanged, CancellationToken ct)
+        int? templateVersionId, bool templateViews, bool stableViews, int? stableTemplateId, bool onlyIfChanged, CancellationToken ct,
+        bool background = false)
     {
         // ✎ Q-17 (QA3 D5): холодна генерація З прапором (~600 в'юх з приєднаннями власників) на живій базі може тривати
         // понад 60 с (41 с у тихій системі, 60 с — стеля команди за конкуренції) → SqlException, `reportviews` = Degraded.
@@ -96,7 +103,7 @@ public sealed partial class ReportViewGenerator(
         var routed = monthRouter is { AllVersions: true };
         var anyRouting = monthRouter is { Enabled: true };
         var previousTimeout = db.Database.GetCommandTimeout();
-        var timeout = CommandTimeoutFor(templateVersionId, anyRouting, previousTimeout);
+        var timeout = CommandTimeoutFor(background ? null : templateVersionId, anyRouting, previousTimeout);
         var changeTimeout = timeout != previousTimeout;
         if (changeTimeout)
         {
@@ -108,7 +115,7 @@ public sealed partial class ReportViewGenerator(
             // ✎ RPT-STABLE: спершу _vN (без змін), потім стабільні вʼюхи без версії. Збій першого не відміняє другого
             // (одна задовга таблиця не лишає без вʼюх решту), але перша помилка кидається викликачу.
             SqlException? first = null;
-            string? blocked = null;
+            (int Code, string Reason)? blocked = null;
             if (templateViews)
             {
                 try
@@ -125,7 +132,8 @@ public sealed partial class ReportViewGenerator(
                             // ✎ PSS-10 (рев'ю M3): бюджет очікування DDL — половина стелі команди, щоб 50424 встиг раніше за -2.
                             new SqlParameter("@DdlTotalBudgetMs", System.Data.SqlDbType.Int)
                             {
-                                Value = DdlBudgetFor(db.Database.GetCommandTimeout()),
+                                // One version: a longer limit is time for the work, not for the readers in the way.
+                                Value = DdlBudgetFor(templateVersionId is null || !background ? db.Database.GetCommandTimeout() : RoutedGenerationTimeoutSeconds),
                             },
                         ],
                         ct).ConfigureAwait(false);
@@ -143,7 +151,7 @@ public sealed partial class ReportViewGenerator(
                     var (skipped, blockedRow) =
                         await GenerateStableAsync(templateVersionId, routed, onlyIfChanged, ct).ConfigureAwait(false);
                     blocked = blockedRow;
-                    if (logger is not null && onlyIfChanged)
+                    if (logger is not null && onlyIfChanged && !background)
                     {
                         LogStartupViews(logger, skipped ? "пропущено: входи не змінилися" : "перегенеровано");
                     }
@@ -159,12 +167,12 @@ public sealed partial class ReportViewGenerator(
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
             }
 
-            if (blocked is not null)
+            if (blocked is { } left)
             {
                 // ✎ PSS-10: прогін «усі шаблони» без помилки, але з рядком Blocked (DDL шаблону не дочекався Sch-M за
                 // читачами, шаблон лишився старим). Той самий наслідок, що й 50424 нижче: збій на картці й відкладення.
-                status?.Failed(new ReportViewFailure(templateVersionId, BlockedError, blocked, stableTemplateId));
-                throw Deferred(blocked);
+                Report(new ReportViewFailure(templateVersionId, left.Code, left.Reason, stableTemplateId));
+                throw Deferred(left.Reason);
             }
         }
         catch (SqlException ex)
@@ -184,12 +192,13 @@ public sealed partial class ReportViewGenerator(
                 LogGenerationFailed(logger, templateVersionId, ex.Number, correlationId, ex);
             }
 
-            status?.Failed(new ReportViewFailure(templateVersionId, ex.Number, SafeMessage(ex, correlationId), stableTemplateId));
+            Report(new ReportViewFailure(templateVersionId, ex.Number, SafeMessage(ex, correlationId), stableTemplateId));
 
             // ✎ PSS-10: 50424 — DDL вʼюхи не дочекався Sch-M за довгими читачами (SSRS) і відступив, щоб не тримати
             // чергу нових читачів. Це не провал, а «пізніше»: задача (ReportViewsJob) відкладається й повторюється
             // (JobWorker, стеля відкладень JobDeferral). Поза задачею (публікація) виняток так само глушиться викликачем.
-            if (ex.Number == BlockedError)
+            // The same for 50423: another writer has the template.
+            if (ex.Number is BlockedError or BusyError)
             {
                 throw Deferred(ex.Message);
             }
@@ -223,6 +232,15 @@ public sealed partial class ReportViewGenerator(
     /// <summary>✎ PSS-10: дія в результаті <c>rpt.usp_GenerateStableViews</c> для шаблону, чиї вʼюхи лишилися старими.</summary>
     public const string BlockedAction = "Blocked";
 
+    /// <summary>Another writer makes the views of the template now; in the run over all templates it is the row <see cref="BusyAction"/>.</summary>
+    public const int BusyError = 50423;
+
+    /// <summary>The row of a template the run over all left out, because another writer had it.</summary>
+    public const string BusyAction = "Busy";
+
+    /// <summary>How long a run waits for another writer of the same template, seconds; then it is repeated later (<see cref="BlockedRetryDelay"/>).</summary>
+    internal int LockWaitSeconds { get; init; } = 60;
+
     /// <summary>
     /// ✎ PSS-10 (рев'ю M3): бюджет очікування DDL усього виклику <c>rpt.usp_GenerateTemplateViews</c> — половина стелі
     /// команди (без стелі контексту — типові 30 с SqlClient), друга половина — генерації.
@@ -236,24 +254,37 @@ public sealed partial class ReportViewGenerator(
     public static readonly TimeSpan BlockedRetryDelay = TimeSpan.FromMinutes(2);
 
     /// <summary>Ресурс у конверті вичерпаної стелі відкладень.</summary>
-    private const string BlockedResource = "rpt.views (Sch-M)";
+    private const string BlockedResource = "rpt.views";
+
+    /// <summary>Two runs at once are usual after an update: a template another run has is waited for, it has not failed.</summary>
+    private void Report(ReportViewFailure failure)
+    {
+        if (failure.Code == BusyError)
+        {
+            status?.Waiting(failure);
+        }
+        else
+        {
+            status?.Failed(failure);
+        }
+    }
 
     private static Infrastructure.Jobs.JobDeferredException Deferred(string reason)
-        => new(BlockedRetryDelay, "Report views were not regenerated, readers held them; retrying later. " + reason, BlockedResource);
+        => new(BlockedRetryDelay, "Report views were not regenerated, readers or another writer held them; retrying later. " + reason, BlockedResource);
 
     /// <summary>
     /// ✎ RPT-STABLE: <c>rpt.usp_GenerateStableViews</c> — вʼюхи без версії (шаблон, аркуш, таблиця) по всіх опублікованих версіях.
     /// Попередження процедури (конфлікт типу колонки між версіями → nvarchar) пишуться в журнал.
     /// </summary>
     /// <returns>
-    /// Чи пропущено генерацію (AN-155d) і причина першого рядка <see cref="BlockedAction"/> (PSS-10), якщо такий був.
+    /// Чи пропущено генерацію (AN-155d) і причина першого рядка <see cref="BlockedAction"/> (PSS-10) або <see cref="BusyAction"/>, якщо такий був.
     /// </returns>
-    private async Task<(bool Skipped, string? Blocked)> GenerateStableAsync(
+    private async Task<(bool Skipped, (int Code, string Reason)? Blocked)> GenerateStableAsync(
         int? templateVersionId, bool routed, bool onlyIfChanged, CancellationToken ct)
     {
         // perf-report-views-job-blocks-recalc: skipping is per template now - "skipped" only when EVERYTHING was skipped (no other row).
         bool sawSkipped = false, sawOther = false;
-        string? blocked = null;
+        (int Code, string Reason)? blocked = null;
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
         if (wasClosed)
@@ -272,7 +303,7 @@ public sealed partial class ReportViewGenerator(
             // клієнтський таймаут (без причини) замість названої 50423. Без версії / стеля 0 (без межі) - типове процедури.
             command.Parameters.Add(new SqlParameter("@LockTimeoutMs", System.Data.SqlDbType.Int)
             {
-                Value = LockTimeoutFor(templateVersionId, command.CommandTimeout) is { } wait ? wait : DBNull.Value,
+                Value = LockTimeoutFor(templateVersionId, command.CommandTimeout) is { } wait ? Math.Min(wait, LockWaitSeconds * 1000) : DBNull.Value,
             });
             command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             command.Parameters.Add(new SqlParameter("@TemplateVersionId", System.Data.SqlDbType.Int)
@@ -293,10 +324,17 @@ public sealed partial class ReportViewGenerator(
                     sawOther = true;
                 }
 
-                if (string.Equals(reader.GetString(1), BlockedAction, StringComparison.Ordinal))
+                // A template that was left out isn't done, whoever was in the way.
+                var busy = string.Equals(reader.GetString(1), BusyAction, StringComparison.Ordinal);
+                if (busy || string.Equals(reader.GetString(1), BlockedAction, StringComparison.Ordinal))
                 {
-                    blocked ??= reader.IsDBNull(2) ? $"rpt.{reader.GetString(0)}*" : reader.GetString(2);
+                    blocked ??= (busy ? BusyError : BlockedError, reader.IsDBNull(2) ? $"rpt.{reader.GetString(0)}*" : reader.GetString(2));
                     continue;
+                }
+
+                if (!string.Equals(reader.GetString(1), "Skipped", StringComparison.Ordinal))
+                {
+                    status?.RowWidth(reader.GetString(0), TooWide(reader.IsDBNull(2) ? null : reader.GetString(2)));
                 }
 
                 if (!reader.IsDBNull(2) && logger is not null)
@@ -315,6 +353,17 @@ public sealed partial class ReportViewGenerator(
 
         return (sawSkipped && !sawOther, blocked);
     }
+
+    /// <summary>How <c>rpt.usp_GenerateStableViews</c> begins the warning of a row that does not fit.</summary>
+    private const string TooWidePrefix = "row too wide: ";
+
+    /// <summary>The table and the bytes out of the warning of the procedure; <c>null</c> - it says nothing about the width.</summary>
+    /// <param name="warning">Text of the column <c>Warning</c>.</param>
+    /// <returns>The remark or <c>null</c>.</returns>
+    internal static string? TooWide(string? warning)
+        => warning is null || !warning.StartsWith(TooWidePrefix, StringComparison.Ordinal)
+            ? null
+            : warning[TooWidePrefix.Length..].Split("; type conflict across versions", 2)[0];
 
     /// <summary>
     /// ✎ B126: очікування замка шаблону (<c>@LockTimeoutMs</c>) для виклику з версією — половина стелі команди (друга половина —

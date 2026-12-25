@@ -119,5 +119,10 @@ describe('інспектор: історія комірки з ручним зн
     const reasons = [...document.querySelectorAll('[data-inspector-reason]')].map((node) => node.textContent);
 
     expect(reasons).toEqual(['⟦audit.reason⟧: Meter replaced', '⟦audit.reason⟧: ⟦audit.reasonExcelImport⟧']);
+
+    // The origin by its name, as in the sheet log and in the journal: never the code of the server.
+    const history = document.querySelector('[data-inspector-history]')?.textContent ?? '';
+    expect(history).toContain('⟦audit.origin⟧: ⟦audit.originLabel.FormulaOverride⟧');
+    expect(history).toContain('⟦audit.origin⟧: ⟦audit.originLabel.Recalculation⟧');
   });
 });

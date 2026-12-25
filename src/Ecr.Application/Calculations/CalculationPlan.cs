@@ -317,7 +317,7 @@ public sealed class ModuleProfile
     {
         ArgumentNullException.ThrowIfNull(columns);
 
-        _heldYearColumns.AddRange(columns.OrderBy(c => c.TableInstanceId).ThenBy(c => c.ColumnCode, StringComparer.Ordinal));
+        _heldYearColumns.AddRange(HeldYearColumn.PerColumn(columns).OrderBy(c => c.TableInstanceId).ThenBy(c => c.ColumnCode, StringComparer.Ordinal));
     }
 
     /// <summary>

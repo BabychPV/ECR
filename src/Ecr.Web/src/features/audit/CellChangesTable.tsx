@@ -77,6 +77,9 @@ const OriginIcons: Readonly<Record<string, string>> = {
   // ✎ AN-114: an import that deliberately overwrote a later edit by someone else — the same
   // import arrow, the catalog name says the rest.
   ImportOverwrite: 'M12 16V4M7 9l5-5 5 5M4 20h16',
+  // Written by the system: a value from a data source - an arrow into a tray; a value from a permit - a sheet with lines.
+  Integration: 'M12 4v12M7 11l5 5 5-5M4 20h16',
+  Permit: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7',
   Recalculation: 'M18 7V5H6l7 7-7 7h12v-2',
   Migration:
     'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
@@ -84,10 +87,12 @@ const OriginIcons: Readonly<Record<string, string>> = {
   VersionMigration:
     'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   // Row journal only: why the results of a sheet are out of date after it, or its project, was opened again.
+  FormulasNotWorkedOut: 'M18 7V5H6l7 7-7 7h12v-2',
   SheetReturned: 'M18 7V5H6l7 7-7 7h12v-2',
   MethodologyPublished: 'M18 7V5H6l7 7-7 7h12v-2',
   CalculationSettings: 'M18 7V5H6l7 7-7 7h12v-2',
   ReadByOtherMonth: 'M18 7V5H6l7 7-7 7h12v-2',
+  RegistryChanged: 'M18 7V5H6l7 7-7 7h12v-2',
   // ✎ D-461: a manual value instead of a formula — the human edit pencil (the reason stands next to it in words);
   // restoring the formula — the recalculation sign. The catalog name says the rest.
   FormulaOverride: 'M4 20l4-1L19 8l-3-3L5 16z',

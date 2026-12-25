@@ -53,6 +53,7 @@ export type IssueCauseKind =
   | 'stepError'
   /** One value for the whole year was not renewed: an approved month shows it. */
   | 'yearHeld'
+  | 'yearHeldMethodology'
   /** Rows added after the first month was approved have no result of the year. */
   | 'yearMissing'
   /** One value for the whole year stays, because an approved month shows it, and data of another month changed after its calculation. */
@@ -301,22 +302,24 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
   }
 
   for (const group of groupUnmatchedRows(rows.issues, tables, rows.hints)) {
-    if (group.held.length > 0) {
-      const kind: IssueCauseKind = group.missingYear ? 'yearMissing' : group.outdatedYear ? 'yearOutdated' : 'yearHeld';
+    for (const earlier of [false, true]) {
+      const held = group.held.filter((column) => column.earlierMethodology === earlier);
+      if (held.length === 0) continue;
+      const kind: IssueCauseKind = group.missingYear ? 'yearMissing' : group.outdatedYear ? 'yearOutdated' : earlier ? 'yearHeldMethodology' : 'yearHeld';
       const cause = causeOf(`columns:${kind}`, kind, 'issues', null);
-      cause.count += group.held.length;
+      cause.count += held.length;
       cause.tables.add(group.sheetName.length > 0 ? `${group.sheetName} · ${group.tableName}` : group.tableName);
-      const months = new Set(group.held.flatMap((column) => column.months));
+      const months = new Set(held.flatMap((column) => column.months));
       for (const month of [...months].sort((a, b) => a - b)) cause.subjects.add(formatMonthName(month));
-      for (const column of group.held) {
+      for (const column of held) {
         cause.indicators.add(column.name);
         if (group.tableInstanceId === null) continue;
         const cell = { tableInstanceId: group.tableInstanceId, rowKey: column.rowKey, columnCode: column.code };
         addCell(cause, { ...cell, rowNumber: null });
         cause.target ??= cell;
       }
-      continue;
     }
+    if (group.held.length > 0) continue;
     const kind: IssueCauseKind = group.inactive
       ? 'inactive'
       : group.stepError
@@ -370,6 +373,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     unmatched: 11,
     yearMissing: 12,
     yearHeld: 12,
+    yearHeldMethodology: 12,
     yearOutdated: 12,
     approvedNumber: 12,
     inactive: 13,

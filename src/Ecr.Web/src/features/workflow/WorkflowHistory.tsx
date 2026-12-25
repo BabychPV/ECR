@@ -1,5 +1,9 @@
 import { useState, type JSX } from 'react';
 import { Button, Group, Stack, Text, Title } from '@mantine/core';
+import { skipToken, useQuery } from '@tanstack/react-query';
+import type { components } from '@/api/schema';
+import { sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
+import { groupBySheet } from '@/features/documents/sheetCopies/sheetGroups';
 import { useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
@@ -7,15 +11,66 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
+type SheetNameOf = (event: WorkflowEvent) => string;
+
+/**
+ * The names of the sheets as the document page shows them, taken from the tables it has already read (no request of its own).
+ * Without them - the code.
+ */
+function useSheetNames(documentId: number, periodKey: number): SheetNameOf {
+  const tables = useQuery<components['schemas']['DocumentTableDto'][]>({
+    queryKey: ['document-tables', documentId, periodKey],
+    queryFn: skipToken,
+  });
+  const groups = tables.data === undefined ? [] : groupBySheet(tables.data);
+
+  return (event) =>
+    (
+      groups.find((group) => group.key === sheetTabKey(event.sheetCode, event.sheetCopyId ?? null)) ??
+      groups.find((group) => group.code === event.sheetCode)
+    )?.name ?? event.sheetCode;
+}
+
+/**
+ * What was done, in words. Every key is written out so the catalogue guard sees it; an action a newer server adds is shown by
+ * its code.
+ */
+function actionLabel(action: string): string {
+  switch (action) {
+    case 'Submit':
+      return t('workflow.historyAction.Submit');
+    case 'Approve':
+      return t('workflow.historyAction.Approve');
+    case 'ApproveStep':
+      return t('workflow.historyAction.ApproveStep');
+    case 'Reject':
+      return t('workflow.historyAction.Reject');
+    case 'Reopen':
+      return t('workflow.historyAction.Reopen');
+    case 'Recall':
+      return t('workflow.historyAction.Recall');
+    case 'SourceRefreshed':
+      return t('workflow.historyAction.SourceRefreshed');
+    case 'WaitingValuesDecided':
+      return t('workflow.historyAction.WaitingValuesDecided');
+    default:
+      return action;
+  }
+}
+
 /** One row of the transition log. */
-function EventRow({ event }: { event: WorkflowEvent }): JSX.Element {
+function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: SheetNameOf }): JSX.Element {
   return (
     <Group gap="xs" role="listitem" data-testid="workflow-history-event">
       <Text size="sm" c="dimmed">
         <Timestamp value={event.at} />
       </Text>
       <Text size="sm" fw={600}>
-        {event.sheetCode}
+        {sheetName(event)}
+      </Text>
+      {/* The states alone don't say what was done: a return to work reads as "Approved, then Draft". */}
+      <Text size="sm" data-testid="workflow-history-action">
+        {actionLabel(event.action)}
       </Text>
       <StatusBadge kind="sheet" state={event.fromState} quiet />
       <StatusBadge kind="sheet" state={event.toState} />
@@ -54,7 +109,7 @@ export function groupEventsByMonth(events: readonly WorkflowEvent[]): { periodKe
     .map(([periodKey, grouped]) => ({ periodKey, events: grouped }));
 }
 
-function YearHistory({ events }: { events: readonly WorkflowEvent[] }): JSX.Element {
+function YearHistory({ events, sheetName }: { events: readonly WorkflowEvent[]; sheetName: SheetNameOf }): JSX.Element {
   return (
     <Stack gap="sm" data-testid="workflow-history-year">
       {groupEventsByMonth(events).map((group) => (
@@ -70,7 +125,7 @@ function YearHistory({ events }: { events: readonly WorkflowEvent[] }): JSX.Elem
           )}
           <Stack gap="xs" role="list">
             {group.events.map((event, index) => (
-              <EventRow key={index} event={event} />
+              <EventRow key={index} event={event} sheetName={sheetName} />
             ))}
           </Stack>
         </section>
@@ -119,6 +174,7 @@ export function WorkflowHistory({ documentId, periodKey, embedded = false, year 
   const [toggled, setOpened] = useState(false);
   const opened = embedded || toggled;
   const history = useWorkflowHistory(documentId, periodKey, opened, null, year);
+  const sheetName = useSheetNames(documentId, periodKey);
 
   if (history.data?.length === 0) {
     return embedded ? (
@@ -145,14 +201,14 @@ export function WorkflowHistory({ documentId, periodKey, embedded = false, year 
         <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />
       )}
 
-      {opened && history.data !== undefined && year && <YearHistory events={history.data} />}
+      {opened && history.data !== undefined && year && <YearHistory events={history.data} sheetName={sheetName} />}
 
       {opened && history.data !== undefined && !year && (
         <Stack gap="xs" role="list">
           {history.data.map((event, index) => (
             // ⚠ The event has no identifier of its own; the list is only read and
             // replaced wholesale, so the position is an honest key.
-            <EventRow key={index} event={event} />
+            <EventRow key={index} event={event} sheetName={sheetName} />
           ))}
         </Stack>
       )}

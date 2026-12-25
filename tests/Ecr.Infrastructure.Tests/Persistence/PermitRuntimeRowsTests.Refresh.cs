@@ -17,6 +17,7 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -381,6 +382,8 @@ public sealed partial class PermitRuntimeRowsTests
         return sheet.Id;
     }
 
+    private static readonly IServiceProvider NoServices = new ServiceCollection().BuildServiceProvider();
+
     private static IBackgroundJobScheduler Jobs()
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -391,7 +394,8 @@ public sealed partial class PermitRuntimeRowsTests
         return jobs;
     }
 
-    private RefreshPermitBindingHandler NewHandler(EcrDbContext db, IBackgroundJobScheduler jobs, Func<Task>? afterDecision = null, ISheetEditGate? gate = null)
+    private RefreshPermitBindingHandler NewHandler(
+        EcrDbContext db, IBackgroundJobScheduler jobs, Func<Task>? afterDecision = null, ISheetEditGate? gate = null, IRecalcOutbox? outbox = null)
     {
         var clock = new TestClock(Now);
         var memory = new MemoryCache(new MemoryCacheOptions());
@@ -404,10 +408,18 @@ public sealed partial class PermitRuntimeRowsTests
 
         IAccessDecisionService decided = afterDecision is null ? access : AfterRowDecision.Wrap(access, afterDecision);
 
-        return new RefreshPermitBindingHandler(
+        object[] services =
+        [
             NewStore(db, permits: true), new DocumentStore(db), new PermitBindingStore(db), new PeriodStore(db), NewService(db),
             new PermitTypeStore(db), new MetadataCache(memory, db), decided, new UnitOfWork(db), clock, gate ?? new SheetEditGate(db), jobs,
-            new EditAssignmentStore(db), new RowLockStore(db), new WorkflowStore(db));
+            new EditAssignmentStore(db), new RowLockStore(db), new WorkflowStore(db),
+        ];
+
+        // The outbox only where the container gives it; the other tests are the handler without one.
+        return outbox is null
+            ? ActivatorUtilities.CreateInstance<RefreshPermitBindingHandler>(NoServices, services)
+            : ActivatorUtilities.CreateInstance<RefreshPermitBindingHandler>(
+                new ServiceCollection().AddSingleton(outbox).BuildServiceProvider(), services);
     }
 
     /// <summary>Користувач із записом у проєкт; період відкрито, а рядки з дозволу вже заведені відкриттям документа.</summary>

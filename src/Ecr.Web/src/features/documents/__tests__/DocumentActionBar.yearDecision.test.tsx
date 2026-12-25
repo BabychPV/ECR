@@ -104,6 +104,8 @@ interface MockOptions {
   /** Відповідь `GET …/approver-edit` (якірний режим). */
   readonly approverEdit?: boolean;
   readonly user?: typeof CurrentUser;
+  /** `staleMonths` of `GET …/calc-status`. */
+  readonly staleMonths?: readonly unknown[];
 }
 
 /** `months`: стан (і права) за номером місяця; решта (1..6) — `Draft`. */
@@ -160,6 +162,10 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
         }
 
         return new Response(null, { status: 204 });
+      }
+
+      if (url.includes('/calc-status') && options.staleMonths !== undefined) {
+        return json({ activeJobs: [], calculatedAt: '2026-05-01T00:00:00Z', resultsStale: false, resultsStaleSince: null, lastFailure: null, staleMonths: options.staleMonths });
       }
 
       if (url.includes('/recall')) return json({ canRecall: false });
@@ -305,6 +311,30 @@ const targetGets = (): number => gets.filter((u) => u.includes('/submission-targ
 async function openMore(): Promise<void> {
   fireEvent.click(await screen.findByTestId('document-more'));
 }
+
+describe('an approved month whose data was changed later (fx-approved-input-changed-same-document)', () => {
+  it('the month strip names it, without opening the month; the other months stay as they were', async () => {
+    show(
+      { 1: 'Approved', 2: 'Approved', 3: 'Submitted' },
+      {
+        staleMonths: [
+          { periodKey: Feb, since: '2026-05-02T00:00:00Z', recalculable: false, lockedReason: 'approved' },
+          { periodKey: Mar, since: '2026-05-02T00:00:00Z', recalculable: true, lockedReason: null },
+          { periodKey: Apr, since: '2026-05-02T00:00:00Z', recalculable: false, lockedReason: 'closed' },
+        ],
+      },
+    );
+
+    const named = (): string[] =>
+      [...(screen.queryByTestId('document-month-strip')?.querySelectorAll<HTMLElement>('[data-action-month]') ?? [])]
+        .filter((cell) => cell.getAttribute('aria-label')?.includes('document.head.strip.changedLater') === true)
+        .map((cell) => cell.getAttribute('data-action-month') ?? '');
+    await waitFor(() => expect(named()).toEqual([String(Feb)]));
+    expect(document.querySelectorAll('.ecr-month-strip-changed')).toHaveLength(1);
+    // The strip reads the answer of the chip: no request of its own.
+    expect(gets.filter((u) => u.includes('/calc-status'))).toHaveLength(1);
+  });
+});
 
 describe('річний документ: Approve над поданим місяцем (D-6)', () => {
   it('квітень поданий, січень — чернетка: «Approve: April 2026», запити — за 202604, не за якорем', async () => {

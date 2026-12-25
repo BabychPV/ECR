@@ -267,13 +267,17 @@ public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, 
 
     private sealed record Command(string Text, IReadOnlyList<(string Name, object? Value, SqlDbType Type, int Size)> Parameters);
 
-    private EcrApiFactory Boot(Shape shape, TimeSpan? revisionWindow = null)
+    /// <summary>The application; <paramref name="databaseQueue"/> - as installations run it, and as the ceilings of a save are meant.</summary>
+    private EcrApiFactory Boot(Shape shape, TimeSpan? revisionWindow = null, bool databaseQueue = false)
     {
         // The year layout routes by the version registry; monthly copies only by the installation flag.
         Environment.SetEnvironmentVariable(FlagVariable, shape == Shape.Monthly ? "true" : "false");
         try
         {
-            var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: revisionWindow);
+            var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: revisionWindow)
+            {
+                Settings = databaseQueue ? new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" } : [],
+            };
             app.Server.PreserveExecutionContext = true;
             return app;
         }

@@ -189,7 +189,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
     }
 
     private static async Task<decimal?> ShownAsync(HttpClient client, World w, int month)
-        => Value(await RowAsync(client, w, w.Results[month]), "ZRES");
+        => Value(await RowAsync(client, w, w.Results[month], w.Results[month] == w.Inputs[month] ? w.RowKey : null), "ZRES");
 
     private static async Task<decimal?> MonthResultAsync(HttpClient client, World w)
         => Value(await RowAsync(client, w, w.Inputs[5]), "X_M05");

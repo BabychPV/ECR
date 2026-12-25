@@ -97,12 +97,12 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>The save and the approval at the same moment, twenty times: either March is approved with the number seen, or it is not.</summary>
-    /// <param name="otherSheet">March of the sheet whose formula reads the value is approved. Not asked here: with the queue in memory
-    /// the approval can come between the save and its recalculation (lane fx-memory-queue-pending).</param>
+    /// <param name="otherSheet">March of the sheet whose formula reads the value is approved.</param>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approve-month-year-lock")]
     [InlineData(false)]
+    [InlineData(true)]
     public async Task Save_of_a_common_value_and_an_approval_at_the_same_moment_leave_the_number_seen(bool otherSheet)
     {
         var s = await ArrangeAsync(readerOnOtherSheet: otherSheet).ConfigureAwait(true);
@@ -142,15 +142,69 @@ public sealed partial class DependentMonthsApiTests
                        + $"\n{await saved.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{await approved.Content.ReadAsStringAsync().ConfigureAwait(true)}";
             Assert.True(approved.IsSuccessStatusCode == (status == DocumentStatus.Approved), text);
             Assert.True(status != DocumentStatus.Approved || before.SequenceEqual(after), $"Approved over a number nobody saw:\n{text}");
+            Assert.True(
+                status != DocumentStatus.Approved || !saved.IsSuccessStatusCode || after.Exists(c => c.Value == 100m + round),
+                $"Approved over a value that was saved before and not calculated yet:\n{text}");
             Assert.True((int)saved.StatusCode < 500 && (int)approved.StatusCode < 500, $"{text}\n{app.ErrorsText}");
             Assert.True(
                 !saved.IsSuccessStatusCode || after.Exists(c => c.Value == 100m + round),
-                $"The approved sheet does not show the saved number, so the race proves nothing: {string.Join(",", after)}\n{text}\n{app.ErrorsText}");
+                $"The sheet does not show the saved number, so the race proves nothing: {string.Join(",", after)}\n{text}\n{app.ErrorsText}");
         }
 
         Assert.True(
             rounds.Exists(r => r.Contains("March Approved", StringComparison.Ordinal)) && rounds.Exists(r => r.Contains("March Submitted", StringComparison.Ordinal)),
             $"Only one of the two ever won, so the race proves nothing:\n{string.Join("\n", rounds)}");
+    }
+
+    /// <summary>
+    /// The value is saved and its recalculation is not in the queue yet: March of the sheet that reads it would be approved with the number of
+    /// the old value, and no recalculation changes an approved month.
+    /// </summary>
+    /// <param name="databaseQueue">The queue in the database takes the job with the save; the one in memory takes it after the commit.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-month-year-lock")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Month_is_not_approved_between_a_save_and_its_recalculation(bool databaseQueue)
+    {
+        var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
+        var sheet = s.ReaderSheet!.Value.Id;
+        await ShowInReaderAsync(s).ConfigureAwait(true);
+        var approverName = await AddApproverAsync(s).ConfigureAwait(true);
+        await SetStatusAsync(s, month: 3, DocumentStatus.Submitted, sheet).ConfigureAwait(true);
+
+        var gate = new HeldEnqueue.Gate();
+        using var app = Boot(services => HeldEnqueue.Register(services, gate), databaseQueue);
+        using var writer = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, approverName).ConfigureAwait(true);
+        var token = await SeenAsync(approver, s, sheet).ConfigureAwait(true);
+
+        gate.HoldNext($"doc{s.Doc.DocumentId}-");
+        var saving = PatchAsync(writer, s, (Fuel, 77m));
+        HttpResponseMessage answer;
+        try
+        {
+            var first = await Task.WhenAny(gate.Reached, saving, Task.Delay(TimeSpan.FromMinutes(1))).ConfigureAwait(true);
+            Assert.True(first == gate.Reached, $"The save queued no recalculation: {saving.Status}\n{app.ErrorsText}");
+            var approving = ApproveMarchAsync(approver, s, sheet, token);
+            await WaitsForSheetAsync(approving).ConfigureAwait(true);
+            gate.Release();
+            answer = await approving.ConfigureAwait(true);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        using var saved = await saving.ConfigureAwait(true);
+        using var _ = answer;
+        var text = $"save {(int)saved.StatusCode}, approval {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync().ConfigureAwait(true)}";
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, $"{text}\n{app.ErrorsText}");
+        Assert.True(
+            await StatusAsync(s, sheet).ConfigureAwait(true) == DocumentStatus.Submitted,
+            $"March was approved with the number of the old value: {text}");
+        Assert.True(answer.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity, text);
     }
 
     /// <summary>The numbers the approver sees: the common value itself, or March of the formula that reads it in the other sheet.</summary>
