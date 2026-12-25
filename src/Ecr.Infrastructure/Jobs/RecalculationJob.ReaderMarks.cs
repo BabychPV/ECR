@@ -125,7 +125,7 @@ public sealed partial class RecalculationJob
             var own = guards.Where(g => g.DocumentId == ofDocument.Key).ToList();
             var results = ofDocument.Key == request.DocumentId
                 ? await changedResults().ConfigureAwait(false)
-                : await StepResultChangesAsync(runId, own, ct).ConfigureAwait(false);
+                : await StepResultChangesAsync(runId, period, own, [], ct).ConfigureAwait(false);
             var read = new List<MonthNumbers.ResultColumn>();
             foreach (var column in await ColumnsOfAsync(period, own, results, ct).ConfigureAwait(false))
             {
