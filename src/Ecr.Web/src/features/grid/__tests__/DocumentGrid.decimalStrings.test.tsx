@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnRegular } from '@revolist/revogrid';
@@ -285,6 +285,12 @@ describe('Ctrl+C: у буфер іде число, а не число з хво�
     show();
 
     const stub = await screen.findByTestId('revogrid-stub');
+    await screen.findByTestId('cell-r2-C2');
+    // Both rows, both columns: with nothing chosen there is no copy.
+    act(() => {
+      stub.dispatchEvent(new CustomEvent('focuscell', { bubbles: true, detail: { rowType: 'rgRow', colType: 'rgCol', focus: { x: 0, y: 0 }, end: { x: 0, y: 0 } } }));
+      stub.dispatchEvent(new CustomEvent('setrange', { bubbles: true, detail: { type: 'rgRow', x: 0, x1: 1, y: 0, y1: 1 } }));
+    });
     const event = clipboard('');
     fireEvent.copy(stub, event);
 
