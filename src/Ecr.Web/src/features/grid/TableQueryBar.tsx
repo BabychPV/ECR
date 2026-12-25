@@ -1,8 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Checkbox, Group, NativeSelect, Popover, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { showApiError } from '@/shared/ui/notify';
 import type { ColumnDistinctDto } from './paging/serverQuery';
 import {
@@ -18,6 +20,7 @@ import {
   type TableQuery,
 } from './tableQuery';
 import { FilterButtonFace } from './FilterButtonFace';
+import { columnTitles, titleText } from './columnTitle';
 import { NameOnItsWay } from './LookupCellEditor';
 import { SyncRows } from './useTableQueryView';
 import { runSliced } from './slicedWork';
@@ -60,6 +63,8 @@ export interface TableQueryBarProps {
   readonly rowsRef?: RefObject<HTMLElement | null>;
   /** Ctrl+Shift+L pressed before this bar was there (`useEarlyFilterShortcut`). */
   readonly early?: EarlyFilterShortcut;
+  /** Months of the columns of a year table: told beside names that are alike. */
+  readonly months?: ReadonlyMap<string, { readonly monthNumber: number }> | undefined;
 }
 
 /** A pause in typing before the values are searched for on the server. */
@@ -134,6 +139,8 @@ function useFacets(slice: TableSliceDto, column: ColumnDto | undefined, query: T
 
 /** More values than this are not drawn at once: the list says how many there are, and the search goes over all of them. */
 const ShownValues = 200;
+/** Columns offered at once for a new condition; the line under them names how many fit the search. */
+const ColumnsShown = 50;
 
 interface ValueList {
   readonly shown: readonly { readonly value: string; readonly count: number | null; readonly label: string }[];
@@ -187,12 +194,14 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, onCancel, failed = false, loadDistinct, noMatch = false, rowsRef, early } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, onCancel, failed = false, loadDistinct, noMatch = false, rowsRef, early, months } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
   const columns = slice.columns;
   const byCode = useMemo(() => new Map(columns.map((column) => [column.code, column])), [columns]);
+  const titles = useMemo(() => columnTitles(columns, slice.headerGroups, months), [columns, slice.headerGroups, months]);
+  const titleOf = useCallback((code: string): string => titleText(titles.get(code)) || code, [titles]);
   const active = query.filters.length > 0 || query.sort.length > 0;
   // A plain effect, not a layout one: the place stands AFTER this component in the tree, so in the layout phase its ref is still
   // empty when both mount in one commit. The row's height is reserved meanwhile (`.ecr-tq-rows[data-reserved]`).
@@ -242,20 +251,26 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   }, [busy, editing, onCancel]);
 
   // A column with a condition is not offered again: its condition is changed on its mark (fx-filter-list-hides-filtered-columns). A sort hides nothing.
-  const { found, taken } = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+  const { found, foundCount, taken } = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter((word) => word !== '');
     const filtered = new Set(query.filters.map((filter) => filter.col));
-    const matches = columns.filter((column) => column.header.toLowerCase().includes(needle));
+    const matches = columns.filter((column) => {
+      const title = titleOf(column.code).toLowerCase();
 
-    return { found: matches.filter((column) => !filtered.has(column.code)).slice(0, 50), taken: matches.filter((column) => filtered.has(column.code)) };
-  }, [columns, search, query.filters]);
+      return words.every((word) => title.includes(word));
+    });
+
+    const free = matches.filter((column) => !filtered.has(column.code));
+
+    return { found: free.slice(0, ColumnsShown), foundCount: free.length, taken: matches.filter((column) => filtered.has(column.code)) };
+  }, [columns, search, query.filters, titleOf]);
   // Said only to a person who looks for such a column, or when no other column is left.
   const takenText =
     taken.length === 0 || (search.trim() === '' && found.length > 0)
       ? null
       : search.trim() === ''
         ? t('grid.query.allFiltered')
-        : t('grid.query.alreadyFiltered', { columns: taken.slice(0, 3).map((column) => column.header).join(', ') + (taken.length > 3 ? ', …' : '') });
+        : t('grid.query.alreadyFiltered', { columns: taken.slice(0, 3).map((column) => titleOf(column.code)).join(', ') + (taken.length > 3 ? ', …' : '') });
 
   const draftColumn = draft === null ? undefined : byCode.get(draft.col);
   const draftKind = draftColumn === undefined ? 'text' : filterKindOf(draftColumn);
@@ -359,7 +374,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
         <div className="ecr-tq-bar" role="toolbar" aria-label={t('grid.query.toolbar')} data-table-query-bar="" aria-busy={busy} onKeyDown={onBarKeyDown}>
           {query.filters.map((filter, index) => {
             const column = byCode.get(filter.col);
-            const label = `${column?.header ?? filter.col} ${OpLabels[filter.op]()} ${valueText(filter, column, context)}`.trim();
+            const label = `${titleOf(filter.col)} ${OpLabels[filter.op]()} ${valueText(filter, column, context)}`.trim();
 
             return (
               <span className="ecr-tq-chip" key={`${filter.col}:${index}`} data-tq-chip={filter.col}>
@@ -383,17 +398,16 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
           })}
 
           {query.sort.map((sort, index) => {
-            const column = byCode.get(sort.col);
-            const label = `${column?.header ?? sort.col} ${sort.dir === 'asc' ? '↑' : '↓'}`;
+            const label = `${titleOf(sort.col)} ${sort.dir === 'asc' ? '↑' : '↓'}`;
 
             return (
               <span className="ecr-tq-chip" key={`s:${sort.col}`} data-tq-sort={sort.col}>
-                <button type="button" title={t(sort.dir === 'asc' ? 'grid.query.sortAsc' : 'grid.query.sortDesc', { column: column?.header ?? sort.col })}>
+                <button type="button" title={t(sort.dir === 'asc' ? 'grid.query.sortAsc' : 'grid.query.sortDesc', { column: titleOf(sort.col) })}>
                   {t('grid.query.sortLabel')} {label}
                 </button>
                 <button
                   type="button"
-                  aria-label={t('grid.query.removeSort', { column: column?.header ?? sort.col })}
+                  aria-label={t('grid.query.removeSort', { column: titleOf(sort.col) })}
                   onClick={() => change({ ...query, sort: query.sort.filter((_, i) => i !== index) })}
                 >
                   ×
@@ -504,10 +518,11 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 {found.length === 0 && takenText === null && <Text size="xs" c="dimmed">{t('grid.query.noColumns')}</Text>}
                 {found.map((column) => (
                   <Button key={column.code} variant="subtle" fullWidth justify="flex-start" role="listitem" onClick={() => startDraft(column)} data-tq-column={column.code}>
-                    {column.header}
+                    {titleOf(column.code)}
                   </Button>
                 ))}
               </div>
+              <ListPartNote part={foundCount > found.length ? { shown: found.length, total: foundCount } : null} narrow />
             </Stack>
           )}
           {draft !== null && draftColumn !== undefined && (
@@ -517,7 +532,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 if (event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'BUTTON') { event.preventDefault(); commit(); }
               }}
             >
-              <Text size="sm" fw={500}>{draftColumn.header}</Text>
+              <Text size="sm" fw={500}>{titleOf(draftColumn.code)}</Text>
               <NativeSelect
                 label={t('grid.query.operator')}
                 value={draft.op}
@@ -553,7 +568,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
                       {...(option.count === 0 ? { className: 'ecr-tq-zero', 'data-tq-zero': '' } : {})}
-                      label={option.count === null ? option.label : `${option.label} (${String(option.count)})`}
+                      label={option.count === null ? option.label : `${option.label} (${formatNumber(option.count)})`}
                       onChange={(event) => {
                         const on = event.currentTarget.checked;
                         setDraft({ ...draft, vs: on ? [...draft.vs, option.value] : draft.vs.filter((value) => value !== option.value) });

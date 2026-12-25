@@ -425,6 +425,31 @@ public sealed class RegistryDefinitionTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_history_longer_than_the_list_says_that_it_is_a_part()
+    {
+        var changes = 0;
+        _auditReader.ReadStructureChangesAsync(
+                Arg.Any<IReadOnlyList<string>>(), Arg.Is(PermitsId), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<StructureChangeView>>(c =>
+            [
+                .. Enumerable.Range(0, Math.Min(changes, c.ArgAt<int>(2)))
+                    .Select(i => new StructureChangeView(Now.AddMinutes(-i), "cfg.RegistryDef", PermitsId, "SaveDefinition", "{}", "{}", "edit", 9)),
+            ]);
+        _auditReader.ReadRegistrySetSwitchesAsync("PERMIT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<StructureChangeView>>([]);
+
+        changes = 10_000;
+        var cut = await History().HandleAsync("PERMIT", default);
+        Assert.Equal(new Ecr.Application.Common.ListPart(cut.Items.Count, null), cut.Part);
+
+        changes = cut.Items.Count;
+        var whole = await History().HandleAsync("PERMIT", default);
+        Assert.Equal(changes, whole.Items.Count);
+        Assert.Null(whole.Part);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public async Task Історія_показує_власні_зміни_і_перемикання_свого_набору()
     {
         // ⛔ Перемикання master пишеться ОДНИМ записом на весь набір із
@@ -455,7 +480,7 @@ public sealed class RegistryDefinitionTests
                     "чуже", 9),
             ]);
 
-        var history = await History().HandleAsync("PERMIT", default);
+        var history = (await History().HandleAsync("PERMIT", default)).Items;
 
         Assert.Equal(2, history.Count);
         Assert.Equal("SaveDefinition", history[0].Operation);
@@ -490,7 +515,7 @@ public sealed class RegistryDefinitionTests
                     "перехід", 9),
             ]);
 
-        var history = await History().HandleAsync("PERMIT", default);
+        var history = (await History().HandleAsync("PERMIT", default)).Items;
 
         var entry = Assert.Single(history);
         Assert.DoesNotContain("SUBSTANCE", entry.NewJson, StringComparison.Ordinal);
@@ -578,6 +603,27 @@ public sealed class RegistryDefinitionTests
     private GetRegistryDefinitionHandler Definitions() => new(_registries, _keys, _access, _user);
 
     private GetRegistryHistoryHandler History() => new(_registries, _auditReader, _access, _user);
+
+    /// <summary>A rule whose field name is computed may read a retired field: it is not saved.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task A_rule_with_a_computed_field_name_is_refused_while_a_field_is_retired()
+    {
+        AddField(_permits, 45, "Note", CellDataType.String, ordinal: 5);
+        _permits.Fields.Single(f => f.Id == 45).Retire(9, Now);
+        var rules = Request().Rules.ToList();
+        rules.Add(new RegistryRuleSaveDto(
+            null, "Computed", "Expression", "REGFIELD(THIS, REGFIELD(THIS, 'Number')) <> ''", "Error", Text("m"), null, true));
+        var save = new SaveRegistryDefinitionHandler(
+            _registries, _uow, _audit, _access, _user, _clock, _units, _keys,
+            new Ecr.Application.Registries.Keys.RegistryKeyService(_keys, _uow),
+            new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()));
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => save.HandleAsync("PERMIT", Request(rules: rules), default, "\"1\""));
+
+        Assert.Equal("err.ECR-REG-0422.publishMayReadRetired", error.Details?["messageKey"]);
+    }
 
     private SaveRegistryDefinitionHandler Saves()
         => new(_registries, _uow, _audit, _access, _user, _clock, _units, _keys,

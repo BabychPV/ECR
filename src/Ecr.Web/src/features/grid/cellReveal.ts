@@ -35,6 +35,8 @@ export async function revealGridCell(
   upperThird = true,
   /** ✎ fx-live-b70-meds AC-2: "Go to" from Issues — the page does not move, even if RevoGrid itself scrolled it to the focus frame. */
   holdPage = false,
+  /** The other corner of a chosen range, on the same side of the frozen edge as `coordinate`. */
+  end?: GridCellCoordinate,
 ): Promise<boolean> {
   const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
   if (grid === null) return false;
@@ -42,6 +44,7 @@ export async function revealGridCell(
 
   const target = viewportOfColumn(coordinate.x, pinnedStart);
   const local: GridCellCoordinate = { x: target.x, y: coordinate.y };
+  const localEnd: GridCellCoordinate = end === undefined ? local : { x: viewportOfColumn(end.x, pinnedStart).x, y: end.y };
 
   // ✎ Review b11 (F, c): a new jump cancels the previous one's background watcher (D-461 step by step).
   revealSeq += 1;
@@ -58,15 +61,15 @@ export async function revealGridCell(
   if (target.colType === 'colPinStart') {
     if (!byIndex) await grid.scrollToCoordinate?.({ y: coordinate.y });
     else if (rowHidden) await scrollRow(grid, coordinate.y);
-    await grid.setCellsFocus?.(local, local, 'colPinStart');
+    await grid.setCellsFocus?.(local, localEnd, 'colPinStart');
   } else if (!byIndex) {
     await grid.scrollToCoordinate?.(local);
-    await grid.setCellsFocus?.(local, local);
+    await grid.setCellsFocus?.(local, localEnd);
   } else {
     if (rowHidden) await scrollRow(grid, coordinate.y);
     const columnHidden = local.x > 0 && !cellVisible(grid, `[data-rgcol="${String(local.x)}"]`, 'x');
     if (columnHidden) await grid.scrollToColumnIndex?.(local.x);
-    await grid.setCellsFocus?.(local, local);
+    await grid.setCellsFocus?.(local, localEnd);
     // (b) the watcher runs in the background: focus, vertical scroll and navigation completion do not wait for it.
     if (columnHidden && grid.scrollToColumnIndex !== undefined) void keepColumnScrolled(grid, local.x, seq);
   }

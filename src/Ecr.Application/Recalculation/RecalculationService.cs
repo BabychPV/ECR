@@ -2367,7 +2367,7 @@ public sealed class RecalculationService(
         // ФВ-0.2: діапазони цієї формули — за ключами, зафіксованими при публікації.
         context.UseFormula(formula, parsed.Root);
 
-        foreach (var (rowKey, columnDefId) in Targets(table, formula, rowIds, rowFilter))
+        foreach (var (rowKey, columnDefId) in Targets(table, formula, context.RowKeys.Of(table, formula), rowIds, rowFilter))
         {
             // ✎ LAND-YEAR L1: обчислювана колонка з чужим власником (лише YearWithMonthColumns) — її пише прогін
             // власника; тут ні обчислення, ні запису (контекст тримає значення власника зі зрізу).
@@ -2847,6 +2847,7 @@ public sealed class RecalculationService(
     /// </remarks>
     /// <param name="table">Таблиця формули.</param>
     /// <param name="formula">Формула.</param>
+    /// <param name="rowKey">The row the formula stands in; <c>null</c> - it has none.</param>
     /// <param name="rowIds">Ключ рядка → ідентифікатор рядка в екземплярі.</param>
     /// <param name="rowFilter">
     /// Рядки, які треба порахувати; <c>null</c> — усі (повний прогін або
@@ -2855,11 +2856,10 @@ public sealed class RecalculationService(
     private static IEnumerable<(string RowKey, int ColumnDefId)> Targets(
         Domain.Entities.Configuration.TableDef table,
         Domain.Entities.Configuration.FormulaDef formula,
+        string? rowKey,
         IReadOnlyDictionary<string, long> rowIds,
         IReadOnlySet<long>? rowFilter)
     {
-        var rowKey = FormulaOutputs.RowKeyOf(table, formula);
-
         switch (formula.Scope)
         {
             case Domain.Enums.FormulaScope.Column when formula.ColumnDefId is { } columnId:

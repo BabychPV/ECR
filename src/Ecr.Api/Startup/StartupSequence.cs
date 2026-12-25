@@ -261,7 +261,8 @@ public static partial class StartupSequence
         if (progress is not null)
         {
             var clock = scope.ServiceProvider.GetRequiredService<Domain.Abstractions.IClock>();
-            var swept = await new Infrastructure.Jobs.AbandonedWorkSweeper(db, progress)
+            var swept = await new Infrastructure.Jobs.AbandonedWorkSweeper(
+                    db, progress, lost: scope.ServiceProvider.GetService<Infrastructure.Jobs.LostRecalculations>())
                 .SweepAsync(
                     "Застосунок перезапущено: задача не завершилася до зупинки процесу.",
                     clock.UtcNow,

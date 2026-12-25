@@ -210,21 +210,19 @@
   text-align: center;
 }
 
+/* A badge is never cut: what does not fit goes to the next line. */
 .ph-tags {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
-  overflow: hidden;
-  gap: var(--mantine-spacing-xs);
+  gap: 2px var(--mantine-spacing-xs);
 }
 
 .ph-tag {
   display: inline-block;
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
   padding: 0 var(--mantine-spacing-xs);
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);

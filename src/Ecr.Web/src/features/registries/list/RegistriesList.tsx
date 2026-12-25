@@ -6,6 +6,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { LazyCreateRegistryModal } from '@/features/registries/lazyDialogs';
 import { SourceKindSwitch } from '@/features/registries/SourceKindSwitch';
 import { t } from '@/shared/i18n';
+import { formatNumber } from '@/shared/format';
 import { can, useSession } from '@/shared/session/useSession';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { FilterBar } from '@/shared/ui/FilterBar';
@@ -136,7 +137,7 @@ export function RegistriesList(): JSX.Element {
             num: true,
             sortValue: (registry: RegistryListItem) => registry.entryCount ?? null,
             render: (registry: RegistryListItem) =>
-              registry.entryCount === null || registry.entryCount === undefined ? '—' : String(registry.entryCount),
+              registry.entryCount === null || registry.entryCount === undefined ? '—' : formatNumber(registry.entryCount),
           } satisfies DataTableColumn<RegistryListItem>,
         ]
       : []),

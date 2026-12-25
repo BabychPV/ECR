@@ -37,6 +37,7 @@ public sealed record NaeAfIssueDto(string Severity, string Code, string Path, st
 /// <param name="Levels">Per level: created and existing nodes (levels with no nodes are present with zeros).</param>
 /// <param name="Skipped">Elements not loaded (see <paramref name="Issues"/>).</param>
 /// <param name="Issues">Findings, at most 200 (the rest is counted in <paramref name="Skipped"/>).</param>
+/// <param name="IssuesPart"><paramref name="Issues"/> are a part; <c>null</c> - whole.</param>
 public sealed record NaeAfImportReport(
     string RegistryCode,
     bool DryRun,
@@ -46,7 +47,8 @@ public sealed record NaeAfImportReport(
     bool SourceComplete,
     IReadOnlyList<NaeAfLevelCountDto> Levels,
     int Skipped,
-    IReadOnlyList<NaeAfIssueDto> Issues);
+    IReadOnlyList<NaeAfIssueDto> Issues,
+    Common.ListPart? IssuesPart = null);
 
 /// <summary>One place where a registry entry is used (the "where used" panel of the NAE tree).</summary>
 /// <param name="Kind"><c>permit</c> (the only kind today; others may follow).</param>

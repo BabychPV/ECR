@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { Anchor, Button, Group, Modal, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Button, Group, Modal, SegmentedControl, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { JobStatus } from '@/api/types';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { ReadyFile } from '@/features/export/ReadyFile';
 import { jobRefetchInterval, outcomeOf } from '@/features/workflow/jobFollow';
 import { language, t } from '@/shared/i18n';
 import { notificationCloseButtonProps, showApiError } from '@/shared/ui/notify';
@@ -25,7 +26,7 @@ interface CalcResultsExportProps {
 
 /**
  * The "Export to Excel" dialog of the year overview: rows (as filtered / whole document) × layout (months as columns /
- * long list). Builds the workbook in the background as the same job as the document export; the finished file — a toast with a link
+ * long list). Builds the workbook in the background as the same job as the document export; the finished file — a link in the page
  * (and in "My tasks"), as in `ExportButton`.
  */
 export function CalcResultsExport({
@@ -46,6 +47,7 @@ export function CalcResultsExport({
       enqueueCalculationYearExport(documentId, year, layout, language(), scope === 'filtered' && filtered ? filters : null),
     onSuccess: (job) => {
       setJobId(job.jobId);
+      setReady(null);
       onClose();
       notifications.show({ id: `cr-export-${job.jobId}`, message: t('calcResults.exportBuilding'), loading: true });
     },
@@ -65,6 +67,7 @@ export function CalcResultsExport({
   const outcome = jobId === null ? null : outcomeOf(job.data?.state, job.isError);
 
   // The message — once per job, not on every render (the same protection as in `ExportButton`).
+  const [ready, setReady] = useState<string | null>(null);
   const reported = useRef<string | null>(null);
   useEffect(() => {
     if (jobId === null || outcome === null || outcome === 'running' || reported.current === jobId) return;
@@ -72,17 +75,7 @@ export function CalcResultsExport({
     notifications.hide(`cr-export-${jobId}`);
     const exportKey = job.data?.message ?? '';
     if (outcome === 'succeeded' && exportKey.length > 0) {
-      notifications.show({
-        id: `cr-export-ready-${jobId}`,
-        color: 'statusSuccess',
-        autoClose: false,
-        closeButtonProps: notificationCloseButtonProps,
-        message: (
-          <Anchor size="sm" href={exportDownloadHref(documentId, exportKey)} download data-testid="cr-export-download">
-            {t('calcResults.exportReady')}
-          </Anchor>
-        ),
-      });
+      setReady(exportDownloadHref(documentId, exportKey));
     }
     if (outcome === 'failed') {
       notifications.show({
@@ -94,6 +87,10 @@ export function CalcResultsExport({
   }, [jobId, outcome, job.data?.message, job.data?.errorCode, documentId]);
 
   return (
+    <>
+    {ready !== null && (
+      <ReadyFile href={ready} label={t('calcResults.exportReady')} onClose={() => setReady(null)} testId="cr-export-download" />
+    )}
     <Modal opened={opened} onClose={onClose} title={t('calcResults.exportTitle')} size="md" data-testid="cr-export-dialog">
       <Stack gap="md">
         <Text size="sm" c="dimmed">
@@ -151,5 +148,6 @@ export function CalcResultsExport({
         </Group>
       </Stack>
     </Modal>
+    </>
   );
 }

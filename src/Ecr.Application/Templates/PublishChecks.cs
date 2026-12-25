@@ -99,6 +99,7 @@ public static class PublishChecks
 
         foreach (var table in tables.Values)
         {
+            var rowKeys = Recalculation.FormulaOutputs.RowKeysOf(table);
             foreach (var formula in table.Formulas.Where(f => !f.IsDeleted))
             {
                 // ⛔ Перевірки одного виразу винесені в `CheckExpression` і
@@ -109,7 +110,7 @@ public static class PublishChecks
                 var checkResult = CheckExpression(
                     formula.Expression,
                     formula.Dialect,
-                    new ExpressionSite(table.Id, RowKeyOf(table, formula), formula.ColumnDefId),
+                    new ExpressionSite(table.Id, RowKeyOf(rowKeys, formula), formula.ColumnDefId),
                     new ExpressionScope(formulaEngine, snapshot, typeContext, unitContext),
                     diagnostics);
 
@@ -204,6 +205,7 @@ public static class PublishChecks
 
         foreach (var table in tables.Values)
         {
+            var rowKeys = Recalculation.FormulaOutputs.RowKeysOf(table);
             foreach (var formula in table.Formulas.Where(f => !f.IsDeleted))
             {
                 var parsed = formulaEngine.Parse(formula.Expression, formula.Dialect);
@@ -225,7 +227,7 @@ public static class PublishChecks
                 var extraction = formulaEngine.ExtractDependencies(
                     parsed.Expression,
                     snapshot,
-                    new DependencyContext(table.Id, RowKeyOf(table, formula), formula.ColumnDefId));
+                    new DependencyContext(table.Id, RowKeyOf(rowKeys, formula), formula.ColumnDefId));
 
                 var edges = extraction.Dependencies
                     .Select(dependency => FormulaDependency.ForFormula(
@@ -326,8 +328,8 @@ public static class PublishChecks
     /// індексу. Дві копії розійшлися б на першій правці, і розбіжність була б
     /// видима лише як неправильне число.
     /// </remarks>
-    private static string? RowKeyOf(TableDef table, FormulaDef formula)
-        => Recalculation.FormulaOutputs.RowKeyOf(table, formula);
+    private static string? RowKeyOf(Dictionary<int, string> rowKeys, FormulaDef formula)
+        => formula.RowDefId is { } rowId ? rowKeys.GetValueOrDefault(rowId) : null;
 
     /// <summary>
     /// Перевірки ОДНОГО виразу — рівно ті й рівно в тому порядку, які
@@ -994,12 +996,13 @@ public static class PublishChecks
         var entries = new List<(TableDef Table, FormulaDef? Formula, ValidationRule? Rule, ExpressionScan Scan)>();
         foreach (var table in liveTables)
         {
+            var rowKeys = Recalculation.FormulaOutputs.RowKeysOf(table);
             foreach (var formula in table.Formulas.Where(f => !f.IsDeleted))
             {
                 var root = formulaEngine.Parse(formula.Expression, formula.Dialect).Expression?.Root;
                 if (root is not null)
                 {
-                    entries.Add((table, formula, null, ScanRegistryForms(root, resolver, table.Id, RowKeyOf(table, formula), formula.ColumnDefId)));
+                    entries.Add((table, formula, null, ScanRegistryForms(root, resolver, table.Id, RowKeyOf(rowKeys, formula), formula.ColumnDefId)));
                 }
             }
 

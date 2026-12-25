@@ -3,6 +3,7 @@ import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { PageDescriptionContext } from './pageDescription';
 import { announceRoute } from './RouteAnnouncer';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { RouteHeadingClass } from '@/shared/theme/routeHeading';
 import { interactedSinceRouteStart } from '@/shared/a11y/routeInteraction';
@@ -281,7 +282,7 @@ export function PageHeader({
         {badge}
         {count !== undefined && (
           <Text size="sm" c="dimmed">
-            {String(count)}
+            {formatNumber(count)}
           </Text>
         )}
       </Group>

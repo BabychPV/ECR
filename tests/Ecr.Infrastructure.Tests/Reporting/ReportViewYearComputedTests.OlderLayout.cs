@@ -17,6 +17,8 @@ public sealed partial class ReportViewYearComputedTests
     /// </summary>
     [Theory]
     [InlineData(TableLayoutKind.MonthsInColumns)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    [InlineData(TableLayoutKind.PerPeriodInstance)]
     public async Task An_older_version_with_another_layout_does_not_change_the_month_of_a_number(TableLayoutKind older)
     {
         try

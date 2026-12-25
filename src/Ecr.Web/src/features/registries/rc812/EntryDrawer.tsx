@@ -98,10 +98,12 @@ export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDraw
                       { label: t('registries.validTo'), value: row.validTo ?? '' },
                     ]
                   : []),
-                ...fields.map((field) => ({
-                  label: localized(field.nameL10n) || field.code,
-                  value: row.values[field.code]?.display ?? row.values[field.code]?.value ?? '',
-                })),
+                ...fields
+                  .filter((field) => field.isRetired !== true || (row.values[field.code]?.value ?? '') !== '')
+                  .map((field) => ({
+                    label: `${localized(field.nameL10n) || field.code}${field.isRetired === true ? ` (${t('registries.field.retired')})` : ''}`,
+                    value: row.values[field.code]?.display ?? row.values[field.code]?.value ?? '',
+                  })),
               ]}
             />
             {!readOnly && (
