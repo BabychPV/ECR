@@ -507,14 +507,15 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         var registryDefId = entry.RegistryDefId;
         var kinds = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        async Task AddAsync(string kind, Task<int> count)
+        void Add(string kind, int n)
         {
-            var n = await count.ConfigureAwait(false);
             if (n > 0)
             {
                 kinds[kind] = kinds.GetValueOrDefault(kind) + n;
             }
         }
+
+        async Task AddAsync(string kind, Task<int> count) => Add(kind, await count.ConfigureAwait(false));
 
         // ⚠ Запити — послідовно: один DbContext не виконує два запити одночасно.
         await AddAsync(
@@ -586,24 +587,11 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 .OrderBy(m => m.Id)
                 .Take(HardReferenceCap).CountAsync(ct)).ConfigureAwait(false);
 
-        // Id як текст у предикатах (`MethodologyRuleMatcher.Text`: Lookup порівнюється текстом id). Таблиці конфігурації —
-        // малі; збіг шукається з лапками, щоб «12» не знаходило «123». ⚠ Свідомо обережно: число-поріг, що збігся з id, теж
-        // блокує — хибна відмова безпечна, хибний дозвіл — ні.
-        // The keys of the rules are numbers of columns: a column with the number of the entry is not a use of it.
-        var quoted = "\"" + id.ToString(CultureInfo.InvariantCulture) + "\"";
-        var asKey = quoted + ":";
-        await AddAsync(
-            RegistryEntryHardReferences.MatchRules,
-            db.MethodologyRules.AsNoTracking().Where(r => r.MatchJson.Replace(asKey, "").Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
-            .ConfigureAwait(false);
-        await AddAsync(
-            RegistryEntryHardReferences.MatchRules,
-            db.CalculationBindings.AsNoTracking().Where(b => b.MatchJson.Replace(asKey, "").Contains(quoted)).OrderBy(b => b.Id).Take(HardReferenceCap).CountAsync(ct))
-            .ConfigureAwait(false);
-        await AddAsync(
-            RegistryEntryHardReferences.MatchRules,
-            db.TableRelations.AsNoTracking().Where(r => r.MatchJson.Replace(asKey, "").Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
-            .ConfigureAwait(false);
+        // The rules of today, of the approved months and of the archived years: no foreign key, the entry is a text in them.
+        var rules = await MatchRuleEntryUsage.CountAsync(db, id, HardReferenceCap, ct).ConfigureAwait(false);
+        Add(RegistryEntryHardReferences.MatchRules, rules.Live);
+        Add(RegistryEntryHardReferences.ApprovedMatchRules, rules.Approved);
+        Add(RegistryEntryHardReferences.ArchivedMatchRules, rules.Archived);
 
         // ── Звужене конфігурацією: поля шапки й колонки шаблонів, що дивляться на довідник запису ──
         // ⚠ Ціль колонки/поля — сам довідник АБО група типів дозволів (PRMG_), до якої входить тип із цим реєстром шапки:
