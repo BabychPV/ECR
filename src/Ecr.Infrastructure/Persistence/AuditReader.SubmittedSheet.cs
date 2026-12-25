@@ -178,6 +178,29 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
             OPTION (LOOP JOIN, MAXDOP 1, NO_PERFORMANCE_SPOOL);
         """;
 
+    /// <summary>
+    /// The tables of the sheet by the month their rows are kept in, found once. The plan is kept, and one made for a sheet without records of
+    /// rows looked for the tables again for every record.
+    /// </summary>
+    private const string TablesOfTheSheet = """
+        DECLARE @tables TABLE (PeriodKey int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (PeriodKey, TableDefId));
+        INSERT INTO @tables (PeriodKey, TableDefId)
+        SELECT DISTINCT o.p, d.TableDefId FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c;
+
+        """;
+
+    /// <summary>
+    /// The records of rows (<c>e</c>) of those tables since the submission: the index alone, in a fixed order of the joins. The hints also
+    /// fix the order of whatever the statement joins after them.
+    /// </summary>
+    private const string RowRecordsOfTheTables = """
+        @tables AS t
+                 INNER HASH JOIN ((SELECT DISTINCT PeriodKey FROM @tables) AS m
+                                  INNER LOOP JOIN aud.RowChange AS e WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                     ON e.DocumentId = @documentId AND e.PeriodKey = m.PeriodKey AND e.ChangedAt > @since)
+                    ON t.PeriodKey = e.PeriodKey AND t.TableDefId = e.TableDefId
+        """;
+
     /// <inheritdoc />
     public async Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct)
     {
@@ -192,7 +215,14 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.Parameters.Add("@known", SqlDbType.BigInt).Value = knownResultNote;
         command.Parameters.Add("@action", SqlDbType.TinyInt).Value = (byte)ApprovalAction.SourceRefreshed;
         command.Parameters.Add("@periods", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(PeriodsOf(scope));
-        command.CommandText = $"""
+
+        // The rows first: a record written in between makes the mark older than the sheet, never newer.
+        command.CommandText = TablesOfTheSheet + $"""
+            DECLARE @rowRecords bigint;
+            SELECT @rowRecords = COUNT_BIG(*)
+              FROM {RowRecordsOfTheTables}
+            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
+
             SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
                      WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
                        AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
@@ -200,12 +230,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
                    ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0),
-                   (SELECT COUNT_BIG(*)
-                      FROM (SELECT DISTINCT o.p AS PeriodKey, d.TableDefId
-                              FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c) AS t
-                      JOIN aud.RowChange AS r ON r.DocumentId = @documentId AND r.PeriodKey = t.PeriodKey AND r.TableDefId = t.TableDefId
-                      JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                     WHERE r.ChangedAt > @since AND (i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)))
+                   @rowRecords
               FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
                            TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
                       FROM wf.ApprovalEvent AS e
@@ -217,6 +242,24 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         return new SubmittedSheetMark(
             reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5));
     }
+
+    /// <inheritdoc />
+    /// <remarks>One look-up per record, for its instance: the index doesn't have it.</remarks>
+    public Task<long> CountRowRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
+        => ScalarAsync(
+            scope,
+            $"""
+            SELECT ISNULL(SUM(g.N), 0)
+              FROM (SELECT r.PeriodKey, r.TableInstanceId, COUNT_BIG(*) AS N
+                      FROM {RowRecordsOfTheTables}
+                     INNER LOOP JOIN aud.RowChange AS r WITH (FORCESEEK (PK_RowChange (ChangedAt, Id))) ON r.ChangedAt = e.ChangedAt AND r.Id = e.Id
+                     GROUP BY r.PeriodKey, r.TableInstanceId) AS g
+             INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = g.PeriodKey AND i.Id = g.TableInstanceId
+             WHERE i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)
+            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
+            """,
+            ct,
+            TablesOfTheSheet);
 
     /// <inheritdoc />
     public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
@@ -288,7 +331,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         }
     }
 
-    private async Task<long> ScalarAsync(SubmittedSheetScope scope, string text, CancellationToken ct)
+    private async Task<long> ScalarAsync(SubmittedSheetScope scope, string text, CancellationToken ct, string? prelude = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
@@ -296,7 +339,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         await using var command = connection.CreateCommand();
         AddScope(scope, command);
         AddColumns(scope, command);
-        command.CommandText = Prelude(scope) + text;
+        command.CommandText = (prelude ?? Prelude(scope)) + text;
         return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
