@@ -53,7 +53,7 @@ public sealed class NumbersSince
     /// <param name="sheetDefId">Sheet.</param>
     public DateTime? Of(int sheetDefId) => _sheets.TryGetValue(sheetDefId, out var at) ? at : Document;
 
-    /// <summary>What a run of the document leaves that passed over some sheets.</summary>
+    /// <summary>What a run of the document leaves that passed over some sheets, and a pass over a month that reads another one.</summary>
     /// <param name="previous">Current run of the same document and month before it; <c>null</c> - none.</param>
     /// <param name="startedAt">Start of the run.</param>
     /// <param name="leftOut">The approved sheets: they keep their numbers.</param>

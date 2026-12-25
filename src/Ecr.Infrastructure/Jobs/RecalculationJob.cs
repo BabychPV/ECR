@@ -5426,8 +5426,8 @@ public sealed partial class RecalculationJob(
         RecalculationRequest request, SheetMoments.PreviousRun? previous, DateTime startedAt, bool formulas, HashSet<int> leftOut)
         => request switch
         {
-            // A pass over readers of another document's numbers calculates single tables; of an approved original only its copies are calculated.
-            _ when !formulas || request.ForeignOwnerPass => NumbersSince.AfterPart(previous),
+            // Of an approved original only its copies are calculated. A pass over the readers of another month calculates the month as a run of the document does.
+            _ when !formulas => NumbersSince.AfterPart(previous),
             { SheetDefId: { } sheet } => leftOut.Contains(sheet) ? NumbersSince.AfterPart(previous) : NumbersSince.AfterSheet(previous, startedAt, sheet),
             _ => NumbersSince.AfterDocument(previous, startedAt, leftOut),
         };
