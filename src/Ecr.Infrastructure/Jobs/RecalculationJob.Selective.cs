@@ -599,11 +599,12 @@ public sealed partial class RecalculationJob
     /// (<see cref="MonthColumnReads.TakesInOtherMonth"/>).
     /// </summary>
     /// <param name="plain">Columns by methodology; methodology 0 - a library, whoever imports it.</param>
-    /// <param name="tableDefIds">Tables of the document.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefIds">Its tables.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>One command, and a second one only if such a column is named.</remarks>
     private async Task<bool> ReadsMonthColumnByCodeAsync(
-        List<(int MethodologyId, string Column)> plain, List<int> tableDefIds, CancellationToken ct)
+        List<(int MethodologyId, string Column)> plain, long documentId, List<int> tableDefIds, CancellationToken ct)
     {
         if (plain.Count == 0)
         {
@@ -626,7 +627,7 @@ public sealed partial class RecalculationJob
         }
 
         var methodologyIds = named.Select(p => p.MethodologyId).Distinct().ToList();
-        var filled = (await MonthColumnReads.OnlyMonthsQuery(db, tableDefIds, methodologyIds)
+        var filled = (await MonthColumnReads.OnlyMonthsQuery(db, documentId, tableDefIds, methodologyIds)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToLookup(b => b.MethodologyId, b => b.Month);
@@ -714,7 +715,7 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false));
         }
 
-        return await ReadsMonthColumnByCodeAsync(plain, tableDefIds, ct).ConfigureAwait(false);
+        return await ReadsMonthColumnByCodeAsync(plain, documentId, tableDefIds, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -808,7 +809,7 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false));
         }
 
-        if (await ReadsMonthColumnByCodeAsync(plain, tableDefIds, ct).ConfigureAwait(false))
+        if (await ReadsMonthColumnByCodeAsync(plain, documentId, tableDefIds, ct).ConfigureAwait(false))
         {
             return false;
         }

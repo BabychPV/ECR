@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 internal static partial class ApprovedReadsMark
 {
     /// <summary>
-    /// Whether an approved sheet reads a column of another sheet: the rule of the comparison itself, so a run writes down exactly the numbers that
+    /// Whether an approved sheet reads a column of another sheet: the rule of the comparison itself, so a run writes down the numbers that
     /// the comparison will look for. One for a job: a version is read once.
     /// </summary>
     /// <param name="db">Context.</param>
@@ -45,7 +45,9 @@ internal static partial class ApprovedReadsMark
             _edges ??= await _runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
             if (!_versions.TryGetValue(templateVersionId, out var version))
             {
-                _versions[templateVersionId] = version = await VersionAsync(db, templateVersionId, monthCodes, _edges, ct).ConfigureAwait(false);
+                // For the documents of a job together, so no document: a number too many is written down, and the comparison asks for the document.
+                _versions[templateVersionId] = version =
+                    await VersionAsync(db, templateVersionId, documentId: null, monthCodes, _edges, ct).ConfigureAwait(false);
             }
 
             return _answers[(sheetDefId, month, columnDefId)] =
