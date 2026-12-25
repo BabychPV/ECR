@@ -547,6 +547,14 @@ function changedSinceSeen(error: unknown): number | null {
   return extensions?.['messageKey'] === 'err.ECR-DOC-0409.changedSinceSeen' ? Number(extensions['count'] ?? 1) : null;
 }
 
+/** The approval of out-of-date numbers was not confirmed, or what was confirmed is not true any more. */
+function outOfDateRefusal(error: unknown): boolean {
+  if (!(error instanceof EcrApiError) || error.problem.status !== 409) return false;
+  const key = error.problem.extensions2?.['messageKey'];
+
+  return key === 'err.ECR-DOC-0409.approvalOutOfDate' || key === 'err.ECR-DOC-0409.approvalOutOfDateChanged';
+}
+
 /** ✎ Audit BL-1: the failure key for approving/rejecting a sheet that changed after opening. */
 const ApprovalStateChangedKey = 'err.ECR-DOC-0409.approvalStateChanged';
 
@@ -786,6 +794,8 @@ export function useSheetActions({
   const askedAt = useRef<ActionTarget>(here);
   // Numbers that came while the person was reading the list in the approval dialog; the last approval was refused because of them.
   const [newerChanges, setNewerChanges] = useState<number | null>(null);
+  // The last approval was refused because the numbers are out of date in another way than the person confirmed.
+  const [readAgain, setReadAgain] = useState(false);
   // The sheet the list in that dialog belongs to (state, not `askedAt`: a ref isn't read during render).
   const [approving, setApproving] = useState<ActionTarget>(here);
 
@@ -803,6 +813,7 @@ export function useSheetActions({
     setAskedPeriod(at.periodKey);
     setApproving(at);
     setNewerChanges(null);
+    setReadAgain(false);
     setAsking(action);
   };
 
@@ -913,6 +924,8 @@ export function useSheetActions({
         confirmedImpact?: ConfirmedImpact | undefined;
         /** Token of the list of changes since the submission the person read; the server refuses if anything came after it. */
         seenChanges?: string | null;
+        /** Mark of the out-of-date numbers the person was told about and confirms. */
+        confirmedOutOfDate?: string | null;
       },
     ) =>
       apiFetch(`/api/v1/documents/${documentId}/approve`, {
@@ -926,6 +939,7 @@ export function useSheetActions({
           ...impactPart(verdict.confirmedImpact),
           ...revisionPart(seenApprovalRevision(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId)),
           ...(verdict.seenChanges == null ? {} : { seenChanges: verdict.seenChanges }),
+          ...(verdict.confirmedOutOfDate == null ? {} : { confirmedOutOfDate: verdict.confirmedOutOfDate }),
         } satisfies ApproveSheetRequest),
       }),
     onSuccess: async (_result, verdict) => {
@@ -941,11 +955,13 @@ export function useSheetActions({
       // Numbers came after the person had read the list: not approved; the dialog stays (or comes back after the impact dialog)
       // with how many and the list read again.
       const newer = changedSinceSeen(error);
-      if (newer !== null) {
+      const outOfDate = verdict.approved && outOfDateRefusal(error);
+      if (newer !== null || outOfDate) {
         setImpactAsk(null);
         askedAt.current = verdict;
         setApproving(verdict);
         setNewerChanges(newer);
+        setReadAgain(outOfDate);
         setAsking('approve');
         void queryClient.invalidateQueries({
           queryKey: changesSinceSubmissionKey(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId),
@@ -1919,14 +1935,17 @@ export function useSheetActions({
         sheetCopyId={approving.sheetCopyId}
         sheetCode={sheetCode ?? ''}
         newerChanges={newerChanges}
+        readAgain={readAgain}
         title={monthly ? t('workflow.approvePeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.approveTitle')}
         text={t('workflow.approveHint')}
         consequences={issueConsequences}
         isPending={decide.isPending || settled.settling || impactChecking}
-        onConfirm={(seenChanges) =>
+        onConfirm={(seenChanges, confirmedOutOfDate) =>
           settled.run(() =>
             guardImpact('approve', askedAt.current, (confirmed) =>
-              decide.mutateAsync({ ...askedAt.current, approved: true, reason: null, confirmedImpact: confirmed, seenChanges }),
+              decide.mutateAsync({
+                ...askedAt.current, approved: true, reason: null, confirmedImpact: confirmed, seenChanges, confirmedOutOfDate,
+              }),
             ),
           )
         }

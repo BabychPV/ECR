@@ -4,8 +4,10 @@ import { SheetLogRow } from '@/features/documents/inspector/SheetLog';
 import '@/features/documents/inspector/inspector.css';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
+import { formatDateTime } from '@/shared/format/datetime';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { useChangesSinceSubmission } from './changesSinceSubmission';
+import { outOfDateLines, type OutOfDateFacts } from './outOfDate';
 
 interface ApproveModalProps
   extends Pick<ComponentProps<typeof ConfirmModal>, 'opened' | 'title' | 'text' | 'consequences' | 'isPending' | 'onClose'> {
@@ -16,8 +18,42 @@ interface ApproveModalProps
   readonly sheetCode: string;
   /** How many numbers came while the person was reading; the last approval was refused because of them. */
   readonly newerChanges: number | null;
-  /** Gets the token of the list that is on the screen. */
-  readonly onConfirm: (seenChanges: string | null) => void;
+  /** The last approval was refused: what the person had confirmed about out-of-date numbers was not true any more. */
+  readonly readAgain: boolean;
+  /** Gets the token of the list that is on the screen, and the mark of the out-of-date numbers the person confirms. */
+  readonly onConfirm: (seenChanges: string | null, confirmedOutOfDate: string | null) => void;
+}
+
+/** Why the numbers are out of date, sheet by sheet, and what to do instead of approving them. */
+function OutOfDate({ facts }: { readonly facts: OutOfDateFacts }): JSX.Element {
+  return (
+    <Alert color="statusWarning" title={t('workflow.outOfDate.title')} data-approve-out-of-date="">
+      <Stack gap="xs">
+        <Text size="sm">
+          {facts.state === 'neverCalculated'
+            ? t('workflow.outOfDate.neverCalculated')
+            : facts.calculatedAt == null
+              ? t('workflow.outOfDate.sourcesOnly')
+              : t('workflow.outOfDate.changed', { date: formatDateTime(facts.calculatedAt) })}
+        </Text>
+        {facts.changes.length + facts.behind.length > 0 && (
+          <Box role="list" aria-label={t('workflow.outOfDate.list')} tabIndex={0} style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+            {outOfDateLines(facts).map((line, index) => (
+              <Text key={index} size="sm" role="listitem" style={{ overflowWrap: 'anywhere' }}>
+                {line}
+              </Text>
+            ))}
+          </Box>
+        )}
+        {facts.hiddenSheets > 0 && (
+          <Text size="sm" data-approve-out-of-date-hidden="">
+            {t('workflow.outOfDate.hidden', { count: String(facts.hiddenSheets) })}
+          </Text>
+        )}
+        <Text size="sm">{t('workflow.outOfDate.whatToDo')}</Text>
+      </Stack>
+    </Alert>
+  );
 }
 
 /**
@@ -34,6 +70,7 @@ export function ApproveModal({
   sheetCopyId,
   sheetCode,
   newerChanges,
+  readAgain,
   onConfirm,
   ...dialog
 }: ApproveModalProps): JSX.Element {
@@ -44,16 +81,17 @@ export function ApproveModal({
   const items = pages.flatMap((page) => (Array.isArray(page.items) ? page.items : []));
   const totals = first?.totals;
   const waiting = totals ? totals.rowsWaitToAdd + totals.rowsWaitToRemove > 0 : false;
+  const outOfDate = first?.outOfDate ?? null;
   const reading = list.isFetching && !list.isFetchingNextPage;
 
   return (
     <ConfirmModal
       {...dialog}
       opened={opened}
-      verb={t('workflow.approve')}
+      verb={outOfDate === null ? t('workflow.approve') : t('workflow.outOfDate.approve')}
       danger={false}
       confirmDisabled={first === undefined || reading || list.error !== null}
-      onConfirm={() => onConfirm(first?.token ?? null)}
+      onConfirm={() => onConfirm(first?.token ?? null, outOfDate?.hash ?? null)}
     >
       <Stack gap="xs" data-approve-changes="">
         {newerChanges !== null && (
@@ -61,6 +99,12 @@ export function ApproveModal({
             {t('workflow.changedSinceSeen', { count: String(newerChanges) })}
           </Alert>
         )}
+        {readAgain && (
+          <Alert color="statusWarning" role="alert" data-approve-read-again="">
+            {t('workflow.outOfDate.readAgain')}
+          </Alert>
+        )}
+        {outOfDate !== null && <OutOfDate facts={outOfDate} />}
         {list.error !== null && <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />}
         {list.error === null && first === undefined && (
           <Text size="sm" c="dimmed" role="status">

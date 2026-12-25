@@ -4,6 +4,7 @@ import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { originLabel } from '@/features/audit/CellChangesTable';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
+import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -332,7 +333,7 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : (item.reason ?? '');
+  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : approvalReasonText(item.reason);
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (

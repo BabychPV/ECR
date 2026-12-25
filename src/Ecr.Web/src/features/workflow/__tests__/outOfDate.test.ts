@@ -1,0 +1,42 @@
+import { describe, it, expect } from 'vitest';
+import { approvalReasonText, outOfDateLines, type OutOfDateFacts } from '../outOfDate';
+
+const At = '2026-01-06T08:00:00Z';
+const facts: OutOfDateFacts = {
+  hash: 'h', state: 'changed', calculatedAt: At, hiddenSheets: 0,
+  changes: [
+    { sheetDefId: 1, sheetCode: 'S1', sheetName: { values: { en: 'Flows' } }, periodKey: 202601, changedAt: At, changedBy: 'Person', cause: 'UserEdit' },
+    { sheetDefId: 2, sheetCode: 'S2', sheetName: { values: {} }, periodKey: null, changedAt: At, changedBy: null, cause: 'LaterOrigin' },
+  ],
+  behind: [{ sheetDefId: 3, sheetCode: 'S3', sheetName: { values: { en: 'Fuel' } }, neverCalculated: true }],
+};
+
+describe('fx-approve-outdated: the words for out-of-date numbers', () => {
+  it('one line per sheet; a sheet without a name by its code, a cause that is not known yet in general words', () => {
+    const lines = outOfDateLines(facts);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('audit.originLabel.UserEdit');
+    expect(lines[0]).toContain('Person');
+    expect(lines[1]).toContain('workflow.outOfDate.sheetOtherMonth');
+    expect(lines[1]).toContain('workflow.outOfDate.cause.other');
+    expect(lines[1]).not.toContain('LaterOrigin');
+    expect(lines[2]).toContain('Fuel');
+    expect(lines[2]).toContain('workflow.outOfDate.cause.neverCalculated');
+  });
+
+  it('the history says how many entries did not fit and how many sheets are hidden', () => {
+    const text = approvalReasonText(
+      `outOfDate=${JSON.stringify({ k: 'changed', c: At, n: 4, h: 2, s: [{ i: 1, s: 'S1', t: { en: 'Flows' }, m: 202601, at: At, by: 'Person', w: 'Integration' }] })}`,
+    ).split('\n');
+    expect(text).toHaveLength(4);
+    expect(text[0]).toContain('workflow.outOfDate.history');
+    expect(text[1]).toContain('workflow.outOfDate.cause.source');
+    expect(text[2]).toContain('workflow.outOfDate.more');
+    expect(text[3]).toContain('workflow.outOfDate.hidden');
+  });
+
+  it('the comment of a person is shown as it is', () => {
+    for (const reason of ['numbers of unit 4 are wrong', 'outOfDate=soon', 'outOfDate={', 'outOfDate={}']) expect(approvalReasonText(reason)).toBe(reason);
+    expect(approvalReasonText(null)).toBe('');
+  });
+});

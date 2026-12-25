@@ -50,15 +50,29 @@ public static class OutOfDateRecord
     public static string? ForReader(string? reason, Func<int, bool> canRead)
     {
         ArgumentNullException.ThrowIfNull(canRead);
-        if (reason is null || !reason.StartsWith(Word + "={", StringComparison.Ordinal))
+        if (reason is null || !reason.StartsWith(Word + "={", StringComparison.Ordinal) || Read(reason) is not { } content)
         {
             return reason;
         }
 
-        var content = JsonSerializer.Deserialize<Content>(reason[(Word.Length + 1)..], Options)!;
         var seen = content.Sheets.Where(e => canRead(e.Id)).ToList();
         var hidden = content.Sheets.Count - seen.Count;
         return hidden == 0 ? reason : Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
+    }
+
+    /// <summary>The facts; <c>null</c> - a person wrote a comment that only begins like them.</summary>
+    private static Content? Read(string reason)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Content>(reason[(Word.Length + 1)..], Options) is { State: not null, Sheets: not null } content
+                ? content
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string Text(Content content) => $"{Word}={JsonSerializer.Serialize(content, Options)}";
@@ -68,7 +82,7 @@ public static class OutOfDateRecord
         [property: JsonPropertyName("c")] DateTime? CalculatedAt,
         [property: JsonPropertyName("n")] int Total,
         [property: JsonPropertyName("h")] int Hidden,
-        [property: JsonPropertyName("s")] IReadOnlyList<Entry> Sheets);
+        [property: JsonPropertyName("s")] List<Entry> Sheets);
 
     private sealed record Entry(
         [property: JsonPropertyName("i")] int Id,

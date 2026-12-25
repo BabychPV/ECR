@@ -142,12 +142,22 @@ public sealed record SheetActivityScope(
     /// колонки перегляду) — <see cref="CellChangeFilter.OtherPeriodKeys"/>. <c>null</c> — немає.
     /// </summary>
     public IReadOnlyList<int>? OtherPeriodKeys { get; init; }
+
+    /// <summary>
+    /// Whether the reader sees a sheet in the month of <see cref="PeriodKey"/>: the approval of an out-of-date sheet names other sheets.
+    /// Not set - no sheet is named, only counted.
+    /// </summary>
+    public Func<int, bool> CanReadSheet { get; init; } = static _ => false;
 }
 
 /// <summary>✎ LAND-YEAR L6: місяць річного журналу аркуша з його межами.</summary>
 /// <param name="PeriodKey">Період місяця.</param>
 /// <param name="VisibleTableIds">Таблиці аркуша, видимі читачеві в цьому місяці (межі журналу рядків).</param>
-public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> VisibleTableIds);
+public sealed record SheetActivityPeriod(int PeriodKey, IReadOnlyList<int> VisibleTableIds)
+{
+    /// <summary>As <see cref="SheetActivityScope.CanReadSheet"/>, in this month.</summary>
+    public Func<int, bool> CanReadSheet { get; init; } = static _ => false;
+}
 
 /// <summary>
 /// Спільний шар читання журналу дій на аркуші: злиття трьох джерел в один потік, найновіші перші.
@@ -263,17 +273,17 @@ public sealed class SheetActivityQuery(
         SheetActivityScope scope, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
     {
         // ✎ LAND-YEAR L6: річний журнал — події кожного місяця, де аркуш читачеві відкритий (YearPeriods уже звужені).
-        var rows = new List<Row>(await ReadWorkflowOfAsync(scope, scope.PeriodKey, after, ct).ConfigureAwait(false));
+        var rows = new List<Row>(await ReadWorkflowOfAsync(scope, scope.PeriodKey, scope.CanReadSheet, after, ct).ConfigureAwait(false));
         foreach (var period in scope.YearPeriods ?? [])
         {
-            rows.AddRange(await ReadWorkflowOfAsync(scope, period.PeriodKey, after, ct).ConfigureAwait(false));
+            rows.AddRange(await ReadWorkflowOfAsync(scope, period.PeriodKey, period.CanReadSheet, after, ct).ConfigureAwait(false));
         }
 
         return rows;
     }
 
     private async Task<IReadOnlyList<Row>> ReadWorkflowOfAsync(
-        SheetActivityScope scope, int periodKey, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
+        SheetActivityScope scope, int periodKey, Func<int, bool> canReadSheet, (DateTime At, int Tag, long Id)? after, CancellationToken ct)
     {
         var events = await workflow.GetHistoryAsync(
             scope.DocumentId, new PeriodKey(periodKey), int.MaxValue, ct).ConfigureAwait(false);
@@ -289,7 +299,8 @@ public sealed class SheetActivityQuery(
                 e.ByUserId is null ? SystemActor : e.ByDisplayName ?? "#" + e.ByUserId.Value.ToString(CultureInfo.InvariantCulture),
                 Origin: null, periodKey, RowKey: null, RowLabelL10n: null, ColumnDefId: null, ColumnCode: null,
                 ColumnHeaderL10n: null, ColumnDataType: null, TableCode: null, TableNameL10n: null, OldValue: null,
-                NewValue: null, e.Action.ToString(), e.FromStatus.ToString(), e.ToStatus.ToString(), e.Reason)))];
+                NewValue: null, e.Action.ToString(), e.FromStatus.ToString(), e.ToStatus.ToString(),
+                Workflow.OutOfDateRecord.ForReader(e.Reason, canReadSheet))))];
     }
 
     /// <summary>

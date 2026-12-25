@@ -19,6 +19,6 @@ public interface IChangedInputStore
     /// <param name="since">Start of the calculation the numbers come from.</param>
     /// <param name="tableDefIds">Tables the numbers depend on; <c>null</c> - all of the document.</param>
     /// <param name="ct">Cancellation token.</param>
-    Task<IReadOnlyList<ChangedInput>> LastBySheetAsync(
+    public Task<IReadOnlyList<ChangedInput>> LastBySheetAsync(
         long documentId, int periodKey, DateTime since, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct);
 }

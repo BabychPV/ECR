@@ -1,0 +1,72 @@
+// tests/Ecr.Application.Tests/Workflow/OutOfDateRecordTests.cs
+using System.Text.Json;
+using Ecr.Application.Workflow;
+using Ecr.Domain.ValueObjects;
+using Xunit;
+
+namespace Ecr.Application.Tests.Workflow;
+
+/// <summary>What an approver knew fits the column: whole entries, the total always there, nothing hidden is named.</summary>
+[Trait("Requirement", "fx-approve-outdated")]
+public sealed class OutOfDateRecordTests
+{
+    private static readonly DateTime At = new(2026, 12, 25, 1, 2, 3, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    public void A_long_list_keeps_whole_entries_and_the_total(int sheets)
+    {
+        var text = OutOfDateRecord.Write(Facts(sheets, hidden: 3));
+
+        Assert.True(text.Length <= OutOfDateRecord.MaxLength, $"{text.Length}");
+        var record = Parse(text);
+        Assert.Equal(sheets + 1, record.GetProperty("n").GetInt32());
+        Assert.Equal(3, record.GetProperty("h").GetInt32());
+        var kept = record.GetProperty("s").GetArrayLength();
+        Assert.True(sheets == 1 ? kept == 2 : kept is > 0 and < 50, $"{kept}");
+        Assert.Equal(1, record.GetProperty("s")[0].GetProperty("i").GetInt32());
+    }
+
+    [Fact]
+    public void A_name_longer_than_the_column_leaves_the_total()
+    {
+        var facts = Facts(1, hidden: 0);
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = new('x', 2000) });
+        var record = Parse(OutOfDateRecord.Write(facts with { Changes = [facts.Changes[0] with { SheetName = name }] }));
+
+        Assert.Equal((2, 0), (record.GetProperty("n").GetInt32(), record.GetProperty("s").GetArrayLength()));
+    }
+
+    [Fact]
+    public void A_reader_with_fewer_rights_gets_a_number_instead_of_a_name()
+    {
+        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(Facts(2, hidden: 1)), id => id == 2)!);
+
+        Assert.Equal((1, 3), (record.GetProperty("n").GetInt32(), record.GetProperty("h").GetInt32()));
+        Assert.Equal(2, Assert.Single(record.GetProperty("s").EnumerateArray()).GetProperty("i").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("numbers of unit 4 are wrong")]
+    [InlineData("outOfDate=soon")]
+    [InlineData("outOfDate={not json")]
+    [InlineData("outOfDate={}")]
+    public void The_text_of_a_person_comes_back_as_it_is(string? reason)
+        => Assert.Equal(reason, OutOfDateRecord.ForReader(reason, _ => false));
+
+    private static OutOfDateFacts Facts(int sheets, int hidden)
+        => new(
+            "hash", OutOfDateFacts.Changed, At,
+            [.. Enumerable.Range(1, sheets).Select(i => new OutOfDateChange(i, $"S{i}", Name($"Sheet {i}"), 202601, At, "Person", "UserEdit"))],
+            [new OutOfDateSource(900, "SRC", Name("Source"), NeverCalculated: false)], hidden);
+
+    private static LocalizedText Name(string name) => new(new Dictionary<string, string> { ["en"] = name });
+
+    private static JsonElement Parse(string text)
+    {
+        Assert.StartsWith("outOfDate={", text, StringComparison.Ordinal);
+        return JsonDocument.Parse(text["outOfDate=".Length..]).RootElement;
+    }
+}

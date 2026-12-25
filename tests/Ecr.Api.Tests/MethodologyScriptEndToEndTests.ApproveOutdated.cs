@@ -2,6 +2,7 @@
 using System.Net;
 using System.Text.Json;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -32,17 +33,18 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 6m).ConfigureAwait(true);
         await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+
+        // A script or an old client: no confirmation, so nothing is approved.
+        var refused = await ApproveAsync(approver, s, null).ConfigureAwait(true);
+        Assert.True(refused.Status == HttpStatusCode.Conflict, $"{(int)refused.Status} {refused.Body}");
+        Assert.Contains("err.ECR-DOC-0409.approvalOutOfDate\"", refused.Body, StringComparison.Ordinal);
+
         var shown = await OutOfDateAsync(approver, s).ConfigureAwait(true);
         var change = Assert.Single(shown.GetProperty("changes").EnumerateArray());
         Assert.Equal(b.Document.SheetDefId, change.GetProperty("sheetDefId").GetInt32());
         Assert.Equal(s.PeriodKey, change.GetProperty("periodKey").GetInt32());
         Assert.False(string.IsNullOrEmpty(change.GetProperty("changedBy").GetString()));
         var older = shown.GetProperty("hash").GetString();
-
-        // A script or an old client: no confirmation, the same facts in the refusal.
-        var refused = await ApproveAsync(approver, s, null).ConfigureAwait(true);
-        Assert.True(refused.Status == HttpStatusCode.Conflict, $"{(int)refused.Status} {refused.Body}");
-        Assert.Contains("err.ECR-DOC-0409.approvalOutOfDate\"", refused.Body, StringComparison.Ordinal);
         Assert.Contains(older!, refused.Body, StringComparison.Ordinal);
 
         await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 7m).ConfigureAwait(true);
@@ -62,6 +64,64 @@ public sealed partial class MethodologyScriptEndToEndTests
         var record = JsonDocument.Parse(kept.Reason!["outOfDate=".Length..]).RootElement;
         Assert.Equal(1, record.GetProperty("n").GetInt32());
         Assert.Equal(b.Document.SheetDefId, record.GetProperty("s")[0].GetProperty("i").GetInt32());
+    }
+
+    /// <summary>
+    /// The approver may not see the sheet that changed: a number in the dialog, no name anywhere, and the approval still goes through. The
+    /// approval of a person who saw it names it in the history only to those who see it.
+    /// </summary>
+    /// <param name="approverSees">The approver sees the changed sheet, the reader of the history doesn't.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public async Task A_changed_sheet_the_person_may_not_see_is_only_counted(bool approverSees)
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, b, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
+        using var blind = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
+        await HideSheetFromSubmittersAsync(s, b.Document.SheetDefId).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, ["Document.View"], s, GrantLevel.Approve).ConfigureAwait(true);
+        if (!approverSees)
+        {
+            await using var db = s.Builder.CreateContext();
+            var roles = await db.ResourceGrants.AsNoTracking()
+                .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId && g.Level == GrantLevel.Approve)
+                .Select(g => g.RoleId).Distinct().ToListAsync().ConfigureAwait(true);
+            db.ResourceGrants.AddRange(roles.Select(r => new ResourceGrant(r, ResourceKind.Sheet, b.Document.SheetDefId, GrantLevel.Read, isDeny: true)));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var submitted = await WorkflowAsync(
+            approver, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
+        await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 6m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
+
+        var shown = await OutOfDateAsync(approver, s).ConfigureAwait(true);
+        Assert.Equal(approverSees ? 1 : 0, shown.GetProperty("changes").GetArrayLength());
+        Assert.Equal(approverSees ? 0 : 1, shown.GetProperty("hiddenSheets").GetInt32());
+        Assert.Equal(approverSees, shown.GetRawText().Contains("Sheet B", StringComparison.Ordinal));
+        var refused = await ApproveAsync(approver, s, null).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Conflict, refused.Status);
+        Assert.Equal(approverSees, refused.Body.Contains("Sheet B", StringComparison.Ordinal));
+        var approved = await ApproveAsync(approver, s, shown.GetProperty("hash").GetString()).ConfigureAwait(true);
+        Assert.True(approved.Status == HttpStatusCode.NoContent, approved.Body);
+
+        foreach (var path in new[]
+                 {
+                     $"/api/v1/documents/{s.Document.DocumentId}/workflow/history?periodKey={s.PeriodKey}",
+                     $"/api/v1/documents/{s.Document.DocumentId}/sheets/{s.Document.SheetDefId}/activity?periodKey={s.PeriodKey}",
+                 })
+        {
+            var ofBlind = await blind.GetStringAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(true);
+            Assert.Contains("outOfDate=", ofBlind, StringComparison.Ordinal);
+            Assert.DoesNotContain("Sheet B", ofBlind, StringComparison.Ordinal);
+            var ofApprover = await approver.GetStringAsync(new Uri(path, UriKind.Relative)).ConfigureAwait(true);
+            Assert.Equal(approverSees, ofApprover.Contains("Sheet B", StringComparison.Ordinal));
+        }
     }
 
     /// <summary>A sheet with up-to-date numbers asks nothing: a script that approves as before still does.</summary>
