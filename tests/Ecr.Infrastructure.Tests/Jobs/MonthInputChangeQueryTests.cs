@@ -37,7 +37,7 @@ public sealed class MonthInputChangeQueryTests(SqlServerFixture sql)
 
         var reason = await NightlyInputChangeQuery.FirstChangeAsync(
             db, new NightlyInputProbe(consumer.ProjectId, consumer.DocumentId, Since, [], [source.DocumentId]),
-            cellBranch: false, CancellationToken.None);
+            CancellationToken.None);
 
         Assert.Equal(wakes ? NightlyReason.Source : null, reason);
     }
