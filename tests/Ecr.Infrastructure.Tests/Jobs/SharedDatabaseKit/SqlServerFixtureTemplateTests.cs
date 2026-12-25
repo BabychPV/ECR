@@ -2,7 +2,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
 
-namespace Ecr.Infrastructure.Tests.Persistence;
+namespace Ecr.Infrastructure.Tests.Jobs.SharedDatabaseKit;
 
 /// <summary>
 /// Власна база тесту, піднята з копії першої бази процесу (<c>SqlServerFixture.Template.cs</c>), — та сама база, яку
@@ -13,6 +13,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// спільною базою колекції: ту вже змінили інші тести.
 /// Мутація: у <c>TryRestoreFromTemplateAsync</c> відновлювати не ту копію або знімати копію після першого тесту —
 /// відбитки розходяться; завжди повертати <c>null</c> — червоний асерт лічильника.
+/// ⚠ Here and not under Persistence only because of the time: the tests of the kit build whole databases (3.6 minutes of CI), and the parts
+/// of CI are cut by namespace. core-persistence-2 took over 20 minutes, core-jobs-2, which takes <c>Jobs.S*</c>, ten.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class SqlServerFixtureTemplateTests(SqlServerFixture sql)

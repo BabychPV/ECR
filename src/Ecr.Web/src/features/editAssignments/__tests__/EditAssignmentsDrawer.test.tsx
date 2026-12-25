@@ -186,8 +186,8 @@ describe('EditAssignmentsDrawer — відмова і режими', () => {
 });
 
 describe('EditAssignmentsDrawer — майстер', () => {
-  async function openWizard(): Promise<void> {
-    show({ list: { ownerDisplayName: 'O', canManage: true, canReview: true, canTransferOwner: true, assignments: [February] } });
+  async function openWizard(options: ServerOptions = {}): Promise<void> {
+    show({ ...options, list: { ownerDisplayName: 'O', canManage: true, canReview: true, canTransferOwner: true, assignments: [February] } });
     await rowOf('February');
     fireEvent.click(screen.getByRole('button', { name: '⟦editAssign.assign⟧' }));
     await screen.findByTestId('wizard-step-body');
@@ -257,6 +257,16 @@ describe('EditAssignmentsDrawer — майстер', () => {
     expect(jan?.body).toEqual({ slice: slice(1), recipientUserIds: [12], isExclusive: true });
     // An existing handover is updated with baseVersion.
     expect(feb?.body).toEqual({ slice: slice(2), recipientUserIds: [12], isExclusive: true, baseVersion: 'v2' });
+  });
+
+  it('says that more people fit the name than are given', async () => {
+    await openWizard({ morePeople: true });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'March' }));
+    fireEvent.click(next());
+    fireEvent.change(await screen.findByLabelText('⟦editAssign.wizard.search⟧'), { target: { value: 'Ko' } });
+    await screen.findByRole('button', { name: 'Kovalenko' });
+
+    expect(screen.getByRole('note').textContent).toBe('⟦common.shownSoFar (shown=2)⟧ ⟦common.listPartNarrow⟧');
   });
 
   it('галочка «дозволити й іншим» знімає ексклюзивність; набір розгортається знімком; «Зберегти як набір» створює набір', async () => {

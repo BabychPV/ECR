@@ -137,7 +137,7 @@ export function permitColumns(
       label: t('permits.list.col.rows'),
       num: true,
       sortValue: (item) => item.rowCount,
-      render: (item) => rowsText(item),
+      render: (item) => <span style={{ whiteSpace: 'nowrap' }}>{rowsText(item)}</span>,
     },
     // PERMIT-USAGE: «Read by» (sheets with a binding) is hidden together with bindings; in its place — in how many documents
     // the permit is chosen as a value (`usedInDocumentCount`). Columns remain ≤ 7 (`L5`).

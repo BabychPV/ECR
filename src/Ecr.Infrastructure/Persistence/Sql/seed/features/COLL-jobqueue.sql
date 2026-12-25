@@ -3,11 +3,11 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     -- Ретрай задачі поглинула Queued позаду на ту саму ціль (вона вже несе актуальний стан цілі).
-    (N'jobs.absorbedBy',                        N'en', N'Superseded by job {jobId}, queued for the same target.', 1),
+    (N'jobs.absorbedBy',                        N'en', N'Replaced by a newer job for the same target, so this one was not carried out. Nothing has to be done.', 1),
     -- B80 N5 (перф-аудит 20.11): звичайний перерахунок залежних скасовано — його виконає «з затвердженими» (`CancelQueuedByTargetAsync`).
-    (N'jobs.coveredByApprovedRecalculation',    N'en', N'Not needed: covered by the recalculation including approved sheets (job {jobId}).', 1),
+    (N'jobs.coveredByApprovedRecalculation',    N'en', N'Not needed: this work is done by the recalculation that includes approved sheets.', 1),
     -- PSS-06 (D-561): задачу запарковано — ту саму роботу (документ і період {period}) робить задача {jobId}; закривається разом із нею.
-    (N'jobs.coveredByRecalculation',            N'en', N'Covered: recalculation job {jobId} recalculates this document for period {period}; this job completes together with it.', 1),
+    (N'jobs.coveredByRecalculation',            N'en', N'Another recalculation of this document for {period} is already running; this job finishes together with it.', 1),
     -- PSS-04 (D-561, огляд L2): крок ланцюжка перерахунку документа за кілька періодів — «період k з N» над повідомленням кроку.
     (N'jobs.chainStep',                         N'en', N'Period {step} of {total}: {message}', 1),
     -- Отруйна задача: оренду втрачено {reclaims} разів поспіль — процес-виконавець щоразу зникав.
@@ -23,11 +23,11 @@ GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'jobs.coveredByApprovedRecalculation', N'ru', N'Не требуется: эту работу выполнит пересчёт вместе с утверждёнными листами (задача {jobId}).'),
-    (N'jobs.coveredByApprovedRecalculation', N'kz', N'Қажет емес: бұл жұмысты бекітілген парақтармен бірге қайта есептеу орындайды ({jobId} тапсырмасы).'),
+    (N'jobs.coveredByApprovedRecalculation', N'ru', N'Не требуется: эту работу выполнит пересчёт вместе с утверждёнными листами.'),
+    (N'jobs.coveredByApprovedRecalculation', N'kz', N'Қажет емес: бұл жұмысты бекітілген парақтармен бірге қайта есептеу орындайды.'),
     -- PSS-06 (D-561): запаркована задача, покрита іншою задачею перерахунку того самого документа й періоду.
-    (N'jobs.coveredByRecalculation', N'ru', N'Покрыто: задача пересчёта {jobId} пересчитывает этот документ за период {period}; эта задача завершится вместе с ней.'),
-    (N'jobs.coveredByRecalculation', N'kz', N'Қамтылған: {jobId} қайта есептеу тапсырмасы осы құжатты {period} кезеңі үшін қайта есептейді; бұл тапсырма онымен бірге аяқталады.'),
+    (N'jobs.coveredByRecalculation', N'ru', N'Этот документ уже пересчитывается другой задачей ({period}); эта задача завершится вместе с ней.'),
+    (N'jobs.coveredByRecalculation', N'kz', N'Бұл құжатты басқа тапсырма қайта есептеп жатыр ({period}); бұл тапсырма онымен бірге аяқталады.'),
     -- PSS-04 (огляд L2): крок ланцюжка.
     (N'jobs.chainStep', N'ru', N'Период {step} из {total}: {message}'),
     (N'jobs.chainStep', N'kz', N'{total} кезеңнің {step}-сі: {message}')

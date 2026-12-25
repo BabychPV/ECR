@@ -175,6 +175,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         db.ColumnDefs.AddRange(columns);
         await db.SaveChangesAsync();
         db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(f.Document.TableDefId, c.Id, f.MethodologyId, c.Code, "{}")));
+        // Without a version in effect in that month a reopening gives no number either, and nobody is asked.
+        (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
+            .Publish(publishedByUserId: 1, "synthetic", new DateOnly(2028, 1, 1), testsPassed: true, T0);
         var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
         state.Submit(1, T0);
         db.ApprovalStates.Add(state);
@@ -425,8 +428,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
 
         // Everybody opens the list. Measured on two servers with 3 columns and 5 late rows in every document: 59,138 and 70,981 pages with
         // a rule, 33,299 and 39,015 without one. When the late rows were looked for twice it was 79,711 and 54,370 on the first of them.
-        // Approved documents without late rows cost one command.
-        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 12_000 }, report);
+        // Approved documents without late rows cost one command. To ask whether an input of their year results changed since costs about
+        // 10 pages for each of them (F21): 10,218 without the question and 12,184 with it.
+        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 15_000 }, report);
 
         Task SetApprovedAsync(long mark)
             => db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u

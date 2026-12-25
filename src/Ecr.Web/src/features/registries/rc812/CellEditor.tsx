@@ -4,6 +4,7 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { lookupLabel, useLookupOptions, useUnits } from './data';
+import { truncatedOption } from '@/shared/ui/truncatedOption';
 import type { RegistryField } from './rowModel';
 
 /**
@@ -162,7 +163,7 @@ function LookupEditor({ label, value, display, lookupCode, asOf, onCommit, onCan
       // ⛔ Enter on a highlighted CURRENT value does not clear it (Mantine clears by default): clearing — only with the cross.
       allowDeselect={false}
       aria-label={label}
-      data={data}
+      data={[...data, ...truncatedOption(options.data)]}
       value={value}
       // The server filters (`q`), not the Select: otherwise the search would go only over the first 50.
       filter={({ options: all }) => all}

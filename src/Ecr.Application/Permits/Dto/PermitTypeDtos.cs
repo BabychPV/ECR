@@ -17,6 +17,7 @@ namespace Ecr.Application.Permits.Dto;
 /// <param name="Choices">Значення списку <c>TypeOnly</c>, по одному підпису.</param>
 /// <param name="Order">Позиція в таблиці.</param>
 /// <param name="SystemRole">Role of the column for the application (<c>air.quantity</c>); <c>null</c> - an ordinary column.</param>
+/// <param name="IsRetired">The field is retired: not offered for a new row, the value of an old one is read only. Ignored on input.</param>
 public sealed record PermitTypeColumnDto(
     string Code,
     Dictionary<string, string> NameL10n,
@@ -32,7 +33,8 @@ public sealed record PermitTypeColumnDto(
     string? SiblingTableCode,
     IReadOnlyList<string>? Choices,
     int Order,
-    string? SystemRole = null);
+    string? SystemRole = null,
+    bool? IsRetired = null);
 
 /// <summary>Перевірка типу чи таблиці: вираз над стовпцями і рівень.</summary>
 /// <param name="Code">Код перевірки (унікальний у межах реєстру).</param>

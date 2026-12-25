@@ -39,7 +39,7 @@ public sealed partial class SourceEventSyncJobTests
         var store = new SourceEventViewStore(db, scope.ServiceProvider.GetRequiredService<IUnitCatalog>());
         var map = (await store.MapAsync(stand.MapId, CancellationToken.None))!;
         var context = await store.ContextAsync(map, CancellationToken.None);
-        var link = Assert.Single(await store.LinksOfRowAsync(stand.JanuaryInstanceId, "EF-E1", 5, CancellationToken.None));
+        var link = Assert.Single(await store.LinksOfRowAsync(stand.JanuaryInstanceId, "EF-E1", 202601, 5, CancellationToken.None));
         var values = await store.ValuesAsync([link.Id], CancellationToken.None);
         var cells = await store.CellsAsync(
             [new PiRowAddress(202601, stand.JanuaryInstanceId, "EF-E1", stand.DocumentId)], [stand.VolumeColumn], CancellationToken.None);

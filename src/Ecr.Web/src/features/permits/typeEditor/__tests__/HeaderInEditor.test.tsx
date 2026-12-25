@@ -167,10 +167,11 @@ describe('permit header in the type editor', () => {
     expect(within(inspector).queryByText(/have a value|has a value|No values yet/)).toBeNull();
   });
 
-  it('a field that is only in the draft is removed at once', async () => {
+  it('a field that is only in the draft is removed after the question', async () => {
     await open('&panel=Fresh', publishedType({ headerFields: [...fields, column('Fresh', { nameL10n: { en: 'Fresh one' } })] }));
     expect(await screen.findByText('New')).toBeTruthy();
     fireEvent.click(within(await screen.findByTestId('header-field-inspector')).getByRole('button', { name: 'Remove field…' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /Fresh one/ })).getByRole('button', { name: 'Remove field' }));
     expect((await saved()).map((field) => field.code)).toEqual(['Ref_No', 'Closed', 'Extended']);
   }, 15_000);
 

@@ -98,7 +98,7 @@ function mockApi(fails: 'columns' | 'nothing'): void {
       }
 
       if (url.includes('/api/v1/column-defs/search')) {
-        return fails === 'columns' ? json(ColumnsRefusal, 500) : json(columnResults);
+        return fails === 'columns' ? json(ColumnsRefusal, 500) : json({ items: columnResults, part: null });
       }
 
       // The panel's own list ALWAYS arrives: what is verified is the failure

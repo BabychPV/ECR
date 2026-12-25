@@ -28,6 +28,22 @@ import {
 import { bindingsKey } from './bindingsKeys';
 import { ColumnsStep, PickStep, SheetStep, SourceStep, type WizardData } from './BindingSteps';
 
+/** All permit types: a type beyond the first page could not be chosen, and nothing said that it was missing. */
+async function allPermitTypes(): Promise<{ items: PermitTypeItems }> {
+  const items: PermitTypeItems[number][] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof listPermitTypes>> = await listPermitTypes({ limit: 500, ...(cursor === null ? {} : { cursor }) });
+    items.push(...page.items);
+    // A cursor that does not move would never end.
+    cursor = page.nextCursor === cursor ? null : (page.nextCursor ?? null);
+  } while (cursor !== null);
+
+  return { items };
+}
+
+type PermitTypeItems = Awaited<ReturnType<typeof listPermitTypes>>['items'];
+
 export interface BindingWizardProps {
   readonly opened: boolean;
   readonly templateVersionId: number;
@@ -67,7 +83,7 @@ export function BindingWizard({ opened, templateVersionId, table, existing, onCl
   const sheet = useMemo(() => sheetRefOf(table), [table]);
   const tableName = localized(table.nameL10n) || table.code;
 
-  const types = useQuery({ queryKey: ['permit-types', 'published'], queryFn: () => listPermitTypes({ limit: 500 }), enabled: opened });
+  const types = useQuery({ queryKey: ['permit-types', 'published'], queryFn: allPermitTypes, enabled: opened });
   const headerFields = useQuery({
     queryKey: ['template-header-fields', templateVersionId],
     queryFn: () => getHeaderFields(templateVersionId),

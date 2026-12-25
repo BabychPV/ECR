@@ -144,7 +144,7 @@ export function typeColumns(
       // nowhere — no line (D15-06), like the empty "Used in documents" cell of the permit list.
       render: (item) => (
         <TwoLine
-          primary={String(item.permitCount)}
+          primary={formatNumber(item.permitCount)}
           secondary={
             item.usedInDocumentCount > 0
               ? t('permits.usage.typeListUsedIn', { count: formatNumber(item.usedInDocumentCount) })

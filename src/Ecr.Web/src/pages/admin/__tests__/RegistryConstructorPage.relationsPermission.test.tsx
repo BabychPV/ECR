@@ -84,6 +84,10 @@ function mockServer(permissions: string[], simulation = false): void {
         return json({ definitionVersion: 3, draft: null });
       }
 
+      if (path.endsWith('/history')) {
+        return json({ items: [], part: null });
+      }
+
       return json(null);
     }),
   );
