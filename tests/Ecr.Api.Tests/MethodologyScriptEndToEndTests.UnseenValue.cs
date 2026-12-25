@@ -240,7 +240,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     {
         using var app = new EcrApiFactory(sql);
         var (s, _, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
-        using var author = await SignInAsync(app, [], s, GrantLevel.Submit).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         var unread = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
 
         await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
