@@ -101,14 +101,70 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         Assert.True(after == HttpStatusCode.NoContent, $"After a calculation that succeeded: {(int)after} {answer}\n{app.ErrorsText}");
     }
 
+    /// <summary>
+    /// The change of the header marks every sheet, whatever it reads. Sheet B reads a number of sheet A that has nothing to do with the header, so
+    /// the failed calculation is no reason to refuse B, although A has another number that waits for it.
+    /// </summary>
+    /// <param name="calculatedBefore">The month was calculated once before: it has a run.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-A-1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sheet_that_reads_no_number_of_the_header_is_submitted_although_the_other_sheet_has_the_mark(bool calculatedBefore)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var ofHeader = await AddHeaderFieldAsync(s, value: 5m).ConfigureAwait(true);
+        var other = await AddFormulaColumnAsync(s, "NOT_OF_HEADER", 40).ConfigureAwait(true);
+        var broken = new BrokenRecalculation(s.Document.DocumentId);
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.AddScoped<IRecalculationJob>(sp => broken.IsOn
+                ? broken
+                : ActivatorUtilities.CreateInstance<RecalculationJob>(sp)),
+        };
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        foreach (var (column, expression) in new[]
+                 {
+                     (ofHeader.Id, $"[{s.InputColumn}] * HDR.{HeaderField}"), (other.Id, $"[{s.InputColumn}] * 3"),
+                 })
+        {
+            await ExpectAsync(
+                    app, HttpStatusCode.OK,
+                    client.PutAsJsonAsync(
+                        new Uri($"/api/v1/template-versions/{s.VersionId}/tables/{s.Document.TableDefId}/formulas/column/{column}", UriKind.Relative),
+                        new { dialect = "Template", expression }))
+                .ConfigureAwait(true);
+        }
+
+        foreach (var (output, row) in new[] { (s.Out1ColumnId, s.RowKeys[0]), (s.Out2ColumnId, s.RowKeys[1]) })
+        {
+            var formula = $"[{s.SheetA}].[{s.TableA}].[{row}].[{other.Code}] * 2";
+            await ExpectAsync(app, HttpStatusCode.OK, SaveFormulaAsync(client, s, output, formula)).ConfigureAwait(true);
+        }
+
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
+        await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
+        await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+        if (calculatedBefore)
+        {
+            Assert.Equal("Succeeded", await ChangeHeaderAsync(app, client, s, 6m).ConfigureAwait(true));
+        }
+
+        broken.IsOn = true;
+        Assert.Equal("Failed", await ChangeHeaderAsync(app, client, s, 7m).ConfigureAwait(true));
+        var (status, body) = await SubmitSheetBAsync(client, s).ConfigureAwait(true);
+        Assert.True(status == HttpStatusCode.NoContent, $"Sheet B reads nothing of the header: {(int)status} {body}\n{app.ErrorsText}");
+        await ExpectSheetBAsync(app, client, s, out1: 60m, out2: 0m).ConfigureAwait(true);
+    }
+
     /// <summary>A number in the header, a formula column on sheet A for it, and the right to submit.</summary>
     private static async Task<(int Id, string Code)> AddHeaderFieldAsync(Scenario s, decimal value)
     {
         await using var db = s.Builder.CreateContext();
         var field = new HeaderFieldDef(s.VersionId, EcrCode.Create(HeaderField), Name(HeaderField), 0, CellDataType.Decimal);
         db.HeaderFieldDefs.Add(field);
-        var column = new ColumnDef(s.Document.TableDefId, EcrCode.Create("OF_HEADER"), Name("Of the header"), 30, CellDataType.Formula);
-        db.ColumnDefs.Add(column);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.DocumentHeaderValues.Add(new DocumentHeaderValue(
             s.Document.DocumentId, field.Id, new DocumentHeaderValueData { ValueNumeric = value }));
@@ -116,6 +172,15 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         await db.ResourceGrants
             .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId)
             .ExecuteUpdateAsync(x => x.SetProperty(g => g.Level, GrantLevel.Submit)).ConfigureAwait(false);
+        return await AddFormulaColumnAsync(s, "OF_HEADER", 30).ConfigureAwait(false);
+    }
+
+    private static async Task<(int Id, string Code)> AddFormulaColumnAsync(Scenario s, string code, int ordinal)
+    {
+        await using var db = s.Builder.CreateContext();
+        var column = new ColumnDef(s.Document.TableDefId, EcrCode.Create(code), Name(code), ordinal, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync().ConfigureAwait(false);
         return (column.Id, column.Code);
     }
 
