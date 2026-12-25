@@ -688,6 +688,11 @@ public sealed class SaveRegistryDefinitionHandler(
 
         var keyPlan = ApplyKeys(definition, existingKeys, dto.Keys);
         RefuseNewUseOfRetiredFields(definition, keyPlan);
+        if (keyPlan.PrimaryChanged)
+        {
+            // REGFIND searches by the primary key: with another one it finds another entry, so what was calculated is out of date.
+            definition.BumpDataRevision();
+        }
 
         // ⛔ Обов'язковість перевіряється ПІСЛЯ застосування, на цілому описі:
         // довідник без жодного ключового поля не має бізнес-ключа, і його
@@ -975,10 +980,11 @@ public sealed class SaveRegistryDefinitionHandler(
     {
         if (wanted is null)
         {
-            return new KeyPlan([], [], existing.Any(k => k.IsActive && k.IsPrimary));
+            return new KeyPlan([], [], existing.Any(k => k.IsActive && k.IsPrimary), PrimaryChanged: false);
         }
 
         var byId = existing.ToDictionary(k => k.Id);
+        var primaryBefore = existing.FirstOrDefault(k => k.IsActive && k.IsPrimary)?.Id;
         var fieldCodeById = definition.Fields.Where(f => f.IsPersisted).ToDictionary(f => f.Id, f => f.Code);
 
         // ⛔ Ключ, якого немає в запиті, ВИМИКАЄТЬСЯ, а не зникає: на нього посилаються рядки
@@ -1074,7 +1080,9 @@ public sealed class SaveRegistryDefinitionHandler(
                 });
         }
 
-        return new KeyPlan(created, reactivated, primaries == 1);
+        var primaryChanged = created.Exists(k => k.IsActive && k.IsPrimary)
+            || existing.FirstOrDefault(k => k.IsActive && k.IsPrimary)?.Id != primaryBefore;
+        return new KeyPlan(created, reactivated, primaries == 1, primaryChanged);
     }
 
     /// <summary>Ключі для журналу: наявні (у поточному стані) і ще не створені.</summary>
@@ -1107,8 +1115,9 @@ public sealed class SaveRegistryDefinitionHandler(
     /// <param name="Created">Нові ключі — створюються, коли їхні поля збережені.</param>
     /// <param name="Reactivated">Наявні ключі, що знову стали активними.</param>
     /// <param name="HasActivePrimary">Чи матиме довідник активний первинний ключ.</param>
+    /// <param name="PrimaryChanged">Another primary key is active than before, or none any more.</param>
     private sealed record KeyPlan(
-        IReadOnlyList<PendingKey> Created, IReadOnlyList<RegistryKeyDef> Reactivated, bool HasActivePrimary);
+        IReadOnlyList<PendingKey> Created, IReadOnlyList<RegistryKeyDef> Reactivated, bool HasActivePrimary, bool PrimaryChanged);
 
     /// <summary>Новий ключ до створення.</summary>
     private sealed record PendingKey(
