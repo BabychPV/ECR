@@ -87,6 +87,32 @@ public sealed partial class RegistryFieldRetirementSqlTests
         Assert.Contains(texts, t => t.Expression == "ROW . Pick");
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_script_stored_without_a_checksum_is_named_not_blamed_on_publications()
+    {
+        var (registry, field) = await SeedRegistryWithOwnFieldAsync();
+        var (_, versionId, code) = await SeedLibraryAsync("function note(e) = REGFIELD(e, 'Name');");
+        var hash = ScriptCompiler.Hash("function note(e) = REGFIELD(e, 'Name');");
+        await using var db = Context();
+        var version = db.MethodologyVersions.Where(v => v.Id == versionId);
+        await version.ExecuteUpdateAsync(s => s.SetProperty(v => v.ScriptHash, (byte[]?)null));
+        try
+        {
+            var error = await Record.ExceptionAsync(() => Retirement(db).RetireAsync(
+                registry.Code, field, "no longer collected", $"\"{registry.DefinitionVersion}\"", CancellationToken.None));
+
+            var refused = Assert.IsType<BusinessRuleException>(error);
+            Assert.Equal("err.ECR-REG-0422.retireScriptNoHash", refused.Details!["messageKey"]);
+            Assert.StartsWith(code, (string)refused.Details["reader"]!, StringComparison.Ordinal);
+        }
+        finally
+        {
+            // A library counts for every retirement of this database: put it back.
+            await version.ExecuteUpdateAsync(s => s.SetProperty(v => v.ScriptHash, hash));
+        }
+    }
+
     private async Task<(RegistryDef Registry, string Field)> SeedRegistryWithOwnFieldAsync()
     {
         var registry = await SeedRegistryAsync(entries: 0);

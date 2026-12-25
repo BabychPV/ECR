@@ -519,6 +519,107 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
     }
 
     /// <summary>
+    /// F41: views change table by table, but a set of renames still in use may go away with the change (the project gets a larger set). The new
+    /// views do not know the old set and the old views do not know the new one, so then all tables and the map change together: held by the
+    /// reader of one table, nothing changes, and the project keeps seeing its renamed column.
+    /// </summary>
+    [Fact]
+    public async Task When_a_set_of_renames_goes_away_the_tables_and_the_map_change_together()
+    {
+        var (templateId, code) = await NewTemplateAsync();
+        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]));
+        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]));
+        var pb = await NewProjectAsync(v1.VersionId, 209901);
+        await SeedAsync(pb, 209901, v1.Tables["T1"], ("A", "a"), ("B", "b"));
+        await SeedAsync(pb, 209901, v1.Tables["T2"], ("A", "a"), ("C", "c"));
+        await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, pb.ProjectId);
+        await GenerateAsync(v2.VersionId, routing: false);
+        var (first, second) = (Sanitise($"v_{code}_S_T1"), Sanitise($"v_{code}_S_T2"));
+        Assert.Equal("b", await ScalarStringAsync(first, pb.ProjectId, 209901, "Z", "R1"));
+
+        await RenameAsync(v1.Tables["T2"].Cols["C"], v2.Tables["T2"].Cols["W"], legacy: false, pb.ProjectId);
+        await using (await LongReader.OnAsync(_sql.ConnectionString, second))
+        {
+            var held = await Assert.ThrowsAsync<SqlException>(() => ExecAsync($"EXEC rpt.usp_GenerateStableViews {v2.VersionId}, 0, 0, @DdlLockTimeoutMs = 1000"));
+            Assert.Equal(50424, held.Number);
+            Assert.Equal("b", await ScalarStringAsync(first, pb.ProjectId, 209901, "Z", "R1"));
+        }
+
+        await GenerateAsync(v2.VersionId, routing: false);
+        Assert.Equal("b", await ScalarStringAsync(first, pb.ProjectId, 209901, "Z", "R1"));
+        Assert.Equal("c", await ScalarStringAsync(second, pb.ProjectId, 209901, "W", "R1"));
+    }
+
+    /// <summary>
+    /// F41: a project moves to a larger set of renames while another one stays with the old set. The view of one table cannot be made: it keeps
+    /// its old text, which does not know the new set, so the project must keep the old set too, or its renamed column would be empty.
+    /// </summary>
+    [Fact]
+    public async Task A_table_that_cannot_be_made_keeps_the_renamed_column_of_a_project_that_moves_to_another_set()
+    {
+        var (templateId, code) = await NewTemplateAsync();
+        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]));
+        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]));
+        var (moves, stays) = (await NewProjectAsync(v1.VersionId, 209901), await NewProjectAsync(v1.VersionId, 209901));
+        foreach (var project in new[] { moves, stays })
+        {
+            await SeedAsync(project, 209901, v1.Tables["T1"], ("A", "a"), ("B", "b"));
+            await SeedAsync(project, 209901, v1.Tables["T2"], ("A", "a"), ("C", "c"));
+        }
+
+        await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, moves.ProjectId);
+        await BindAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], stays.ProjectId);
+
+        await GenerateAsync(v2.VersionId, routing: false);
+        var (first, second) = (Sanitise($"v_{code}_S_T1"), Sanitise($"v_{code}_S_T2"));
+        await RenameAsync(v1.Tables["T2"].Cols["C"], v2.Tables["T2"].Cols["W"], legacy: false, moves.ProjectId);
+
+        // A project that comes now with the renames all the views know already: nothing of it has to wait for the broken table.
+        var comes = await NewProjectAsync(v1.VersionId, 209901);
+        await SeedAsync(comes, 209901, v1.Tables["T1"], ("A", "a"), ("B", "b"));
+        await BindAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], comes.ProjectId);
+        await ExecAsync($"""
+            EXEC sys.sp_executesql N'CREATE TRIGGER StopOneTable ON DATABASE FOR ALTER_VIEW AS
+            IF CAST(EVENTDATA() AS nvarchar(max)) LIKE N''%<ObjectName>{first}</ObjectName>%'' THROW 51000, N''no'', 1;';
+            """);
+        try
+        {
+            Assert.Equal(50422, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
+            Assert.Equal("b", await ScalarStringAsync(first, moves.ProjectId, 209901, "Z", "R1"));
+            Assert.Equal("b", await ScalarStringAsync(first, stays.ProjectId, 209901, "Z", "R1"));
+            Assert.Equal("b", await ScalarStringAsync(first, comes.ProjectId, 209901, "Z", "R1"));
+        }
+        finally
+        {
+            await ExecAsync("DROP TRIGGER StopOneTable ON DATABASE");
+        }
+
+        await GenerateAsync(v2.VersionId, routing: false);
+        Assert.Equal("b", await ScalarStringAsync(first, moves.ProjectId, 209901, "Z", "R1"));
+        Assert.Equal("c", await ScalarStringAsync(second, moves.ProjectId, 209901, "W", "R1"));
+        Assert.Null(await ScalarStringAsync(second, stays.ProjectId, 209901, "W", "R1"));
+    }
+
+    /// <summary>F41: a run that changes all tables together leaves no mark "done" of an earlier run, which was made for the old set of renames.</summary>
+    [Fact]
+    public async Task All_tables_together_leave_no_marks_of_an_earlier_run()
+    {
+        var (templateId, _) = await NewTemplateAsync();
+        // The stable name of the third table is the name of the first one's view of version 1: such a template never gets finished.
+        var v1 = await AddVersionAsync(templateId, "1", ("T1", ["A", "B"]), ("T2", ["A", "C"]), ("T1_v1", ["A"]));
+        var v2 = await AddVersionAsync(templateId, "2", ("T1", ["A", "Z"]), ("T2", ["A", "W"]), ("T1_v1", ["A"]));
+        var pb = await NewProjectAsync(v1.VersionId, 209901);
+        await RenameAsync(v1.Tables["T1"].Cols["B"], v2.Tables["T1"].Cols["Z"], legacy: false, pb.ProjectId);
+        var marks = $"SELECT Id, 1 FROM rpt.ViewFingerprint WHERE Kind = 'T' AND Id IN ({string.Join(", ", v1.Tables.Values.Concat(v2.Tables.Values).Select(t => t.TableId))})";
+        Assert.Equal(50409, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
+        Assert.Equal(2, (await ScalarRowsAsync(marks)).Count);
+
+        await RenameAsync(v1.Tables["T2"].Cols["C"], v2.Tables["T2"].Cols["W"], legacy: false, pb.ProjectId);
+        Assert.Equal(50409, (await Assert.ThrowsAsync<SqlException>(() => GenerateAsync(v2.VersionId, routing: false))).Number);
+        Assert.Empty(await ScalarRowsAsync(marks));
+    }
+
+    /// <summary>
     /// D1: номер скоупу стабільний - за підписом набору пар у порядку появи (1, 2, 3, ...); новий набір не перенумеровує наявні.
     /// </summary>
     [Fact]

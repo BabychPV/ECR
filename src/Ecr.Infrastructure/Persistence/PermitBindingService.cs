@@ -5,6 +5,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -104,10 +105,11 @@ public sealed partial class PermitBindingService(
             .ToDictionaryAsync(t => t.TableDefId, t => t.Id, ct)
             .ConfigureAwait(false);
 
-        var sheetOf = await db.TableDefs.AsNoTracking()
+        var tableOf = await db.TableDefs.AsNoTracking()
             .Where(t => createdTableDefIds.Contains(t.Id))
-            .ToDictionaryAsync(t => t.Id, t => t.SheetDefId, ct)
+            .ToDictionaryAsync(t => t.Id, ct)
             .ConfigureAwait(false);
+        var sheetOf = tableOf.ToDictionary(t => t.Key, t => t.Value.SheetDefId);
 
         // fx-integration-approved-month: a table may appear in a month that is submitted or approved already (a move to another
         // template version). The month stays what was approved: no rows. The state is read under the lock of the sheet, which
@@ -170,9 +172,17 @@ public sealed partial class PermitBindingService(
                 continue;
             }
 
+            // fx-open-month-of-permit-rows: a later month of a year sheet has the rows of the first month already.
             var before = changed.Count;
+            var year = await YearOfAsync(documentId, periodKey, tableOf[view.Binding.SheetTableDefId], ct).ConfigureAwait(false);
+            var known = await KnownRowsAsync(documentId, periodKey, instanceId, view.Binding.SheetTableDefId, year?.First, ct)
+                .ConfigureAwait(false);
+            WarnDeleted(known, plan.Rows, warnings);
             created += await InsertRowsAsync(
-                    documentId, periodKey, instanceId, view, plan.Rows, new HashSet<string>(StringComparer.Ordinal), warnings, changed, ct)
+                    documentId, periodKey, instanceId, view, plan.Rows, known, warnings, changed, ct)
+                .ConfigureAwait(false);
+            _ = await UpdateExistingAsync(
+                    documentId, periodKey, instanceId, view, plan.Rows, known, warnings, changed, ct, year: year)
                 .ConfigureAwait(false);
             if (entryInstanceId == 0 && changed.Count > before)
             {
@@ -246,6 +256,80 @@ public sealed partial class PermitBindingService(
             .ConfigureAwait(false);
     }
 
+    /// <summary>The table keeps its rows once a year and the month is not the first one; <c>null</c> - the month has rows of its own.</summary>
+    private async Task<YearTable?> YearOfAsync(long documentId, PeriodKey periodKey, TableDef table, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true }
+            || !monthRouter.AppliesToTable(table)
+            || await monthRouter.GetDocumentAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } document
+            || await monthRouter.AnchorOfAsync(document.ProjectId, periodKey.Year, ct).ConfigureAwait(false) is not { } first
+            || first == periodKey)
+        {
+            return null;
+        }
+
+        return new YearTable(document, table, first);
+    }
+
+    /// <summary>
+    /// The rows the table has in the month, deleted ones included. With <paramref name="firstMonth"/> also the rows deleted there: a year
+    /// sheet has one set of rows, so what was deleted for the year does not come back with the next month.
+    /// </summary>
+    /// <remarks>
+    /// One command. The caller holds the lock of the sheet for the month, so nobody adds a row between this and the insert.
+    /// </remarks>
+    private Task<List<ExistingRow>> KnownRowsAsync(
+        long documentId, PeriodKey periodKey, long instanceId, int tableDefId, PeriodKey? firstMonth, CancellationToken ct)
+    {
+        var rows = db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == periodKey.Value && r.TableInstanceId == instanceId)
+            .Select(r => new ExistingRow { Id = r.Id, Key = r.RowKeyValue, IsDeleted = r.IsDeleted, Ordinal = r.Ordinal, OfFirstMonth = false });
+        if (firstMonth is { } first)
+        {
+            rows = rows.Concat(
+                from instance in db.TableInstances.AsNoTracking().OriginalOnly()
+                where instance.PeriodKeyValue == first.Value && instance.DocumentId == documentId && instance.TableDefId == tableDefId
+                join row in db.TableRows.AsNoTracking()
+                    on new { P = instance.PeriodKeyValue, I = instance.Id } equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
+                where row.PeriodKeyValue == first.Value && row.IsDeleted
+                select new ExistingRow
+                {
+                    Id = row.Id, Key = row.RowKeyValue, IsDeleted = row.IsDeleted, Ordinal = row.Ordinal, OfFirstMonth = true,
+                });
+        }
+
+        return rows.ToListAsync(ct);
+    }
+
+    private static void WarnDeleted(List<ExistingRow> existing, PermitRowPlan plan, List<PermitBindingIssue> warnings)
+    {
+        var planned = plan.Rows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
+        planned.ExceptWith(existing.Where(r => !r.IsDeleted).Select(r => r.Key));
+        foreach (var key in existing.Where(r => r.IsDeleted && planned.Contains(r.Key)).Select(r => r.Key).Distinct(StringComparer.Ordinal))
+        {
+            warnings.Add(Warning(
+                "binding.warning.rowDeleted", $"Рядок {key} видалено в документі: ключ зайнятий, рядок не відновлено."));
+        }
+    }
+
+    /// <summary>A table whose rows are kept once a year, seen from a later month.</summary>
+    private sealed record YearTable(MonthRoutingDocument Document, TableDef Table, PeriodKey First);
+
+    /// <summary>A row the table has already.</summary>
+    private sealed class ExistingRow
+    {
+        public long Id { get; init; }
+
+        public string Key { get; init; } = string.Empty;
+
+        public bool IsDeleted { get; init; }
+
+        public int Ordinal { get; init; }
+
+        /// <summary>A deleted row of the first month of the year; it takes no place in this one.</summary>
+        public bool OfFirstMonth { get; init; }
+    }
+
     /// <summary>
     /// Додає в екземпляр рядки плану, яких ще немає (за ключем), з заблокованими значеннями; повертає скільки додано.
     /// </summary>
@@ -255,12 +339,13 @@ public sealed partial class PermitBindingService(
         long instanceId,
         PermitBindingView view,
         PermitRowPlan plan,
-        HashSet<string> existingKeys,
+        List<ExistingRow> existing,
         List<PermitBindingIssue> warnings,
         List<(long RowId, int ColumnId)>? changed,
         CancellationToken ct,
         int author = SystemUserId)
     {
+        var existingKeys = existing.Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
         var fresh = plan.Rows.Where(r => !existingKeys.Contains(r.RowKey)).ToList();
         if (fresh.Count == 0)
         {
@@ -273,11 +358,7 @@ public sealed partial class PermitBindingService(
             .Select(t => t.MaxDynamicRows)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
-        var live = await db.TableRows.AsNoTracking()
-            .Where(r => r.PeriodKeyValue == periodKey.Value && r.TableInstanceId == instanceId)
-            .Select(r => new { r.Ordinal })
-            .ToListAsync(ct).ConfigureAwait(false);
-
+        var live = existing.Where(r => !r.OfFirstMonth).ToList();
         if (max is { } limit)
         {
             var room = Math.Max(0, limit - live.Count);
@@ -379,19 +460,11 @@ public sealed partial class PermitBindingService(
             return new PermitRefreshResult(0, 0, [], warnings, changed);
         }
 
-        var existing = await db.TableRows.AsNoTracking()
-            .Where(r => r.PeriodKeyValue == periodKey.Value && r.TableInstanceId == tableInstanceId)
-            .Select(r => new ExistingRow(r.Id, r.RowKeyValue, r.IsDeleted))
-            .ToListAsync(ct).ConfigureAwait(false);
-
+        var existing = await KnownRowsAsync(documentId, periodKey, tableInstanceId, view.Binding.SheetTableDefId, firstMonth: null, ct)
+            .ConfigureAwait(false);
         var existingKeys = existing.Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
         var plannedKeys = plan.Rows.Rows.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal);
-
-        foreach (var deleted in existing.Where(r => r.IsDeleted && plannedKeys.Contains(r.Key)))
-        {
-            warnings.Add(Warning(
-                "binding.warning.rowDeleted", $"Рядок {deleted.Key} видалено в документі: ключ зайнятий, рядок не відновлено."));
-        }
+        WarnDeleted(existing, plan.Rows, warnings);
 
         // Рядки, яких у дозволі більше немає, НЕ видаляються (там можуть бути введені факти) - лише повідомляються.
         var removed = existing
@@ -404,7 +477,7 @@ public sealed partial class PermitBindingService(
         if (!keepRows)
         {
             added = await InsertRowsAsync(
-                    documentId, periodKey, tableInstanceId, view, plan.Rows, existingKeys, warnings, changed, ct, author)
+                    documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author)
                 .ConfigureAwait(false);
         }
         else if (plannedKeys.Except(existingKeys).Any())
@@ -440,7 +513,8 @@ public sealed partial class PermitBindingService(
         List<(long RowId, int ColumnId)> changed,
         CancellationToken ct,
         int author = SystemUserId,
-        Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null)
+        Func<string, int, IReadOnlyList<(string Sheet, int Period)>>? protectedBy = null,
+        YearTable? year = null)
     {
         var live = existing.Where(r => !r.IsDeleted).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
         var targets = plan.Rows.Where(p => live.ContainsKey(p.RowKey)).ToList();
@@ -450,19 +524,29 @@ public sealed partial class PermitBindingService(
         }
 
         var tableDefId = view.Binding.SheetTableDefId;
-        var columns = await db.ColumnDefs.AsNoTracking()
-            .Where(c => c.TableDefId == tableDefId && !c.IsDeleted)
-            .Select(c => new { c.Id, c.Code, c.DataType })
-            .ToDictionaryAsync(c => c.Code, c => (c.Id, c.DataType), StringComparer.Ordinal, ct)
-            .ConfigureAwait(false);
 
         // Ключ рядка (RowKey) незмінний; оновлюються лише ліміти й довідкові колонки.
-        var machineCodes = view.Columns
+        var mapped = view.Columns
             .Where(c => c.Role != PermitColumnRole.RowKey)
             .Select(c => view.SheetColumnCodes.GetValueOrDefault(c.SheetColumnDefId))
-            .Where(code => code is not null && columns.ContainsKey(code))
-            .Select(code => code!)
+            .OfType<string>()
             .ToList();
+        var columns = await db.ColumnDefs.AsNoTracking()
+            .Where(c => c.TableDefId == tableDefId && !c.IsDeleted && mapped.Contains(c.Code))
+            .ToDictionaryAsync(c => c.Code, StringComparer.Ordinal, ct)
+            .ConfigureAwait(false);
+
+        // The opening of a month: a shared value of the year is kept in the first month and shown from there, so a value of this month
+        // would be seen by nobody. Only the columns of the month itself get theirs.
+        var machineCodes = new List<string>(mapped.Count);
+        foreach (var code in mapped.Where(columns.ContainsKey))
+        {
+            if (year is null
+                || !await monthRouter!.HasForeignOwnerAsync(year.Document, year.Table, columns[code], periodKey, ct).ConfigureAwait(false))
+            {
+                machineCodes.Add(code);
+            }
+        }
 
         var addresses = targets
             .SelectMany(t => machineCodes.Select(code => new CellAddress(periodKey, live[t.RowKey], columns[code].Id)))
@@ -638,8 +722,6 @@ public sealed partial class PermitBindingService(
         var rows = await query.ToListAsync(ct).ConfigureAwait(false);
         return rows.ToDictionary(r => (r.TableRowId, r.ColumnCode), r => r.Origin);
     }
-
-    private sealed record ExistingRow(long Id, string Key, bool IsDeleted);
 
     private sealed class OriginRow
     {

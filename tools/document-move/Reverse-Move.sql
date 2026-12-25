@@ -10,7 +10,7 @@
     3. instances / rows / cells / styles created after the move (owner instances 202602..202611, mirror rows) are
        deleted; cells and styles of the pre-image rows are replaced by the pre-image; row attributes restored;
     4. doc.DocumentPeriodReopen rows created after the move are deleted; doc.CellFormulaOverride is restored like cells;
-       approvals, row locks, edit assignments, permit parts/segments, discussions, source links and row windows are NOT
+       approvals, row locks, edit assignments, permit parts/segments, discussions, source links, row windows and waiting values are NOT
        restored - Reverse REFUSES (51839) when any of them changed since the pre-image (Manifest.SideRows, review M-7)
        or differs by content from the post-move state (AC-28);
     5. pre-image calc.FormulaError re-inserted; doc.Document ProjectId / TemplateId back to the pre-image;
@@ -158,6 +158,8 @@ DECLARE @SideNow nvarchar(400) = CONCAT(
     (SELECT COUNT(*) FROM ext.SourceEventLink l JOIN doc.TableInstance i ON i.PeriodKey = l.PeriodKey AND i.Id = l.TableInstanceId WHERE i.DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM ext.RowWindowValue w JOIN doc.TableInstance i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId WHERE i.DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM ext.CellSourceValue v JOIN doc.TableInstance i ON i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId WHERE i.DocumentId = @RvDocumentId), N'|',
+    -- which cells wait, not their values: a new one may hang on an instance that Reverse deletes
+    (SELECT CONCAT(COUNT(*), N'/', ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin) AS bigint)), 0)) FROM ext.WaitingCellValue WHERE DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM wf.ApprovalState WHERE DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM wf.ApprovalEvent WHERE DocumentId = @RvDocumentId));
 DECLARE @SidePre nvarchar(400);
@@ -165,7 +167,7 @@ SET @sql = N'SELECT @s = SideRows FROM ' + @P + N'Manifest WHERE DocumentId = @d
 EXEC sp_executesql @sql, N'@d bigint, @s nvarchar(400) OUTPUT', @d = @RvDocumentId, @s = @SidePre OUTPUT;
 IF ISNULL(@SidePre, N'?') <> @SideNow
 BEGIN
-    SET @RvMsg = CONCAT(N'Reverse refused: approvals, locks, assignments, permit parts, discussions, source links or row windows of the document changed since the pre-image (',
+    SET @RvMsg = CONCAT(N'Reverse refused: approvals, locks, assignments, permit parts, discussions, source links, row windows or waiting values of the document changed since the pre-image (',
                         @SidePre, N' -> ', @SideNow, N'). Decide by hand or RESTORE (separate human word).');
     THROW 51839, @RvMsg, 1;
 END;

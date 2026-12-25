@@ -26,6 +26,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'registries.referenceKind.archivedCells', N'kz', N'Мұрағаттағы ұяшықтар'),
     (N'registries.referenceKind.matchRules', N'ru', N'Правила сопоставления методик'),
     (N'registries.referenceKind.matchRules', N'kz', N'Әдістемелердің сәйкестендіру ережелері'),
+    (N'registries.referenceKind.approvedMatchRules', N'ru', N'Правила сопоставления, с которыми утверждены месяцы'),
+    (N'registries.referenceKind.approvedMatchRules', N'kz', N'Айлар бекітілген кездегі сәйкестендіру ережелері'),
+    (N'registries.referenceKind.archivedMatchRules', N'ru', N'Правила сопоставления архивных лет'),
+    (N'registries.referenceKind.archivedMatchRules', N'kz', N'Мұрағаттағы жылдардың сәйкестендіру ережелері'),
     (N'registries.referenceKind.other', N'ru', N'Другие ссылки'),
     (N'registries.referenceKind.other', N'kz', N'Басқа сілтемелер')
        ) AS v ([Key], Lang, Val)
@@ -49,6 +53,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'registries.referenceKind.snapshots', N'en', N'Submitted snapshots', 1),
     (N'registries.referenceKind.archivedCells', N'en', N'Archived cells', 1),
     (N'registries.referenceKind.matchRules', N'en', N'Methodology match rules', 1),
+    (N'registries.referenceKind.approvedMatchRules', N'en', N'Match rules that months were approved with', 1),
+    (N'registries.referenceKind.archivedMatchRules', N'en', N'Match rules of archived years', 1),
     (N'registries.referenceKind.other', N'en', N'Other references', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

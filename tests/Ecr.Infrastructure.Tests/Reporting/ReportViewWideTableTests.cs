@@ -508,7 +508,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         await GenerateAsync(v.VersionId, routing: true);
 
         Assert.Contains(
-            "LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey",
+            "LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey",
             await DefinitionAsync(Sanitize($"v_{tpl}_S_T") + "_v1"),
             StringComparison.Ordinal);
 

@@ -27,7 +27,7 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
         var asked = approved.ToHashSet();
         var documents = asked.Select(t => t.DocumentId).Distinct().ToList();
         var keys = asked.Select(t => t.PeriodKey.Value).Distinct().ToList();
-        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs);
+        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs, db.TableRelations);
         var kept = (await (
                     from i in db.TableInstances.AsNoTracking()
                     where keys.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && i.SheetCopyId == null
