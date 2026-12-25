@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button, Checkbox, Group, NativeSelect, Popover, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { showApiError } from '@/shared/ui/notify';
 import type { ColumnDistinctDto } from './paging/serverQuery';
 import {
@@ -134,6 +135,8 @@ function useFacets(slice: TableSliceDto, column: ColumnDto | undefined, query: T
 
 /** More values than this are not drawn at once: the list says how many there are, and the search goes over all of them. */
 const ShownValues = 200;
+/** Columns offered at once for a new condition; the line under them names how many fit the search. */
+const ColumnsShown = 50;
 
 interface ValueList {
   readonly shown: readonly { readonly value: string; readonly count: number | null; readonly label: string }[];
@@ -242,12 +245,14 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   }, [busy, editing, onCancel]);
 
   // A column with a condition is not offered again: its condition is changed on its mark (fx-filter-list-hides-filtered-columns). A sort hides nothing.
-  const { found, taken } = useMemo(() => {
+  const { found, foundCount, taken } = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const filtered = new Set(query.filters.map((filter) => filter.col));
     const matches = columns.filter((column) => column.header.toLowerCase().includes(needle));
 
-    return { found: matches.filter((column) => !filtered.has(column.code)).slice(0, 50), taken: matches.filter((column) => filtered.has(column.code)) };
+    const free = matches.filter((column) => !filtered.has(column.code));
+
+    return { found: free.slice(0, ColumnsShown), foundCount: free.length, taken: matches.filter((column) => filtered.has(column.code)) };
   }, [columns, search, query.filters]);
   // Said only to a person who looks for such a column, or when no other column is left.
   const takenText =
@@ -508,6 +513,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                   </Button>
                 ))}
               </div>
+              <ListPartNote part={foundCount > found.length ? { shown: found.length, total: foundCount } : null} narrow />
             </Stack>
           )}
           {draft !== null && draftColumn !== undefined && (

@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type JSX } from 'react';
 import { apiFetch } from '@/api/client';
 import { scriptKeys } from './scriptQueryKeys';
@@ -72,6 +72,8 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
         ...(debounced === '' ? {} : { q: debounced }),
         ...(templateCode === null ? {} : { templateCode }),
       }),
+    // The list and the line about its length stay while the next search is on its way.
+    placeholderData: keepPreviousData,
   });
 
   const documentOptions = useMemo(

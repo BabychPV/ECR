@@ -34,9 +34,10 @@ export function ProjectTasksSection({
     );
   }
   const items = projectTaskItems(query.data);
-  // Ended projects the server did not look at: with nothing found among the others the block must not be silent.
+  // Projects the server did not look at: with nothing found among the others the block must not be silent.
   const checked = query.data?.pages[0]?.archivePart ?? null;
-  if (items.length === 0 && checked === null) return null;
+  const drafts = query.data?.pages[0]?.activationPart ?? null;
+  if (items.length === 0 && checked === null && drafts === null) return null;
 
   return (
     <MyTasksSection
@@ -47,6 +48,11 @@ export function ProjectTasksSection({
       {items.map((item) => (
         <ProjectTaskRow key={`${item.kind}:${String(item.projectId)}`} item={item} onNavigate={onNavigate} />
       ))}
+      {drafts !== null && (
+        <Text size="xs" c="dimmed" role="note" data-list-part="">
+          {t('myTasks.projectTasks.activationPart', { shown: String(drafts.shown), total: String(drafts.total ?? '') })}
+        </Text>
+      )}
       {checked !== null && (
         <Text size="xs" c="dimmed" role="note" data-list-part="">
           {t('myTasks.projectTasks.archivePart', { shown: String(checked.shown), total: String(checked.total ?? '') })}

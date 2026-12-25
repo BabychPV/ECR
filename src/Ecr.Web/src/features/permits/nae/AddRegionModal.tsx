@@ -5,12 +5,11 @@ import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { lookupLabel, LookupWholePage, useLookupOptions } from '@/features/registries/rc812/data';
+import { codeOf, useRegistryChoice } from '@/features/registries/rc812/useRegistryChoice';
 import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
-import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { AreaSelect } from './AreaSelect';
 import { createNaeRoot, type CreateNaeRootRequest, type NaeRootResult } from './naeManualApi';
 
@@ -46,16 +45,16 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
   // ✎ no-hardcode-templates PR9: the region reference list — by role (the code is given by the server), not by a code in the code.
   const systemCodes = useSystemRegistryCodes();
   const regionRegistry = systemRegistryCode(systemCodes.data, SystemRegistryRole.AirRegion);
-  const regions = useLookupOptions(regionRegistry, '', null, LookupWholePage);
   const [regionCode, setRegionCode] = useState('');
+  const choice = useRegistryChoice(regionRegistry, null, regionCode, codeOf);
+  const regions = choice.all;
   const [areaCode, setAreaCode] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [nameRu, setNameRu] = useState('');
   const [nameKz, setNameKz] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const options = (regions.data?.items ?? []).map((row) => ({ value: row.code, label: lookupLabel(row) }));
-  const chosen = regionCode === '' ? (options[0]?.value ?? '') : regionCode;
+  const chosen = regionCode === '' ? (regions.data?.items[0]?.code ?? '') : regionCode;
 
   const create = useMutation({
     mutationFn: async (args: { readonly rowId: number; readonly fallback: string; readonly body: Omit<CreateNaeRootRequest, 'regionCode'> }) =>
@@ -83,7 +82,7 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
       return;
     }
     setError(null);
-    const row = (regions.data?.items ?? []).find((item) => item.code === chosen);
+    const row = choice.rowOf(chosen);
     create.mutate({
       rowId: row?.id ?? 0,
       fallback: row?.display ?? chosen,
@@ -106,8 +105,13 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
             allowDeselect={false}
             label={t('permits.nae.manual.region')}
             value={chosen}
-            data={[...options, ...truncatedOption(regions.data)]}
-            onChange={(next) => { if (next !== null) setRegionCode(next); }}
+            data={[...choice.options, ...choice.part]}
+            onChange={(next) => {
+              if (next === null) return;
+              choice.keep(next);
+              setRegionCode(next);
+            }}
+            {...choice.search}
             disabled={regions.isPending}
             required
             data-nae-region=""
