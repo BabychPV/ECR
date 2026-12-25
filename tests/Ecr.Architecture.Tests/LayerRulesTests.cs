@@ -184,6 +184,9 @@ public sealed class LayerRulesTests
         // One row for each column changed in another month of the year; one left out could name the wrong person.
         ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),
 
+        // The months of one document in one year, a row each; a month left out would give back a month without naming what it reads.
+        ("src/Ecr.Infrastructure/Persistence/RegistryFieldReaderStore.cs", "db.DocumentSheets", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 

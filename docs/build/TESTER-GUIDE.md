@@ -799,7 +799,7 @@ PI-адміністратора — п. 7.3; до відповіді діють 
    результат записується як «Queued by System» / «Started by: schedule», а не за
    користувачем, що натиснув (🟨 виправляється, lane `srcfix`).
 5. **Health і coverage gap:** `negotiateNoAllowlist` дописується в той самий рядок,
-   що й «Collection entities with a coverage gap: {count}.» (так задумано). ✎ 2026-10-02 (прохід №3):
+   що й «Collection entities never read or with a gap in the collected data: {count}. …» (так задумано). ✎ 2026-10-02 (прохід №3):
    подвійний підрахунок сутностей виправлено в RC (`1017d7a9`). Це стосується Н-Л2.
 6. **Ключі `PiSqlClient:<Code>:<Query>` (D-212)** у UI **не згадуються** —
    лише цей гайд (п. 4.2); тестувальник бачить лише наслідок (`422

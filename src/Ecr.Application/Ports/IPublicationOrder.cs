@@ -26,4 +26,17 @@ public interface IPublicationOrder
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="Errors.ConcurrencyConflictException">Waited too long; nothing is saved.</exception>
     public Task EnterMethodologyAsync(CancellationToken ct);
+
+    /// <summary>
+    /// A retirement of a registry field, or a publication of a library: one at a time, each asks its question after it has the lock.
+    /// A library changes what its importers read, in registries its own text never names, so row locks of registries can't order the two.
+    /// </summary>
+    /// <remarks>
+    /// Order, so that no two can wait for each other: the publication lock above (a library publication only) - this one - the registry
+    /// binding lock - rows of registry definitions, ascending id. Only these two take this one, and both before any registry row; a
+    /// publication of another methodology, a template publication, a definition save and a registry import never take it.
+    /// </remarks>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="Errors.ConcurrencyConflictException">Waited too long; nothing is saved.</exception>
+    public Task EnterRetiredFieldsAsync(CancellationToken ct);
 }

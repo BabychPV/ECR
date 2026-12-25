@@ -12363,6 +12363,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/retired-field-reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence
+         *     before a month is given back; with `year=true`, the months of the year that are not approved. Right
+         *     `Document.View`. Empty when nothing retired is read.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    periodKey?: number;
+                    year?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RetiredFieldReadsDto"];
+                        "text/json": components["schemas"]["RetiredFieldReadsDto"];
+                        "text/plain": components["schemas"]["RetiredFieldReadsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/revalidate": {
         parameters: {
             query?: never;
@@ -59583,6 +59641,33 @@ export interface components {
         RetireRegistryFieldRequest: {
             /** @description Reason for the journal. */
             reason: string;
+        };
+        /** @description One calculation that reads one retired field. */
+        RetiredFieldReadDto: {
+            /** @description Field. */
+            fieldName: components["schemas"]["LocalizedText"];
+            /** @description The name of the field is computed in the text: it may read this field. */
+            mayRead: boolean;
+            /** @description The asked months that are calculated with this reader. */
+            periodKeys: number[];
+            /** @description Names of the reader, outermost first: sheet, table, column; or the methodology. */
+            readerName: components["schemas"]["LocalizedText"][];
+            /** @description Registry of the field. */
+            registryName: components["schemas"]["LocalizedText"];
+            /**
+             * Format: date-time
+             * @description When the field was retired.
+             */
+            retiredAt: string;
+        };
+        /** @description What of the calculations of a month, or of the months of a year, reads a retired registry field. */
+        RetiredFieldReadsDto: {
+            /** @description The person who asks may bring a field back. */
+            canBringBack: boolean;
+            /** @description One entry for each reader and field; empty when no retired field is read. */
+            items: components["schemas"]["RetiredFieldReadDto"][];
+            /** @description Every sheet is approved for the asked month; false for a year. */
+            monthApproved: boolean;
         };
         /** @description Тіло повернення на доопрацювання. */
         ReturnEditAssignmentRequest: {
