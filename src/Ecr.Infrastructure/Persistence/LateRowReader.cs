@@ -73,7 +73,7 @@ internal static class LateRowReader
         """;
 
     private const string LaterRowsSql = """
-        r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL AND r.Id > t.ApprovedRowMark
+        r.PeriodKey = {1} AND r.TableInstanceId = t.Id AND r.IsDeleted = 0 AND r.Id > t.ApprovedRowMark
         """;
 
     // Not among the live tables, or only a part of it is, left there by a return that stopped.

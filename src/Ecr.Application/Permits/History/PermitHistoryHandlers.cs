@@ -589,8 +589,6 @@ public sealed class GetPermitHistoryHandler(
         IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> keys = ids.Count == 0
             ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
             : await rows.GetRowIdsBatchAsync(ids, period, ct).ConfigureAwait(false);
-        (keys, slices) = await Security.LateRows
-            .LeaveOutAsync(rows, Security.LateRowsOf.Page, period, keys, slices, ct).ConfigureAwait(false);
 
         var rowTargets = new List<PermitHistoryReader.RowTarget>();
         foreach (var group in rowGroups)
@@ -640,8 +638,6 @@ public sealed class GetPermitHistoryHandler(
                 IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> headerKeys = headerIds.Count == 0
                     ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
                     : await rows.GetRowIdsBatchAsync(headerIds, period, ct).ConfigureAwait(false);
-                (headerKeys, headerSlices) = await Security.LateRows
-                    .LeaveOutAsync(rows, Security.LateRowsOf.Page, period, headerKeys, headerSlices, ct).ConfigureAwait(false);
                 var segmentsOfHeader = headerItem.Segments.Select(s => s.Segment).ToList();
                 var addedBy = headerItem.Segments.ToDictionary(s => s.Segment.Id, s => s.AddedBy);
                 foreach (var instance in headerInstances)

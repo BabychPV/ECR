@@ -1032,7 +1032,7 @@ public sealed partial class GasCompositionService(
             // ✎ fx-low-followups-1312 (огляд #1100): прохід лише по суб'єктах, що читають змінені довідники, у діапазоні правки;
             // межі — у цілі злиття. Розклад (10 хв) лишається повним запобіжником.
             var scope = new Calculations.Subjects.CalcSubjectSweepScope(
-                registryIds, PeriodKey(affected?.From), PeriodKey(affected?.To));
+                registryIds, PeriodKey(affected?.From), null);
             await jobs.EnqueueCoalescedAsync<Calculations.Subjects.ICalcSubjectCompositionJob>(
                     scope.TargetKey(), scope, ct, createdByUserId: userId)
                 .ConfigureAwait(false);
