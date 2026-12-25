@@ -36,8 +36,10 @@ internal static class OutdatedYearResults
     /// <remarks>
     /// The order is fixed: only the approved sheets of a first month ask for a mark, and only the marked ones ask for more. A later run that
     /// carried the approved numbers over starts after the mark but keeps the moment of their inputs (<c>InputsAsOfUtc</c>).
+    /// That moment may also come from another approved sheet, so a change before the approval counts only when no run calculated this
+    /// sheet between the change and the approval.
     /// </remarks>
-    public const string ColumnsSql = $"""
+    public static readonly string ColumnsSql = $"""
         CROSS APPLY (SELECT TOP (1) r.StartedAt, ISNULL(r.InputsAsOfUtc, r.StartedAt) AS inputs
                      FROM calc.CalculationRun r
                      WHERE r.ProjectId = x.j AND r.PeriodKey = a.PeriodKey AND r.Status = N'{CalculationRun.CurrentStatus}'
@@ -46,7 +48,12 @@ internal static class OutdatedYearResults
         CROSS APPLY (SELECT MIN(rc.ChangedAt) AS since
                      FROM aud.RowChange rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                      WHERE rc.DocumentId = a.DocumentId AND rc.PeriodKey = a.PeriodKey AND rc.ChangedAt > run.inputs AND rc.Origin = N'{CellChangeOrigins.ReadByOtherMonth}'
-                       AND (rc.ChangedAt > run.StartedAt OR rc.ChangedAt > a.ApprovedAt)
+                       AND (rc.ChangedAt > run.StartedAt OR rc.ChangedAt > a.ApprovedAt
+                            OR NOT EXISTS (SELECT 1 FROM calc.CalculationRun held
+                                           WHERE held.ProjectId = x.j AND held.PeriodKey = a.PeriodKey AND (held.DocumentId = a.DocumentId OR held.DocumentId IS NULL)
+                                             AND held.Status IN (N'{CalculationRun.CurrentStatus}', N'{CalculationRun.SupersededStatus}')
+                                             AND held.StartedAt > rc.ChangedAt AND held.FinishedAt > rc.ChangedAt AND held.FinishedAt <= a.ApprovedAt
+                                             AND {FullCalculation.MayHoldSheet("held", "a.SheetDefId")}))
                        AND EXISTS (SELECT 1 FROM cfg.TableDef mt WHERE mt.Id = rc.TableDefId AND mt.SheetDefId = a.SheetDefId)) mark
         INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = a.SheetDefId AND t.IsDeleted = 0
         INNER LOOP JOIN cfg.CalculationBinding b ON b.TableDefId = t.Id AND b.IsActive = 1
@@ -80,7 +87,7 @@ internal static class OutdatedYearResults
     /// The entries as more rows of the statement of <see cref="LateRowYearResults"/>, which asks about the same approval already: a document
     /// without an approved first month costs no command of its own. <c>Since</c> tells them apart.
     /// </summary>
-    public const string ListSql = $"""
+    public static readonly string ListSql = $"""
         SELECT a.DocumentId, x.j, s.TemplateVersionId, i.Id, CAST(0 AS bigint), c.Code, CAST(0 AS bit), a.PeriodKey, t.Id, t.Code, c.Id, c.Code, b.MethodologyId,
                (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId), shown.firstRow, shown.n, ISNULL(a.ApprovedAt, a.SubmittedAt), mark.since
         FROM (SELECT d.Id AS d, d.ProjectId AS j

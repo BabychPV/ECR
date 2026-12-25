@@ -1,5 +1,7 @@
 // tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.FirstMonth.cs
+using Ecr.Application.Calculations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -93,17 +95,27 @@ public sealed partial class YearResultInApprovedMonthTests
     /// F50: May is edited while January is only submitted, nothing is calculated, and January is approved with its old number. A later run of
     /// January (it has another sheet that is open) carries that number over: the entry stays as long as the number is old.
     /// </summary>
-    /// <param name="calculated">January was calculated between the edit and the approval: its number is today's and nothing is named.</param>
+    /// <param name="between">
+    /// January between the edit and the approval. Calculated: its number is today's and nothing is named. A calculation that failed for good
+    /// brought no number: the entry stays.
+    /// </param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(BeforeApproval.NotCalculated)]
+    [InlineData(BeforeApproval.Failed)]
+    [InlineData(BeforeApproval.Calculated)]
     [Trait("Requirement", "F50")]
-    public async Task An_edit_before_the_first_month_was_approved_stays_named_after_the_next_run(bool calculated)
+    public async Task An_edit_before_the_first_month_was_approved_stays_named_after_the_next_run(BeforeApproval between)
     {
         var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
         await AddSheetWithYearResultAsync(w, 1);
+        var broken = false;
         using var app = new EcrApiFactory(sql)
         {
+            ExtraServices = services => services.AddScoped<ICalculationRunner>(sp => new MeanwhileRunner(
+                sp.GetRequiredService<CalculationOrchestrator>(),
+                (documentId, period) => broken && documentId == w.Doc.DocumentId && period == Period(1)
+                    ? throw new InvalidOperationException("January cannot be calculated")
+                    : Task.CompletedTask)),
             Settings = new Dictionary<string, string> { [Ecr.Infrastructure.Jobs.EditAutoRecalculation.EnabledKey] = "false" },
         };
         using var writer = await SignInAsync(app, w.Writer);
@@ -112,9 +124,18 @@ public sealed partial class YearResultInApprovedMonthTests
         await RecalculateAsync(app, writer, w);
         await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
         await PatchMayAsync(app, writer, w, 30m);
-        if (calculated)
+        if (between == BeforeApproval.Calculated)
         {
             await RecalculateAsync(app, writer, w);
+        }
+        else if (between == BeforeApproval.Failed)
+        {
+            broken = true;
+            await QueueAsync(app, writer, w);
+            await DrainAsync(app, w);
+            broken = false;
+            await using var db = w.Builder.CreateContext();
+            Assert.True(await db.CalculationRuns.AnyAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1) && r.Status == "Failed"));
         }
 
         await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
@@ -122,7 +143,7 @@ public sealed partial class YearResultInApprovedMonthTests
 
         await RecalculateAsync(app, writer, w);
 
-        var expected = calculated ? "January 60: " : "January 20: ZRES";
+        var expected = between == BeforeApproval.Calculated ? "January 60: " : "January 20: ZRES";
         Assert.Equal((expected, expected), (before, await SeenAsync()));
 
         async Task<string> SeenAsync()
@@ -160,5 +181,13 @@ public sealed partial class YearResultInApprovedMonthTests
 
         Assert.DoesNotContain(await HeldAsync(writer, w), h => h.GetProperty("kind").GetString() == "YearResultMissing");
         Assert.Equal(-1, await IssuesInListAsync(writer, w) - inList);
+    }
+
+    /// <summary>What happened to January between the edit and its approval.</summary>
+    public enum BeforeApproval
+    {
+        NotCalculated,
+        Failed,
+        Calculated,
     }
 }
