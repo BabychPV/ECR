@@ -8979,6 +8979,10 @@ reopened, or a person leaves the approved one.
   again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Nobody waits for
   a refresh longer than `Integration:SourceRefresh:MaxHoldMinutes` (120) after the press, whatever became of the job. Until the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
   (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
+- ✎ 2026-12-25 The refresh reads the rows with a closed time window of its document and month again (`RowWindowFetchRequest.NewestSince`), but not a
+  number a person has typed. `IWindowBatchSource.ReadWindowsAsync(source, requests, atOnce)` answers many windows: one question for each tag, or for
+  each different window where the source folds them itself; an adapter without this port is asked for one window after another. No more than
+  `Integration:SourceRefresh:MaxQuestionsAtOnce` (4) and `ext.DataSource.MaxParallel` questions at once.
 - No new database objects, no migration.
 
 ### Approval of a sheet whose numbers are out of date (fx-approve-outdated)

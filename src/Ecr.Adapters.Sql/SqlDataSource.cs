@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources;
 using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
@@ -60,7 +61,7 @@ public sealed partial class SqlDataSource(
     ICollectionStore store, ISecretProvider secrets, ISecretProvider? settings = null,
     ILogger<SqlDataSource>? logger = null,
     IDataSourceCredentialResolver? credentials = null, IDataSourceCredentialRejections? rejections = null)
-    : IExternalDataSource, IExternalTableSource, IExternalConnectionCheck, IExternalConnectionProbe
+    : IExternalDataSource, IWindowBatchSource, IExternalTableSource, IExternalConnectionCheck, IExternalConnectionProbe
 {
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -260,7 +261,21 @@ public sealed partial class SqlDataSource(
 
         var source = await store.FindDataSourceAsync(request.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable(request.DataSourceId);
+        return await ReadRawAsync(source, request, ct).ConfigureAwait(false);
+    }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<WindowReadItem>> ReadWindowsAsync(
+        Domain.Entities.External.DataSource source, IReadOnlyList<WindowRequest> requests, int atOnce, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return WindowQuestions.FoldedHereAsync((request, token) => ReadRawAsync(source, request, token), requests, atOnce, ct);
+    }
+
+    /// <summary>Raw points of one path from a source that is known already; several may be read at once, each over a connection of its own.</summary>
+    private async Task<CollectionResult> ReadRawAsync(
+        Domain.Entities.External.DataSource source, CollectionRequest request, CancellationToken ct)
+    {
         var query = Query(source.Code, ValueQueryKey);
 
         await using var connection = await OpenAsync(source, ct).ConfigureAwait(false);

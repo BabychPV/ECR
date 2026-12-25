@@ -360,7 +360,7 @@ public sealed partial class RowWindowFetchJobTests(SqlServerFixture sql, ITestOu
     public async Task Селектор_без_джерела_пише_провенанс_NotApplicable_раз_а_повернення_джерела_перечитує()
     {
         // Єдине джерело стає «лише для FL-9»: рядок без селектора більше не має джерела, а в комірці —
-        // число, підтягнуте з нього раніше. МУТАЦІЙНИЙ ДОКАЗ: прибрати Item.NotApplicable у FetchMapAsync —
+        // число, підтягнуте з нього раніше. МУТАЦІЙНИЙ ДОКАЗ: прибрати Item.NotApplicable у PlanAsync —
         // чинним лишається Fetched, і провенанс каже, що число в комірці — цього рядка.
         await using var stand = await ArrangeAsync(RowWindowSummaryKind.Total, u => (u.PerHourId, u.StdCubicId));
         await AddRowAsync(stand, "R1", LocalStart, LocalEnd);

@@ -1,8 +1,10 @@
 // src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
@@ -49,7 +51,8 @@ public sealed partial class RowWindowFetchJob(
     ICalculationTrigger? recalculation = null,
     ICoverageJournal? coverage = null,
     ILogger<RowWindowFetchJob>? logger = null,
-    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : IRowWindowFetchJob
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
+    SourceRefreshSettings? settings = null) : IRowWindowFetchJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -57,6 +60,7 @@ public sealed partial class RowWindowFetchJob(
     private long? _mark;
     private bool _conflicts;
     private DateTime? _conflictsSince;
+    private DateTime? _newestSince;
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
@@ -187,19 +191,25 @@ public sealed partial class RowWindowFetchJob(
         _mark = project.Waits && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
         _conflicts = false;
         _conflictsSince = request.ConflictsSince;
+        _newestSince = request.NewestSince;
 
         var totals = new Totals();
-        var budget = RowsPerRun;
         var applied = 0;
         var left = new HashSet<int>();
 
+        // All rows first, then the source: rows of the same tag are one question, also when several columns use it.
+        var questions = new List<Question>();
+        var plans = new List<(MapView View, List<Planned> Rows)>();
         foreach (var view in views)
         {
-            var done = await FetchMapAsync(
-                    view, instance, periodKey, zone, now, units, context, budget, triedSince, left, totals, ct)
+            plans.Add((view, await PlanAsync(view, zone, now, context, triedSince, questions, left, totals, ct).ConfigureAwait(false)));
+        }
+
+        await AskAsync(questions, units, ct).ConfigureAwait(false);
+        foreach (var (view, rows) in plans)
+        {
+            applied += await SettleAsync(view, instance, periodKey, now, context, [.. rows.Select(r => r.Item ?? r.Question!.Answer!)], left, totals, ct)
                 .ConfigureAwait(false);
-            applied += done.Applied;
-            budget -= done.Fetched;
         }
 
         // The rows were changed at every attempt: the same windows again, whatever their age and also in a pass that has just tried them
@@ -208,7 +218,8 @@ public sealed partial class RowWindowFetchJob(
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null, ConflictsSince = null, Repeat = request.Repeat + 1 },
+                    RowWindowFetchTarget.Of(instance.Id),
+                    request with { TriedSince = null, ConflictsSince = null, NewestSince = null, Repeat = request.Repeat + 1 },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct,
                     createdByUserId: null)
                 .ConfigureAwait(false);
@@ -392,16 +403,14 @@ public sealed partial class RowWindowFetchJob(
                     .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.RetrievedAt).ThenByDescending(v => v.Id).First()));
     }
 
-    private async Task<MapRun> FetchMapAsync(
+    /// <summary>What becomes of each row of a map: settled without the source, or a question to it. The source is not asked here.</summary>
+    private async Task<List<Planned>> PlanAsync(
         MapView view,
-        TableInstance instance,
-        PeriodKey periodKey,
         TimeZoneInfo zone,
         DateTime now,
-        UnitCatalogSnapshot units,
         RowContext context,
-        int budget,
         DateTime? triedSince,
+        List<Question> questions,
         HashSet<int> left,
         Totals totals,
         CancellationToken ct)
@@ -423,8 +432,7 @@ public sealed partial class RowWindowFetchJob(
             .ToDictionaryAsync(s => s.Id, ct)
             .ConfigureAwait(false);
 
-        var items = new List<Item>();
-        var reads = 0;
+        var rows = new List<Planned>();
 
         foreach (var row in context.Rows)
         {
@@ -448,7 +456,7 @@ public sealed partial class RowWindowFetchJob(
                 {
                     var invalid = Item.Invalid(row.Key, id, path, startCell?.Date, endCell?.Date);
                     invalid.Previous = current;
-                    items.Add(invalid);
+                    rows.Add(new Planned(invalid, null));
                 }
 
                 totals.Invalid++;
@@ -466,7 +474,7 @@ public sealed partial class RowWindowFetchJob(
                 {
                     var orphan = Item.NotApplicable(row.Key, current, span);
                     orphan.Previous = current;
-                    items.Add(orphan);
+                    rows.Add(new Planned(orphan, null));
                 }
 
                 continue;
@@ -482,7 +490,7 @@ public sealed partial class RowWindowFetchJob(
                 {
                     var former = Item.NotApplicable(row.Key, current, span);
                     former.Previous = current;
-                    items.Add(former);
+                    rows.Add(new Planned(former, null));
                 }
 
                 continue;
@@ -494,35 +502,51 @@ public sealed partial class RowWindowFetchJob(
             var expected = new RowWindowProvenance(
                 map.Id, source.SourceEntityId, source.SourceField, map.Summary, map.TargetUnitId);
             var since = current is { Status: RowWindowValueStatus.SourceError, ErrorCode: WriteConflictCode } ? _conflictsSince ?? triedSince : triedSince;
-            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since))
+            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since, _newestSince))
             {
                 continue;
             }
 
-            if (reads++ >= budget)
+            if (questions.Count >= RowsPerRun)
             {
                 left.Add(source.SourceEntityId);
                 continue;
             }
 
-            var read = await ReadAsync(map, row.Key, source, span, units, entities, dataSources, ct).ConfigureAwait(false);
-            read.Previous = current;
-            items.Add(read);
+            var entity = entities.GetValueOrDefault(source.SourceEntityId);
+            var question = new Question(
+                map, row.Key, source, span, entity, entity is null ? null : dataSources.GetValueOrDefault(entity.DataSourceId), current);
+            questions.Add(question);
+            rows.Add(new Planned(null, question));
         }
 
+        return rows;
+    }
+
+    /// <summary>Writes what the source has said about the rows of a map, and what they need no source for; returns how many cells were written.</summary>
+    private async Task<int> SettleAsync(
+        MapView view,
+        TableInstance instance,
+        PeriodKey periodKey,
+        DateTime now,
+        RowContext context,
+        List<Item> items,
+        HashSet<int> left,
+        Totals totals,
+        CancellationToken ct)
+    {
         if (items.Count == 0)
         {
-            return new MapRun(0, 0);
+            return 0;
         }
 
         // The source may have answered for long: what it said about a window the row has not any more is not written.
-        var asked = items.Count(i => i.Reads);
         var moved = await MovedAsync(view, instance, context, items, ct).ConfigureAwait(false);
         left.UnionWith(items.Where(i => moved.Contains(i.RowKey)).Select(i => i.SourceEntityId));
         items.RemoveAll(i => moved.Contains(i.RowKey));
         if (items.Count == 0)
         {
-            return new MapRun(0, asked);
+            return 0;
         }
 
         await SettleWithoutValueAsync(view, instance, items, ct).ConfigureAwait(false);
@@ -545,7 +569,7 @@ public sealed partial class RowWindowFetchJob(
             }
         }
 
-        return new MapRun(applied, asked);
+        return applied;
     }
 
     /// <summary>Джерело рядка: за значенням селектора, інакше «для всіх» (§4.4 крок 2).</summary>
@@ -579,68 +603,66 @@ public sealed partial class RowWindowFetchJob(
            && current.FromUtc == (start ?? end ?? Item.Placeholder)
            && current.ToUtc == (end ?? start ?? Item.Placeholder);
 
-    private async Task<Item> ReadAsync(
-        RowWindowMap map,
-        string rowKey,
-        RowWindowSource source,
-        RowWindowSpan span,
-        UnitCatalogSnapshot units,
-        Dictionary<int, SourceEntity> entities,
-        Dictionary<int, DataSource> dataSources,
-        CancellationToken ct)
+    /// <summary>
+    /// Asks the sources for all windows of the run. Windows of one tag are one question where the source can do it, and no more questions are open
+    /// at once than the setting and the source allow, so the work of a source does not follow the number of rows.
+    /// </summary>
+    private async Task AskAsync(List<Question> questions, UnitCatalogSnapshot units, CancellationToken ct)
     {
-        if (!entities.TryGetValue(source.SourceEntityId, out var entity)
-            || !dataSources.TryGetValue(entity.DataSourceId, out var dataSource)
-            || sources.FirstOrDefault(s => s.Transport == dataSource.Transport) is not { } adapter)
+        foreach (var group in questions.GroupBy(q => q.DataSource?.Id))
         {
-            return Item.Failed(rowKey, source, span, TransportMissingCode);
+            var asked = group.ToList();
+            if (asked[0].DataSource is not { IsActive: true } dataSource
+                || sources.FirstOrDefault(s => s.Transport == dataSource.Transport) is not { } adapter)
+            {
+                asked.ForEach(q => q.Answer = Item.Failed(q.RowKey, q.Source, q.Span, TransportMissingCode, q.Previous));
+                continue;
+            }
+
+            List<WindowRequest> requests =
+            [
+                .. asked.Select(q => new WindowRequest(
+                    dataSource.Id,
+                    q.Entity!.Id,
+                    q.Source.SourceField,
+                    q.Span.FromUtc,
+                    q.Span.ToUtc,
+                    (SourceSummaryKind)(byte)q.Map.Summary,
+                    q.Map.IsStep,
+                    q.Map.MaxGap)
+                {
+                    // ✎ all1217-pi-data-flow: names in AF are not unique; an entity with a known ID is read by it.
+                    ElementId = q.Entity.ElementIdFor(q.Source.SourceField),
+                }),
+            ];
+            var most = (settings ?? SourceRefreshSettings.Default).MaxQuestionsAtOnce;
+            var answers = adapter is IWindowBatchSource batch
+                ? await batch.ReadWindowsAsync(dataSource, requests, dataSource.MaxParallel > 0 ? Math.Min(most, dataSource.MaxParallel) : most, ct)
+                    .ConfigureAwait(false)
+                : await WindowQuestions.FoldedBySourceAsync(adapter.ReadWindowAsync, requests, atOnce: 1, ct).ConfigureAwait(false);
+            for (var n = 0; n < asked.Count; n++)
+            {
+                asked[n].Answer = AnswerOf(asked[n], answers[n], units);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A refusal is the answer of its row: the others are written, and the row is asked again later (RefetchWithinDays). An adapter gives raw
+    /// exceptions of its transport at the last attempt (L3-02); for the row that is the same as a source that does not answer.
+    /// </summary>
+    private static Item AnswerOf(Question question, WindowReadItem answer, UnitCatalogSnapshot units)
+    {
+        var (map, source, span) = (question.Map, question.Source, question.Span);
+        if (answer.Result is not { } result)
+        {
+            return Item.Failed(question.RowKey, source, span, answer.Error is EcrException refusal ? refusal.ErrorCode : TransportMissingCode, question.Previous);
         }
 
-        WindowResult result;
-        try
+        var fold = RowWindowFetch.Fold(map.Summary, result, map.MinPercentGood, source.SourceUnitId, map.TargetUnitId, units);
+        return new Item(question.RowKey, source.SourceEntityId, source.SourceField, span.FromUtc, span.ToUtc, fold, result)
         {
-            result = await adapter
-                .ReadWindowAsync(
-                    new WindowRequest(
-                        dataSource.Id,
-                        entity.Id,
-                        source.SourceField,
-                        span.FromUtc,
-                        span.ToUtc,
-                        (SourceSummaryKind)(byte)map.Summary,
-                        map.IsStep,
-                        map.MaxGap)
-                    {
-                        // ✎ all1217-pi-data-flow: імена AF не унікальні — сутність з визначеним ID читається за ID.
-                        ElementId = entity.ElementIdFor(source.SourceField),
-                    },
-                    ct)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (EcrException ex)
-        {
-            // Відмова джерела рядка не валить решту рядків: статус SourceError, повтор — за RefetchWithinDays.
-            return Item.Failed(rowKey, source, span, ex.ErrorCode);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // ⛔ L3-02: адаптери на останній спробі віддають сирі HttpRequestException /
-            // OdbcException. Без цього один такий рядок обривав усю задачу, і прочитане
-            // для інших рядків не записувалося — задача падала на кожному тригері, поки
-            // джерело лежить. Для рядка це та сама відмова транспорту.
-            return Item.Failed(rowKey, source, span, TransportMissingCode);
-        }
-
-        var fold = RowWindowFetch.Fold(
-            map.Summary, result, map.MinPercentGood, source.SourceUnitId, map.TargetUnitId, units);
-
-        return new Item(rowKey, source.SourceEntityId, source.SourceField, span.FromUtc, span.ToUtc, fold, result)
-        {
-            Reads = true,
+            Previous = question.Previous,
         };
     }
 
@@ -971,7 +993,6 @@ public sealed partial class RowWindowFetchJob(
                 now);
 
             Fill(item, value);
-            db.RowWindowValues.Add(value);
             values[item] = value;
             context.Current[(item.RowKey.ToUpperInvariant(), view.Target)] = value;
         }
@@ -1019,12 +1040,11 @@ public sealed partial class RowWindowFetchJob(
                                     && (superseded.Contains(v.Id) || (v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey))))
                         .ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), token)
                         .ConfigureAwait(false);
-                    await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, token).ConfigureAwait(false);
+                    await InsertAsync(instance, view, now, values.Values, token).ConfigureAwait(false);
                     await transaction.CommitAsync(token).ConfigureAwait(false);
                 },
                 ct)
             .ConfigureAwait(false);
-        db.ChangeTracker.AcceptAllChanges();
 
         // The window was changed after the look before the writing. This look comes after the record is there for everybody: whoever changes the
         // window later is served by a run that finds the record of the older one and reads again.
@@ -1060,6 +1080,60 @@ public sealed partial class RowWindowFetchJob(
         _conflicts = true;
     }
 
+    /// <summary>
+    /// Adds the records with one command, whatever their number: the tracker would send one for every forty rows. The records get their ids, by which
+    /// <see cref="RecordAsync"/> finds them again.
+    /// </summary>
+    private async Task InsertAsync(TableInstance instance, MapView view, DateTime now, IReadOnlyCollection<RowWindowValue> values, CancellationToken ct)
+    {
+        var rows = JsonSerializer.Serialize(values.Select(v => new
+        {
+            r = v.RowKey,
+            e = v.SourceEntityId,
+            f = v.SourceField,
+            b = Moment(v.FromUtc),
+            t = Moment(v.ToUtc),
+            c = (byte)v.ComputedBy,
+            s = v.ValueSource,
+            u = v.SourceUnitSymbol,
+            v = v.ValueTarget,
+            x = v.ConversionFactor,
+            n = v.PointCount,
+            g = v.PercentGood,
+            a = v.Status.ToString(),
+            q = v.ErrorCode,
+        }));
+        var added = await db.Database
+            .SqlQuery<AddedRecord>($"""
+                INSERT INTO ext.RowWindowValue
+                    (PeriodKey, TableInstanceId, RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc, Summary, ComputedBy,
+                     ValueSource, SourceUnitSymbol, ValueTarget, TargetUnitId, ConversionFactor, PointCount, PercentGood, Status, ErrorCode, RetrievedAt, IsCurrent)
+                OUTPUT inserted.Id, inserted.RowKey
+                SELECT {instance.PeriodKeyValue}, {instance.Id}, r.RowKey, {view.Target}, {view.Map.Id}, r.SourceEntityId, r.SourceField, r.FromUtc, r.ToUtc,
+                       {(byte)view.Map.Summary}, r.ComputedBy, r.ValueSource, r.SourceUnitSymbol, r.ValueTarget, {view.Map.TargetUnitId},
+                       r.ConversionFactor, r.PointCount, r.PercentGood, r.Status, r.ErrorCode, CAST({Moment(now)} AS datetime2(3)), 1
+                  FROM OPENJSON({rows})
+                       WITH (RowKey nvarchar(100) '$.r', SourceEntityId int '$.e', SourceField nvarchar(200) '$.f', FromUtc datetime2(3) '$.b',
+                             ToUtc datetime2(3) '$.t', ComputedBy tinyint '$.c', ValueSource decimal(34, 16) '$.s', SourceUnitSymbol nvarchar(64) '$.u',
+                             ValueTarget decimal(34, 16) '$.v', ConversionFactor decimal(34, 16) '$.x', PointCount int '$.n', PercentGood decimal(5, 2) '$.g',
+                             Status nvarchar(32) '$.a', ErrorCode varchar(32) '$.q') AS r
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var ids = added.ToDictionary(a => a.RowKey, a => a.Id, StringComparer.Ordinal);
+        foreach (var value in values)
+        {
+            db.Entry(value).Property(v => v.Id).CurrentValue = ids[value.RowKey];
+        }
+
+        // Milliseconds, as the columns are.
+        static string Moment(DateTime at) => at.ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>What <see cref="InsertAsync"/> gets back.</summary>
+    private sealed record AddedRecord(long Id, string RowKey);
+
     private static void Fill(Item item, RowWindowValue value)
         => value.Record(
             item.Status,
@@ -1086,7 +1160,16 @@ public sealed partial class RowWindowFetchJob(
         Dictionary<long, string> EntryCodes,
         Dictionary<(string RowKey, int ColumnId), RowWindowValue> Current);
 
-    private sealed record MapRun(int Applied, int Fetched);
+    /// <summary>A row of a run: settled at once, or by the answer to a question.</summary>
+    private sealed record Planned(Item? Item, Question? Question);
+
+    /// <summary>The window of one row that the source is asked for.</summary>
+    private sealed record Question(
+        RowWindowMap Map, string RowKey, RowWindowSource Source, RowWindowSpan Span, SourceEntity? Entity, DataSource? DataSource, RowWindowValue? Previous)
+    {
+        /// <summary>What came of it; there for every question after <see cref="AskAsync"/>.</summary>
+        public Item? Answer { get; set; }
+    }
 
     /// <summary>Наслідок одного рядка перед записом.</summary>
     private sealed class Item(
@@ -1116,9 +1199,6 @@ public sealed partial class RowWindowFetchJob(
 
         public WindowResult? Read { get; } = result;
 
-        /// <summary>Звернення до джерела було (рахується проти стелі рядків прогону).</summary>
-        public bool Reads { get; init; }
-
         /// <summary>Не журналювати: запис комірок відмовлено (період закрили).</summary>
         public bool Abandoned { get; set; }
 
@@ -1141,9 +1221,12 @@ public sealed partial class RowWindowFetchJob(
             ErrorCode = code;
         }
 
-        public static Item Failed(string rowKey, RowWindowSource source, RowWindowSpan span, string code)
+        public static Item Failed(string rowKey, RowWindowSource source, RowWindowSpan span, string code, RowWindowValue? previous)
             => new(rowKey, source.SourceEntityId, source.SourceField, span.FromUtc, span.ToUtc,
-                new RowWindowFold(RowWindowValueStatus.SourceError, null, null, null, null, code), null);
+                new RowWindowFold(RowWindowValueStatus.SourceError, null, null, null, null, code), null)
+            {
+                Previous = previous,
+            };
 
         public static Item Invalid(string rowKey, int sourceEntityId, string sourceField, DateTime? start, DateTime? end)
             => new(rowKey, sourceEntityId, sourceField, start ?? end ?? Placeholder, end ?? start ?? Placeholder, null, null);

@@ -97,6 +97,7 @@ public static partial class EcrConfigurationValidation
         (Infrastructure.Jobs.SourceRefreshSettings.ReuseMinutesKey, 0),
         (Infrastructure.Jobs.SourceRefreshSettings.MaxReadingMinutesKey, 1),
         (Infrastructure.Jobs.SourceRefreshSettings.MaxHoldMinutesKey, 1),
+        (Infrastructure.Jobs.SourceRefreshSettings.MaxQuestionsAtOnceKey, 1),
         (Infrastructure.Jobs.QuartzJobTypeLimiter.ThreadCountKey, 1),
 
         // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору задачі понад межу — від 1 мс.

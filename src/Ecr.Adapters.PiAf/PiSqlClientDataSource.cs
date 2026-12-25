@@ -27,7 +27,7 @@ public sealed partial class PiSqlClientDataSource(
     ICollectionStore store, ISecretProvider secrets, ISecretProvider? settings = null,
     ILogger<PiSqlClientDataSource>? logger = null, PiSqlClientOptions? options = null,
     IDataSourceCredentialResolver? credentials = null, IDataSourceCredentialRejections? rejections = null)
-    : IExternalDataSource, IExternalConnectionProbe, IAsyncDisposable, IDisposable
+    : IExternalDataSource, IWindowBatchSource, IExternalConnectionProbe, IAsyncDisposable, IDisposable
 {
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -264,7 +264,13 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(request.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable(
                          $"Джерело {request.DataSourceId} не існує або вимкнене.", request.DataSourceId);
+        return await ReadKnownAsync(source, request, ct).ConfigureAwait(false);
+    }
 
+    /// <summary>Points of one attribute from a source that is known already; several may be read at once, each over a connection of its own.</summary>
+    private async Task<CollectionResult> ReadKnownAsync(
+        Domain.Entities.External.DataSource source, CollectionRequest request, CancellationToken ct)
+    {
         // ⛔ Тип запиту перевіряється ДО з'єднання: без налаштованого тексту
         // інтерпольований запит не підміняється сирим (V-3, D-172). Запис джерела
         // читається раніше — ключ запиту буває власним у кожного джерела (<see cref="ScopedKey"/>).
@@ -394,6 +400,27 @@ public sealed partial class PiSqlClientDataSource(
             return await WindowFold.FromRawAsync(this, request, ct).ConfigureAwait(false);
         }
 
+        return await ReadSummaryAsync(source, request, configured, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// With a summary query of the site the source folds each window itself, so there is a question for each different window; without it a tag is
+    /// one question, whatever the number of windows.
+    /// </remarks>
+    public Task<IReadOnlyList<WindowReadItem>> ReadWindowsAsync(
+        Domain.Entities.External.DataSource source, IReadOnlyList<WindowRequest> requests, int atOnce, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return ConfiguredQuery(settings, source.Code, SummaryQueryKey) is { } configured
+            ? WindowQuestions.FoldedBySourceAsync((request, token) => ReadSummaryAsync(source, request, configured, token), requests, atOnce, ct)
+            : WindowQuestions.FoldedHereAsync((request, token) => ReadKnownAsync(source, request, token), requests, atOnce, ct);
+    }
+
+    /// <summary>One window folded by the source with the query of the site.</summary>
+    private async Task<WindowResult> ReadSummaryAsync(
+        Domain.Entities.External.DataSource source, WindowRequest request, string configured, CancellationToken ct)
+    {
         if (request.ToUtc <= request.FromUtc)
         {
             throw new ArgumentException("Вікно порожнє або перевернуте.", nameof(request));

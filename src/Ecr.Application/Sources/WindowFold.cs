@@ -1,4 +1,5 @@
 // src/Ecr.Application/Sources/WindowFold.cs
+using System.Runtime.ExceptionServices;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 
@@ -55,62 +56,128 @@ public static class WindowFold
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(request);
-        Validate(request);
 
-        var margin = request.MaxGap ?? DefaultBoundarySearch;
-        var readFrom = request.FromUtc - margin;
-        var readTo = request.ToUtc + margin;
-
-        var points = new List<SourceDataPoint>();
-        var failed = new List<TimeInterval>();
-        string? errorCode = null;
-        var cursor = readFrom;
-
-        for (var read = 0; read < MaxReads && cursor < readTo; read++)
+        var answer = (await FromRawAsync(source.ReadAsync, [request], ct).ConfigureAwait(false))[0];
+        if (answer.Error is { } error)
         {
-            var batch = await source.ReadAsync(
-                new CollectionRequest(
-                    request.DataSourceId, request.SourceEntityId, request.SourcePath,
-                    cursor, readTo, MaxPointsPerRead)
-                {
-                    ElementId = request.ElementId,
-                },
-                ct).ConfigureAwait(false);
-
-            points.AddRange(batch.Points);
-
-            if (batch.ErrorCode is not null)
-            {
-                // Відмова джерела — не обрізаний батч: дочитувати нема чого,
-                // непрочитане йде в прогалини.
-                errorCode = batch.ErrorCode;
-                failed.AddRange(batch.FailedIntervals);
-                cursor = readTo;
-                break;
-            }
-
-            // Обрізаний батч: хвіст — із першого непрочитаного інтервалу.
-            var next = batch.FailedIntervals.Count == 0 ? readTo : batch.FailedIntervals.Min(i => i.FromUtc);
-            if (next <= cursor)
-            {
-                // Прогресу немає: непрочитаний хвіст піде в прогалини нижче.
-                break;
-            }
-
-            // Сусід правої межі вже є — усе, що до нього, прочитано (точки йдуть за часом).
-            cursor = points.Exists(p => p.Timestamp >= request.ToUtc) ? readTo : next;
+            ExceptionDispatchInfo.Throw(error);
         }
 
-        if (cursor < readTo)
-        {
-            failed.Add(new TimeInterval(cursor, readTo));
-        }
-
-        return Fold(request, points, failed, errorCode);
+        return answer.Result!;
     }
 
     /// <summary>
-    /// Згортає вже прочитані точки — чиста частина <see cref="FromRawAsync"/>.
+    /// Folds many windows of one tag from one pass over its points: a point is asked for once, however many windows need it. Each window gets the
+    /// number it would get alone.
+    /// </summary>
+    /// <remarks>
+    /// The first question covers all windows. When the answer is a full batch, the next one starts where it ended, or at the next window if there is
+    /// time between them that nobody needs. So a tag with few points costs one question, and one with many never more than its windows apart. Only
+    /// the points that open windows still need are kept.
+    /// </remarks>
+    /// <param name="read">Reads raw points of the source.</param>
+    /// <param name="requests">Windows of the same source, tag and element; the way to fold may differ.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>One answer for each request, in the same order; a refusal of the source is an answer of the windows it left unread.</returns>
+    /// <exception cref="ArgumentException">A window is empty or turned round; the source is not asked then.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The longest gap of a window is not positive.</exception>
+    public static async Task<IReadOnlyList<WindowReadItem>> FromRawAsync(
+        Func<CollectionRequest, CancellationToken, Task<CollectionResult>> read, IReadOnlyList<WindowRequest> requests, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(requests);
+        foreach (var request in requests)
+        {
+            Validate(request);
+        }
+
+        var answers = new WindowReadItem[requests.Count];
+        var open = requests.Select((r, i) => new OpenWindow(r, i)).OrderBy(w => w.ReadFrom).ToList();
+        var points = new List<SourceDataPoint>();
+        var cursor = DateTime.MinValue;
+
+        while (open.Count > 0)
+        {
+            // What only closed windows needed is let go, and the time before the next window is not asked for.
+            var start = open[0].ReadFrom;
+            points.RemoveAll(p => p.Timestamp < start);
+            cursor = start > cursor ? start : cursor;
+            var first = open[0].Request;
+
+            CollectionResult batch;
+            try
+            {
+                batch = await read(
+                    new CollectionRequest(
+                        first.DataSourceId, first.SourceEntityId, first.SourcePath, cursor, open.Max(w => w.ReadTo), MaxPointsPerRead)
+                    {
+                        ElementId = first.ElementId,
+                    },
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                open.ForEach(w => answers[w.Index] = new WindowReadItem(null, ex));
+                break;
+            }
+
+            points.AddRange(batch.Points);
+            if (batch.ErrorCode is not null)
+            {
+                // A refusal of the source is not a full batch: there is nothing more to read, and what is unread is a gap.
+                Close(_ => true, _ => batch.FailedIntervals, batch.ErrorCode);
+                break;
+            }
+
+            open.Where(w => w.ReadFrom <= cursor).ToList().ForEach(w => w.Reads++);
+
+            // A full batch: the tail begins with the first interval that is not read.
+            var next = batch.FailedIntervals.Count == 0 ? open.Max(w => w.ReadTo) : batch.FailedIntervals.Min(i => i.FromUtc);
+            if (next <= cursor)
+            {
+                // No progress: for the windows that need this time the rest is a gap, the later ones go on.
+                Close(w => w.ReadFrom <= cursor, w => [new TimeInterval(cursor, w.ReadTo)], null);
+                continue;
+            }
+
+            // Points come in the order of time: when the neighbour behind a window is there, everything before it is read.
+            cursor = next;
+            var last = points.Count == 0 ? DateTime.MinValue : points.Max(p => p.Timestamp);
+            Close(w => w.ReadTo <= cursor || w.Request.ToUtc <= last, _ => [], null);
+            Close(w => w.Reads >= MaxReads, w => [new TimeInterval(cursor, w.ReadTo)], null);
+        }
+
+        return answers;
+
+        void Close(Func<OpenWindow, bool> which, Func<OpenWindow, IReadOnlyList<TimeInterval>> failed, string? errorCode)
+        {
+            foreach (var window in open.Where(which).ToList())
+            {
+                // The same points as if the window had been read alone: a neighbour farther than its margin is none.
+                var own = points.Where(p => p.Timestamp >= window.ReadFrom && p.Timestamp <= window.ReadTo).ToList();
+                answers[window.Index] = new WindowReadItem(Fold(window.Request, own, failed(window), errorCode), null);
+                open.Remove(window);
+            }
+        }
+    }
+
+    /// <summary>A window whose points are still being read.</summary>
+    private sealed class OpenWindow(WindowRequest request, int index)
+    {
+        public WindowRequest Request { get; } = request;
+
+        public int Index { get; } = index;
+
+        public DateTime ReadFrom { get; } = request.FromUtc - (request.MaxGap ?? DefaultBoundarySearch);
+
+        public DateTime ReadTo { get; } = request.ToUtc + (request.MaxGap ?? DefaultBoundarySearch);
+
+        /// <summary>Batches that were read for it.</summary>
+        public int Reads { get; set; }
+    }
+
+    /// <summary>
+    /// Згортає вже прочитані точки — чиста частина <c>FromRawAsync</c>.
     /// </summary>
     /// <param name="request">Вікно.</param>
     /// <param name="points">Точки в будь-якому порядку, можливо з запасом за межами вікна.</param>
@@ -236,7 +303,7 @@ public static class WindowFold
             .OrderBy(p => p.Timestamp)
             .ToList();
 
-        var before = ordered.FindLastIndex(p => p.Timestamp < from);
+        var before = ordered.FindLastIndex(p => p.Timestamp < start);
         var after = ordered.FindIndex(p => p.Timestamp >= to);
         var first = before < 0 ? 0 : before;
         var last = after < 0 ? ordered.Count - 1 : after;

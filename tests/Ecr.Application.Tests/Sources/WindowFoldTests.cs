@@ -209,6 +209,87 @@ public sealed class WindowFoldTests
         Assert.Empty(source.Requests);
     }
 
+    /// <summary>
+    /// Two hundred windows of one tag, some of them over each other, with different ways to fold: one question, and each gets what it gets alone.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Card", "D43")]
+    public async Task Many_windows_of_one_tag_are_one_question_and_get_the_numbers_they_get_alone()
+    {
+        // A point every quarter of an hour for thirty days, some of them bad.
+        var raw = Enumerable.Range(0, 30 * 96).Select(n => Pt(900 * n, (n * 37 % 101) + 1, n % 50 == 7 ? "Bad" : "Good")).ToArray();
+        var windows = Enumerable.Range(0, 200)
+            .Select(n => Window(
+                600 + (12_000 * n), 600 + (12_000 * n) + 1_800 + (n % 7 * 5_000), (SourceSummaryKind)(n % 5), n % 2 == 0,
+                n % 3 == 0 ? TimeSpan.FromMinutes(20) : null))
+            .Reverse()
+            .ToList();
+        var source = new FakeSource(raw);
+
+        var together = await WindowFold.FromRawAsync(source.ReadAsync, windows, CancellationToken.None);
+
+        Assert.Single(source.Requests);
+        for (var n = 0; n < windows.Count; n++)
+        {
+            Same(await WindowFold.FromRawAsync(new FakeSource(raw), windows[n], CancellationToken.None), together[n].Result);
+        }
+    }
+
+    /// <summary>
+    /// A tag with a point each second: the time between two windows that nobody needs is not read, and the numbers are those of windows read alone.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Card", "D43")]
+    public async Task Points_between_windows_of_a_dense_tag_are_not_read()
+    {
+        var raw = Enumerable.Range(0, 200_000).Select(s => Pt(s, s % 13)).ToArray();
+        var gap = TimeSpan.FromSeconds(60);
+        List<WindowRequest> windows =
+        [
+            Window(1_000, 2_000, SourceSummaryKind.Total, maxGap: gap), Window(1_500, 9_000, SourceSummaryKind.Average, maxGap: gap),
+            Window(190_000, 191_000, SourceSummaryKind.Maximum, maxGap: gap),
+        ];
+        var source = new FakeSource(raw);
+
+        var together = await WindowFold.FromRawAsync(source.ReadAsync, windows, CancellationToken.None);
+
+        var alone = new FakeSource(raw);
+        for (var n = 0; n < windows.Count; n++)
+        {
+            Same(await WindowFold.FromRawAsync(alone, windows[n], CancellationToken.None), together[n].Result);
+        }
+
+        Assert.Equal([At(940), At(5_939), At(189_940)], source.Requests.Select(r => r.FromUtc));
+        Assert.True(source.Requests.Count < alone.Requests.Count, $"{source.Requests.Count} questions together, {alone.Requests.Count} alone");
+    }
+
+    /// <summary>The source refuses in the middle: a window that is read already keeps its number, the others get the refusal.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Card", "D43")]
+    public async Task Refusal_in_the_middle_leaves_the_windows_that_are_read_already()
+    {
+        var inner = new FakeSource([.. Enumerable.Range(0, 20_000).Select(s => Pt(s, 1m))]);
+        var gap = TimeSpan.FromSeconds(60);
+
+        var together = await WindowFold.FromRawAsync(
+            (request, ct) => inner.Requests.Count == 0 ? inner.ReadAsync(request, ct) : throw new InvalidOperationException("The source is gone."),
+            [Window(100, 200, SourceSummaryKind.Total, maxGap: gap), Window(15_000, 15_100, SourceSummaryKind.Total, maxGap: gap)],
+            CancellationToken.None);
+
+        Assert.Equal(100m, together[0].Result!.Value);
+        Assert.IsType<InvalidOperationException>(together[1].Error);
+    }
+
+    private static void Same(WindowResult expected, WindowResult? actual)
+    {
+        Assert.NotNull(actual);
+        Assert.Equal(expected.Gaps, actual.Gaps);
+        Assert.Equal(expected, actual with { Gaps = expected.Gaps });
+    }
+
     /// <summary>Джерело, що віддає точки лише із запитаного діапазону, зі стелею батча.</summary>
     private sealed class FakeSource(params SourceDataPoint[] points) : IExternalDataSource
     {

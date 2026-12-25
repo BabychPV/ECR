@@ -462,6 +462,7 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
 | `Integration:SourceRefresh:MaxHoldMinutes` | ні | — | Ціле число, не менше 1. |
+| `Integration:SourceRefresh:MaxQuestionsAtOnce` | ні | `4` | Ціле число, не менше 1. Скільки запитів за значеннями вікон рядків одночасно відкрито до джерела для одного документа й місяця; менше з цього числа й межі самого джерела (`MaxParallel`). |
 | `Integration:SourceRefresh:MaxReadingMinutes` | ні | — | Ціле число, не менше 1. |
 | `Integration:SourceRefresh:ReuseMinutes` | ні | — | Ціле число, не менше 0. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |

@@ -372,10 +372,14 @@ public sealed class SourceRefreshJob(
     /// <summary>Reads the next portion of the rows with a time window; returns the sources of the rows that are still to be read.</summary>
     private async Task<List<int>> WindowsAsync(SourceFeeds feeds, SourceRefreshRequest request, CancellationToken ct)
     {
+        // A number of a closed window may have been corrected in the source since: it is as old as any other reading.
+        var newest = request.RequestedAt - settings.Reuse;
         foreach (var table in feeds.WindowTables)
         {
             var left = await windows
-                .FetchPortionAsync(new RowWindowFetchRequest(table, request.PeriodKey) { ConflictsSince = request.BusyAt }, request.RequestedAt, Silent.Instance, ct)
+                .FetchPortionAsync(
+                    new RowWindowFetchRequest(table, request.PeriodKey) { ConflictsSince = request.BusyAt, NewestSince = newest }, request.RequestedAt,
+                    Silent.Instance, ct)
                 .ConfigureAwait(false);
             db.ChangeTracker.Clear();
             if (left.Count > 0)

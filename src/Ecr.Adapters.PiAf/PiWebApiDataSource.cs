@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources;
 using Ecr.Domain.Enums;
 
 namespace Ecr.Adapters.PiAf;
@@ -33,7 +34,7 @@ public sealed partial class PiWebApiDataSource(
     HttpClient http, ICollectionStore store, ISecretProvider secrets, IHttpClientFactory? clients = null,
     Microsoft.Extensions.Logging.ILogger<PiWebApiDataSource>? logger = null,
     IEndpointNetwork? network = null)
-    : IExternalDataSource, IHierarchicalCatalogSource, IBatchCollectionSource
+    : IExternalDataSource, IHierarchicalCatalogSource, IBatchCollectionSource, IWindowBatchSource
 {
     /// <summary>Switch to the fallback address when connectivity to the primary fails (D-462).</summary>
     private readonly EndpointFailover failover = new(
@@ -274,7 +275,22 @@ public sealed partial class PiWebApiDataSource(
     public async Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        RequireRaw(request);
 
+        var source = await SourceAsync(request.DataSourceId, ct).ConfigureAwait(false);
+        return await ReadRawAsync(source, request, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<WindowReadItem>> ReadWindowsAsync(
+        Domain.Entities.External.DataSource source, IReadOnlyList<WindowRequest> requests, int atOnce, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return WindowQuestions.FoldedHereAsync((request, token) => ReadRawAsync(source, request, token), requests, atOnce, ct);
+    }
+
+    private void RequireRaw(CollectionRequest request)
+    {
         // ⛔ Only raw points (HSE301 F4, D-172). An interpolated query is not
         // implemented here — and it is not replaced by `recorded`: raw points under
         // the name of interpolated ones would give plausible but different numbers.
@@ -283,9 +299,12 @@ public sealed partial class PiWebApiDataSource(
         {
             throw IExternalDataSource.QueryKindNotSupported(request.Kind, Transport);
         }
+    }
 
-        var source = await SourceAsync(request.DataSourceId, ct).ConfigureAwait(false);
-
+    /// <summary>Raw points of one attribute from a source that is known already; several may be read at once.</summary>
+    private async Task<CollectionResult> ReadRawAsync(
+        Domain.Entities.External.DataSource source, CollectionRequest request, CancellationToken ct)
+    {
         // P7: WebId — from the instance cache; a repeated lookup of the same path
         // for every interval was half of all catch-up requests.
         var attribute = await AttributeAsync(source, request.SourcePath, ct).ConfigureAwait(false);

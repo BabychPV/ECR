@@ -46,6 +46,8 @@ public sealed class EcrConfigurationValidationTests(SqlServerFixture sql)
     [InlineData("Sources:TestTimeoutSeconds", "0")]                      // source-test-hang
     [InlineData("Sources:TestTimeoutSeconds", "91")]                     // source-test-hang: клієнт чекає 90 + 15 с
     [InlineData("Sources:TestTimeoutSeconds", "90s")]                    // source-test-hang
+    [InlineData("Integration:SourceRefresh:MaxQuestionsAtOnce", "0")]
+    [InlineData("Integration:SourceRefresh:MaxQuestionsAtOnce", "four")]
     public void Недійсне_значення_називає_ключ(string key, string value)
     {
         var problems = EcrConfigurationValidation.Validate(Config((key, value)));
