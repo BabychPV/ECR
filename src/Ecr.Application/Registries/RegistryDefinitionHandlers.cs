@@ -478,7 +478,7 @@ public sealed class SaveRegistryDefinitionHandler(
 
         RequireCurrentVersion(definition, ifMatch);
 
-        return await ApplyAsync(definition, dto, "SaveDefinition", userId, profile, ct).ConfigureAwait(false);
+        return await ApplyAsync(definition, dto, "SaveDefinition", userId, profile, keepsMessages: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -578,10 +578,13 @@ public sealed class SaveRegistryDefinitionHandler(
     /// <param name="operation">Дія в журналі: <c>SaveDefinition</c> або <c>PublishDefinition</c>.</param>
     /// <param name="userId">Автор.</param>
     /// <param name="profile">Профіль автора: цілі посилань, на які в нього є заборона, — <c>404</c>.</param>
+    /// <param name="keepsMessages">
+    /// The message of a stored rule keeps the languages that are not sent (<see cref="MessageOf"/>); <c>false</c> - the caller sends all of them.
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
     internal async Task<int> ApplyAsync(
         RegistryDef definition, SaveRegistryDefinitionDto dto, string operation, int userId,
-        Security.AccessProfile profile, CancellationToken ct)
+        Security.AccessProfile profile, bool keepsMessages, CancellationToken ct)
     {
         // ⛔ ФВ-8.12 (борг): ВЕСЬ розбір — в одній транзакції, під блокуванням рядка опису. Раніше
         // версія опису й гейт ретаргета читалися ДО транзакції: паралельне збереження чи запис
@@ -616,7 +619,7 @@ public sealed class SaveRegistryDefinitionHandler(
                     innerCt)
                 .ConfigureAwait(false);
 
-            version = await ApplyInTransactionAsync(definition, dto, operation, userId, profile, innerCt).ConfigureAwait(false);
+            version = await ApplyInTransactionAsync(definition, dto, operation, userId, profile, keepsMessages, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         return version;
@@ -624,7 +627,7 @@ public sealed class SaveRegistryDefinitionHandler(
 
     private async Task<int> ApplyInTransactionAsync(
         RegistryDef definition, SaveRegistryDefinitionDto dto, string operation, int userId,
-        Security.AccessProfile profile, CancellationToken ct)
+        Security.AccessProfile profile, bool keepsMessages, CancellationToken ct)
     {
         var rules = await registries.ListRulesAsync(definition.Id, ct).ConfigureAwait(false);
         var existingKeys = await keys.ListKeysForUpdateAsync(definition.Id, ct).ConfigureAwait(false);
@@ -677,7 +680,7 @@ public sealed class SaveRegistryDefinitionHandler(
             }
         }
 
-        var applied = ApplyRules(definition, rules, wantedRules);
+        var applied = ApplyRules(definition, rules, wantedRules, keepsMessages);
 
         // ⛔ RT-12 (ФВ-8.16, §4.8): опис із композицією перевіряється цілим графом довідників —
         // цикл замикається через ІНШІ довідники, і знайти його в одному описі неможливо. Опис без
@@ -1607,15 +1610,32 @@ public sealed class SaveRegistryDefinitionHandler(
         }
     }
 
+    /// <summary>
+    /// The stored message with the texts of the request over it. The registry screen sends only the language it is shown in, and an empty text if
+    /// the rule has none there: neither a language that is missing nor an empty text says "remove it".
+    /// </summary>
+    private static LocalizedText MessageOf(LocalizedText stored, LocalizedText sent)
+    {
+        var message = new Dictionary<string, string>(stored.Values, StringComparer.OrdinalIgnoreCase);
+        foreach (var (language, text) in sent.Values.Where(item => !string.IsNullOrWhiteSpace(item.Value)))
+        {
+            message[language] = text;
+        }
+
+        return new LocalizedText(message);
+    }
+
     /// <summary>Застосовує перелік правил до опису.</summary>
     /// <param name="definition">Довідник.</param>
     /// <param name="existing">Наявні правила.</param>
     /// <param name="wanted">Правила після правки.</param>
+    /// <param name="keepsMessages">See <c>ApplyAsync</c>.</param>
     /// <returns>Повний перелік правил після застосування — разом із новими.</returns>
     private List<RegistryRuleDef> ApplyRules(
         RegistryDef definition,
         IReadOnlyList<RegistryRuleDef> existing,
-        IReadOnlyList<RegistryRuleSaveDto> wanted)
+        IReadOnlyList<RegistryRuleSaveDto> wanted,
+        bool keepsMessages)
     {
         ArgumentNullException.ThrowIfNull(wanted);
 
@@ -1678,7 +1698,8 @@ public sealed class SaveRegistryDefinitionHandler(
                         });
                 }
 
-                target.Update(rule.Expression, severity, rule.MessageL10n, rule.ParametersJson);
+                target.Update(
+                    rule.Expression, severity, keepsMessages ? MessageOf(target.MessageL10n, rule.MessageL10n) : rule.MessageL10n, rule.ParametersJson);
                 target.SetActive(rule.IsActive);
                 continue;
             }
