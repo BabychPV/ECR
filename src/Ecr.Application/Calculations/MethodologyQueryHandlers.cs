@@ -294,7 +294,7 @@ public sealed class SimulateMethodologyHandler(
     /// ⚠ Дописується СУФІКСОМ, а не новим форматом: перша половина рядка
     /// лишається тією самою, якою її вже читають на екрані прогону.
     /// </remarks>
-    private static string Describe(CalculationTraceStep step)
+    internal static string Describe(CalculationTraceStep step)
     {
         var line = $"{step.StepOrder}. {step.StepCode} = {step.Value}";
 
