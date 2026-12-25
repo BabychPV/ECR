@@ -397,6 +397,28 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
         Assert.Equal(changed ? [(RowKeyOf(doc, 0), doc.ColumnDefIds[1])] : [], found.Cells);
     }
 
+    /// <summary>
+    /// The number was calculated 30 minutes before the approval. Then the calculated number of the other sheet changes, and back: which of the two the
+    /// approved number was made of isn't recorded, as an edit of the other sheet calculates both, and its submission only one. So it counts as changed.
+    /// </summary>
+    /// <param name="first">Minutes from the approval to the change.</param>
+    /// <param name="back">Minutes from the approval to the change back.</param>
+    [Theory]
+    [InlineData(-10, 10)]
+    [InlineData(-10, -5)]
+    public async Task A_calculated_number_of_another_sheet_that_changed_and_changed_back_counts(int first, int back)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await CellAsync(doc, 0, 1, "5", "6", first, CellChangeOrigins.Recalculation);
+        await CellAsync(doc, 0, 1, "6", "5", back, CellChangeOrigins.Recalculation);
+
+        var found = await FindAsync(
+            doc, columns: [], calculated: [doc.ColumnDefIds[1]], sheets: [new(doc.SheetDefId + 1, Approved.AddMinutes(-30))]);
+
+        Assert.False(found.Unknown);
+        Assert.Equal([(RowKeyOf(doc, 0), doc.ColumnDefIds[1])], found.Cells);
+    }
+
     /// <summary>A document that did not exist yet has no number with the older data.</summary>
     [Fact]
     public async Task A_registry_older_than_the_document_does_not_count()
