@@ -1274,6 +1274,7 @@ BEGIN
     -- Відбиток входів рахується ДО генерації: зміна шаблону посеред неї не загубиться (наступний старт побачить різницю).
     DECLARE @fp varchar(64) = rpt.fn_ViewsFingerprint(@MonthRouting);
     DECLARE @fpName sysname = N'ecr.views.fingerprint';
+    DECLARE @fpSql nvarchar(400);
 
     DECLARE @result TABLE (TableDefId int NOT NULL, ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL);
     DECLARE @tables TABLE (
@@ -1409,9 +1410,8 @@ BEGIN
                                           OR OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(tt.ViewName) + 2 > 128
                                                                                THEN LEFT(tt.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', tt.ViewName + N'_m'), 2), 12)
                                                                                ELSE tt.ViewName + N'_m' END)) IS NULL
-                                          OR (EXISTS (SELECT 1 FROM sys.sql_expression_dependencies AS dep
-                                                       WHERE dep.referencing_id = OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V')
-                                                         AND dep.referenced_id = OBJECT_ID(N'rpt.ViewSlot', N'U'))
+                                          -- Its own text, not the list of dependencies: that one is locked while anybody changes another view.
+                                          OR (CHARINDEX(N'rpt.ViewSlot', OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V'))) > 0
                                               AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = tt.ViewName)))));
 
     DECLARE @sheet int, @header nvarchar(400), @view sysname;
@@ -2263,9 +2263,13 @@ next_table:
     IF @TemplateVersionId IS NULL
     BEGIN TRY
         IF EXISTS (SELECT 1 FROM sys.extended_properties WHERE class = 3 AND major_id = SCHEMA_ID(N'rpt') AND minor_id = 0 AND name = @fpName)
-            EXEC sys.sp_updateextendedproperty @name = @fpName, @value = @fp, @level0type = N'SCHEMA', @level0name = N'rpt';
+            SET @fpSql = N'sys.sp_updateextendedproperty';
         ELSE
-            EXEC sys.sp_addextendedproperty @name = @fpName, @value = @fp, @level0type = N'SCHEMA', @level0name = N'rpt';
+            SET @fpSql = N'sys.sp_addextendedproperty';
+        -- The property belongs to the schema: writing it waits for everyone who is just building a plan for a view of rpt, and all who come after
+        -- wait behind it. One second, no more; without it the next run asks each template apart and finds nothing to do.
+        SET @fpSql = N'SET LOCK_TIMEOUT 1000; EXEC ' + @fpSql + N' @name = @n, @value = @v, @level0type = N''SCHEMA'', @level0name = N''rpt'';';
+        EXEC sys.sp_executesql @fpSql, N'@n sysname, @v varchar(64)', @n = @fpName, @v = @fp;
     END TRY
     BEGIN CATCH
         -- нічого: без відбитка наступний старт просто згенерує все.
@@ -2355,6 +2359,7 @@ BEGIN
 
     DECLARE @fp varchar(64) = rpt.fn_ViewsFingerprint(@MonthRouting);
     DECLARE @fpName sysname = N'ecr.stableviews.fingerprint';
+    DECLARE @fpSql nvarchar(400);
 
     DECLARE @result TABLE (ViewName sysname NOT NULL, Action nvarchar(16) NOT NULL, Warning nvarchar(2000) NULL);
 
@@ -2617,14 +2622,15 @@ BEGIN
 
     -- One template and nothing changed since its views were made: no work. Asked under the lock of the template, so of two writers that
     -- came together the second finds what the first has just made.
+    -- Two IFs: conditions of one IF may all be read, and a run that must make the views anyway would wait for whoever holds one of them.
+    -- The text of the view, not the list of dependencies: that one is locked while anybody changes another view.
     IF @OnlyIfChanged = 1 AND @tid IS NOT NULL AND @clash IS NULL
-       AND EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
+    IF EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
                     WHERE s.Kind = 'S' AND s.Id = @tid AND s.Fingerprint = @tfp
                       AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH)))
        AND NOT EXISTS (SELECT 1 FROM @groups AS gg
-                         JOIN sys.sql_expression_dependencies AS dep
-                           ON dep.referencing_id = OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') AND dep.referenced_id = OBJECT_ID(N'rpt.ViewSlot', N'U')
-                        WHERE gg.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
+                        WHERE gg.TemplateId = @tid AND CHARINDEX(N'rpt.ViewSlot', OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V'))) > 0
+                          AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
     BEGIN
         COMMIT TRANSACTION;
         INSERT INTO @result (ViewName, Action, Warning)
@@ -2758,9 +2764,13 @@ BEGIN
         IF @dBusy = 0 AND @dBlocked = 0
         BEGIN TRY
             IF EXISTS (SELECT 1 FROM sys.extended_properties WHERE class = 3 AND major_id = SCHEMA_ID(N'rpt') AND minor_id = 0 AND name = @fpName)
-                EXEC sys.sp_updateextendedproperty @name = @fpName, @value = @fp, @level0type = N'SCHEMA', @level0name = N'rpt';
+                SET @fpSql = N'sys.sp_updateextendedproperty';
             ELSE
-                EXEC sys.sp_addextendedproperty @name = @fpName, @value = @fp, @level0type = N'SCHEMA', @level0name = N'rpt';
+                SET @fpSql = N'sys.sp_addextendedproperty';
+            -- The property belongs to the schema: writing it waits for everyone who is just building a plan for a view of rpt, and all who come after
+            -- wait behind it. One second, no more; without it the next run asks each template apart and finds nothing to do.
+            SET @fpSql = N'SET LOCK_TIMEOUT 1000; EXEC ' + @fpSql + N' @name = @n, @value = @v, @level0type = N''SCHEMA'', @level0name = N''rpt'';';
+            EXEC sys.sp_executesql @fpSql, N'@n sysname, @v varchar(64)', @n = @fpName, @v = @fp;
         END TRY
         BEGIN CATCH
             SET @fp = @fp;

@@ -60,6 +60,31 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
 
     /// <summary>What the texts are made of and a published version can still get: a month name and the month of a row.</summary>
     [Fact]
+    public async Task The_job_of_a_template_does_not_wait_for_whoever_changes_the_views_of_another()
+    {
+        var first = await TemplateAsync();
+        var second = await TemplateAsync();
+        await RunJobAsync(new ReportViewsTask(0, AllTemplates: true));
+        await MadeAsync();
+
+        await using var other = new SqlConnection(_sql.ConnectionString);
+        await other.OpenAsync();
+        await using var open = (SqlTransaction)await other.BeginTransactionAsync();
+        await using (var change = new SqlCommand("EXEC sys.sp_refreshview @v", other, open))
+        {
+            change.Parameters.AddWithValue("@v", "rpt." + second.View);
+            await change.ExecuteNonQueryAsync();
+        }
+
+        var job = RunJobAsync(new ReportViewsTask(first.TemplateId, first.VersionId));
+        var inTime = await Task.WhenAny(job, Task.Delay(TimeSpan.FromSeconds(30))) == job;
+        await open.RollbackAsync();
+        await job;
+        Assert.True(inTime, "the job waited for the change of another template");
+        Assert.Empty(await MadeAsync());
+    }
+
+    [Fact]
     public async Task A_new_month_name_or_the_month_of_a_row_is_work_for_the_job()
     {
         var t = await TemplateAsync();
