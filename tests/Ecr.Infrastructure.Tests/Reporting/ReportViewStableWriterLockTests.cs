@@ -213,7 +213,7 @@ public sealed partial class ReportViewStableWriterLockTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Генератор_передає_процедурі_бюджет_замка_і_отримує_50423_до_власного_таймауту_команди()
+    public async Task Генератор_не_чекає_довго_за_іншим_писачем_а_відкладає_задачу()
     {
         var s = await ArrangeAsync();
 
@@ -224,13 +224,15 @@ public sealed partial class ReportViewStableWriterLockTests : IAsyncLifetime
             + "IF @rc < 0 THROW 50000, N'lock not granted', 1;",
             ("@r", LockResource(s.TemplateId)));
 
-        // Стеля команди 10 с -> процедурі 5 с на замок: названа 50423, а не клієнтський таймаут (-2) після типових 30 с очікування,
-        // які процедура взяла б, якби генератор не передав @LockTimeoutMs у ТЕКСТІ виклику.
+        // The wait is in the TEXT of the call (@LockTimeoutMs): 2 seconds, not the 30 of the procedure and not half of the limit of the command.
         await using var db = _sql.CreateContext();
-        db.Database.SetCommandTimeout(10);
-        var refused = await Assert.ThrowsAsync<SqlException>(
-            () => new ReportViewGenerator(db).GenerateStableViewsAsync(s.TemplateId, s.V1, CancellationToken.None));
-        Assert.Equal(50423, refused.Number);
+        var status = new ReportViewStatus();
+        var clock = Stopwatch.StartNew();
+        var later = await Assert.ThrowsAsync<Ecr.Infrastructure.Jobs.JobDeferredException>(
+            () => new ReportViewGenerator(db, status) { LockWaitSeconds = 2 }.GenerateStableViewsAsync(s.TemplateId, s.V1, CancellationToken.None));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(25), $"waited {clock.Elapsed}");
+        Assert.Equal(ReportViewGenerator.BlockedRetryDelay, later.Delay);
+        Assert.Equal(ReportViewGenerator.BusyError, Assert.Single(status.Snapshot()).Code);
     }
 
     [Theory]

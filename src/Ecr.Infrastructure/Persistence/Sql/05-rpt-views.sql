@@ -585,16 +585,21 @@ BEGIN
         N';sh=', CAST((SELECT sd.Id AS i, sd.TemplateVersionId AS v, sd.Code AS c, JSON_VALUE(sd.NameL10n, N'$.en') AS e
                          FROM cfg.SheetDef AS sd JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
                         WHERE tv.Status IN (1, 2) AND sd.IsDeleted = 0 ORDER BY sd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
-        N';tb=', CAST((SELECT td.Id AS i, td.SheetDefId AS s, td.Code AS c, td.LayoutKind AS l
+        N';tb=', CAST((SELECT td.Id AS i, td.SheetDefId AS s, td.Code AS c, td.LayoutKind AS l,
+                                     CASE WHEN EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0) THEN 1 END AS r
                          FROM cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                          JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
                         WHERE tv.Status IN (1, 2) AND sd.IsDeleted = 0 AND td.IsDeleted = 0 ORDER BY td.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
-        N';co=', CAST((SELECT cd.Id AS i, cd.TableDefId AS t, cd.Code AS c, cd.DataType AS d, cd.IsMonthColumn AS m, cd.MonthNumber AS n
+        N';co=', CAST((SELECT cd.Id AS i, cd.TableDefId AS t, cd.Code AS c, cd.DataType AS d, cd.IsMonthColumn AS m, cd.MonthNumber AS n,
+                                     cd.HeaderGroupId AS g, cd.Ordinal AS o, cd.UnitId AS u
                          FROM cfg.ColumnDef AS cd JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId
                          JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                          JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
                         WHERE tv.Status IN (1, 2) AND sd.IsDeleted = 0 AND td.IsDeleted = 0 AND cd.IsDeleted = 0
                         ORDER BY cd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
+        -- The names of the months in _mm (rpt.fn_MonthFamilies).
+        N';al=', CAST((SELECT l.TableDefId AS t, l.ColumnDefId AS c, l.MonthNumber AS m, l.Alias AS a
+                         FROM cfg.MonthInputAlias AS l ORDER BY l.TableDefId, l.ColumnDefId, l.MonthNumber, l.Alias FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
         N';rn=', CAST((SELECT r.FromColumnDefId AS f, r.ToColumnDefId AS t, r.IsLegacyGlobal AS g
                          FROM cfg.ColumnRename AS r ORDER BY r.FromColumnDefId, r.ToColumnDefId FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
         N';rp=', CAST((SELECT b.FromColumnDefId AS f, b.ToColumnDefId AS t, b.ProjectId AS p
@@ -651,15 +656,22 @@ v AS (
                N';sh=', CAST((SELECT sd.Id AS i, sd.Code AS c, JSON_VALUE(sd.NameL10n, N'$.en') AS e
                                 FROM cfg.SheetDef AS sd WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0
                                ORDER BY sd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
-               N';tb=', CAST((SELECT td.Id AS i, td.SheetDefId AS s, td.Code AS c, td.LayoutKind AS l
+               N';tb=', CAST((SELECT td.Id AS i, td.SheetDefId AS s, td.Code AS c, td.LayoutKind AS l,
+                                     CASE WHEN EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0) THEN 1 END AS r
                                 FROM cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                                WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0
                                ORDER BY td.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
-               N';co=', CAST((SELECT cd.Id AS i, cd.TableDefId AS t, cd.Code AS c, cd.DataType AS d, cd.IsMonthColumn AS m, cd.MonthNumber AS n
+               N';co=', CAST((SELECT cd.Id AS i, cd.TableDefId AS t, cd.Code AS c, cd.DataType AS d, cd.IsMonthColumn AS m, cd.MonthNumber AS n,
+                                     cd.HeaderGroupId AS g, cd.Ordinal AS o, cd.UnitId AS u
                                 FROM cfg.ColumnDef AS cd JOIN cfg.TableDef AS td ON td.Id = cd.TableDefId
                                 JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                                WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0 AND cd.IsDeleted = 0
                                ORDER BY cd.Id FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
+               N';al=', CAST((SELECT l.TableDefId AS t, l.ColumnDefId AS c, l.MonthNumber AS m, l.Alias AS a
+                                FROM cfg.MonthInputAlias AS l JOIN cfg.TableDef AS td ON td.Id = l.TableDefId
+                                JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+                               WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0
+                               ORDER BY l.TableDefId, l.ColumnDefId, l.MonthNumber, l.Alias FOR XML RAW(N'r'), TYPE) AS nvarchar(max)),
                N';bp=', CAST((SELECT td.Id AS t
                                 FROM cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                                WHERE sd.TemplateVersionId = tv.Id AND sd.IsDeleted = 0 AND td.IsDeleted = 0
@@ -1168,6 +1180,24 @@ BEGIN
 END;
 GO
 
+-- The state of the stable views of a template (JSON: [{"n": view}]): the object and the time of its last change for each view and the views
+-- made with it (_m, _mm, _b); one that is not there counts too. rpt.ViewFingerprint keeps it: when anything else made, changed or dropped
+-- one of them, the state differs and the template is generated again.
+CREATE OR ALTER FUNCTION rpt.fn_StableViewsSig (@Views nvarchar(max))
+RETURNS varchar(64)
+AS
+BEGIN
+    RETURN CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((
+        SELECT v.n, p.s, o.object_id AS i, CONVERT(varchar(27), o.modify_date, 121) AS d
+          FROM OPENJSON(COALESCE(@Views, N'[]')) WITH (n nvarchar(400) N'$.n') AS v
+         CROSS JOIN (VALUES (N''), (N'_m'), (N'_mm'), (N'_b')) AS p (s)
+          LEFT JOIN sys.objects AS o ON o.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(
+                    CASE WHEN LEN(v.n + p.s) > 128 THEN LEFT(v.n + p.s, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', v.n + p.s), 2), 12)
+                         ELSE v.n + p.s END), N'V')
+         ORDER BY v.n, p.s FOR XML RAW(N'r')), N'')), 2);
+END;
+GO
+
 -- ⛔ D-14/D-66: застосунок DDL НЕ виконує. Він лише ВИКЛИКАЄ процедуру (при
 -- публікації версії шаблону — ПІСЛЯ коміту публікації, «найкращим зусиллям»:
 -- збій не відкочує публікацію, а лягає в журнал і в /health/ready; і на
@@ -1365,7 +1395,8 @@ BEGIN
     INSERT INTO @vfp (TemplateVersionId, Fingerprint)
     SELECT f.Id, f.Fingerprint FROM rpt.fn_ViewsFingerprintOf(@MonthRouting) AS f
      WHERE f.Kind = 'V' AND f.Id IN (SELECT tt.TemplateVersionId FROM @tables AS tt);
-    IF @OnlyIfChanged = 1 AND @TemplateVersionId IS NULL
+    -- One version (the job after a publication) as well: the run over all templates may have made its views just before.
+    IF @OnlyIfChanged = 1
         DELETE FROM @tables
         OUTPUT deleted.TableDefId, deleted.ViewName, N'Skipped' INTO @result (TableDefId, ViewName, Action)
          WHERE TemplateVersionId IN (
@@ -2579,6 +2610,27 @@ BEGIN
     DECLARE @gx TABLE (TableDefId int NOT NULL PRIMARY KEY);
     DECLARE @gxs TABLE (Scope int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (Scope, TableDefId));
 
+    -- One template and nothing changed since its views were made: no work. Asked under the lock of the template, so of two writers that
+    -- came together the second finds what the first has just made.
+    IF @OnlyIfChanged = 1 AND @tid IS NOT NULL AND @clash IS NULL
+       AND EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
+                    WHERE s.Kind = 'S' AND s.Id = @tid AND s.Fingerprint = @tfp
+                      AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH)))
+       AND NOT EXISTS (SELECT 1 FROM @groups AS gg
+                         JOIN sys.sql_expression_dependencies AS dep
+                           ON dep.referencing_id = OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') AND dep.referenced_id = OBJECT_ID(N'rpt.ViewSlot', N'U')
+                        WHERE gg.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
+    BEGIN
+        COMMIT TRANSACTION;
+        INSERT INTO @result (ViewName, Action, Warning)
+        SELECT LEFT(gg.ViewName, 128), N'Skipped', NULL FROM @groups AS gg WHERE gg.TemplateId = @tid;
+        IF @Nested = 1
+            SET @ResultJson = (SELECT ViewName, Action, Warning FROM @result FOR JSON PATH, INCLUDE_NULL_VALUES);
+        ELSE
+            SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
+        RETURN;
+    END
+
     IF @OnlyIfChanged = 1 AND @TemplateVersionId IS NULL
        AND @fp = (SELECT CONVERT(varchar(64), ep.value) FROM sys.extended_properties AS ep
                    WHERE ep.class = 3 AND ep.major_id = SCHEMA_ID(N'rpt') AND ep.minor_id = 0 AND ep.name = @fpName)
@@ -2587,13 +2639,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT TemplateId FROM @groups) AS gt
                         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
                                            WHERE s.Kind = 'S' AND s.Id = gt.TemplateId
-                                             AND s.ViewsSig = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e, ob.object_id AS k, CONVERT(varchar(27), ob.modify_date, 121) AS f
-               FROM @groups AS g2
-               LEFT JOIN sys.objects AS ob ON ob.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_BlockViewName(g2.ViewName)), N'V')
-               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
-               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
-              WHERE g2.TemplateId = gt.TemplateId ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2)))
+                                             AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = gt.TemplateId FOR JSON PATH))))
        -- ✎ D-573: і вʼюха «місяць - рядок» кожної (ім'я - правило rpt.usp_GenerateMonthView).
        AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                         WHERE OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(gg.ViewName) + 2 > 128
@@ -2632,13 +2678,7 @@ BEGIN
             -- perf-report-views-job-blocks-recalc (AC-2): template fingerprint unchanged and all its views exist - no call.
             IF EXISTS (SELECT 1 FROM @sfp AS f JOIN rpt.ViewFingerprint AS s ON s.Kind = 'S' AND s.Id = f.TemplateId
                         WHERE f.TemplateId = @dTid
-                          AND s.ViewsSig = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e, ob.object_id AS k, CONVERT(varchar(27), ob.modify_date, 121) AS f
-               FROM @groups AS g2
-               LEFT JOIN sys.objects AS ob ON ob.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_BlockViewName(g2.ViewName)), N'V')
-               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
-               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
-              WHERE g2.TemplateId = @dTid ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2))
+                          AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @dTid FOR JSON PATH)))
                AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                                 WHERE gg.TemplateId = @dTid
                                   AND (OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') IS NULL
@@ -2656,7 +2696,7 @@ BEGIN
                 CONTINUE;
             END
             BEGIN TRY
-                EXEC rpt.usp_GenerateStableViews @TemplateVersionId = @dAnchor, @MonthRouting = @MonthRouting, @OnlyIfChanged = 0,
+                EXEC rpt.usp_GenerateStableViews @TemplateVersionId = @dAnchor, @MonthRouting = @MonthRouting, @OnlyIfChanged = @OnlyIfChanged,
                      @LockTimeoutMs = @dWait, @Nested = 1, @ResultJson = @dJson OUTPUT, @ErrorNumber = @dNo OUTPUT,
                      @ErrorMessage = @dMsg OUTPUT, @DdlLockTimeoutMs = @ddlWait;
             END TRY
@@ -3732,13 +3772,7 @@ next_group:
     -- the same transaction as the views, under the template lock.
     IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND NOT EXISTS (SELECT 1 FROM @result WHERE Action = N'Blocked')
     BEGIN
-        DECLARE @tvs varchar(64) = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e, ob.object_id AS k, CONVERT(varchar(27), ob.modify_date, 121) AS f
-               FROM @groups AS g2
-               LEFT JOIN sys.objects AS ob ON ob.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(rpt.fn_BlockViewName(g2.ViewName)), N'V')
-               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
-               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
-              WHERE g2.TemplateId = @tid ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2);
+        DECLARE @tvs varchar(64) = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH));
         UPDATE rpt.ViewFingerprint SET Fingerprint = @tfp, ViewsSig = @tvs WHERE Kind = 'S' AND Id = @tid;
         IF NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint WHERE Kind = 'S' AND Id = @tid)
             INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('S', @tid, @tfp, @tvs);

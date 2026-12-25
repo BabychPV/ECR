@@ -13,3 +13,7 @@ another layout.
 - an entered month column that a formula writes into, and a column that is entered in one version and calculated in another.
 
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. The views are built again in the background after the update.
+
+**Building the views.** The background job of one template has 30 minutes instead of 5, does not build again what is current, and is repeated later
+when another run has the template (before, the run over all templates ended well without it). A missing or changed view for "Rows by month" is
+built again by itself.

@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewsJobRepeatTests.cs
+using System.Data.Common;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -8,6 +9,7 @@ using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
 
@@ -145,6 +147,36 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
         await RunJobAsync(new ReportViewsTask(t.TemplateId, t.VersionId));
         Assert.DoesNotContain(t.Column, await ColumnsAsync(t.View));
         Assert.DoesNotContain(t.Column, await ColumnsAsync(t.View + "_mm"));
+    }
+
+    /// <summary>The largest template takes minutes: a step of the job has the time of the run over all, also with a short limit around it.</summary>
+    [Fact]
+    public async Task The_job_of_a_template_has_the_time_of_the_run_over_all()
+    {
+        var t = await TemplateAsync();
+        var limits = new Limits();
+        await using var db = _sql.CreateContext(limits);
+        db.Database.SetCommandTimeout(60);
+        await new ReportViewsJob(db, new ReportViewGenerator(db)).ExecuteAsync(
+            new ReportViewsTask(t.TemplateId, t.VersionId), Substitute.For<IJobProgress>(), CancellationToken.None);
+        Assert.Equal(ReportViewGenerator.AllTemplatesTimeoutSeconds, Assert.Single(limits.Generation));
+        Assert.Equal(60, db.Database.GetCommandTimeout());
+    }
+
+    private sealed class Limits : DbCommandInterceptor
+    {
+        public List<int> Generation { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("usp_GenerateTemplateViews", StringComparison.Ordinal))
+            {
+                Generation.Add(command.CommandTimeout);
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private static List<string> Names(params Made[] templates)
