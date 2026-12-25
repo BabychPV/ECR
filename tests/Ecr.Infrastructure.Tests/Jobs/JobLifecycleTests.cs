@@ -361,7 +361,7 @@ public sealed class JobLifecycleTests(SqlServerFixture sql)
             await quartz.Start();
             await job.Started.Task.WaitAsync(StartWithin);
 
-            Assert.Equal(1, await jobs.InterruptAllAsync(CancellationToken.None));
+            Assert.Equal(1, await jobs.InterruptAllAsync(recalculationsStored: true, CancellationToken.None));
 
             // `Shutdown` чекає задачу; без сигналу вона не завершиться ніколи.
             stopping = quartz.Shutdown(waitForJobsToComplete: true);

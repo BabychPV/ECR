@@ -93,6 +93,9 @@ internal class FailFirstEnqueue : DispatchProxy
 
             // Stores the months of a reopened or migrated document in the outbox; the sites of these tests do not ask for it.
             services.RemoveAll<IUnlockedMonthRecalculation>();
+
+            // Stores what a lost process left behind in the outbox, at the start and at the stop. Whoever asks for it goes on without it.
+            services.RemoveAll<Ecr.Infrastructure.Jobs.LostRecalculations>();
         }
     }
 
