@@ -67,7 +67,7 @@ public sealed partial class WaitingValuesDecisionApiTests
             }
 
             using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
-            async Task<(JsonElement Page, int Commands)> PageAsync(JsonElement of, int skip)
+            async Task<(JsonElement Page, int Commands)> OnceAsync(JsonElement of, int skip)
             {
                 counter.Tally.Reset();
                 var flag = new StrongBox<bool>(true);
@@ -87,8 +87,16 @@ public sealed partial class WaitingValuesDecisionApiTests
                 }
             }
 
+            // What the application keeps for a few seconds (the revision of the template and the like) may run out at any page, and that request
+            // reads it again. The same page asked twice in a row: the smaller number is the page itself; a command per value is in both.
+            async Task<(JsonElement Page, int Commands)> PageAsync(JsonElement of, int skip)
+            {
+                var (page, first) = await OnceAsync(of, skip);
+                var (_, second) = await OnceAsync(of, skip);
+                return (page, Math.Min(first, second));
+            }
+
             var alone = await IssueAsync(left: false);
-            await PageAsync(alone, 0);
             var ofOneValue = (await PageAsync(alone, 0)).Commands;
             Assert.True(ofOneValue > 0, "The commands of the page are not counted.");
             await ObserveRowsAsync(builder, doc, [(rowKey, "7.5"), .. brought], doc.ColumnDefIds[0], blocker);
