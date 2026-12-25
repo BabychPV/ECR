@@ -345,7 +345,7 @@ public sealed class SubmitSheetHandler(
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
                 cascadeGate, documentId, periodKey, outdated, "Подання", ct,
                 token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                Documents.SourceDocumentNames.For(access, profile))
+                Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
                 .ConfigureAwait(false)
             is { } sourceRefusal)
         {
@@ -422,22 +422,22 @@ public sealed class SubmitSheetHandler(
         // робив N походів у базу під винятковим блокуванням подання
         // (`SubmitSheetQueryCountTests`). Семантика та сама — «бодай одна
         // таблиця аркуша прив'язана».
-        var sheetHasMethodologyBinding = false;
         IReadOnlyList<int> boundMethodologyIds = [];
         if (tables.Count > 0)
         {
             boundMethodologyIds = await methodologies
                 .GetMethodologyIdsBoundToTablesAsync(tables.Keys, ct)
                 .ConfigureAwait(false) ?? [];
-            sheetHasMethodologyBinding = boundMethodologyIds is { Count: > 0 };
-        }
 
-        if (sheetHasMethodologyBinding)
-        {
+            // Also without a methodology: a formula of the sheet may read an old number of another sheet or month (OldNumbersRead).
             // ⛔ Застарілість результатів методологій — спільна перевірка з «Перевірити» (SubmitBlockChecks).
             var staleRefusal = await SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 methodologies, versions, scriptRuntime, access, profile, snapshot, templateVersionId,
-                tables.Keys, boundMethodologyIds, documentId, periodKey, ct).ConfigureAwait(false);
+                tables.Keys, boundMethodologyIds, documentId, periodKey, ct,
+                new OldNumbersRead(
+                    methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
+                    yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow,
+                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null)).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;
@@ -464,6 +464,9 @@ public sealed class SubmitSheetHandler(
         // під блокуванням копії писалися б комірки оригіналу без його блокування.
         // ✎ C-1 (D-475): прогін повертає комірки аркуша з помилкою формули — вони блокують подання нижче, разом із
         // валідацією (як PERMIT-SPLIT). Нуль нових звернень: це результат того самого прогону.
+        // A change that comes while the submission calculates, checks and stores isn't in these numbers: the sheets that read them compare with
+        // this moment, not with the later one of the submission (OldNumbersRead).
+        var readAt = clock.UtcNow;
         var formulaErrorCells = await recalculation
             .RecalculateSheetForSubmitAsync(documentId, sheetDefId, key, ct, sheetCopyId)
             .ConfigureAwait(false);
@@ -800,7 +803,7 @@ public sealed class SubmitSheetHandler(
         await uow.ExecuteInTransactionAsync(
             innerCt => SubmitCoreAsync(
                 documentId, sheetDefId, periodKey, key, userId, templateVersionId, instances, headerFieldCodes,
-                shownWarnings, sheetCopyId, innerCt),
+                shownWarnings, sheetCopyId, readAt, innerCt),
             ct).ConfigureAwait(false);
     }
 
@@ -829,6 +832,7 @@ public sealed class SubmitSheetHandler(
         IReadOnlyDictionary<int, string> headerFieldCodes,
         List<Validation.ValidationMessage> acknowledgedWarnings,
         long? sheetCopyId,
+        DateTime readAt,
         CancellationToken ct)
     {
         var state = await workflow.GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
@@ -867,7 +871,8 @@ public sealed class SubmitSheetHandler(
                 ContentHash: Hash(payload),
                 SubmittedAt: now,
                 SubmittedByUserId: userId,
-                SheetCopyId: sheetCopyId),
+                SheetCopyId: sheetCopyId,
+                ReadAt: readAt),
             ct).ConfigureAwait(false);
 
         // ⛔ Подання СТАВИТЬ аркуш на перший крок маршруту (`ФВ-5.17`).

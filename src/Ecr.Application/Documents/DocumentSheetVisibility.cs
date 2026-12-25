@@ -421,6 +421,14 @@ public static class DocumentSheetVisibility
         return sheetCodes is { Count: > 0 } ? sheetCodes.Any(month.CanReadSheetCode) : month.SeesAnySheet();
     }
 
+    /// <summary>The question of <see cref="SeesMonth"/> for one document: a refusal that names months asks it for each of them.</summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="profile">Rights of the reader.</param>
+    /// <param name="documentId">Document.</param>
+    public static Func<int, CancellationToken, Task<bool>> SeesMonthOf(IAccessDecisionService access, AccessProfile profile, long documentId)
+        => async (periodKey, ct) => !HasRestrictions(profile)
+            || SeesMonth(await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), periodKey);
+
     /// <summary>Межі читача як фільтр «що схованo» для одного документа (позначка пізніх правок картки).</summary>
     /// <param name="scope">Межі читання проєкту документа.</param>
     /// <param name="projectId">Проєкт документа (пари «проєкт, Id», N1-01).</param>

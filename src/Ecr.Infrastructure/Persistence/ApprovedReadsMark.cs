@@ -26,7 +26,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// recalculation of the approved sheet by an administrator. Numbers of methodologies are not in the journal: the run that changes one an approved
 /// sheet may read writes how it was and how it is (<see cref="MonthNumbers"/>), and that is compared the same way, all records since the approval.
 /// A later month counts only for a script that may read it: which months, its text says (<see cref="ScriptMonthIndexes"/>).
-/// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved.
+/// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved. The exception is a year
+/// table with its months in rows, kept in the first month: an approval locks the rows of its own month only.
+/// Rows added or deleted since the approval are compared the same way (<see cref="RowsAsync"/>), and so is the version of each methodology that
+/// is valid for the month (<see cref="VersionsAsync"/>). A record of the very moment of the approval belongs to it; the next millisecond counts.
 /// </remarks>
 internal static partial class ApprovedReadsMark
 {
@@ -39,8 +42,24 @@ internal static partial class ApprovedReadsMark
     /// <summary>An approved sheet of a month that has a methodology.</summary>
     internal sealed record Target(int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, DateTime Since, bool OtherMonths);
 
-    /// <summary>The last recalculation of an approved sheet, or (without a name) the records of changed numbers together.</summary>
+    /// <summary>The last recalculation of an approved sheet, or all records of one kind since the first approval together.</summary>
     internal sealed record Recorded(string CorrelationId, DateTime At, long Records, long Newest);
+
+    /// <summary>What was recorded since the first approval, by kind; <c>null</c> - nothing, so it is not looked at.</summary>
+    /// <param name="Numbers">Numbers of methodologies.</param>
+    /// <param name="Versions">Versions of methodologies.</param>
+    /// <param name="Rows">Rows added or deleted, by month: a record of a later month matters only to a sheet that may read it.</param>
+    /// <param name="Approvals">
+    /// Every approved original sheet, with its month and its last return. It says which late rows a month does not have, so an approval or a return
+    /// of a sheet that is only read changes the answer too.
+    /// </param>
+    internal sealed record SinceApproval(
+        Recorded? Numbers, Recorded? Versions, IReadOnlyList<(int PeriodKey, Recorded Of)> Rows, IReadOnlyList<Recorded> Approvals);
+
+    private const string NumbersLine = "|numbers";
+    private const string RowsLine = "|rows:";
+    private const string ApprovalLine = "|approval:";
+    private const string VersionsLine = "|versions";
 
     internal sealed record Differs(int N, DateTime Since);
 
@@ -48,8 +67,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// The state the answer was made of. <paramref name="Last"/> is the last approved month alone: other sheets of it may still be open, and
-    /// their edits matter only when an approved sheet of that month reads another sheet. <paramref name="Later"/> are the months after it: each
-    /// matters only when an approved sheet may read it.
+    /// their edits matter only when an approved sheet of that month reads another sheet, or one of an earlier month may read it.
+    /// <paramref name="Later"/> are the months after it: each matters only when an approved sheet may read it.
     /// </summary>
     internal sealed record Stamp(string Before, string Last, IReadOnlyList<(int Month, string Newest)> Later);
 
@@ -66,19 +85,41 @@ internal static partial class ApprovedReadsMark
     private static readonly SemaphoreSlim[] Gates = [.. Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1))];
 
     /// <summary>
-    /// Two seeks of one index: the recalculations of approved sheets, and one line without a name for the changed numbers since the first approval:
-    /// how many records there are and the newest one.
+    /// The recalculations of approved sheets, and one line for each kind of change since the first approval (for rows: one for each month): how many
+    /// records there are and the newest one. The versions are those of the methodologies bound on the approved sheets and of any library.
+    /// Then the approvals of the original sheets, from the index of the document alone; a return says when it was.
     /// </summary>
-    private const string RecordedSql = """
+    private static readonly string RecordedSql = $"""
         SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At, CAST(0 AS bigint) AS Records, CAST(0 AS bigint) AS Newest
           FROM aud.StructureChange AS c
          WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId LIKE @head + N'%'
          GROUP BY c.CorrelationId
         UNION ALL
-        SELECT N'', MAX(c.ChangedAt), COUNT_BIG(*), MAX(c.Id)
+        SELECT N'{NumbersLine}', MAX(c.ChangedAt), COUNT_BIG(*), MAX(c.Id)
           FROM aud.StructureChange AS c
          WHERE c.EntityType = @entityType AND c.Operation = @numbers AND c.CorrelationId LIKE @numbersHead + N'%' AND c.ChangedAt > @since
         HAVING COUNT_BIG(*) > 0
+        UNION ALL
+        SELECT CONCAT(N'{RowsLine}', c.PeriodKey), MAX(c.ChangedAt), COUNT_BIG(*), MAX(c.Id)
+          FROM aud.RowChange AS c
+         WHERE c.DocumentId = @document AND c.ChangedAt > @since AND {RowOrigins("c")}
+         GROUP BY c.PeriodKey
+        UNION ALL
+        SELECT N'{VersionsLine}', MAX(v.PublishedAt), COUNT_BIG(*), MAX(v.Id)
+          FROM calc.MethodologyVersion AS v
+         WHERE v.PublishedAt > @since AND v.Status {InForce}
+           AND v.MethodologyId IN (SELECT b.MethodologyId
+                                     FROM cfg.CalculationBinding AS b
+                                     JOIN cfg.TableDef AS t ON t.Id = b.TableDefId
+                                     JOIN OPENJSON(@sheets) AS j ON t.SheetDefId = CAST(j.[value] AS int)
+                                    WHERE b.IsActive = 1
+                                   UNION
+                                   SELECT i.ImportedMethodologyId FROM calc.MethodologyImport AS i)
+        HAVING COUNT_BIG(*) > 0
+        UNION ALL
+        SELECT CONCAT(N'{ApprovalLine}', a.SheetDefId, N':', a.PeriodKey), ISNULL(a.ReopenedAt, '0001-01-01'), CAST(1 AS bigint), a.Id
+          FROM wf.ApprovalState AS a
+         WHERE a.DocumentId = @document AND a.SheetCopyId IS NULL AND a.Status = @approved
         """;
 
     /// <summary>
@@ -162,9 +203,15 @@ internal static partial class ApprovedReadsMark
     private const string DiffersSql =
         WindowSql
         + """
-        DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, SameMonth bit NOT NULL, Later int NOT NULL, PRIMARY KEY (N, ColumnDefId));
-        -- Later: the later months the sheet reads the column of, bit m for month m.
-        INSERT INTO @c (N, ColumnDefId, SameMonth, Later) SELECT N, C, S, L FROM OPENJSON(@columns) WITH (N int, C int, S bit, L int);
+        DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, SameMonth bit NOT NULL, Later int NOT NULL, OtherRows bit NOT NULL,
+                          RowMark bigint NULL, PRIMARY KEY (N, ColumnDefId));
+        -- Later: the later months the sheet reads the column of, bit m for month m. OtherRows: it reads the rows of other months, kept in its own.
+        -- RowMark: a row with a higher id came after the approval.
+        INSERT INTO @c (N, ColumnDefId, SameMonth, Later, OtherRows, RowMark)
+        SELECT N, C, S, L, R, M FROM OPENJSON(@columns) WITH (N int, C int, S bit, L int, R bit, M bigint);
+
+        DECLARE @m TABLE (RowDefId int NOT NULL PRIMARY KEY, MonthNumber int NOT NULL);
+        INSERT INTO @m (RowDefId, MonthNumber) SELECT R, M FROM OPENJSON(@rowMonths) WITH (R int, M int);
 
         DECLARE @n TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
                           IsNow nvarchar(1000) NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
@@ -195,8 +242,26 @@ internal static partial class ApprovedReadsMark
         + """
                               ORDER BY c.ChangedAt, c.Id) AS f
                 WHERE (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
+                       OR (v.PeriodKey = t.PeriodKey AND k.OtherRows = 1
+                           -- A row that is gone counts: nothing tells its month any more. Not a late one, see below: the month never had it.
+                           AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
+                                            WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+                                              AND ISNULL(m.MonthNumber, t.PeriodKey % 100) = t.PeriodKey % 100))
                        OR (v.PeriodKey > t.PeriodKey AND k.Later & POWER(2, v.PeriodKey % 100) <> 0))
                   AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
+                  -- LateRowRule: a later row is no part of the approved month, but for a row of the template and for one the month still has. A row
+                  -- without a month is late like any other; one of the template keeps its month, so June counts where the rows of June are read.
+                  AND (k.RowMark IS NULL OR v.TableRowId <= k.RowMark
+                       OR EXISTS (SELECT 1
+                                    FROM doc.TableRow AS r
+                                   WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+                                     AND (r.RowDefId IS NOT NULL
+                                          OR EXISTS (SELECT 1
+                                                       FROM doc.TableInstance AS i
+                                                       JOIN doc.TableRow AS h ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
+                                                      WHERE i.PeriodKey = t.PeriodKey AND i.DocumentId = @document AND i.TableDefId = d.TableDefId
+                                                        AND i.SheetCopyId IS NULL AND h.RowKey = r.RowKey AND h.IsDeleted = 0
+                                                        AND h.Id <= k.RowMark))))
                   AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
         """
         + "\n           AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), f.OldValue) IS NOT NULL"
@@ -208,7 +273,7 @@ internal static partial class ApprovedReadsMark
           FROM @t AS t
           JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
          WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE (w.PeriodKey < t.PeriodKey + k.SameMonth
+                        WHERE (w.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
                                OR (w.PeriodKey > t.PeriodKey AND k.Later & POWER(2, w.PeriodKey % 100) <> 0))
                           AND w.PeriodKey / 100 = t.PeriodKey / 100
                         GROUP BY w.PeriodKey
@@ -230,7 +295,7 @@ internal static partial class ApprovedReadsMark
     public static async Task<IReadOnlyList<Live>> LiveAsync(
         EcrDbContext db, long documentId, MonthColumnCodes monthCodes, IMemoryCache? cache, CancellationToken ct)
     {
-        var (targets, numbers) = await TargetsAsync(db, documentId, ct).ConfigureAwait(false);
+        var (targets, since) = await TargetsAsync(db, documentId, ct).ConfigureAwait(false);
         if (targets.Count == 0)
         {
             return [];
@@ -238,11 +303,11 @@ internal static partial class ApprovedReadsMark
 
         if (cache is null)
         {
-            return (await CompareAsync(db, documentId, targets, numbers, monthCodes, ct).ConfigureAwait(false)).Months;
+            return (await CompareAsync(db, documentId, targets, since, monthCodes, ct).ConfigureAwait(false)).Months;
         }
 
         var key = new CacheKey(documentId);
-        var stamp = await StampAsync(db, documentId, targets, numbers, ct).ConfigureAwait(false);
+        var stamp = await StampAsync(db, documentId, targets, since, ct).ConfigureAwait(false);
         if (cache.TryGetValue(key, out Kept? kept) && kept?.Holds(stamp) == true)
         {
             return kept.Months;
@@ -257,7 +322,7 @@ internal static partial class ApprovedReadsMark
                 return kept.Months;
             }
 
-            var (months, readsLast, readsLater) = await CompareAsync(db, documentId, targets, numbers, monthCodes, ct).ConfigureAwait(false);
+            var (months, readsLast, readsLater) = await CompareAsync(db, documentId, targets, since, monthCodes, ct).ConfigureAwait(false);
             cache.Set(key, new Kept(stamp, readsLast, readsLater, months), Lifetime);
             return months;
         }
@@ -267,7 +332,7 @@ internal static partial class ApprovedReadsMark
         }
     }
 
-    private static async Task<(List<Target> Targets, Recorded? Numbers)> TargetsAsync(EcrDbContext db, long documentId, CancellationToken ct)
+    private static async Task<(List<Target> Targets, SinceApproval Since)> TargetsAsync(EcrDbContext db, long documentId, CancellationToken ct)
     {
         var approved = await db.ApprovalStates
             .AsNoTracking()
@@ -289,7 +354,7 @@ internal static partial class ApprovedReadsMark
             .ConfigureAwait(false);
         if (approved.Count == 0)
         {
-            return (approved, null);
+            return (approved, new SinceApproval(null, null, [], []));
         }
 
         // An administrator calculated the approved sheet again: its numbers are of that moment.
@@ -301,10 +366,13 @@ internal static partial class ApprovedReadsMark
                     new SqlParameter("@operation", RecalculationSkips.AuditRecalculatedApproved),
                     new SqlParameter("@numbers", MonthNumbers.Operation),
                     new SqlParameter("@numbersHead", MonthNumbers.Head(documentId)),
+                    new SqlParameter("@document", documentId),
+                    new SqlParameter("@approved", (byte)Domain.Enums.DocumentStatus.Approved),
+                    new SqlParameter("@sheets", JsonSerializer.Serialize(approved.Select(t => t.SheetDefId).Distinct())),
                     new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = approved.Min(t => t.Since) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
-        var numbers = recorded.Find(r => r.Records > 0);
+        Recorded? LineOf(string kind) => recorded.Find(r => r.CorrelationId == kind);
         var again = recorded.Where(r => r.Records == 0).ToDictionary(r => r.CorrelationId, r => r.At, StringComparer.Ordinal);
 
         List<Target> targets =
@@ -319,11 +387,24 @@ internal static partial class ApprovedReadsMark
                 .ThenBy(t => t.SheetDefId)
                 .ThenBy(t => t.SheetCopyId),
         ];
-        return (targets, numbers);
+        List<(int, Recorded)> rows =
+        [
+            .. recorded
+                .Where(r => r.CorrelationId.StartsWith(RowsLine, StringComparison.Ordinal))
+                .Select(r => (int.Parse(r.CorrelationId.AsSpan(RowsLine.Length), NumberStyles.None, CultureInfo.InvariantCulture), r))
+                .OrderBy(r => r.Item1),
+        ];
+        List<Recorded> approvals =
+        [
+            .. recorded
+                .Where(r => r.CorrelationId.StartsWith(ApprovalLine, StringComparison.Ordinal))
+                .OrderBy(r => r.CorrelationId, StringComparer.Ordinal),
+        ];
+        return (targets, new SinceApproval(LineOf(NumbersLine), LineOf(VersionsLine), rows, approvals));
     }
 
     private static async Task<Stamp> StampAsync(
-        EcrDbContext db, long documentId, List<Target> targets, Recorded? numbers, CancellationToken ct)
+        EcrDbContext db, long documentId, List<Target> targets, SinceApproval since, CancellationToken ct)
     {
         var before = new List<string>();
         var last = new List<string>();
@@ -332,6 +413,23 @@ internal static partial class ApprovedReadsMark
         foreach (var year in targets.Select(t => new PeriodKey(t.PeriodKey)).GroupBy(k => k.Year))
         {
             var lastMonth = year.Max(k => k.Sequence);
+            void Add(int number, string entry)
+            {
+                if (number > lastMonth)
+                {
+                    later.Add((number, entry));
+                }
+                else
+                {
+                    (number == lastMonth ? last : before).Add(entry);
+                }
+            }
+
+            foreach (var (periodKey, of) in since.Rows.Where(r => r.PeriodKey / 100 == year.Key))
+            {
+                Add(periodKey % 100, FormattableString.Invariant($"rows {periodKey}: {of.Records}, {of.Newest}, {of.At:O}"));
+            }
+
             var newest = await db.Database
                 .SqlQueryRaw<string>(
                     NewestSql,
@@ -343,26 +441,20 @@ internal static partial class ApprovedReadsMark
             foreach (var month in newest)
             {
                 var number = int.Parse(month.AsSpan(0, month.IndexOf('=', StringComparison.Ordinal)), NumberStyles.None, CultureInfo.InvariantCulture);
-                var entry = FormattableString.Invariant($"{year.Key}:{month}");
-                if (number > lastMonth)
-                {
-                    later.Add((number, entry));
-                }
-                else
-                {
-                    (number == lastMonth ? last : before).Add(entry);
-                }
+                Add(number, FormattableString.Invariant($"{year.Key}:{month}"));
             }
         }
 
         return new Stamp(
-            JsonSerializer.Serialize(new { targets, before, numbers = numbers?.Records, newest = numbers?.Newest }),
+            JsonSerializer.Serialize(new { targets, before, since.Numbers, since.Versions, since.Approvals }),
             JsonSerializer.Serialize(last), later);
     }
 
-    /// <returns>The marked months, whether an approved sheet of the last approved month reads another sheet, and the later months that are read.</returns>
+    /// <returns>
+    /// The marked months, whether the last approved month is read (from another sheet of it, or as a later month), and the later months that are read.
+    /// </returns>
     private static async Task<(IReadOnlyList<Live> Months, bool ReadsLast, int ReadsLater)> CompareAsync(
-        EcrDbContext db, long documentId, List<Target> targets, Recorded? recorded, MonthColumnCodes monthCodes,
+        EcrDbContext db, long documentId, List<Target> targets, SinceApproval since, MonthColumnCodes monthCodes,
         CancellationToken ct)
     {
         object[] Window() =>
@@ -375,10 +467,11 @@ internal static partial class ApprovedReadsMark
         ];
 
         var written = (await db.Database.SqlQueryRaw<int>(ColumnsSql, Window()).ToListAsync(ct).ConfigureAwait(false)).Order().ToList();
-        var numbers = recorded is null
+        var numbers = since.Numbers is null
             ? []
             : await MonthNumbers.ReadAsync(db, documentId, [.. targets.Select(t => t.Since).Distinct()], ct).ConfigureAwait(false);
-        if (written.Count == 0 && numbers.Count == 0)
+        var rows = since.Rows.Count == 0 ? [] : await RowsAsync(db, documentId, targets, ct).ConfigureAwait(false);
+        if (written.Count == 0 && numbers.Count == 0 && rows.Count == 0 && since.Versions is null)
         {
             // What the sheets read was not looked at: the next record of the last month or of a later one asks again.
             return ([], true, ~0);
@@ -389,49 +482,79 @@ internal static partial class ApprovedReadsMark
         var runtime = new ScriptRuntimeStore(db);
         var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
         var versions = new Dictionary<int, VersionReads>();
-        var sheets = new Dictionary<(int, int), List<(int Column, bool SameMonth)>>();
+        var sheets = new Dictionary<(int, int), List<(int Column, bool SameMonth, bool OtherRows)>>();
         var pairs = new List<object>();
         var marks = new List<Live>();
+        var rowReads = new Dictionary<(int Version, int Sheet, int Table), bool>();
+        var approvals = written.Count == 0 && rows.Count == 0
+            ? []
+            : await YearApprovalsAsync(db, documentId, targets, ct).ConfigureAwait(false);
         var lastMonths = targets.GroupBy(t => t.PeriodKey / 100).Select(y => y.Max(t => t.PeriodKey)).ToHashSet();
         var readsLast = false;
         var readsLater = 0;
+        foreach (var id in targets.Select(t => t.TemplateVersionId).Distinct())
+        {
+            versions[id] = await VersionAsync(db, id, monthCodes, ct).ConfigureAwait(false);
+        }
+
+        var newVersions = since.Versions is null
+            ? null
+            : await VersionsAsync(db, documentId, targets, versions, ct).ConfigureAwait(false);
         for (var n = 0; n < targets.Count; n++)
         {
             var target = targets[n];
+            var version = versions[target.TemplateVersionId];
+            if (newVersions?.Of(target, version) is { } published)
+            {
+                marks.Add(new Live(target.PeriodKey, published));
+            }
+
+            if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
+                is { } rowsSince)
+            {
+                marks.Add(new Live(target.PeriodKey, rowsSince));
+            }
+
             if (!sheets.TryGetValue((target.TemplateVersionId, target.SheetDefId), out var read))
             {
-                if (!versions.TryGetValue(target.TemplateVersionId, out var version))
-                {
-                    versions[target.TemplateVersionId] = version = await VersionAsync(db, target.TemplateVersionId, monthCodes, ct)
-                        .ConfigureAwait(false);
-                }
-
                 sheets[(target.TemplateVersionId, target.SheetDefId)] = read = [];
                 if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [.. version.Columns.Select(c => c.Id)], ct)
                         .ConfigureAwait(false))
                 {
                     var ownTables = version.Tables.Where(t => t.SheetDefId == target.SheetDefId).Select(t => t.Id).ToHashSet();
                     var elsewhere = version.Columns.Where(c => !ownTables.Contains(c.TableDefId)).Select(c => c.Id).ToHashSet();
-                    read.Add((0, await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, elsewhere, ct).ConfigureAwait(false)));
+                    var inRows = version.Columns.Where(c => ownTables.Contains(c.TableDefId) && version.TablesWithRowMonths.Contains(c.TableDefId))
+                        .Select(c => c.Id)
+                        .ToHashSet();
+                    read.Add((
+                        0, await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, elsewhere, ct).ConfigureAwait(false),
+                        await ReadsRowsAsync(runtime, edges, version, target.SheetDefId, inRows, ct).ConfigureAwait(false)));
                     foreach (var column in written.Union(numbers.Select(c => c.ColumnDefId)).Where(c => c != 0))
                     {
                         if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [column], ct).ConfigureAwait(false))
                         {
-                            read.Add((column, elsewhere.Contains(column)));
+                            read.Add((
+                                column, elsewhere.Contains(column),
+                                inRows.Contains(column)
+                                && await ReadsRowsAsync(runtime, edges, version, target.SheetDefId, [column], ct).ConfigureAwait(false)));
                         }
                     }
                 }
             }
 
-            readsLast |= lastMonths.Contains(target.PeriodKey) && read.Exists(c => c.Column == 0 && c.SameMonth);
+            readsLast |= lastMonths.Contains(target.PeriodKey) && read.Exists(c => c.Column == 0 && (c.SameMonth || c.OtherRows));
             var ofNumbers = numbers.Count == 0 ? [] : MonthNumbers.Differ(numbers, target.Since);
-            foreach (var (column, sameMonth) in read)
+            foreach (var (column, sameMonth, otherRows) in read)
             {
                 var later = target.OtherMonths
-                    ? await LaterAsync(db, runtime, edges, versions[target.TemplateVersionId], target, column, ct).ConfigureAwait(false)
+                    ? await LaterAsync(db, runtime, edges, version, target, column, ct).ConfigureAwait(false)
                     : 0;
                 readsLater |= later;
-                pairs.Add(new { N = n, C = column, S = sameMonth, L = later });
+                readsLast |= lastMonths.Any(m => m / 100 == target.PeriodKey / 100 && (later & (1 << (m % 100))) != 0);
+                pairs.Add(new
+                {
+                    N = n, C = column, S = sameMonth, L = later, R = otherRows, M = RowMarkOf(version, column, target.PeriodKey, approvals),
+                });
                 marks.AddRange(ofNumbers
                     .Where(c => c.ColumnDefId == column && c.PeriodKey / 100 == target.PeriodKey / 100
                                 && (c.PeriodKey < target.PeriodKey || (c.PeriodKey == target.PeriodKey && sameMonth)
@@ -440,15 +563,16 @@ internal static partial class ApprovedReadsMark
             }
         }
 
-        if (pairs.Count == 0)
-        {
-            return ([], readsLast, readsLater);
-        }
-
-        if (written.Count > 0)
+        if (written.Count > 0 && pairs.Count > 0)
         {
             marks.AddRange((await db.Database
-                    .SqlQueryRaw<Differs>(DiffersSql, [.. Window(), new SqlParameter("@columns", JsonSerializer.Serialize(pairs))])
+                    .SqlQueryRaw<Differs>(
+                        DiffersSql,
+                        [
+                            .. Window(), new SqlParameter("@columns", JsonSerializer.Serialize(pairs)),
+                            new SqlParameter("@rowMonths", JsonSerializer.Serialize(
+                                versions.Values.SelectMany(v => v.RowMonths).Select(r => new { R = r.Key, M = (int)r.Value }))),
+                        ])
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
                 .Select(h => new Live(targets[h.N].PeriodKey, h.Since)));
@@ -473,6 +597,12 @@ internal static partial class ApprovedReadsMark
         Dictionary<int, RecalculationJob.ScriptFieldReads> Fields,
         Dictionary<int, IReadOnlyList<string>> Names)
     {
+        /// <summary>The month of a row of a table that holds its months in rows, by <c>cfg.RowDef.Id</c>.</summary>
+        public Dictionary<int, byte> RowMonths { get; init; } = [];
+
+        /// <summary>The tables of <see cref="RowMonths"/>.</summary>
+        public HashSet<int> TablesWithRowMonths { get; init; } = [];
+
         /// <summary>Methodologies that read a table by name, per set of tables.</summary>
         public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
 
@@ -511,7 +641,8 @@ internal static partial class ApprovedReadsMark
             .ToLookup(a => a.TableDefId, a => new MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId));
         var columns = tables.SelectMany(t => t.Columns).ToList();
         var names = columns.ToDictionary(c => c.Id, c => new MonthColumnNames(links[c.TableDefId], monthCodes).NamesOf(c));
-        return new VersionReads(tables, columns, bound, fields, names);
+        var (rowMonths, tablesWithRowMonths) = await RowMonthsAsync(db, tables, ct).ConfigureAwait(false);
+        return new VersionReads(tables, columns, bound, fields, names) { RowMonths = rowMonths, TablesWithRowMonths = tablesWithRowMonths };
     }
 
     /// <summary>

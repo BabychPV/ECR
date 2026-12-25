@@ -143,8 +143,8 @@ public sealed record SourceEventPlanItem(
 /// читанні. Включає й уже позначені <c>Missing</c>.
 /// </param>
 /// <param name="HandedOff">
-/// Зв'язки, чия подія прочитана з братнього шаблону (подія переїхала чи дублюється): зв'язок знімається, рядок
-/// ЛИШАЄТЬСЯ (його веде зв'язок братнього шаблону).
+/// Links whose event was read from a sibling template (it moved there, or is in both): the row STAYS, the link goes as soon as the
+/// sibling mapping has a link of its own.
 /// </param>
 /// <param name="SourceEmpty">
 /// Джерело при повному читанні повернуло НУЛЬ подій ВЛАСНОГО шаблону мапінгу (і без братніх, або з кандидатами на
@@ -214,7 +214,8 @@ public static class SourceEventSyncPlanner
         }
 
         var returned = roots.Select(e => e.EventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var rekeyed = MatchByNaturalKey(roots, byId, returned);
+        var other = input.OtherTemplateIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rekeyed = MatchByNaturalKey(roots, byId, returned, other);
 
         var items = new List<SourceEventPlanItem>(roots.Count);
         foreach (var ev in roots)
@@ -226,7 +227,6 @@ public static class SourceEventSyncPlanner
 
         var claimed = rekeyed.Values.Select(l => l.SourceEventId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var suppressed = input.Truncated || input.ErrorCode is not null;
-        var other = input.OtherTemplateIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // Подія, прочитана з братнього шаблону: не зникла, а переїхала/дублюється — зв'язок передається.
         var handedOff = suppressed
@@ -389,11 +389,15 @@ public static class SourceEventSyncPlanner
     /// Нові за ID події ↔ зв'язки, яких джерело за ID не повернуло, з однаковим природним ключем
     /// (початок до мілісекунди + назва без регістру) — лише пара «один до одного».
     /// </summary>
+    /// <remarks>
+    /// A link whose event a sibling template returns is not free: the event lives there, and its link waits to be taken over. A new event
+    /// that took it would share one row with that event.
+    /// </remarks>
     private static Dictionary<string, SourceEventLinkState> MatchByNaturalKey(
-        List<SourceEvent> roots, Dictionary<string, SourceEventLinkState> byId, HashSet<string> returned)
+        List<SourceEvent> roots, Dictionary<string, SourceEventLinkState> byId, HashSet<string> returned, IReadOnlySet<string> other)
     {
         var fresh = roots.Where(e => !byId.ContainsKey(e.EventId)).ToList();
-        var orphans = byId.Values.Where(l => !returned.Contains(l.SourceEventId)).ToList();
+        var orphans = byId.Values.Where(l => !returned.Contains(l.SourceEventId) && !other.Contains(l.SourceEventId)).ToList();
         var result = new Dictionary<string, SourceEventLinkState>(StringComparer.OrdinalIgnoreCase);
         var taken = new HashSet<SourceEventLinkState>();
 

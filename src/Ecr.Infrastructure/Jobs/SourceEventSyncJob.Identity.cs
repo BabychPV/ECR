@@ -45,7 +45,7 @@ public sealed partial class SourceEventSyncJob
         List<string> asked =
         [
             .. accepted.Where(id => !linkByEventId.ContainsKey(id)),
-            .. links.Where(l => IsRekeyed(l) && otherIds.Contains(l.SourceEventId) && !accepted.Contains(l.SourceEventId)).Select(l => l.SourceEventId),
+            .. links.Where(l => l.HasRow && otherIds.Contains(l.SourceEventId) && !accepted.Contains(l.SourceEventId)).Select(l => l.SourceEventId),
         ];
         if (asked.Count == 0)
         {
@@ -95,8 +95,9 @@ public sealed partial class SourceEventSyncJob
     }
 
     /// <summary>
-    /// Whether the link of an event that a sibling template returns now may go. The row key of a re-keyed event cannot be built from its
-    /// identifier: the link is all that leads to the row, so it stays until the other mapping has a link of its own.
+    /// Whether the link of an event that a sibling template returns now may go. Until the other mapping has a link of its own, this one is
+    /// all that leads to the row, so it stays. Without it a re-keyed event, or one that moves to another month before the sibling template
+    /// is synchronised, would get a second row, and the row of an event deleted meanwhile would stay for good.
     /// </summary>
     /// <param name="map">Mapping of this run.</param>
     /// <param name="link">Its link to the event.</param>
@@ -106,7 +107,7 @@ public sealed partial class SourceEventSyncJob
     private static bool HandOver(
         SourceEventMap map, SourceEventLink link, IReadOnlyList<SourceEventLink> elsewhere, List<CoverageEvent> report)
     {
-        if (!IsRekeyed(link))
+        if (!link.HasRow)
         {
             return true;
         }
@@ -210,9 +211,4 @@ public sealed partial class SourceEventSyncJob
         var rounded = SourceEventSyncPlanner.RoundToMillisecond(startUtc).Ticks / TimeSpan.TicksPerMillisecond;
         return cut == rounded ? [(cut, element)] : [(cut, element), (rounded, element)];
     }
-
-    /// <summary>The event was given a new identifier after its row was made: the row key is that of an earlier one.</summary>
-    private static bool IsRekeyed(SourceEventLink link)
-        => link.RowKey is { } rowKey
-           && !string.Equals(rowKey, IntegrationRowUpsert.EventRowKey(link.SourceEventId), StringComparison.OrdinalIgnoreCase);
 }

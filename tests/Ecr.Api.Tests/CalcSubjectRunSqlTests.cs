@@ -599,11 +599,11 @@ public sealed partial class CalcSubjectRunSqlTests(SqlServerFixture sql)
     {
         await using var db = f.Builder.CreateContext();
         var rows = await new CalculationResultStore(db, new TestClock(Now)).ReadCurrentAsync(documentId, 209806, default);
-        return [.. rows.Select(r => $"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
     }
 
     private static List<string> Shape(IEnumerable<(string? Key, decimal Value)> rows)
-        => [.. rows.Select(r => $"{r.Key}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+        => [.. rows.Select(r => FormattableString.Invariant($"{r.Key}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
 
     private ServiceProvider Provider(FakeTableSource source, ICalcSubjectEvaluator? evaluator = null)
     {

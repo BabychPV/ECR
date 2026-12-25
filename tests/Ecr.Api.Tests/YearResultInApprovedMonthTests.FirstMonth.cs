@@ -1,5 +1,12 @@
 // tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.FirstMonth.cs
+using System.Net;
+using System.Text.Json;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Calculations;
+using Ecr.Domain.Errors;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -90,6 +97,107 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>
+    /// F50: May is edited while January is only submitted, nothing is calculated, and January is approved with its old number. A later run of
+    /// January (it has another sheet that is open) carries that number over: the entry stays as long as the number is old.
+    /// </summary>
+    /// <param name="between">
+    /// January between the edit and the approval. Calculated: its number is today's and nothing is named. A calculation that failed for good
+    /// brought no number: the entry stays, as it does when January was being calculated during the edit. When another sheet is asked for alone,
+    /// the product calculates everything, since this one is marked: the number is today's then, too.
+    /// </param>
+    [Theory]
+    [InlineData(BeforeApproval.NotCalculated)]
+    [InlineData(BeforeApproval.Failed)]
+    [InlineData(BeforeApproval.OtherSheetCalculated)]
+    [InlineData(BeforeApproval.EditedDuringCalculation)]
+    [InlineData(BeforeApproval.Calculated)]
+    [Trait("Requirement", "F50")]
+    public async Task An_edit_before_the_first_month_was_approved_stays_named_after_the_next_run(BeforeApproval between)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await AddSheetWithYearResultAsync(w, 1);
+        var broken = false;
+        Func<Task>? meanwhile = null;
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.AddScoped<ICalculationRunner>(sp => new MeanwhileRunner(
+                sp.GetRequiredService<CalculationOrchestrator>(),
+                (documentId, period) => broken && documentId == w.Doc.DocumentId && period == Period(1)
+                    ? throw new BusinessRuleException(ErrorCodes.Internal, "January cannot be calculated.")   // a verdict: not repeated
+                    : documentId == w.Doc.DocumentId && period == Period(1) && Interlocked.Exchange(ref meanwhile, null) is { } once
+                        ? once()
+                        : Task.CompletedTask)),
+            Settings = new Dictionary<string, string> { [Ecr.Infrastructure.Jobs.EditAutoRecalculation.EnabledKey] = "false" },
+        };
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        if (between == BeforeApproval.EditedDuringCalculation)
+        {
+            // January has read the old input, and its number isn't stored yet.
+            meanwhile = () => SendMayAsync(app, writer, w, 30m);
+            await RecalculateAsync(app, writer, w);
+            Assert.Null(meanwhile);
+        }
+        else
+        {
+            await PatchMayAsync(app, writer, w, 30m);
+        }
+
+        if (between == BeforeApproval.OtherSheetCalculated)
+        {
+            await using var db = w.Builder.CreateContext();
+            var other = await db.SheetDefs.Where(s => s.TemplateVersionId == w.Doc.TemplateVersionId && s.Id != w.Doc.SheetDefId).Select(s => s.Id).SingleAsync();
+            using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+            await RecalculateSheetAsync(app, worker, w, other);
+        }
+        else if (between == BeforeApproval.Calculated)
+        {
+            await RecalculateAsync(app, writer, w);
+        }
+        else if (between == BeforeApproval.Failed)
+        {
+            broken = true;
+            await QueueAsync(app, writer, w);
+            await DrainAsync(app, w);
+            broken = false;
+            await using var db = w.Builder.CreateContext();
+            Assert.True(await db.CalculationRuns.AnyAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1) && r.Status == "Failed"));
+        }
+
+        var today = between is BeforeApproval.Calculated or BeforeApproval.OtherSheetCalculated;
+
+        // An old number is approved only by somebody who was told and confirms.
+        var (status, body) = await ApproveAsync(approver, w, w.Doc.SheetDefId, Period(1), null);
+        Assert.True(status == (today ? HttpStatusCode.NoContent : HttpStatusCode.Conflict), $"{(int)status} {body}");
+        if (status == HttpStatusCode.Conflict)
+        {
+            var facts = JsonDocument.Parse(body).RootElement.GetProperty("outOfDate");
+            (status, body) = await ApproveAsync(approver, w, w.Doc.SheetDefId, Period(1), facts.GetProperty("hash").GetString());
+            Assert.True(status == HttpStatusCode.NoContent, $"{(int)status} {body}");
+
+            // Whoever approves is told since when the numbers hold: before the change that is named.
+            var calculatedAt = facts.GetProperty("calculatedAt").GetDateTime();
+            Assert.All(
+                facts.GetProperty("changes").EnumerateArray(),
+                c => Assert.True(c.GetProperty("changedAt").GetDateTime() > calculatedAt, facts.GetRawText()));
+        }
+
+        await DrainAsync(app, w);
+        var before = await SeenAsync();
+
+        await RecalculateAsync(app, writer, w);
+
+        var expected = today ? "January 60: " : "January 20: ZRES";
+        Assert.Equal((expected, expected), (before, await SeenAsync()));
+
+        async Task<string> SeenAsync()
+            => $"January {await ShownAsync(writer, w, 1):0.##}: {string.Join(", ", (await HeldAsync(writer, w)).Select(h => h.GetProperty("stepCode").GetString()))}";
+    }
+
+    /// <summary>
     /// No version of the methodology is in effect in the first month: reopening it would give the added row no number, so nobody is asked to.
     /// </summary>
     [Fact]
@@ -120,5 +228,15 @@ public sealed partial class YearResultInApprovedMonthTests
 
         Assert.DoesNotContain(await HeldAsync(writer, w), h => h.GetProperty("kind").GetString() == "YearResultMissing");
         Assert.Equal(-1, await IssuesInListAsync(writer, w) - inList);
+    }
+
+    /// <summary>What happened to January between the edit and its approval.</summary>
+    public enum BeforeApproval
+    {
+        NotCalculated,
+        Failed,
+        OtherSheetCalculated,
+        EditedDuringCalculation,
+        Calculated,
     }
 }

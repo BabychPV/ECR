@@ -7528,7 +7528,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   те, що панель Issues показує як «Whole document»: знахідки останньої збереженої перевірки кожного місяця і поточні проблеми
   розрахунку (`DocumentIssueCounts`, одне джерело для рядка й смуги), крім попереджень про документ-джерело (порожній,
   неоднозначний, не затверджений чи змінений після затвердження місяць): їх рахує лише панель, тож у документа, що читає
-  документ-джерело, `issuesAtLeast = true` і перелік показує «N+». `null` — нічого не перевіряли або читач бачить не весь
+  документ-джерело, `issuesAtLeast = true`, а перелік ~~показує «N+»~~ ✎ 25.12 (F85): каже словами поруч із числом («needs a new check» / «more in the document»), причина й дія — у підказці. `null` — нічого не перевіряли або читач бачить не весь
   документ (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
   — клітинки; ~~`staleResultsCount`/`staleResultsMineCount` = 0 (застарілість належить місяцю, фільтр `resultsStale` без
   `periodKey` — `422`)~~ ✎ 08.11 (координатор, рядок приймання g4: «State filter, counters and the Needs recalculation
@@ -7849,6 +7849,14 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
   йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
   `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
+  An opened month whose recalculation cannot be queued: **`….openedMonthFailing`** (the reader may recalculate) or **`….openedMonthFailingNoRight`**,
+  with `months` as well; a reader who may not see one of these months gets **`….openedMonthFailingHidden`** without them. A successful recalculation of the whole document in each of these months, started after they were opened, ends the refusal
+  for this document and for the documents that read it; the stored recalculation goes on waiting for the others.
+- ✎ F59: `POST …/submit` answers 422 `ECR-SUB-4221` also when a formula of the sheet reads a stored number, of another sheet or another month, that is not worked
+  out from today's data: a registry changed since, or the job of the formulas of an edit was lost. The same month: `staleSources…`; other months:
+  **`err.ECR-SUB-4221.staleSourceMonths`** or **`….staleSourceMonthsNoRight`** with `months` (`yyyy-MM, …`), or
+  **`….staleSourceMonthsHidden`** without them when the reader may not see one. Approved sheets and months that no recalculation may
+  write don't count. In a year layout only the month itself is looked at.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
   digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.

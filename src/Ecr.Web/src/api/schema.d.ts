@@ -54064,7 +54064,7 @@ export interface components {
             changedBy: null | string;
             /**
              * Format: int32
-             * @description Month the changed value is kept under; `null` - another month, not known which.
+             * @description Month the changed value is kept under; `null` - another month, not known which, or one in which the person does not see the sheet.
              */
             periodKey: null | number;
             /** @description Its code. */
@@ -54083,7 +54083,7 @@ export interface components {
             behind: components["schemas"]["OutOfDateSource"][];
             /**
              * Format: date-time
-             * @description When the numbers were calculated; `null` - never.
+             * @description Since when the numbers hold their inputs: the start of their calculation; `null` - never calculated.
              */
             calculatedAt: null | string;
             /** @description Sheets changed since then, newest first; those the person sees only a part of at the end. */

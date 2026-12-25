@@ -237,7 +237,7 @@ public sealed class ApproveSheetHandler(
             ? null
             : await changes!.CountAheadAsync(changesScope, seenChanges, ct).ConfigureAwait(false);
         var outOfDateAhead = approved && outOfDate is not null
-            ? await outOfDate.FindAsync(profile, documentId, sheetDefId, key, ct).ConfigureAwait(false)
+            ? await outOfDate.FindAsync(profile, documentId, sheetDefId, key, ct, sheetCopyId).ConfigureAwait(false)
             : null;
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
@@ -467,7 +467,7 @@ public sealed class ApproveSheetHandler(
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                    Documents.SourceDocumentNames.For(access, profile))
+                    Documents.SourceDocumentNames.For(access, profile), Documents.DocumentSheetVisibility.SeesMonthOf(access, profile, documentId))
                 .ConfigureAwait(false);
 
             // On any step: every signature is given with this knowledge or not at all.

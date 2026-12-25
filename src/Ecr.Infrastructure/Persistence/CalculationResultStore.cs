@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -103,6 +104,34 @@ public sealed partial class CalculationResultStore(
         return range[0];
     }
 
+    /// <summary>What a run gets at its creation and never changes: its month and its calculation subject.</summary>
+    /// <param name="Id">Run.</param>
+    /// <param name="PeriodKey">Month; <c>null</c> - a run without one.</param>
+    /// <param name="CalcSubjectId">Calculation subject; <c>null</c> - a run of documents.</param>
+    private sealed record WrittenRun(long Id, int? PeriodKey, int? CalcSubjectId);
+
+    private WrittenRun? _writtenRun;
+
+    /// <summary>
+    /// The run whose results are being written. Each methodology of a run writes them through a store of its own, so the row of the run is
+    /// asked for once per job (<see cref="CalculationJobCache"/>) and not with each of them. ⛔ Nothing else of the row is kept here: its
+    /// state can change while it calculates.
+    /// </summary>
+    /// <returns><c>null</c> - no such run.</returns>
+    private async Task<WrittenRun?> WrittenRunAsync(long calculationRunId, CancellationToken ct)
+        => _writtenRun?.Id == calculationRunId
+            ? _writtenRun
+            : _writtenRun = await CalculationJobCache
+                .SharedReadAsync(
+                    $"written-run:{calculationRunId}",
+                    () => db.CalculationRuns
+                        .AsNoTracking()
+                        .Where(r => r.Id == calculationRunId)
+                        .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId))
+                        .FirstOrDefaultAsync(ct),
+                    ct)
+                .ConfigureAwait(false);
+
     /// <inheritdoc />
     public async Task WriteResultsAsync(
         long calculationRunId, IReadOnlyList<CalculationOutput> outputs, CancellationToken ct)
@@ -115,10 +144,7 @@ public sealed partial class CalculationResultStore(
             return;
         }
 
-        var run = await db.CalculationRuns
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
-            .ConfigureAwait(false)
+        var run = await WrittenRunAsync(calculationRunId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var nextId = await ReserveResultIdRangeAsync(values.Count, ct).ConfigureAwait(false);
@@ -207,10 +233,7 @@ public sealed partial class CalculationResultStore(
             return;
         }
 
-        var run = await db.CalculationRuns
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
-            .ConfigureAwait(false)
+        var run = await WrittenRunAsync(calculationRunId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var periodKey = run.PeriodKey ?? 0;
@@ -406,6 +429,9 @@ public sealed partial class CalculationResultStore(
     /// <summary>State of a run that is still calculating (a string, as in the DDL).</summary>
     private const string RunningStatus = "Running";
 
+    /// <summary>What the switch reads of the run under the lock.</summary>
+    private sealed record StoredRun(string Status, int? PeriodKey);
+
     /// <summary>How many displaced run keys in one switch UPDATE (the SQL Server parameter ceiling is 2100).</summary>
     private const int SupersedeChunkSize = 1_000;
 
@@ -422,11 +448,12 @@ public sealed partial class CalculationResultStore(
         // `Running`, while `AbandonedWorkSweeper` has already closed the run as `Failed` (a live long run), and the cleanup could
         // remove its rows. Such a run does not become current: a refusal, the previous one stays current. The row lock
         // also holds off the sweeper's counter `UPDATE … SET Status = 'Failed'` until our commit - the check is atomic.
-        var storedStatus = await db.Database
-            .SqlQuery<string>(
-                $"SELECT Status AS Value FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
+        var stored = await db.Database
+            .SqlQuery<StoredRun>(
+                $"SELECT Status, PeriodKey FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+        var storedStatus = stored?.Status;
         // Re-switching an already current run is idempotent (nothing is brought back from non-existence); the rest is a refusal.
         if (!string.Equals(storedStatus, RunningStatus, StringComparison.Ordinal)
             && !string.Equals(storedStatus, CalculationRun.CurrentStatus, StringComparison.Ordinal))
@@ -434,6 +461,15 @@ public sealed partial class CalculationResultStore(
             throw new InvalidOperationException(
                 $"Run {calculationRunId} is no longer running (state '{storedStatus ?? "none"}'): it was closed as abandoned "
                 + "or removed. It will not become current; the previous result stays current.");
+        }
+
+        // The numbers of the run lie in the month it had when they were written (WrittenRunAsync); nothing in the product moves a run.
+        var writtenPeriod = _writtenRun?.Id == calculationRunId ? _writtenRun.PeriodKey : run.PeriodKey;
+        if (stored!.PeriodKey != writtenPeriod || stored.PeriodKey != run.PeriodKey)
+        {
+            throw new InvalidOperationException(
+                $"Run {calculationRunId} was written for month {writtenPeriod?.ToString(CultureInfo.InvariantCulture) ?? "none"} and now belongs "
+                + $"to {stored.PeriodKey?.ToString(CultureInfo.InvariantCulture) ?? "none"}. It will not become current; the previous result stays current.");
         }
 
         // A new current run changes the "staleness of results" (the counter cache is reset after the commit).

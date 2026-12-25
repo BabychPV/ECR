@@ -43,12 +43,13 @@ export function RegistryDetailDrawer({
     registry.isHierarchical ? t('registries.hierarchical') : null,
   ].filter((trait): trait is string => trait !== null);
 
-  // "N columns in M templates"; zero — "nowhere" (data), `null` — no row (no right).
+  // "N columns in M templates": columns and header fields of templates only. Zero is not "used nowhere" (F84): fields of other registries,
+  // methodologies and sources are in the list below, which counts every kind. `null` — no row (no right).
   const usedIn =
     registry.usedInColumns === null || registry.usedInColumns === undefined
       ? null
       : registry.usedInColumns === 0
-        ? t('registries.usageNone')
+        ? t('registries.list.usedInNone')
         : t('registries.list.usedInValue', {
             columns: registry.usedInColumns,
             templates: registry.usedInTemplates ?? 0,

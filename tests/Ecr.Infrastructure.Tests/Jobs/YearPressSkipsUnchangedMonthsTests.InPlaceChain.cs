@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// (<c>stepNumbersChanged ?? stepFormulasChanged</c> → <c>true</c>) — red <c>Натискання_місяця_без_змін…</c> only;
 /// (2) <c>ExecuteAsync</c> never continues in place (budget check → <c>true</c>) — red the four tests that expect more than one step
 /// in one claim; (3) <c>SkippedScopesAsync</c> returns an empty set (approved months not skipped) — red
-/// <c>Весь_документ_на_місці_пропускає_погоджений…</c> only. (<c>ApprovedStatePeriodsAsync</c> / <c>ApprovedSheetsAsync</c> empty
+/// <c>Весь_документ_на_місці_пропускає_погоджений…</c> only. (<c>ApprovalsAsync</c> empty
 /// stay green: the month is dropped from the scope before they are asked.)
 /// </remarks>
 public sealed partial class YearPressSkipsUnchangedMonthsTests

@@ -19,7 +19,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.noCalculationResultsReasonsHint', N'ru', N'Расчёт выполнен, но ни одна методика не дала числа. Причина для каждой таблицы названа выше. Если число здесь нужно, устраните причину и нажмите F9 (Пересчитать).'),
     (N'documents.noCalculationResultsReasonsHint', N'kz', N'Есептеу орындалды, бірақ бірде-бір әдістеме сан бермеді. Әр кестенің себебі жоғарыда көрсетілген. Мұнда сан керек болса, себебін жойып, F9 (Қайта есептеу) басыңыз.'),
     (N'documents.calculationReasonsMore', N'ru', N'Ещё причин, не показанных здесь: {count}. Все они в замечаниях.'),
-    (N'documents.calculationReasonsMore', N'kz', N'Мұнда көрсетілмеген тағы себептер: {count}. Барлығы ескертпелерде.')
+    (N'documents.calculationReasonsMore', N'kz', N'Мұнда көрсетілмеген тағы себептер: {count}. Барлығы ескертулерде.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
