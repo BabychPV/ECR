@@ -669,7 +669,11 @@ public sealed partial class SourceCascadePendingGate(
     internal async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
         HashSet<int> edgeKeys, int projectId, CancellationToken ct, int? onlyYear = null)
     {
-        var (firstPeriod, lastPeriod) = onlyYear is { } year ? (year * 100, (year * 100) + 99) : (0, int.MaxValue);
+        if (onlyYear is { } year)
+        {
+            return await ChosenOfYearAsync(edgeKeys, projectId, year, ct).ConfigureAwait(false);
+        }
+
         var ids = edgeKeys.Select(k => -k).ToList();
         var readable = SourceLinks.ReadableTableIds(db);
         var rows = await (
@@ -680,7 +684,7 @@ public sealed partial class SourceCascadePendingGate(
                 join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
                 where readable.Contains(d.Id)
                 join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
-                where i.SheetCopyId == null && i.PeriodKeyValue >= firstPeriod && i.PeriodKeyValue <= lastPeriod
+                where i.SheetCopyId == null
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 where doc.ProjectId == projectId
                 join p in db.Projects.AsNoTracking() on doc.ProjectId equals p.Id
@@ -690,6 +694,63 @@ public sealed partial class SourceCascadePendingGate(
             .ToListAsync(ct).ConfigureAwait(false);
         return rows.ToDictionary(r => (-r.TemplateId, r.Year), r => r.DocumentId);
     }
+
+    /// <summary>
+    /// The same choice for one year, by key: the documents of the source's template from the newest one down, the first that has a table of the
+    /// source in the year (as <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>). The query over all years reads the instances of every document.
+    /// </summary>
+    /// <remarks>
+    /// A document without a template of its own has the main one of the project. Documents of other projects are met only when they have the
+    /// same template and were created between the documents of this one. The second list of periods is a key that is not month 1-12 (normally none).
+    /// </remarks>
+    private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenOfYearAsync(
+        HashSet<int> edgeKeys, int projectId, int year, CancellationToken ct)
+    {
+        const string hasTable = $"""
+            EXISTS (SELECT 1
+                      FROM OPENJSON(@months) WITH (PeriodKey int '$') AS k
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                           ON i.PeriodKey = k.PeriodKey AND i.DocumentId = d.Id
+                     WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql}
+                    UNION ALL
+                    SELECT 1
+                      FROM OPENJSON(@gaps) WITH (Lo int '$[0]', Hi int '$[1]') AS g
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
+                           ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = d.Id
+                     WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql})
+            """;
+        const string statement = $"""
+            SELECT t.Id AS TemplateId, chosen.Id AS DocumentId
+              FROM OPENJSON(@templates) WITH (Id int '$') AS t
+             CROSS JOIN (SELECT p.Id, (SELECT v.TemplateId FROM cfg.TemplateVersion AS v WHERE v.Id = p.TemplateVersionId) AS MainTemplateId
+                           FROM doc.Project AS p WHERE p.Id = @project AND p.ExcludeFromSources = 0) AS p
+             CROSS APPLY (SELECT MIN(o.Id) AS FirstId, MAX(o.Id) AS LastId FROM doc.Document AS o WHERE o.ProjectId = p.Id) AS own
+             CROSS APPLY (SELECT MAX(x.Id) AS Id
+                            FROM (SELECT named.Id
+                                    FROM (SELECT TOP (1) d.Id
+                                            FROM doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                                           WHERE d.TemplateId = t.Id AND d.Id BETWEEN own.FirstId AND own.LastId AND d.ProjectId = p.Id AND {hasTable}
+                                           ORDER BY d.Id DESC) AS named
+                                  UNION ALL
+                                  SELECT plain.Id
+                                    FROM (SELECT TOP (1) d.Id
+                                            FROM doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                                           WHERE p.MainTemplateId = t.Id AND d.TemplateId IS NULL AND d.Id BETWEEN own.FirstId AND own.LastId
+                                             AND d.ProjectId = p.Id AND {hasTable}
+                                           ORDER BY d.Id DESC) AS plain) AS x) AS chosen
+             WHERE chosen.Id IS NOT NULL
+            """;
+        var rows = await db.Database.SqlQueryRaw<ChosenRow>(
+                statement,
+                new SqlParameter("@templates", JsonSerializer.Serialize(edgeKeys.Select(k => -k).Order())),
+                new SqlParameter("@project", projectId),
+                new SqlParameter("@months", JsonSerializer.Serialize(Enumerable.Range(1, 12).Select(m => (year * 100) + m))),
+                new SqlParameter("@gaps", JsonSerializer.Serialize(new[] { new[] { year * 100, year * 100 }, new[] { (year * 100) + 13, (year * 100) + 99 } })))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => (-r.TemplateId, year), r => r.DocumentId);
+    }
+
+    private sealed record ChosenRow(int TemplateId, long DocumentId);
 
     /// <summary>Чи ланка (задача документа-джерела чи задача впливу зв'язки до шаблону-джерела) доходить до справжнього джерела.</summary>
     private static bool ResolvedPends(Upstream upstream, HashSet<SourceNode> sources, GateRow row)

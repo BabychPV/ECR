@@ -177,8 +177,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     }
 
     /// <summary>
-    /// While an intent of the project waits, the chosen sources are found by the real query: the other years of the source documents cost
-    /// nothing, the documents of the year do. An intent of another project costs nothing, however many source documents there are.
+    /// While an intent of the project waits, the chosen sources are found by the real query: neither more source documents nor their
+    /// other years make it dearer. An intent of another project costs nothing at all.
     /// </summary>
     /// <param name="ownProject">The intent is of the project of the document (and names some other document of it).</param>
     [Theory]
@@ -210,7 +210,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var years = await PriceAsync(w.Source, template: template);
             var text = $"10 source documents {few}, 1,000 source documents {many}, with two more years {years}; pages of one year: {manyReads}; of three: {_lastReads}";
             Assert.True(few.Commands == (ownProject ? 4 : 1) && many.Commands == few.Commands && years.Commands == few.Commands, text);
-            Assert.True(ownProject || many.Pages <= few.Pages + 60, text);
+            Assert.True(many.Pages <= few.Pages + 60, text);
             Assert.True(years.Pages <= many.Pages + 60, text);
         }
         finally

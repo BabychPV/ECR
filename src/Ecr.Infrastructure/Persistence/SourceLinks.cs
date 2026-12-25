@@ -122,6 +122,19 @@ public static class SourceLinks
     }
 
     /// <summary>
+    /// The same rule in SQL, for the instance <c>i</c>: its table is readable and belongs to a sheet of the template <c>t.Id</c>.
+    /// </summary>
+    internal const string ReadableTableSql = """
+        EXISTS (SELECT 1
+                  FROM cfg.TableDef AS td
+                  JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId AND s.IsDeleted = 0
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.TemplateId = t.Id
+                 WHERE td.Id = i.TableDefId AND td.IsDeleted = 0
+                   AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS c
+                                WHERE c.TableDefId = td.Id AND c.IsDeleted = 0 AND c.IsMonthColumn = 1 AND c.MonthNumber IS NOT NULL))
+        """;
+
+    /// <summary>
     /// Усі джерела ОДНИМ запитом і без графа: шаблони ребер виду 6 і шаблони, які <c>DOCVALUE</c>
     /// взагалі може читати (один документ на проєкт і таблиця з місячними колонками — <see cref="ReadableTableIds"/>; те саме
     /// правило, що перевірка публікації, AC-20).
