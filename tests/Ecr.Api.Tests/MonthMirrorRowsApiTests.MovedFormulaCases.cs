@@ -18,6 +18,8 @@ namespace Ecr.Api.Tests;
 /// </summary>
 public sealed partial class MonthMirrorRowsApiTests
 {
+    private static readonly int[] FirstThreeMonths = [1, 2, 3];
+
     /// <summary>
     /// A submitted month waits for a decision: it is calculated again, with a mark (B79), and refuses nothing. An approved month beside it does.
     /// </summary>
@@ -145,7 +147,7 @@ public sealed partial class MonthMirrorRowsApiTests
                      WHERE v.PeriodKey = {Oct} AND v.TableRowId = {row} AND c.Code = {MovedColumn}
                     """).ToListAsync().ConfigureAwait(false)).Single();
                 Assert.Equal(expected, number);
-            }).ConfigureAwait(false);
+            }).ConfigureAwait(true);
     }
 
     /// <summary>The way back changes the number too: 600 was approved after the first move, and the older version would make it 500.</summary>
@@ -169,7 +171,7 @@ public sealed partial class MonthMirrorRowsApiTests
                     await db.SaveChangesAsync().ConfigureAwait(false);
                     var sheet = await db.SheetDefs.Where(x => x.TemplateVersionId == target && x.Code == s.Doc.SheetCode)
                         .Select(x => x.Id).SingleAsync().ConfigureAwait(false);
-                    foreach (var month in new[] { 1, 2, 3 })
+                    foreach (var month in FirstThreeMonths)
                     {
                         await ApproveAsync(s with { Doc = s.Doc with { SheetDefId = sheet } }, month, markIsKnown: true).ConfigureAwait(false);
                     }
