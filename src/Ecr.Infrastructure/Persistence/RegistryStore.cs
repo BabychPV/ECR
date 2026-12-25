@@ -1034,10 +1034,11 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // ⛔ C-13: пізніший дозвіл з історії рядка/шапки (j) — теж використання документом, хоч у комірці його немає.
         // ⛔ B56: лише живі цілі (видалений логічно рядок — не використання, як у комірках) і частини поділених місяців теж —
         // те саме правило, що в картці дозволу (PermitHistoryUsage). Періоду тут немає — ValidFrom не звужує.
-        var fromPermitHistory = PermitHistoryUsage.LiveSegments(db)
+        var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, [registryEntryId], ct).ConfigureAwait(false);
+        var fromPermitHistory = PermitHistoryUsage.LiveSegments(db, tables)
             .Where(s => s.RegistryEntryId == registryEntryId)
             .Select(s => s.DocumentId)
-            .Union(PermitHistoryUsage.LiveParts(db)
+            .Union(PermitHistoryUsage.LiveParts(db, tables)
                 .Where(p => p.RegistryEntryId == registryEntryId)
                 .Select(p => p.DocumentId));
 
@@ -1046,7 +1047,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // корельований прохід по комірках на кожен документ: на копії Land 7525 — 8.7 с, 576 841 скан TableInstance.
         // UNION (не Concat) — дедуплікація ще в SQL; документів, а не комірок, тож список малий.
         // An archived year uses the entry too: its cells, parts and rows are not in the live tables any more.
-        var archived = await ArchivedEntryUsage.DocumentsAsync(db, [registryEntryId], ct).ConfigureAwait(false);
+        var archived = await ArchivedEntryUsage.DocumentsAsync(db, [registryEntryId], tables, ct).ConfigureAwait(false);
         var ids = (await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false))
             .Union(archived.Select(a => a.DocumentId)).ToList();
         if (ids.Count == 0)
