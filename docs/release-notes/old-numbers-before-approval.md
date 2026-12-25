@@ -12,6 +12,8 @@
 
 **Two people who submit different months of one sheet at the same moment** may wait for each other, 3 seconds at most. Then one of them gets the refusal that names the busy month; nothing was lost, try again in a moment.
 
+**After an approved sheet is returned for edits,** its month is shown as out of date until its recalculation has ended. The recalculation starts by itself.
+
 **An opened month that could not be recalculated** holds the submission and the approval of that document only. The refusal names the months and says when the system tries again; a person with the right to recalculate can do it at once.
 
 **After the update** some sheets may ask for a recalculation although nobody changed them today: their numbers were old before, and nothing said so. No number changes by itself, and an approved month keeps its numbers.
