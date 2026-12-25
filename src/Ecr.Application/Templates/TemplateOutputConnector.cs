@@ -33,7 +33,8 @@ public sealed class TemplateOutputConnector(
     MonthColumnCodes monthCodes,
     IClock clock,
     IDependencyGraphProvider? dependencyGraph = null,
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+    IBindingMonthStore? bindingMonths = null)
 {
     /// <summary>What the publication would connect now, and what stays empty.</summary>
     /// <param name="templateVersionId">Template version.</param>
@@ -87,7 +88,10 @@ public sealed class TemplateOutputConnector(
     /// same parts and the same gate as after a publication of a methodology (<see cref="MethodologyPublishedIntentHandler"/>), but only for
     /// the years in which a document runs on this version: nothing changed for the others.
     /// </summary>
-    /// <remarks>Inside the transaction of the publication, after the bindings are saved. An approved month keeps its bindings (R4).</remarks>
+    /// <remarks>
+    /// Inside the transaction of the publication, after the bindings are saved. An approved month keeps its bindings (R4). The months are marked last:
+    /// a job that ends without a result does not leave a month that looks calculated, and a calculation that began before does not take the mark away.
+    /// </remarks>
     /// <param name="plan">Plan.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task QueueAsync(TemplateConnectionPlan plan, CancellationToken ct)
@@ -129,6 +133,18 @@ public sealed class TemplateOutputConnector(
                         g.Key.DocumentId, g.Key.Year, [.. g.Select(m => m.Key.PeriodKey).Order()], g.Min(m => m.Value)))),
             ],
             ct).ConfigureAwait(false);
+        if (bindingMonths is null || months.Count == 0)
+        {
+            return;
+        }
+
+        var tables = plan.Connected.Select(c => c.Column.TableDefId).Distinct().Order().ToList();
+        var marked = (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
+            .Where(m => months.ContainsKey((m.DocumentId, m.PeriodKey))).ToList();
+        if (marked.Count > 0)
+        {
+            await bindingMonths.MarkAsync(tables, marked, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Every pair of a column and a result that belongs to it by the rule of the publication of a methodology.</summary>

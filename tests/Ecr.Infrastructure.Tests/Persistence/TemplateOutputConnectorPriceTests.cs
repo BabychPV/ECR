@@ -44,6 +44,63 @@ public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
         Assert.InRange(one.Commands, 1, 16);
     }
 
+    /// <summary>The months of the documents have numbers: marking them costs the same few commands for one document and for ten.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task Marking_the_calculated_months_costs_the_same_for_one_and_ten_documents()
+    {
+        var plain = await ConnectAsync(await ArrangeAsync(columns: 1, documents: 1, methodologies: 1));
+        var small = await ArrangeAsync(columns: 1, documents: 1, methodologies: 1);
+        await CalculateAsync(small);
+        var large = await ArrangeAsync(columns: 1, documents: 10, methodologies: 1);
+        await CalculateAsync(large);
+
+        var one = await ConnectAsync(small);
+        var ten = await ConnectAsync(large);
+
+        Assert.Equal((1, 10), (await MarksAsync(small), await MarksAsync(large)));
+        Assert.True(ten.Commands <= one.Commands, $"1: {one.Commands}, 10: {ten.Commands}\n{ten.Text}");
+        Assert.InRange(one.Commands - plain.Commands, 1, 5); // Few or many documents, the months, the sheets, the entries.
+    }
+
+    /// <summary>Every document of the project has the table and a current run in the month.</summary>
+    private async Task CalculateAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        var ids = await db.Documents.Where(d => d.ProjectId == stand.Document.ProjectId).Select(d => d.Id).ToListAsync();
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var period = stand.Document.PeriodKey;
+        foreach (var id in ids)
+        {
+            if (id != stand.Document.DocumentId)
+            {
+                var instance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+                db.TableInstances.Add(new TableInstance(period, instance, id, stand.Document.TableDefId, Now));
+            }
+
+            var run = new CalculationRun(stand.Document.ProjectId, period.Value, triggeredByUserId: null, Now.AddHours(-1), id);
+            run.Complete("Succeeded", Now.AddHours(-1), profileJson: null, errorMessage: null);
+            run.MakeCurrent();
+            db.CalculationRuns.Add(run);
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<int> MarksAsync(Stand stand)
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database
+            .SqlQuery<int>(
+                $"""
+                SELECT COUNT(*) AS Value FROM aud.RowChange AS c JOIN doc.Document AS d ON d.Id = c.DocumentId
+                 WHERE d.ProjectId = {stand.Document.ProjectId} AND c.TableRowId = 0 AND c.Origin = N'CalculationSettings'
+                """)
+            .SingleAsync();
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -112,7 +169,8 @@ public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
     private static TemplateOutputConnector Connector(EcrDbContext db)
         => new(
             new TemplateConnectionStore(db), new CalculationBindingStore(db), new MethodologyStore(db), MonthColumnCodes.Default,
-            new TestClock(Now), dependencyGraph: null, outbox: Substitute.For<Ecr.Application.Ports.IRecalcOutbox>());
+            new TestClock(Now), dependencyGraph: null, outbox: Substitute.For<Ecr.Application.Ports.IRecalcOutbox>(),
+            bindingMonths: new BindingMonthStore(db, new TestClock(Now)));
 
     private sealed record Stand(TestDocument Document, string TemplateCode, string TableCode);
 
