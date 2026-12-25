@@ -463,7 +463,7 @@ internal sealed partial class DocumentSourceIssues
     {
         var rows = await db.Database
             .SqlQueryRaw<FingerprintRow>(
-                SourceFingerprintSql + "\n" + MonthCopiesSql, [.. await SourceParametersAsync(sources, ct).ConfigureAwait(false)])
+                FingerprintsSql, [.. await SourceParametersAsync(sources, ct).ConfigureAwait(false)])
             .ToListAsync(ct).ConfigureAwait(false);
 
         return rows
