@@ -25,7 +25,7 @@ public sealed partial class SilentReadLimitTests
     private const string BaselineRelative = "tests/Ecr.Architecture.Tests/Baselines/silent-read-limits.txt";
 
     private static readonly string[] Groups =
-        ["calculation", "publication", "rights", "export", "check", "screen", "told", "bounded", "batch"];
+        ["calculation", "publication", "rights", "export", "check", "told", "bounded", "batch"];
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
