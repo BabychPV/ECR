@@ -1,4 +1,4 @@
-// tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.MovedFormulaCases.cs
+// tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.OtherSheetOpen.cs
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -158,19 +158,29 @@ public sealed partial class MonthMirrorRowsApiTests
                 beforeStart: async s =>
                 {
                     await prepare(s).ConfigureAwait(false);
+
+                    // The next version is a copy, and it is published at once: nobody may change a formula there. So the copy is made of the new
+                    // formula, and the version of the document gets the old one back.
+                    await SetRowsFormulaAsync(s, "600").ConfigureAwait(false);
                     (target, user) = await NextVersionAsync(s, "PLAIN", "500", "600", 500m).ConfigureAwait(false);
-                    await using var db = s.Builder.CreateContext();
-                    var next = target;
-                    await db.FormulaDefs
-                        .Where(f => db.ColumnDefs.Any(c => c.Id == f.ColumnDefId && c.Code == RowsColumn && db.TableDefs.Any(
-                            t => t.Id == c.TableDefId && db.SheetDefs.Any(x => x.Id == t.SheetDefId && x.TemplateVersionId == next))))
-                        .ExecuteUpdateAsync(u => u.SetProperty(f => f.Expression, "600")).ConfigureAwait(false);
+                    await SetRowsFormulaAsync(s, "500").ConfigureAwait(false);
                 }).ConfigureAwait(false);
         }
         finally
         {
             await ForgetYearAsync(target).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>The formula of the table with its months in rows, in the version of the document; without that table nothing happens.</summary>
+    private static async Task SetRowsFormulaAsync(Scenario s, string expression)
+    {
+        var version = s.Doc.TemplateVersionId;
+        await using var db = s.Builder.CreateContext();
+        await db.FormulaDefs
+            .Where(f => db.ColumnDefs.Any(c => c.Id == f.ColumnDefId && c.Code == RowsColumn && db.TableDefs.Any(
+                t => t.Id == c.TableDefId && db.SheetDefs.Any(x => x.Id == t.SheetDefId && x.TemplateVersionId == version))))
+            .ExecuteUpdateAsync(u => u.SetProperty(f => f.Expression, expression)).ConfigureAwait(false);
     }
 
     /// <summary>December's column is calculated: from January it is a calculated column of another owner.</summary>
