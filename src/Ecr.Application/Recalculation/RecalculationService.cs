@@ -993,7 +993,7 @@ public sealed class RecalculationService(
                 sharedLocks = await SharedNumberLocks
                     .ReadAsync(
                         kinds, await YearStatesOfSheetsAsync().ConfigureAwait(false), sharedTargets, instance.DocumentId, periodKey.Value,
-                        sharedReadChanges, ct)
+                        sharedReadChanges, (months, token) => rowStore.GetLateColumnsOfMonthsAsync(instance.DocumentId, months, token), ct)
                     .ConfigureAwait(false);
             }
         }
