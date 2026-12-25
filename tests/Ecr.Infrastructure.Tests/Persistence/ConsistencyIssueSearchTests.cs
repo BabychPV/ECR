@@ -66,6 +66,7 @@ public sealed class ConsistencyIssueSearchTests(SqlServerFixture sql)
         Assert.NotEqual(0, await Found("PERMIT_HISTORY_STALE").ConfigureAwait(true));
     }
 
+    // Record 0: no real record has this number, so a test that looks for its own record by number does not find these.
     private async Task InsertAsync(string rule, string message)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
@@ -73,7 +74,7 @@ public sealed class ConsistencyIssueSearchTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT aud.ConsistencyIssue (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message, PeriodKey)
-            VALUES (SYSUTCDATETIME(), 2, @rule, N'aud.Probe', 1, @message, NULL);
+            VALUES (SYSUTCDATETIME(), 2, @rule, N'aud.Probe', 0, @message, NULL);
             """;
         command.Parameters.AddWithValue("@rule", rule);
         command.Parameters.AddWithValue("@message", message);
