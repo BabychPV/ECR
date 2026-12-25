@@ -33,7 +33,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Card", "fx-permit-rows-year-locks")]
-public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Permit-Year-Race-1!";
     private const int January = 202601;
