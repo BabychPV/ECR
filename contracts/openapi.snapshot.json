@@ -24511,7 +24511,7 @@
             "type": "array"
           },
           "calculatedAt": {
-            "description": "When the numbers were calculated; `null` - never.",
+            "description": "Since when the numbers hold their inputs: the start of their calculation; `null` - never calculated.",
             "format": "date-time",
             "type": [
               "null",
