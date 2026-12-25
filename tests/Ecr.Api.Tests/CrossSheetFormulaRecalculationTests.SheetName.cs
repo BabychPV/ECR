@@ -87,6 +87,41 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         Assert.True(after == HttpStatusCode.NoContent, $"After a calculation that succeeded: {(int)after} {answer}\n{app.ErrorsText}");
     }
 
+    /// <summary>No formula of sheet A shows its name: after a renaming nothing is calculated and nothing is marked, in a month with a run too.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task A_sheet_whose_formulas_do_not_show_its_name_is_renamed_without_a_mark()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var column = await AddFormulaColumnAsync(s, "OF_NAME", 30).ConfigureAwait(true);
+        await MayRenameAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await ExpectAsync(
+                app, HttpStatusCode.OK,
+                client.PutAsJsonAsync(
+                    new Uri($"/api/v1/template-versions/{s.VersionId}/tables/{s.Document.TableDefId}/formulas/column/{column.Id}", UriKind.Relative),
+                    new { dialect = "Template", expression = $"2 * [{s.InputColumn}]" }))
+            .ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PublishAsync(client, s.VersionId)).ConfigureAwait(true);
+        await PatchAsync(app, client, s, (s.RowKeys[0], 10m), (s.RowKeys[1], 0m)).ConfigureAwait(true);
+        await CalculateMonthAsync(app, client, s).ConfigureAwait(true);
+        Assert.True(await HasRunAsync(s).ConfigureAwait(true), "precondition: the month has a run");
+
+        var before = await JobsAsync(s).ConfigureAwait(true);
+        await PutNameAsync(app, client, s).ConfigureAwait(true);
+
+        // The mark and the job are written in the transaction of the renaming: nothing to wait for.
+        Assert.Empty((await JobsAsync(s).ConfigureAwait(true)).Except(before, StringComparer.Ordinal));
+        Assert.False(await IsOutOfDateAsync(s).ConfigureAwait(true), "nothing reads the name");
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(0, await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND Origin = N'SheetNameChanged'")
+            .SingleAsync().ConfigureAwait(true));
+    }
+
     /// <summary>Sheet A may have copies and so a name of its own in the document; the person may rename, submit and calculate.</summary>
     private static async Task MayRenameAsync(Scenario s)
     {
@@ -122,12 +157,7 @@ public sealed partial class CrossSheetFormulaRecalculationTests
     private static async Task<string> RenameAsync(EcrApiFactory app, HttpClient client, Scenario s)
     {
         var before = await JobsAsync(s).ConfigureAwait(false);
-        await ExpectAsync(
-                app, HttpStatusCode.NoContent,
-                client.PutAsJsonAsync(
-                    new Uri($"/api/v1/documents/{s.Document.DocumentId}/sheets/{s.Document.SheetDefId}/name", UriKind.Relative),
-                    new { nameL10n = new Dictionary<string, string> { ["en"] = "Renamed" } }))
-            .ConfigureAwait(false);
+        await PutNameAsync(app, client, s).ConfigureAwait(false);
         var deadline = DateTime.UtcNow + RecalcDeadline;
         while (true)
         {
@@ -141,6 +171,13 @@ public sealed partial class CrossSheetFormulaRecalculationTests
             await Task.Delay(200).ConfigureAwait(false);
         }
     }
+
+    private static Task<string> PutNameAsync(EcrApiFactory app, HttpClient client, Scenario s)
+        => ExpectAsync(
+            app, HttpStatusCode.NoContent,
+            client.PutAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Document.DocumentId}/sheets/{s.Document.SheetDefId}/name", UriKind.Relative),
+                new { nameL10n = new Dictionary<string, string> { ["en"] = "Renamed" } }));
 
     private static async Task<List<string>> JobsAsync(Scenario s)
     {
