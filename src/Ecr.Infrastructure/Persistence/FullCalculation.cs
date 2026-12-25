@@ -104,6 +104,20 @@ internal static class FullCalculation
     public static bool ByItself(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
         => fullAsOf == startedAt && ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope;
 
+    /// <summary>
+    /// In memory: since when the numbers hold every change after a run that calculated only a part of the month - those of the open sheets
+    /// (<see cref="RecordedOfOpenSheets"/>) or of one sheet (<see cref="RecordedOfFormulas"/>). Without the record since the last full run,
+    /// <c>null</c> - not known.
+    /// </summary>
+    /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>
+    /// <param name="profileJson">Its profile.</param>
+    /// <param name="sheetDefId">The sheet; <c>null</c> - the open sheets together.</param>
+    public static DateTime? HeldSince(DateTime? fullAsOf, string? profileJson, int? sheetDefId)
+    {
+        var recorded = NumbersSince.Read(profileJson);
+        return (sheetDefId is { } sheet ? recorded?.Of(sheet) : recorded?.Whole) ?? fullAsOf;
+    }
+
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 
     private static string Scope(string run)

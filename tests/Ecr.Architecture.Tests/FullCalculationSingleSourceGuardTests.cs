@@ -39,8 +39,9 @@ public sealed class FullCalculationSingleSourceGuardTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
             (1, "reads the column of a month's current run and hands it to FullCalculation.ByItself; decides nothing itself"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
-            (3, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
-                + "a question about the request, not about the whole month"),
+            (6, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
+                + "a question about the request, not about the whole month; after a run of another sheet it hands the column "
+                + "to FullCalculation.HeldSince. The plan asks by the column only whether the profile has to be read"),
     };
 
     private static readonly string[] ScannedDirectories = ["src", "installer", "tools"];

@@ -301,6 +301,7 @@ public sealed partial class RecalculationJob
                 r.StartedAt,
                 r.FinishedAt,
                 Inputs = r.InputsAsOfUtc ?? r.StartedAt,
+                Full = r.FullAsOfUtc == r.StartedAt,
                 r.DocumentId,
                 r.CellChangeWatermark,
 
@@ -335,7 +336,7 @@ public sealed partial class RecalculationJob
         }
 
         var planningInputs = await PlanningInputsAsync(
-                request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs))], ct)
+                request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs, current[m].Full))], ct)
             .ConfigureAwait(false);
         DateTime Since(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc) - NightlyInputsSkew;
 
@@ -491,7 +492,12 @@ public sealed partial class RecalculationJob
     /// <c>COALESCE(InputsAsOfUtc, StartedAt)</c>: перенесене поза областю те натискання перерахує.
     /// </para>
     /// <para>
-    /// Профіль читається лише для прогонів зі зниженою межею (переносом) — зазвичай жодного.
+    /// ⛔ A run of one sheet that carried nothing over (the other sheets have no results of methodologies) has not lowered the moment, and its start is newer
+    /// than what the others hold. A press of the document, or of another sheet, is measured from the last run that calculated what it calculates
+    /// (<see cref="Persistence.FullCalculation.HeldSince"/>); if none is known, everything counts as changed.
+    /// </para>
+    /// <para>
+    /// The profile is read only of runs that carried something over or did not calculate the whole month: usually none.
     /// </para>
     /// <para>
     /// ⚠ Огляд L #1342: перенесений затверджений аркуш, який ПІСЛЯ старту прогону повернули з «погоджено» (повернення лише
@@ -501,15 +507,15 @@ public sealed partial class RecalculationJob
     /// </para>
     /// </remarks>
     /// <param name="request">Натискання.</param>
-    /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>.</param>
+    /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>, whether it calculated the whole month.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Id прогону → межа входів (UTC без запасу).</returns>
     internal async Task<Dictionary<long, DateTime>> PlanningInputsAsync(
-        RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs)> runs, CancellationToken ct)
+        RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs, bool Full)> runs, CancellationToken ct)
     {
         var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => r.Inputs);
-        var lowered = runs.Where(r => r.Inputs < r.StartedAt).Select(r => r.Id).Distinct().ToList();
-        if (lowered.Count == 0)
+        var partial = runs.Where(r => r.Inputs < r.StartedAt || !r.Full).Select(r => r.Id).Distinct().ToList();
+        if (partial.Count == 0)
         {
             return result;
         }
@@ -517,8 +523,8 @@ public sealed partial class RecalculationJob
         var sameSheet = request.SheetDefId is { } sheet ? ModuleProfile.SheetInputsScope(sheet) : null;
         foreach (var run in await db.CalculationRuns
                      .AsNoTracking()
-                     .Where(r => lowered.Contains(r.Id))
-                     .Select(r => new { r.Id, r.StartedAt, r.ModulesProfileJson })
+                     .Where(r => partial.Contains(r.Id))
+                     .Select(r => new { r.Id, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
                      .ToListAsync(ct)
                      .ConfigureAwait(false))
         {
@@ -526,6 +532,14 @@ public sealed partial class RecalculationJob
             if (scope == ModuleProfile.DocumentInputsScope || (sameSheet is not null && scope == sameSheet))
             {
                 result[run.Id] = run.StartedAt;
+            }
+            else if (scope is not null)
+            {
+                var since = Persistence.FullCalculation.HeldSince(run.FullAsOfUtc, run.ModulesProfileJson, request.SheetDefId) ?? DateTime.UnixEpoch;
+                if (since < result[run.Id])
+                {
+                    result[run.Id] = since;
+                }
             }
         }
 
