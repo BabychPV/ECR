@@ -126,7 +126,7 @@ public sealed class SheetChangesSinceSubmission(
         var stale = outOfDate is null || currentUser.UserId is not { } userId
             ? null
             : (await outOfDate
-                .FindAsync(await access.BuildProfileAsync(userId, ct).ConfigureAwait(false), documentId, sheetDefId, key, ct)
+                .FindAsync(await access.BuildProfileAsync(userId, ct).ConfigureAwait(false), documentId, sheetDefId, key, ct, sheetCopyId)
                 .ConfigureAwait(false)).Facts;
         return new ChangesSinceSubmissionPage(
             at, seen.ToString(),

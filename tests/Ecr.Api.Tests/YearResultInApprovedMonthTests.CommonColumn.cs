@@ -94,10 +94,14 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal((10m, 11m), await NumbersOfMayAsync(w));
     }
 
-    private static async Task<(HttpStatusCode Status, string Body)> ApproveMayAsync(HttpClient client, World w, int sheetDefId, string? confirmedOutOfDate)
+    private static Task<(HttpStatusCode Status, string Body)> ApproveMayAsync(HttpClient client, World w, int sheetDefId, string? confirmedOutOfDate)
+        => ApproveAsync(client, w, sheetDefId, Period(5), confirmedOutOfDate);
+
+    private static async Task<(HttpStatusCode Status, string Body)> ApproveAsync(
+        HttpClient client, World w, int sheetDefId, int periodKey, string? confirmedOutOfDate)
     {
         using var response = await client.PostAsJsonAsync(
-            Uri(w, "approve"), new { sheetDefId, periodKey = Period(5), approved = true, confirmedOutOfDate });
+            Uri(w, "approve"), new { sheetDefId, periodKey, approved = true, confirmedOutOfDate });
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 

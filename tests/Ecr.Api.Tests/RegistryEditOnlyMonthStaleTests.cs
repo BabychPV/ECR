@@ -180,9 +180,20 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
     /// <summary>A registry entry changes: the revision rises, the unit of work stamps <c>DataChangedAt</c>.</summary>
     private static async Task ChangeRegistryAsync(Scenario s)
     {
+        await BumpRegistryAsync(s).ConfigureAwait(false);
+        await MarkRegistryMonthsAsync(s).ConfigureAwait(false);
+    }
+
+    private static async Task BumpRegistryAsync(Scenario s)
+    {
         await using var db = s.Builder.CreateContext();
         (await db.RegistryDefs.SingleAsync(r => r.Id == s.RegistryId).ConfigureAwait(false)).BumpDataRevision();
         _ = await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static async Task MarkRegistryMonthsAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
 
         // The answer is stored when the registry changes: the intent is written with the change, the job (here called by hand, so the
         // test does not wait for the dispatcher) writes the marks, and the readers only look them up.

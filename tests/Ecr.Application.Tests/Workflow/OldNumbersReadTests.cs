@@ -1,0 +1,272 @@
+// tests/Ecr.Application.Tests/Workflow/OldNumbersReadTests.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Workflow;
+
+/// <summary>
+/// Which months have to be recalculated before a sheet holds no old number: sheet A reads a registry, B reads A, C reads B. Each test says
+/// how the months are read.
+/// </summary>
+[Trait("Requirement", "F59")]
+public sealed class OldNumbersReadTests
+{
+    private const int Version = 1;
+    private const long Document = 7;
+    private const int March = 202603;
+    private const byte Cell = 0;
+    private static readonly DateTime Found = new(2026, 3, 5, 10, 0, 0, DateTimeKind.Utc);
+    private const byte CrossPeriod = 3;
+    private const byte NumberedMonth = 5;
+
+    private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
+    private readonly ITemplateVersionStore _versions = Substitute.For<ITemplateVersionStore>();
+    private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
+    private readonly IWorkflowStore _workflow = Substitute.For<IWorkflowStore>();
+    private readonly Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments> _submitted = [];
+    private readonly Dictionary<int, CalculationFreshness> _months = [];
+    private readonly List<FormulaDependency> _reads = [];
+    private readonly TemplateVersionSnapshot _snapshot;
+    private readonly (int Sheet, int Table, int Column, int Formula) _a;
+    private readonly (int Sheet, int Table, int Column, int Formula) _b;
+    private readonly (int Sheet, int Table, int Column, int Formula) _c;
+
+    public OldNumbersReadTests()
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        (_a, _b, _c) = (Sheet("A"), Sheet("B"), Sheet("C"));
+        _snapshot = builder.Build();
+        _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
+        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, DateTime> { [_a.Formula] = Found });
+        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>()).Returns(_ => _submitted);
+        _methodologies.GetCalculationFreshnessAsync(Document, March, null, Arg.Any<CancellationToken>())
+            .Returns(_ => _months.GetValueOrDefault(March) ?? Fresh());
+        _methodologies.GetCalculationFreshnessManyAsync(
+                Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
+        Closed();
+
+        (int, int, int, int) Sheet(string code)
+        {
+            var sheet = builder.Sheet(code);
+            var table = builder.Table(sheet, "T" + code, TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+            var column = builder.Column(table, "OUT", CellDataType.Formula);
+            return (sheet.Id, table.Id, column.Id, builder.Formula(table, "1", FormulaScope.Column, column).Id);
+        }
+    }
+
+    [Fact]
+    public async Task Old_number_two_sheets_away_is_found()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Changed();
+
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
+    }
+
+    [Fact]
+    public async Task Approved_sheet_keeps_its_number_and_hides_what_is_behind_it()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Changed() with { ApprovedSheets = [_b.Sheet] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _months[March] = Changed() with { ApprovedSheets = [_a.Sheet] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _months[March] = Changed() with { IncludedSheets = [_b.Sheet, _c.Sheet] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    [Fact]
+    public async Task The_months_to_recalculate_are_those_with_the_old_number_not_those_it_came_through()
+    {
+        // B sums up from month to month: its March reads its February, that one January, where A is old.
+        Reads(_b, _a, Cell);
+        Reads(_b, _b, CrossPeriod, -1);
+        _months[202601] = Changed();
+
+        Assert.Equal([202601], await BehindAsync(_b.Sheet));
+
+        _months[202602] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
+        Assert.Equal([202601, 202602], await BehindAsync(_b.Sheet));
+        var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal((_a.Sheet, 202602, Found), Assert.Single(causes.Lost));
+        Assert.Equal([_a.Formula], causes.Formulas);
+        Assert.Equal(["R1"], causes.Codes);
+
+        // The number of an approved month stays, whatever is behind it.
+        _months[202602] = Fresh() with { ApprovedSheets = [_b.Sheet] };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    [Fact]
+    public async Task Month_named_by_its_number_is_found_and_one_nobody_may_recalculate_is_not()
+    {
+        Reads(_b, _a, NumberedMonth, 1);
+        _months[202601] = Changed();
+        Assert.Equal([202601], await BehindAsync(_b.Sheet));
+
+        Closed(202601);
+        Assert.Equal([202601], await BehindAsync(_b.Sheet));
+
+        Closed(202601, windowEnded: true);
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    [Fact]
+    public async Task Year_layout_is_asked_about_its_own_month_only()
+    {
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[202602] = Changed();
+
+        Assert.Equal([202602], await BehindAsync(_b.Sheet));
+        Assert.Empty(await new OldNumbersRead(_methodologies, _versions, _snapshot, Version, Document, March, _periods, yearLayout: true)
+            .MonthsBehindAsync(_b.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>The price: nothing without a read elsewhere, one command when all is up to date, whatever the number of sheets and months.</summary>
+    [Fact]
+    public async Task Up_to_date_document_costs_one_command_for_all_sheets()
+    {
+        Reads(_b, _b, Cell);
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Empty(_methodologies.ReceivedCalls());
+
+        Reads(_b, _a, CrossPeriod, -1);
+        Reads(_c, _b, CrossPeriod, -1);
+        var question = Question();
+        Assert.Empty(await question.MonthsBehindAsync(_b.Sheet, CancellationToken.None));
+        Assert.Empty(await question.MonthsBehindAsync(_c.Sheet, CancellationToken.None));
+
+        Assert.Single(_methodologies.ReceivedCalls());
+        await _methodologies.Received(1).GetCalculationFreshnessManyAsync(
+            Document, Arg.Is<IReadOnlyCollection<int>>(m => m.SequenceEqual(new[] { 202601, 202602, March })),
+            Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>());
+        await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
+        await _periods.DidNotReceiveWithAnyArgs().FindPeriodStatesAsync(default, default!, default);
+        await _workflow.DidNotReceiveWithAnyArgs().GetSubmissionMomentsAsync(default, default!, default, default);
+    }
+
+    /// <summary>C reads B, B reads A, the registry of A changes at <see cref="Found"/>. A submission calculates only its own sheet.</summary>
+    [Fact]
+    public async Task A_sheet_submitted_after_the_change_is_new_and_what_read_it_before_is_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Changed();
+
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-1));
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+
+        // B was submitted between the change and the submission of A: it holds the old number of A.
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(4));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal([_a.Formula], causes.Formulas);
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
+        Assert.Empty(await BehindAsync(_c.Sheet));
+        Assert.Same(OldNumbersRead.Causes.None, await Question().CausesAsync(_b.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>The registry of A changes while A is being submitted: the submission is later than the change, its numbers are not.</summary>
+    [Fact]
+    public async Task A_change_during_the_submission_leaves_its_numbers_old()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Changed();
+
+        _submitted[(_a.Sheet, March)] = new(Found.AddMinutes(-1), Found.AddMinutes(1));
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>A began to calculate after the change and was done at +5; B began in between and could read only the old number of A.</summary>
+    [Fact]
+    public async Task What_was_calculated_during_the_submission_of_its_source_is_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Changed();
+
+        _submitted[(_a.Sheet, March)] = new(Found.AddMinutes(1), Found.AddMinutes(5));
+        _submitted[(_b.Sheet, March)] = new(Found.AddMinutes(3), Found.AddMinutes(6));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_b.Sheet, CancellationToken.None)).Formulas);
+    }
+
+    [Fact]
+    public async Task Approved_reader_holds_no_old_number()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Changed() with { ApprovedSheets = [_b.Sheet] };
+
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>The original is approved, its copy is not: the copy is still asked about the numbers it reads.</summary>
+    [Fact]
+    public async Task Approved_original_does_not_speak_for_its_copy()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Changed() with { ApprovedSheets = [_b.Sheet] };
+
+        Assert.Equal([March], await new OldNumbersRead(
+                _methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow, readerCopy: (_b.Sheet, 7))
+            .MonthsBehindAsync(_b.Sheet, CancellationToken.None));
+        await _workflow.Received(1).GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), 7);
+    }
+
+    [Fact]
+    public async Task Job_lost_after_the_submission_of_the_sheet_itself_is_a_cause_for_the_approval_only()
+    {
+        _months[March] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-1));
+        Assert.Equal((_a.Sheet, March, Found), Assert.Single((await OwnCausesAsync()).Lost));
+        Assert.Empty(await BehindAsync(_a.Sheet));
+
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(1));
+        Assert.Same(OldNumbersRead.Causes.None, await OwnCausesAsync());
+
+        Task<OldNumbersRead.Causes> OwnCausesAsync()
+            => new OldNumbersRead(_methodologies, _versions, _snapshot, Version, Document, March, _periods, asked: _months[March], workflow: _workflow)
+                .CausesAsync(_a.Sheet, CancellationToken.None);
+    }
+
+    private static SubmissionMoments At(DateTime at) => new(at, at);
+
+    private static CalculationFreshness Fresh() => new(null, null);
+
+    private static CalculationFreshness Changed() => new(null, null, ["R1"]);
+
+    private OldNumbersRead Question() => new(_methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow);
+
+    private Task<IReadOnlyList<int>> BehindAsync(int sheet) => Question().MonthsBehindAsync(sheet, CancellationToken.None);
+
+    private void Reads(
+        (int Sheet, int Table, int Column, int Formula) reader, (int Sheet, int Table, int Column, int Formula) read, byte kind, short? month = null)
+        => _reads.Add(FormulaDependency.ForFormula(reader.Formula, kind, read.Table, rowKey: null, read.Column, filterJson: null, month, _reads.Count));
+
+    private void Closed(int? month = null, bool windowEnded = false)
+    {
+        _periods.FindPeriodStatesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<int>>()
+                .ToDictionary(m => m, m => (PeriodState?)(m == month ? PeriodState.Closed : PeriodState.Open)));
+        _periods.FindRecalculationWindowAsync(Document, Arg.Any<CancellationToken>())
+            .Returns(windowEnded ? RecalculationWindowState.Ended : RecalculationWindowState.Open);
+    }
+}

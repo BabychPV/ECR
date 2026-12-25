@@ -636,6 +636,43 @@ public sealed class WorkflowStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> GetSubmissionMomentsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct, long? readerCopyId = null)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var keys = periodKeys.Distinct().ToList();
+        var copyOf = readerCopyId is { } id
+            ? await db.DocumentSheets.Where(d => d.Id == id && d.DocumentId == documentId).Select(d => (int?)d.SheetDefId).SingleOrDefaultAsync(ct).ConfigureAwait(false)
+            : null;
+        var rows = await db.ApprovalStates
+            .AsNoTracking()
+            .ExceptWorkflowNone(db)
+            .Where(s => s.DocumentId == documentId && keys.Contains(s.PeriodKey)
+                        && (s.SheetDefId == copyOf ? s.SheetCopyId == readerCopyId : s.SheetCopyId == null))
+            .Select(s => new
+            {
+                s.SheetDefId,
+                s.PeriodKey,
+                s.SubmittedAt,
+                Facts = db.SubmissionSnapshots
+                    .Where(p => p.DocumentId == s.DocumentId && p.SheetDefId == s.SheetDefId && p.PeriodKey == s.PeriodKey
+                                && p.SheetCopyId == s.SheetCopyId && p.SubmittedAt == s.SubmittedAt)
+                    .OrderByDescending(p => p.Id)
+                    .Select(p => p.MethodologyVersionsJson)
+                    .FirstOrDefault(),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.Where(s => s.SubmittedAt is not null)
+            .ToDictionary(
+                s => (s.SheetDefId, s.PeriodKey),
+                s => new SubmissionMoments(SubmissionReadAt.Parse(s.Facts) ?? Utc(s.SubmittedAt!.Value), Utc(s.SubmittedAt!.Value)));
+
+        static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// ✎ integ-calc-trigger-batch: той самий відбір (B138), що <c>GetSheetsAsync</c>, — одним запитом на документи пакета; без
     /// відстеження (рішення лише читає стани, а пакет на тисячі документів не має роздувати трекер контексту).
@@ -817,7 +854,7 @@ public sealed class WorkflowStore(
             snapshot.SheetDefId,
             snapshot.PeriodKey,
             snapshot.TemplateVersionId,
-            snapshot.MethodologyVersionsJson ?? NoMethodologies,
+            snapshot.MethodologyVersionsJson ?? (snapshot.ReadAt is { } readAt ? SubmissionReadAt.Write(readAt) : NoMethodologies),
             snapshot.NumericMode,
             snapshot.CalendarMode,
             snapshot.PayloadJson,
