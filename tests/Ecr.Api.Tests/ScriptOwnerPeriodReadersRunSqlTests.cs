@@ -195,6 +195,36 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Equal([Period(1), Period(3)], await StaleMonthsAsync(world));
     }
 
+    /// <summary>
+    /// A recalculation of the year with the queue in memory: every month starts when the year started. March is calculated after February and
+    /// reads its new number, so it is up to date; January was calculated before February and waits for its pass.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", Missed)]
+    public async Task A_recalculation_of_the_year_leaves_no_later_month_out_of_date()
+    {
+        var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
+        await using (var harness = NewHarness())
+        {
+            await harness.RefreshRegistryAsync();
+            await SetInputAsync(world, month: 2, 10m);
+            await harness.RunAsync(world, periodKey: null);
+            await harness.RunPassesAsync(world);
+        }
+
+        Assert.Empty(await StaleMonthsAsync(world));
+        await SetInputAsync(world, month: 2, 30m);
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: null);
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+        Assert.DoesNotContain(Period(3), await StaleMonthsAsync(world));
+        await later.RunPassesAsync(world);
+        Assert.Empty(await StaleMonthsAsync(world));
+    }
+
     private static async Task<int[]> StaleMonthsAsync(World world)
     {
         await using var db = world.Builder.CreateContext();
