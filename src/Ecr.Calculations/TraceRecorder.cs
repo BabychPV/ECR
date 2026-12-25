@@ -30,6 +30,9 @@ public sealed class TraceRecorder(TraceLevel level)
     // проблему рядка StepError. Лише коди виходів (без входів і значень) — рядок без помилок не платить нічим.
     private HashSet<string>? _failedOutputs;
 
+    // The same with the errors, for Take: which of them belong to an output is asked only when two passes over a row are joined.
+    private List<(string Output, string Error)>? _failures;
+
     /// <summary>Рівень деталізації.</summary>
     public TraceLevel Level { get; } = level;
 
@@ -131,6 +134,12 @@ public sealed class TraceRecorder(TraceLevel level)
             AllFailuresAreMissingArgument = false;
         }
 
+        _failures ??= [];
+        if (!_failures.Contains((outputCode, error)))
+        {
+            _failures.Add((outputCode, error));
+        }
+
         _failedOutputs ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (_failedOutputs.Add(outputCode) && FirstFailure is null)
         {
@@ -173,6 +182,22 @@ public sealed class TraceRecorder(TraceLevel level)
         }
 
         _steps.Add(new TraceStep(_steps.Count + 1, code, expression, value, null, reason, SubstanceEntryId: _substance));
+    }
+
+    /// <summary>Takes over the steps and the failed outputs of another pass over the same row.</summary>
+    /// <param name="other">The other pass.</param>
+    /// <param name="belongs">Which codes, of a step or of an output.</param>
+    internal void Take(TraceRecorder other, Func<string, bool> belongs)
+    {
+        foreach (var step in other._steps.Where(s => belongs(s.Code)))
+        {
+            _steps.Add(step with { Order = _steps.Count + 1 });
+        }
+
+        foreach (var (output, error) in (other._failures ?? []).Where(f => belongs(f.Output)))
+        {
+            OutputFailed(output, error);
+        }
     }
 
     /// <summary>Зібрані кроки.</summary>

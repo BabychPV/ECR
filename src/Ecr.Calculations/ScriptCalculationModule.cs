@@ -345,35 +345,42 @@ public sealed class ScriptCalculationModule(
 
         var version = input.Methodology;
         var numeric = new NumericPolicy(version.NumericMode);
-        var trace = new TraceRecorder(version.TraceLevel);
         var instance = await runtime.InstanceAsync(input.TableInstanceId, ct).ConfigureAwait(false);
 
         // Вхід рядка + результати інших методологій як значення колонок Calculated (§13.9).
         var arguments = ScriptRuntime.ArgumentsOf(
             input.Arguments, instance.Calculated.GetValueOrDefault(input.SourceRowKey ?? string.Empty));
 
-        var values = new List<CalculationOutputValue>();
-        var detail = collectDetail ? new List<ScriptValue>() : null;
-        var context = new ScriptEvaluationContext(
-            runtime,
-            version.NumericMode == NumericMode.Legacy ? _legacy : _strict,
-            numeric,
-            trace,
-            binding,
-            input,
-            arguments,
-            instance);
-
         // Таблиці-псевдоніми — до обчислення: хостова функція синхронна.
+        var tables = new List<(CompiledScript Owner, string Alias, AliasRows Rows)>();
         foreach (var owner in ScriptRuntime.AllScripts(runtime.Program))
         {
             foreach (var alias in owner.Tables.Keys)
             {
-                context.SetAliasRows(owner, alias, await runtime.AliasRowsAsync(owner, alias, instance, ct).ConfigureAwait(false));
+                tables.Add((owner, alias, await runtime.AliasRowsAsync(owner, alias, instance, ct).ConfigureAwait(false)));
             }
         }
 
-        new ScriptRowRun(context, runtime, binding, input, numeric, trace, values, detail, limits, MaxRowEvaluationSteps, ct).Run();
+        // A row added after the approval of a sheet that is read counts in a number of the year, not in one of the month. A script that
+        // fills columns of both kinds goes over the row twice, and each output is taken from the pass with its own rows.
+        var ofYear = tables.Exists(t => t.Rows.HasLate)
+            ? await runtime.OutputsOfYearAsync(instance.Reference, ct).ConfigureAwait(false)
+            : EmptyOutputs;
+        ScriptRowPass pass;
+        if (ofYear.Count == 0)
+        {
+            pass = Run(wholeYear: false);
+        }
+        else if (script.Outputs.Count > 0 && script.Outputs.All(o => ofYear.Contains(o.Code)))
+        {
+            pass = Run(wholeYear: true);
+        }
+        else
+        {
+            pass = Run(wholeYear: false).With(Run(wholeYear: true), ofYear);
+        }
+
+        var (values, detail, trace, readFields) = pass;
 
         var output = new CalculationOutput(
             input.DocumentId,
@@ -393,7 +400,7 @@ public sealed class ScriptCalculationModule(
             // (вихід не зв'язаний статично з полями, а змінні — з полями, які вони читали), тож поле, прочитане для вже
             // порахованого виходу, теж названо (у формул — лише поля відсутнього виходу, GenericCalculationModule).
             MissingArguments = script.Outputs.Count > 0 && AnyOutputAbsent(script.Outputs.Select(o => o.Code), values)
-                ? MissingArgumentsOf(runtime.Program, arguments, context.ReadFields)
+                ? MissingArgumentsOf(runtime.Program, arguments, readFields)
                 : null,
             StepError = trace.FirstFailure is { } failure
                 ? new CalculationStepError(failure.Code, failure.Error, trace.FailedStepCount, trace.AllFailuresAreMissingArgument)
@@ -401,6 +408,59 @@ public sealed class ScriptCalculationModule(
         };
 
         return (output, (IReadOnlyList<ScriptValue>?)detail ?? []);
+
+        ScriptRowPass Run(bool wholeYear)
+        {
+            var steps = new TraceRecorder(version.TraceLevel);
+            var results = new List<CalculationOutputValue>();
+            var all = collectDetail ? new List<ScriptValue>() : null;
+            var context = new ScriptEvaluationContext(
+                runtime,
+                version.NumericMode == NumericMode.Legacy ? _legacy : _strict,
+                numeric,
+                steps,
+                binding,
+                input,
+                arguments,
+                instance);
+            foreach (var (owner, alias, read) in tables)
+            {
+                context.SetAliasRows(owner, alias, wholeYear ? read.All : read.OfMonth);
+            }
+
+            new ScriptRowRun(context, runtime, binding, input, numeric, steps, results, all, limits, MaxRowEvaluationSteps, ct).Run();
+            return new ScriptRowPass(results, all, steps, context.ReadFields);
+        }
+    }
+
+    private static readonly IReadOnlySet<string> EmptyOutputs = new HashSet<string>();
+
+    /// <summary>What one pass of the script over a row gave.</summary>
+    /// <param name="Values">Results.</param>
+    /// <param name="Detail">All values, for the preview; <c>null</c> - not collected.</param>
+    /// <param name="Trace">Steps and failed outputs.</param>
+    /// <param name="ReadFields">Fields of the row that were read.</param>
+    private sealed record ScriptRowPass(
+        List<CalculationOutputValue> Values, List<ScriptValue>? Detail, TraceRecorder Trace, IReadOnlySet<string> ReadFields)
+    {
+        /// <summary>
+        /// The same row with some outputs of another pass. Only those: the steps of the values in between stay the ones of this pass.
+        /// </summary>
+        /// <param name="other">The other pass.</param>
+        /// <param name="outputs">The outputs that are taken from it.</param>
+        public ScriptRowPass With(ScriptRowPass other, IReadOnlySet<string> outputs)
+        {
+            var trace = new TraceRecorder(Trace.Level);
+            trace.Take(Trace, code => !outputs.Contains(code));
+            trace.Take(other.Trace, outputs.Contains);
+            return new ScriptRowPass(
+                [.. Values.Where(v => !outputs.Contains(v.OutputCode)), .. other.Values.Where(v => outputs.Contains(v.OutputCode))],
+                Detail is null || other.Detail is null
+                    ? null
+                    : [.. Detail.Where(v => !outputs.Contains(v.Name)), .. other.Detail.Where(v => outputs.Contains(v.Name))],
+                trace,
+                new HashSet<string>(ReadFields.Concat(other.ReadFields), StringComparer.OrdinalIgnoreCase));
+        }
     }
 
     /// <summary>

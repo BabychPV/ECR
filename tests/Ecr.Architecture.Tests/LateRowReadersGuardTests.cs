@@ -74,7 +74,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Calculations/CalculationInputBuilder.cs"] = (Use.Open, 2, "Input of a calculation, also from another month. Still reads the late rows of the first month."),
         ["src/Ecr.Calculations/MethodologyResolver.cs"] = (Use.Known, 3, "Rows of the month that is being calculated; an approved month is not, see RecalculationService."),
         ["src/Ecr.Calculations/MonthColumnArgumentsModule.cs"] = (Use.Open, 2, "Arguments from the columns of other months. Still reads the late rows of the first month."),
-        ["src/Ecr.Calculations/ScriptRuntime.cs"] = (Use.Shown, 2, "Rows of a table a script reads: those another, approved sheet of the month does not have are left out. The sheet that is calculated takes all of its own."),
+        ["src/Ecr.Calculations/ScriptRuntime.cs"] = (Use.Shown, 2, "Rows of a table a script reads: those another, approved sheet of the month does not have are left out. The sheet that is calculated takes all of its own, and a number of the year takes all."),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (Use.Writer, 4, "Rows collected values are written to."),
         ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Known, 5, "Rows without a result; approved instances are left out before the rows are read."),
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = (Use.Whole, 1, "Whether a copy that is not read holds a typed value."),
