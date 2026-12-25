@@ -935,6 +935,42 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// fx-delete-row-hidden-and-visible: months the person sees and months they do not see show the value. The first refusal says
+    /// both, or returning the visible ones earns a second refusal.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Row_shown_by_visible_and_hidden_months_is_refused_saying_both_at_once()
+    {
+        const string NewKey = "NEWROW5";
+        var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
+        var (readerId, readerCode, _) = s.ReaderSheet!.Value;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var role = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Sheet, readerId, GrantLevel.Write, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, Fuel)).ConfigureAwait(true);
+        await SetStatusAsync(s, 3, DocumentStatus.Approved, readerId, null, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+        await SetStatusAsync(s, 4, DocumentStatus.Approved, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+
+        using var response = await client.DeleteAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}/rows/{NewKey}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, body);
+        Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden", body, StringComparison.Ordinal);
+        Assert.Contains($"04.{Year}", body, StringComparison.Ordinal);
+        Assert.DoesNotContain($"03.{Year}", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reader sheet", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(readerCode, body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// ✎ F13 AU (B79): затверджені значення не змінюються. Власний аркуш A затверджено за всі 12 місяців, FUEL читає лише
     /// формула аркуша B (у B нічого не затверджено). Поблажка «стовпець із залежними не замикається річним агрегатом»
     /// діє лише для ПОДАНОГО року або коли стовпець читає формула самого A; тут зріз, PATCH і запис згоджуються на
@@ -992,12 +1028,16 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Хост із маршрутизацією місячних стовпців: змінна оточення діє лише на час його старту.</summary>
-    private EcrApiFactory Boot(Action<IServiceCollection>? services = null)
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool databaseQueue = false)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql) { ExtraServices = services };
+            var app = new EcrApiFactory(sql)
+            {
+                ExtraServices = services,
+                Settings = databaseQueue ? new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" } : [],
+            };
             using var warm = app.CreateClient();
             return app;
         }

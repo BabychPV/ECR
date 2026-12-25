@@ -121,6 +121,8 @@ describe('SheetLog: додавання й видалення рядків', () =
     ['SheetReturned', 'inspector.resultsOutOfDateReturnedHint'],
     ['MethodologyPublished', 'inspector.resultsOutOfDateMethodologyHint'],
     ['CalculationSettings', 'inspector.resultsOutOfDateSettingsHint'],
+    ['ReadByOtherMonth', 'inspector.resultsOutOfDateOtherMonthHint'],
+    ['RegistryChanged', 'inspector.resultsOutOfDateRegistryHint'],
   ])('out of date because of %s: the entry without a row has its own reason', async (origin, hint) => {
     mount([{ ...RowItem, byDisplayName: 'system', origin, action: 'ResultsOutOfDate', rowKey: '' }]);
 

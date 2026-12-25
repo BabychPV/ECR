@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -18,8 +19,15 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// whether the writer already holds what comes later in the order. No timing decides the result.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
+public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql) : IAsyncLifetime
 {
+    /// <summary>Documents of tens of thousands of cells: their cells are removed at the end of the test.</summary>
+    private readonly List<long> _large = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, _large);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -167,6 +175,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
         }
 
         var doc = await builder.BuildAsync(periodKey: month, columnCount: columns, rowCount: 6500, ct: CancellationToken.None);
+        _large.Add(doc.DocumentId);
         CellRecord Cell(long row, int column) => new(
             new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
             new CellValueData { ValueNumeric = row + column, IsCalculated = column > 0 });
@@ -190,14 +199,34 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
                 TouchesInstance = true,
             },
             CancellationToken.None));
-        var plans = await PlansOfTheCellWriteAsync(other);
+        var plans = await PlansOfTheCellWriteAsync();
         await ExecuteAsync(other, "ROLLBACK");
+        var left = await RemoveCellsAsync(month, doc);
         await StatisticsAsync("WITH FULLSCAN");
 
         Assert.True(error is null, $"{error?.Message}\nPlans: {plans}");
         Assert.Contains("Seek", plans, StringComparison.Ordinal);
         Assert.DoesNotContain("Scan", plans, StringComparison.Ordinal);
         Assert.DoesNotContain("Hash Match", plans, StringComparison.Ordinal);
+        Assert.Equal(0, left);
+    }
+
+    /// <summary>The database is shared by the whole pass and its size is checked at the end: a document of this size does not stay.</summary>
+    /// <returns>How many cells of the document are left.</returns>
+    private async Task<int> RemoveCellsAsync(int month, TestDocument doc)
+    {
+        await SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, [doc.DocumentId]);
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 120;
+        command.CommandText = """
+            SELECT COUNT(*) FROM doc.CellValue AS c
+              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+             WHERE c.PeriodKey = @month AND r.TableInstanceId = @instance;
+            """;
+        command.Parameters.AddWithValue("@month", month);
+        command.Parameters.AddWithValue("@instance", doc.TableInstanceId);
+        return (int)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>Statistics of the rows and the cells; the plans made before are dropped.</summary>
@@ -210,22 +239,23 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
     }
 
     /// <summary>How the plans of the cell write reach the rows and the cells, for the message of a failure.</summary>
-    private static async Task<string> PlansOfTheCellWriteAsync(SqlConnection connection)
+    private async Task<string> PlansOfTheCellWriteAsync()
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan')
-            SELECT STRING_AGG(CAST(x.t AS nvarchar(max)), ' | ')
-              FROM (SELECT DISTINCT CONCAT(op.n.value('(@PhysicalOp)[1]', 'nvarchar(60)'), ' ', op.n.value('(*/Object/@Index)[1]', 'nvarchar(80)')) AS t
-                      FROM sys.dm_exec_cached_plans AS p
-                     CROSS APPLY sys.dm_exec_sql_text(p.plan_handle) AS s
-                     CROSS APPLY sys.dm_exec_query_plan(p.plan_handle) AS q
-                     CROSS APPLY q.query_plan.nodes('//RelOp') AS op(n)
-                     WHERE s.text LIKE '%MERGE doc.CellValue%' AND s.text NOT LIKE '%dm_exec_cached_plans%'
-                       AND (op.n.value('(@PhysicalOp)[1]', 'nvarchar(60)') IN ('Hash Match', 'Merge Join', 'Parallelism')
-                            OR op.n.value('(*/Object/@Table)[1]', 'nvarchar(80)') IN ('[TableRow]', '[CellValue]'))) AS x;
-            """;
-        return await command.ExecuteScalarAsync() as string ?? "none in the cache";
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var plan in await PlanCache.PlansAsync(sql.ConnectionString, "MERGE doc.CellValue"))
+        {
+            foreach (var step in XDocument.Parse(plan).Descendants().Where(e => e.Name.LocalName == "RelOp"))
+            {
+                var how = (string?)step.Attribute("PhysicalOp");
+                var read = step.Elements().Elements().FirstOrDefault(e => e.Name.LocalName == "Object");
+                if (how is "Hash Match" or "Merge Join" or "Parallelism" || (string?)read?.Attribute("Table") is "[TableRow]" or "[CellValue]")
+                {
+                    found.Add($"{how} {(string?)read?.Attribute("Index")}");
+                }
+            }
+        }
+
+        return found.Count == 0 ? "none in the cache" : string.Join(" | ", found);
     }
 
     /// <summary>

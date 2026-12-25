@@ -112,6 +112,54 @@ public sealed partial class ConsistencyCheckJobDetectionTests
         }
     }
 
+    /// <summary>
+    /// With a trusted key 5,000 rows more cost no command and no read of the rows against their instances; without the key they do, so the
+    /// count below would see it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    [Trait("AC", "AC-P")]
+    public async Task Trusted_key_more_rows_cost_no_more_commands_and_no_read_against_instances()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1, ct: CancellationToken.None);
+        await TrustInstanceKeyAsync();
+        try
+        {
+            await CostAsync(); // the first run may write findings of other tests
+            var few = await CostAsync();
+            await RunSqlAsync($"""
+                INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                SELECT {doc.PeriodKey.Value}, NEXT VALUE FOR doc.TableRowSeq, {doc.TableInstanceId}, CONCAT(N'MANY', n.N), 100 + n.N, SYSUTCDATETIME()
+                  FROM (SELECT TOP (5000) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) AS N
+                          FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+                """);
+            await CostAsync();
+            var many = await CostAsync();
+
+            Assert.True(few.Commands == many.Commands, $"few rows {few}, 5,000 more {many}");
+            Assert.Equal(0, few.InstanceReads);
+            Assert.Equal(0, many.InstanceReads);
+
+            await RunSqlAsync($"ALTER TABLE doc.TableRow NOCHECK CONSTRAINT {InstanceKey};");
+            var read = await CostAsync();
+            Assert.True(read.InstanceReads > 0, $"with the key {many}, without it {read}");
+        }
+        finally
+        {
+            await RunSqlAsync($"DELETE doc.TableRow WHERE PeriodKey = {doc.PeriodKey.Value} AND TableInstanceId = {doc.TableInstanceId} AND RowKey LIKE N'MANY%';");
+            await TrustInstanceKeyAsync();
+        }
+    }
+
+    /// <summary>One run of the check: its commands, and those that read rows against instances.</summary>
+    private async Task<(int Commands, int InstanceReads)> CostAsync()
+    {
+        var recorder = await RunRecordedAsync();
+        return (recorder.Matching(string.Empty).Count, InstanceReads(recorder).Count);
+    }
+
     /// <summary>Only a key on the very columns that the read compares counts; a nullable column is not checked by the server.</summary>
     [Theory]
     [InlineData("doc.TableRow", "doc.TableInstance", "PeriodKey>PeriodKey,TableInstanceId>Id", true)]

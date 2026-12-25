@@ -256,28 +256,6 @@ function saveTrace(userId: number, value: Omit<LostEdits, 'count'>): boolean {
   return false;
 }
 
-/**
- * Takes over the trace of the previous client: one per user, under a key without the document.
- *
- * ⛔ It is written exactly during an update: the server is down, an edit fails in an open tab, then the old client
- * goes to the login page, and the new client is loaded there. Unread, the edit would be lost silently.
- *
- * ✎ 2026-12-22: remove in the second release after this one: the trace lives no longer than its tab, so by then
- * no open tab has been written to by the client without the document in the key.
- */
-function adoptOldTrace(userId: number): void {
-  const oldKey = `${LostEditsKeyPrefix}${String(userId)}`;
-  const old = parseTrace(storage()?.getItem(oldKey) ?? null);
-  if (old === null) return;
-
-  // The old client counted what did not fit for the whole document.
-  const dropped = old.count - unsavedCount(old.slices);
-  const slices = old.slices.map((slice, index) => (index === 0 && dropped > 0 ? { ...slice, dropped } : slice));
-  const own = parseTrace(storage()?.getItem(lostEditsKey(userId, old.documentId)) ?? null);
-
-  if (saveTrace(userId, { ...old, slices: mergeSlices(own?.slices ?? [], slices) })) storage()?.removeItem(oldKey);
-}
-
 /** Leaves in the trace only the edits still without an answer; none - the trace is erased. */
 export function keepLostEdits(userId: number, lost: LostEdits, unanswered: readonly RestoreSlice[]): void {
   if (unanswered.length === 0) clearLostEdits(userId, lost.documentId);
@@ -312,7 +290,6 @@ export function peekLostEdits(userId: number, documentId?: number): LostEdits | 
   const store = storage();
   if (store === null) return null;
 
-  adoptOldTrace(userId);
   if (documentId !== undefined) return parseTrace(store.getItem(lostEditsKey(userId, documentId)));
 
   const prefix = `${LostEditsKeyPrefix}${String(userId)}:`;

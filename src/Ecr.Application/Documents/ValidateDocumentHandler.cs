@@ -53,7 +53,10 @@ public sealed class ValidateDocumentHandler(
     IMonthColumnRouter? monthRouter = null,    // Q-17: owner month of a column; `null` - tests.
 
     // What the check says about the source document, for the document list. `null` (tests) — nothing: the list shows «N+».
-    ISourceIssueReader? sourceIssues = null)
+    ISourceIssueReader? sourceIssues = null,
+
+    // Follow-up of opening a month nobody opened (SheetNameRecalculation.OpenMonthAsync); `null` - tests.
+    IBackgroundJobScheduler? jobs = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -147,6 +150,9 @@ public sealed class ValidateDocumentHandler(
     private async Task<(List<ValidationMessage> Messages, List<TableInstanceRef> Instances)> ComputeAndSaveAsync(
         long documentId, PeriodKey periodKey, Security.AccessProfile profile, CancellationToken ct)
     {
+        await SheetNameRecalculation
+            .OpenMonthAsync(rowStore, metadata, jobs, documentId, periodKey, currentUser.UserId, ct).ConfigureAwait(false);
+
         // ⚠ Екземпляри таблиць беруться ОДНИМ запитом, а не по аркушах:
         // бюджет — 3 с p95 на весь документ, і похід у базу на кожну з
         // сотні таблиць у нього не вкладається.
@@ -396,7 +402,7 @@ public sealed class ValidateDocumentHandler(
             JsonSerializer.Serialize(messages))
         {
             // For the document list: it counts by sheet and does not read the findings.
-            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable) with { Source = source },
+            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable, source),
         };
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).

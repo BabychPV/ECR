@@ -586,6 +586,19 @@ public sealed class ReportViewSliceEquivalenceTests(SqlServerFixture sql)
 
         var row = Assert.Single(await ReadViewAsync(doc, view)).Value;
         Assert.Equal(approved ? 5.5m : 7m, row[columnCode]);
+
+        if (approved)
+        {
+            // Reopening the month gives the present binding; the view is not generated again.
+            await using (var db = sql.CreateContext())
+            {
+                var state = await db.ApprovalStates.SingleAsync(x => x.DocumentId == doc.DocumentId && x.PeriodKey == ViewPeriod);
+                state.Reopen(1, "correction", Now);
+                await db.SaveChangesAsync();
+            }
+
+            Assert.Equal(7m, Assert.Single(await ReadViewAsync(doc, view)).Value[columnCode]);
+        }
     }
 
     private async Task<List<CellRecord>> SliceOfAsync(long instanceId, int period, bool routing)

@@ -92,6 +92,17 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
         var live = target.LivePeriods.ToHashSet();
         List<CalculationTarget> months =
             [.. from d in p.Documents from key in d.PeriodKeys where live.Contains(key) select new CalculationTarget(d.DocumentId, new PeriodKey(key))];
+        if (p.ClosedEdit == true)
+        {
+            var asked = 0;
+            foreach (var (documentId, periodKey) in months)
+            {
+                asked += await trigger.RequestAfterClosedEditAsync(documentId, periodKey, null, ct).ConfigureAwait(false) is null ? 0 : 1;
+            }
+
+            return new RecalcIntentOutcome(true, asked);
+        }
+
         var queued = jobs.EnlistsInCallerTransaction
             ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, p.ProjectId, months, ct).ConfigureAwait(false)
             : await MigrationRecalculation.RequestMonthsAsync(trigger, months, ct).ConfigureAwait(false);
@@ -125,6 +136,25 @@ public sealed class MethodologyDocumentIntentHandler(EcrDbContext db, ICalculati
                 p.DocumentId, p.Year, target.LivePeriods, MethodologyPublishRecalculation.SourceHop, CascadeOrigins.SettingsChanged, ct)
             .ConfigureAwait(false);
         return new RecalcIntentOutcome(true, queued.JobId);
+    }
+}
+
+/// <summary>
+/// The dependents of a source that is read in another state, in one year: the same job that
+/// <see cref="Application.Calculations.Sources.SwitchDocumentSourceStateHandler"/> queues.
+/// </summary>
+public sealed class SourceStateIntentHandler(IBackgroundJobScheduler jobs) : IRecalcIntentHandler
+{
+    /// <inheritdoc />
+    public string Kind => RecalcIntents.SourceState;
+
+    /// <inheritdoc />
+    public async Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
+    {
+        var p = RecalcIntents.Read<RecalcIntents.SourceStatePayload>(payloadJson);
+        await jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(p.Target, p.Request, ct, createdByUserId: p.UserId)
+            .ConfigureAwait(false);
+        return new RecalcIntentOutcome(true);
     }
 }
 

@@ -3401,7 +3401,7 @@ GO
 CREATE TABLE itg.RecalcOutbox
 (
     Id           bigint        IDENTITY(1,1) NOT NULL,
-    Kind         varchar(40)   NOT NULL,   -- обробник: MigrationRecalc, OpenedPeriod, MethodologyPublished, SourceApproval, DocumentPeriods
+    Kind         varchar(40)   NOT NULL,   -- обробник: MigrationRecalc, OpenedPeriod, MethodologyPublished, SourceApproval, SourceState, DocumentPeriods
     DedupKey     nvarchar(200) NOT NULL,   -- той самий вид і ключ = та сама робота
     PayloadJson  nvarchar(max) NOT NULL,
     CreatedAt    datetime2(3)  NOT NULL,

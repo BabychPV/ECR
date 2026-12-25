@@ -16,8 +16,10 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// per month (<c>rpt.fn_CalcSubjectMonthState</c>), not per row. SSRS and the export read these views in full.
 /// </summary>
 /// <remarks>
-/// Mutation: in <c>rpt.v_FlaringResults</c> join the function on the month (<c>CalcSubjectId</c>, <c>PeriodKey</c>) instead of the run, or
-/// make it a <c>CROSS APPLY</c> per row — two extra reads of a spool per result row, red.
+/// Both views start from the months. Mutation: join the state to the result rows (<c>LEFT JOIN … ON ms.CurrentRunId = run.Id</c>, the form
+/// before), or take the <c>TOP</c> out of <c>v_FlaringResults</c> — SQL Server 2022 reads it again for every row, red there, green on 2019:
+/// run the class on both. A
+/// <c>CROSS APPLY</c> of the state per row is red on each.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql, ITestOutputHelper output)
@@ -25,7 +27,11 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
     private const int Months = 12;
     private const int RowsPerMonth = 1_000;
     private const int IssuesPerRun = 100;
-    private const string Join = "LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CurrentRunId = run.Id AND ms.PeriodKey = cr.PeriodKey";
+    private const string State = "rpt.fn_CalcSubjectMonthState()";
+
+    /// <summary>The current runs alone, without the reason: what the views cost before the reason is asked.</summary>
+    private const string RunsOnly = "(SELECT CalcSubjectId, PeriodKey, MAX(Id) AS CurrentRunId, MAX(FinishedAt) AS CurrentFinishedAt, 0 AS IsApproved, "
+        + "CAST(NULL AS nvarchar(32)) AS OutdatedReason FROM calc.CalculationRun WHERE Status = N'Current' AND CalcSubjectId IS NOT NULL GROUP BY CalcSubjectId, PeriodKey)";
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -45,9 +51,7 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
         await ExecuteAsync(connection, Seed(subject, f.VersionId, f.UnitId));
 
         var definition = (string)(await ScalarAsync(connection, "SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.v_FlaringResults'))"))!;
-        Assert.Contains(Join, definition, StringComparison.Ordinal);
-        var body = definition[(definition.IndexOf("\nSELECT", StringComparison.Ordinal) + 1)..].TrimEnd().TrimEnd(';');
-        var without = body.Replace(Join, string.Empty, StringComparison.Ordinal).Replace("ms.OutdatedReason", "NULL AS OutdatedReason", StringComparison.Ordinal);
+        var without = WithoutReason(definition);
 
         foreach (var (where, rows) in new[] { ("PeriodKey BETWEEN 209501 AND 209512", Months * RowsPerMonth), ("PeriodKey = 209506", RowsPerMonth) })
         {
@@ -70,8 +74,8 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
     }
 
     /// <summary>
-    /// The generated view of a stream reads one source row at a time, so its own cost is per row; the reason must not add reads of
-    /// the run, project, sync-state or period tables per row. The spool of the month state (tempdb memory) is printed apart.
+    /// The generated view of a stream: the reason must not add reads of the run, project, sync-state or period tables per row, and the
+    /// results of a month are read once, not for every source row. The spool of the month state (tempdb memory) is printed apart.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -79,8 +83,6 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
     [Trait("Requirement", "sync-months-outside-project")]
     public async Task Вʼюха_потоку_не_читає_стану_місяця_на_кожен_рядок()
     {
-        const string join = "LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CalcSubjectId = r.CalcSubjectId AND ms.CurrentRunId = r.CalculationRunId AND ms.PeriodKey = r.PeriodKey";
-        const string column = ",\n       ms.OutdatedReason AS [_OutdatedReason]";
         var f = await PurgeKit.ArrangeAsync(sql, 202807);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         int subject;
@@ -116,11 +118,7 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
         var view = "rpt.[cs_CSC_" + tag + "]";
         try
         {
-            var definition = ((string)(await ScalarAsync(connection, $"SELECT OBJECT_DEFINITION(OBJECT_ID(N'{view}'))"))!).Replace("\r\n", "\n", StringComparison.Ordinal);
-            Assert.Contains(join, definition, StringComparison.Ordinal);
-            Assert.Contains(column, definition, StringComparison.Ordinal);
-            var body = definition[(definition.IndexOf("\nSELECT", StringComparison.Ordinal) + 1)..].TrimEnd().TrimEnd(';')
-                .Replace(join, string.Empty, StringComparison.Ordinal).Replace(column, string.Empty, StringComparison.Ordinal);
+            var body = WithoutReason((string)(await ScalarAsync(connection, $"SELECT OBJECT_DEFINITION(OBJECT_ID(N'{view}'))"))!);
             foreach (var (where, rows) in new[] { ("_PeriodKey BETWEEN 209501 AND 209512", Months * RowsPerMonth), ("_PeriodKey = 209506", RowsPerMonth) })
             {
                 Assert.Equal(rows, Convert.ToInt32(
@@ -129,12 +127,21 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
                 var now = await ReadsByTableAsync(connection, $"SELECT * INTO #t FROM {view} WHERE {where}");
                 output.WriteLine($"cs view {where}: tables {before.Tables} -> {now.Tables} reads, spools {before.Spools} -> {now.Spools}, {rows} rows");
                 Assert.True(now.Tables - before.Tables < rows, $"{where}: {before.Tables} -> {now.Tables} table reads for {rows} rows: the month state is read per row");
+                Assert.True(now.Results < 2 * rows, $"{where}: {now.Results} reads of the results for {rows} rows: they are read per source row");
             }
         }
         finally
         {
             await ExecuteAsync(connection, $"DROP VIEW IF EXISTS {view};");
         }
+    }
+
+    /// <summary>The query of the view with the current runs in place of the month state.</summary>
+    private static string WithoutReason(string definition)
+    {
+        var text = definition.Replace("\r\n", "\n", StringComparison.Ordinal);
+        Assert.Equal(2, text.Split(State).Length); // the state is read in one place
+        return text[(text.IndexOf("\nSELECT", StringComparison.Ordinal) + 1)..].TrimEnd().TrimEnd(';').Replace(State, RunsOnly, StringComparison.Ordinal);
     }
 
     /// <summary>Per month: one Current run with results and issues, then three Failed runs with a summary and issues.</summary>
@@ -158,14 +165,14 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
     /// <summary>Sum of logical reads of all tables, worktables included.</summary>
     private static async Task<int> ReadsAsync(SqlConnection connection, string statement)
     {
-        var (tables, spools) = await ReadsByTableAsync(connection, statement);
+        var (tables, spools, _) = await ReadsByTableAsync(connection, statement);
         return tables + spools;
     }
 
-    /// <summary>Logical reads of the tables and, apart, of the worktables (spools).</summary>
-    private static async Task<(int Tables, int Spools)> ReadsByTableAsync(SqlConnection connection, string statement)
+    /// <summary>Logical reads of the tables, of the worktables (spools) and, once more, of the calculation results alone.</summary>
+    private static async Task<(int Tables, int Spools, int Results)> ReadsByTableAsync(SqlConnection connection, string statement)
     {
-        var (tables, spools) = (0, 0);
+        var (tables, spools, results) = (0, 0, 0);
         void Count(object sender, SqlInfoMessageEventArgs e)
         {
             foreach (Match match in LogicalReads().Matches(e.Message))
@@ -178,6 +185,7 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
                 else
                 {
                     tables += reads;
+                    results += match.Groups[1].Value == "CalculationResult" ? reads : 0;
                 }
             }
         }
@@ -193,7 +201,7 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
         }
 
         Assert.True(tables > 0, "no STATISTICS IO output");
-        return (tables, spools);
+        return (tables, spools, results);
     }
 
     private static async Task ExecuteAsync(SqlConnection connection, string text)

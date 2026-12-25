@@ -120,6 +120,8 @@ function causeTitle(cause: IssueCause): string {
     case 'yearHeld':
     case 'yearHeldMethodology':
       return t('inspector.issues.calc.yearHeld.problem', { columns: namesOf(cause.indicators, 4) });
+    case 'yearMissing':
+      return t('inspector.issues.calc.yearMissing.problem', { columns: namesOf(cause.indicators, 4) });
     case 'inactive':
       return t('document.calcIssues.inactive.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
   }
@@ -129,6 +131,7 @@ function causeTitle(cause: IssueCause): string {
 function causeDetail(cause: IssueCause): string {
   // ✎ B80 N4: months are already in the heading; the subrow has only the source document (an unavailable one — a separate note in the row).
   if (cause.source !== undefined) return cause.source.label ?? '';
+  if (cause.kind === 'yearMissing') return t('inspector.issues.calc.yearMissing.why', { months: cause.subjects.join(', ') });
   if (cause.kind === 'yearHeldMethodology' && cause.subjects.length > 0) {
     return t('inspector.issues.calc.yearHeld.whyMethodology', { months: cause.subjects.join(', ') });
   }

@@ -405,7 +405,7 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
 
     private sealed record PlanFacts(
         int NestedLoops, int HashMatches, long DocRunSeekExecutions, long InstanceSeekExecutions, long TableRowSeekExecutions,
-        int CalculationResultPartitions);
+        int CalculationResultPartitions, (long Rows, long Months) LateRowLookups);
 
     private static PlanFacts Facts(System.Xml.Linq.XDocument plan)
     {
@@ -426,7 +426,17 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             ops.Where(o => ((string?)o.Attribute("PhysicalOp") ?? "").Contains("Seek", StringComparison.Ordinal)
                            && o.Elements(sp + "IndexScan").Elements(sp + "Object").Any(x => (string?)x.Attribute("Table") == "[CalculationResult]"))
                 .SelectMany(o => o.Descendants(sp + "PartitionsAccessed"))
-                .Select(p => (int?)p.Attribute("PartitionCount") ?? 0).DefaultIfEmpty(0).Max());
+                .Select(p => (int?)p.Attribute("PartitionCount") ?? 0).DefaultIfEmpty(0).Max(),
+            (Lookups("[TableRow]", "[lr]"), Lookups("[Period]", "[f]")));
+
+        // The tables of rpt.fn_LateRow by their aliases there; not found is an error, not a zero.
+        long Lookups(string table, string alias)
+        {
+            var found = ops.Where(o => o.Elements().Elements(sp + "Object")
+                .Any(x => (string?)x.Attribute("Table") == table && (string?)x.Attribute("Alias") == alias)).ToList();
+            return found.Count == 0 ? -1 : found.Sum(o => o.Elements(sp + "RunTimeInformation").Elements(sp + "RunTimeCountersPerThread")
+                .Sum(c => (long)c.Attribute("ActualExecutions")!));
+        }
     }
 
     private sealed record DocRunSeek(int Operators, long RowsRead, long RowsOut, long Executions, List<string> KeyColumns);
@@ -566,7 +576,13 @@ public sealed class ReportViewLandShapeTests(ITestOutputHelper output) : IAsyncL
             Assert.True(onFacts.TableRowSeekExecutions <= 5L * s.Rows, report);
             Assert.True(onFacts.InstanceSeekExecutions <= s.Instances, report);
             // ✎ P5 (project-window §10.4): план містить і архівну гілку (той самий текст над arc.*, UNION ALL) - межа на дві гілки.
-            Assert.True(onFacts.NestedLoops <= 2 * 25, report);
+            // ✎ batch 18: 46 before, 52 now (44 and 50 with three times the documents), at the same reads. Three in each part come from the check
+            // for a row added after an approval (rpt.fn_LateRow): the row of the view to the check; the added row (doc.TableRow) to "no earlier
+            // month"; that one to the months of the project (doc.Period). Without it such a row would get into the report of the approved month.
+            Assert.True(onFacts.NestedLoops <= 2 * 26, report);
+
+            // They are free without an approval: the check looks nothing up, however many rows the view has.
+            Assert.Equal((0L, 0L), onFacts.LateRowLookups);
             // rv - seek IX_CalculationResult_DocRun на (екземпляр x актуальний прогін документа; їх до 12), а не на рядок/результат.
             Assert.True(onFacts.DocRunSeekExecutions <= 13L * s.Instances, report);
             // Шлях з предикатом не гірший за вʼюху без прапора і малий у абсолюті: предикат документа проходить у похідну власників.

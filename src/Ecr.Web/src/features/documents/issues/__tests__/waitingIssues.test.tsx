@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
@@ -9,10 +9,11 @@ import { buildDocumentIssues, issueTotals, type DocumentIssues, type IssueNames 
 import { IssuesPanel } from '../IssuesPanel';
 import type { IssueReopenAction } from '../issueReopenAction';
 import { distinctWaiting, waitingMarksOf } from '../waitingIssues';
-import type { WaitingIssue, WaitingIssueValue } from '../waitingValuesApi';
+import type { WaitingIssue, WaitingIssueValue, WaitingValuesPage } from '../waitingValuesApi';
 
 const decide = vi.hoisted(() => vi.fn<(documentId: number, decision: unknown) => Promise<void>>(() => Promise.resolve()));
-vi.mock('@/features/documents/issues/waitingValuesApi', () => ({ decideWaitingValues: decide }));
+const nextPage = vi.hoisted(() => vi.fn<(documentId: number, periodKey: number, issue: unknown, skip: number) => Promise<WaitingValuesPage>>());
+vi.mock('@/features/documents/issues/waitingValuesApi', () => ({ decideWaitingValues: decide, getWaitingValues: nextPage }));
 
 /** Two templates that share no name: a yearly sheet, and a sheet with a copy per month. */
 const Templates = [
@@ -56,6 +57,8 @@ const valueOf = (template: Template, rowKey: string, partial: Partial<WaitingIss
   source: '6',
   sourceName: 'Meter',
   reason: 'ApprovedMonth',
+  leftAt: null,
+  leftBy: null,
   ...partial,
 });
 
@@ -73,6 +76,7 @@ const issueOf = (template: Template, partial: Partial<WaitingIssue> = {}): Waiti
   stamp: 'SEEN',
   leftAt: null,
   leftBy: null,
+  hiddenCount: 0,
   values: [valueOf(template, 'a'), valueOf(template, 'b', { source: null }), valueOf(template, 'c', { rowExists: false, approved: null }), valueOf(template, 'd')],
   ...partial,
 });
@@ -105,7 +109,7 @@ function show(template: Template, issues: DocumentIssues, options: { readonly sh
           onGoSheet={options.onGoSheet}
           onSplit={vi.fn()}
           reopen={options.reopen ?? null}
-          waiting={{ documentId: 7, tables: [table(template), table(template, 'OTHER', 20)] }}
+          waiting={{ documentId: 7, periodKey: template.period, tables: [table(template), table(template, 'OTHER', 20)] }}
           checkedPeriod=""
           checkedAt={null}
         />
@@ -120,6 +124,7 @@ const action = (name: string): HTMLElement | null => document.querySelector<HTML
 afterEach(() => {
   cleanup();
   decide.mockClear();
+  nextPage.mockReset();
 });
 
 describe.each(Templates)('values that wait for an approved month, template $sheet', (template) => {
@@ -164,6 +169,64 @@ describe.each(Templates)('values that wait for an approved month, template $shee
     expect(screen.getAllByRole('row')).toHaveLength(4);
     fireEvent.click(action('take-back')!);
     await waitFor(() => expect(decide).toHaveBeenCalledWith(7, expect.objectContaining({ left: false, stamp: 'SEEN' })));
+  });
+});
+
+describe.each(Templates)('which values were left as approved, template $sheet', (template) => {
+  const leftValue = (rowKey: string, partial: Partial<WaitingIssueValue> = {}): WaitingIssueValue =>
+    valueOf(template, rowKey, { leftBy: 'A. Person', leftAt: '2026-12-23T12:05:00Z', ...partial });
+  const openLeft = (partial: Partial<WaitingIssue>): void => {
+    show(template, build(template, [issueOf(template, { left: true, leftBy: 'B. Other', leftAt: '2026-12-24T09:00:00Z', ...partial })]));
+    fireEvent.click(document.querySelector('[data-waiting-left-toggle]')!);
+  };
+  const cellOf = (rowKey: string): string => document.querySelector(`[data-waiting-cell="${rowKey}|${template.column}"]`)?.textContent ?? '';
+
+  it('names who left each value and from which source, and says that it is what is left now', () => {
+    openLeft({ count: 2, values: [leftValue('a'), leftValue('b', { leftBy: 'B. Other', sourceName: null })] });
+    expect(cellOf('a')).toMatch(/leftValueOf.*A\. Person.*Meter|leftValueOf.*Meter.*A\. Person/);
+    expect(cellOf('b')).toMatch(/leftValue .*B\. Other/);
+    expect(document.querySelector('[data-waiting-left-now]')).not.toBeNull();
+    expect(document.querySelector('[data-waiting-left-hidden]')).toBeNull();
+  });
+
+  it('reads the values after the first hundred when asked, and no further than the last one', async () => {
+    const all = Array.from({ length: 103 }, (_, n) => leftValue(`r${String(n)}`));
+    nextPage.mockResolvedValue({ total: 103, items: all.slice(100) });
+    openLeft({ count: 103, values: all.slice(0, 100) });
+    expect(nextPage).not.toHaveBeenCalled();
+    fireEvent.click(action('all')!);
+    expect(cellOf('r99')).not.toBe('');
+    expect(cellOf('r102')).toBe('');
+    fireEvent.click(action('next')!);
+    await waitFor(() => expect(cellOf('r102')).not.toBe(''));
+    expect(nextPage).toHaveBeenCalledExactlyOnceWith(7, template.period, expect.objectContaining({ stamp: 'SEEN', left: true }), 100);
+    expect(action('next')).toBeNull();
+  });
+
+  it('a second press before the answer asks once and shows no value twice', async () => {
+    const all = Array.from({ length: 103 }, (_, n) => leftValue(`r${String(n)}`));
+    let answer: (page: WaitingValuesPage) => void = () => undefined;
+    nextPage.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    openLeft({ count: 103, values: all.slice(0, 100) });
+    fireEvent.click(action('all')!);
+    fireEvent.click(action('next')!);
+    fireEvent.click(action('next')!);
+    await waitFor(() => expect(nextPage).toHaveBeenCalled());
+    fireEvent.click(action('next')!);
+    await act(async () => {
+      answer({ total: 103, items: all.slice(100) });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(action('next')).toBeNull());
+    expect(nextPage).toHaveBeenCalledTimes(1);
+    const shown = [...document.querySelectorAll('[data-waiting-cell]')].map((row) => row.getAttribute('data-waiting-cell'));
+    expect(shown).toHaveLength(103);
+    expect(new Set(shown).size).toBe(103);
+  });
+
+  it('counts the values the reader may not see', () => {
+    openLeft({ count: 1, values: [leftValue('a')], hiddenCount: 5 });
+    expect(document.querySelector('[data-waiting-left-hidden]')?.textContent).toMatch(/leftHidden.*5/);
   });
 });
 

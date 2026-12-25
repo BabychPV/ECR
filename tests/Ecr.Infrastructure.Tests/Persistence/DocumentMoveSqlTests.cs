@@ -165,6 +165,50 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// A value of a source that waits for an approved month hangs on that month and on the instance of its table. The move does not carry it
+    /// along and does not leave it behind either: it is refused, and the value goes on waiting.
+    /// </summary>
+    [Fact]
+    public async Task A_document_with_a_waiting_value_is_not_moved_and_the_value_goes_on_waiting()
+    {
+        var w = await ArrangeAsync();
+        await ExecAsync($"""
+            DECLARE @blockers nvarchar(max) = N'[{Blocker(w)}]';
+            INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
+                                              BlockersJson, BlockersHash, Since, LastSeenAt)
+            VALUES ({Jan}, {w.Instance}, N'R1', {w.MonthColumns[0]}, 1, {w.DocumentId}, {w.TableDefId}, N'41.5', 1,
+                    @blockers, CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), '2026-11-26', '2026-11-26');
+            """);
+        var before = await StateAsync(w);
+        var waiting = await WaitingAsync();
+        Assert.NotEqual(0, waiting);
+        try
+        {
+            var error = await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, "Apply"));
+            Assert.Equal(51810, error.Number);
+            Assert.Contains("unknownReference", error.Message, StringComparison.Ordinal);
+            Assert.Contains("ext.WaitingCellValue", error.Message, StringComparison.Ordinal);
+            Assert.Equal(before, await StateAsync(w));
+            Assert.Equal(waiting, await WaitingAsync());
+        }
+        finally
+        {
+            await ExecAsync($"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};");
+        }
+
+        // Settled: nothing else stood in the way.
+        await MoveAsync(w, "Apply");
+        Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+
+        static string Blocker(World w) => $$"""{"sheetDefId":{{w.SheetDefId}},"copyId":null,"periods":[{{Jan}}],"shared":false}""";
+
+        Task<long> WaitingAsync() => ScalarAsync($"""
+            SELECT ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Value, BlockersJson, Since, LastSeenAt) AS bigint)), 0)
+              FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId}
+            """);
+    }
+
     [Fact]
     public async Task Конфлікт_Q17_відмовляє_і_нічого_не_змінює()
     {
@@ -843,6 +887,12 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["arc.CellFormulaOverride"] = "Archive", ["arc.TableRow"] = "Archive", ["arc.CellStyle"] = "Archive", ["arc.CellValue"] = "Archive", ["arc.CalcSnapshotRun"] = "Archive",
     };
 
+    /// <summary>
+    /// Reviewed, and on purpose not in the lists of the script: its scan refuses the move while the document has rows there
+    /// (<see cref="A_document_with_a_waiting_value_is_not_moved_and_the_value_goes_on_waiting"/>).
+    /// </summary>
+    private static readonly HashSet<string> RefusedWhileRowsExist = new(StringComparer.Ordinal) { "ext.WaitingCellValue" };
+
     /// <summary>Класифіковані таблиці без жодного зі сканованих стовпців: прив'язані лише через FK, у переліку Move їх немає.</summary>
     private static readonly HashSet<string> ChildOnly = new(StringComparer.Ordinal) { "doc.EditAssignmentRecipient", "ext.SourceEventFieldMap", "ext.SourceEventValueMap", "wf.ApprovedLateColumn" };
 
@@ -867,7 +917,11 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1 AND s.name <> N'dbo'
               AND c.name IN (N'DocumentId', N'TableInstanceId', N'TableRowId', N'CalculationRunId', N'ProjectId')
             """);
-        Assert.Empty(byColumn.Where(x => x.Kind == "D" && !knownDoc.Contains(x.Name)).Select(x => x.Name));
+        Assert.Empty(byColumn.Where(x => x.Kind == "D" && !knownDoc.Contains(x.Name) && !RefusedWhileRowsExist.Contains(x.Name)).Select(x => x.Name));
+
+        // The scan refuses only for a table that exists and is in neither list.
+        Assert.All(RefusedWhileRowsExist, name => Assert.Contains((name, "D"), byColumn));
+        Assert.DoesNotContain(RefusedWhileRowsExist, name => knownDoc.Contains(name) || knownProject.Contains(name));
         Assert.Empty(byColumn.Where(x => x.Kind == "P" && !knownProject.Contains(x.Name)).Select(x => x.Name));
 
         var byKey = await TablesAsync("""
