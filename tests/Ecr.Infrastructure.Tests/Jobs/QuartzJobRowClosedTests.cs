@@ -57,7 +57,7 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         await using var _ = provider;
         var scheduler = Substitute.For<IScheduler>();
 
-        await Assert.ThrowsAsync<TimeoutException>(() => ExecuteAsync(provider, jobId, attempt: 0, scheduler, interrupt.Token));
+        await Assert.ThrowsAsync<TimeoutException>(() => ExecuteAsync(provider, jobId, attempt: 0, scheduler, interrupt: interrupt.Token));
 
         Assert.Equal("Cancelled", await StateAsync(jobId));
         await scheduler.DidNotReceive().ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<CancellationToken>());
@@ -76,7 +76,7 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         await using var _ = provider;
 
         await Assert.ThrowsAnyAsync<Exception>(
-            () => ExecuteAsync(provider, jobId, attempt: 0, interrupt: interrupt.Token, staysOpen: true));
+            () => ExecuteAsync(provider, jobId, attempt: 0, staysOpen: true, interrupt: interrupt.Token));
 
         Assert.Equal("Running", await StateAsync(jobId));
     }
@@ -120,8 +120,8 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
     }
 
     private static Task ExecuteAsync(
-        ServiceProvider provider, string jobId, int attempt, IScheduler? scheduler = null, CancellationToken interrupt = default,
-        bool staysOpen = false)
+        ServiceProvider provider, string jobId, int attempt, IScheduler? scheduler = null, bool staysOpen = false,
+        CancellationToken interrupt = default)
     {
         var detail = Substitute.For<IJobDetail>();
         detail.Key.Returns(new JobKey(jobId));
