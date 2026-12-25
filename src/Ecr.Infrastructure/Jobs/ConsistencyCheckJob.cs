@@ -845,6 +845,7 @@ public sealed class ConsistencyCheckJob(
     /// </remarks>
     private async Task<List<ConsistencyIssue>> UnsourcedFormulaColumnsAsync(CancellationToken ct)
     {
+        var ofEveryRow = RowFormulaTables.EveryRowHasOwn(db);
         var query =
             from column in db.ColumnDefs.AsNoTracking()
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
@@ -856,6 +857,9 @@ public sealed class ConsistencyCheckJob(
                       || version.Status == TemplateVersionStatus.Deprecated)
                   && !db.FormulaDefs.Any(f =>
                       f.TableDefId == column.TableDefId && f.ColumnDefId == column.Id && !f.IsDeleted)
+
+                  // Formulas of rows are a source when every row has one, as FormulaOutputs.SourcedColumnsOf says.
+                  && !ofEveryRow.Contains(column.TableDefId)
                   && !db.CalculationBindings.Any(b => b.ColumnDefId == column.Id && b.IsActive)
             orderby column.Id
             select new UnboundColumnRow(column.Id, table.Code, column.Code, sheet.TemplateVersionId);

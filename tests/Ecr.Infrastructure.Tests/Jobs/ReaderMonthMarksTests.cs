@@ -243,7 +243,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
     /// <summary>
     /// The formulas of an edit wrote a common column, or a column of a later month that the methodologies of that month read: marked in the
-    /// transaction of the write. The formulas of a calculation mark nothing: the run would find its own months out of date.
+    /// transaction of the write. What is written while neither an edit nor a run is followed marks nothing.
     /// </summary>
     [Theory]
     [InlineData(true, Jan, new[] { Feb, Mar })]

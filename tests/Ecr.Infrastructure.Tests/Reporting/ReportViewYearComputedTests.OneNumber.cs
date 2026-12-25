@@ -198,8 +198,10 @@ public sealed partial class ReportViewYearComputedTests
     /// </param>
     /// <param name="number">Number of the version.</param>
     /// <param name="september">Kind of K_M09.</param>
+    /// <param name="sharedInR2">SHARED is computed only in R2, by a formula of this scope; <c>null</c> - in every row, by a formula of the column.</param>
     private async Task<Version> AddMixedVersionAsync(
-        int templateId, bool computed = false, string number = "1", CellDataType september = CellDataType.Calculated)
+        int templateId, bool computed = false, string number = "1", CellDataType september = CellDataType.Calculated,
+        FormulaScope? sharedInR2 = null)
     {
         await using var db = _sql.CreateContext();
         var version = new TemplateVersion(templateId, number, 1, Now);
@@ -259,6 +261,27 @@ public sealed partial class ReportViewYearComputedTests
         }
 
         await db.SaveChangesAsync();
+        if (sharedInR2 is { } scope)
+        {
+            var shared = columns.Single(c => c.Code == "SHARED").Id;
+            db.FormulaDefs.Remove(await db.FormulaDefs.SingleAsync(f => f.ColumnDefId == shared));
+            var total = new RowDef(table.Id, RowKey.Create("R2"), 2, Name("R2"), RowKind.Item);
+            db.RowDefs.Add(total);
+            await db.SaveChangesAsync();
+            var formula = new FormulaDef(table.Id, scope, "1", ExpressionDialect.Template);
+            if (scope == FormulaScope.Cell)
+            {
+                formula.AssignCell(total.Id, shared);
+            }
+            else
+            {
+                formula.AssignRow(total.Id);
+            }
+
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
         version.Publish(1, Now);
         await db.SaveChangesAsync();
         return new Version(version.Id, table.Id, columns.ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal))
