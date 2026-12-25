@@ -50,16 +50,17 @@ public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySave
     {
         try
         {
-            // LOCK_TIMEOUT takes no variable. Everything written into the text is a constant of the program or a number.
+            // LOCK_TIMEOUT takes no variable. Everything written into the text is a constant of the program or a number. Each registry is asked once,
+            // however many formulas read it.
             var text = string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
                 SET LOCK_TIMEOUT {waitMs};
                 SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
-                FROM cfg.RegistryUse AS u
-                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId
-                WHERE u.SourceKind IN ({RegistryUse.TemplateFormulaSource},
-                                       {RegistryUse.MethodologyVersionSource});
+                FROM (SELECT DISTINCT RegistryDefId
+                      FROM cfg.RegistryUse
+                      WHERE SourceKind IN ({RegistryUse.TemplateFormulaSource}, {RegistryUse.MethodologyVersionSource})) AS u
+                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId;
                 SET LOCK_TIMEOUT -1;
                 """);
             _ = await db.Database
