@@ -69,7 +69,7 @@ public sealed class RegistryRetargetTests
             .Returns(new RegistryDef(EcrCode.Create("NEW"), Text("NEW"), false));
         _registries.FindDefinitionByIdAsync(999, Arg.Any<CancellationToken>()).Returns((RegistryDef?)null);
         _registries.FindFieldChainConsumersAsync(
-                Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new UsageResponse(0, []));
     }
 
@@ -87,7 +87,8 @@ public sealed class RegistryRetargetTests
             new(UsageKinds.MethodologyFormula, "9:E_NOX", "M1 v2.E_NOX", "/admin/methodologies/3/versions"),
         ];
         _registries.FindFieldChainConsumersAsync(
-                OwnerId, Arg.Is<IReadOnlyCollection<string>>(codes => codes.Contains("LINK")), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                OwnerId, Arg.Is<IReadOnlyCollection<string>>(codes => codes.Contains("LINK")), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
             .Returns(new UsageResponse(2, consumers));
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => Save(target));
@@ -110,7 +111,7 @@ public sealed class RegistryRetargetTests
         await Save(OldTargetId);
 
         await _registries.DidNotReceive().FindFieldChainConsumersAsync(
-            Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+            Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -254,7 +255,8 @@ public sealed class RegistryRetargetTests
             new(UsageKinds.MethodologyFormula, "9:E_NOX", "HIDDEN_METH v2.E_NOX", "/admin/methodologies/3/versions"),
         ];
         _registries.FindFieldChainConsumersAsync(
-                OwnerId, Arg.Is<IReadOnlyCollection<string>>(codes => codes.Contains("LINK")), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                OwnerId, Arg.Is<IReadOnlyCollection<string>>(codes => codes.Contains("LINK")), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
             .Returns(new UsageResponse(5, consumers));
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 9 }
             .Permission("Registry.View").Permission("Registry.EditDefinition").Permission("Registry.Publish")
@@ -433,7 +435,8 @@ public sealed class RegistryRetargetTests
             new(UsageKinds.TemplateFormula, "8", "HIDDEN_TABLE#8", null),
         ];
         _registries.FindFieldChainConsumersAsync(
-                OwnerId, Arg.Is<IReadOnlyCollection<string>>(codes => codes.Contains("LINK")), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                OwnerId, Arg.Is<IReadOnlyCollection<string>>(codes => codes.Contains("LINK")), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
             .Returns(new UsageResponse(2, consumers));
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 9 }
             .Permission("Registry.View").Permission("Registry.EditDefinition").Permission("Registry.Publish")

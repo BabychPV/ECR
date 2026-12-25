@@ -648,7 +648,10 @@ public sealed class SaveRegistryDefinitionHandler(
             || !(await EntriesAsync().ConfigureAwait(false)).Any(e => !e.IsDeleted);
 
         // ⛔ ФВ-8.12 (порція 1): ціль посилання наявного поля змінюється лише поки на нього не посилається жодне значення.
-        await GuardLookupRetargetAsync(definition, dto.Fields, profile, ct).ConfigureAwait(false);
+        // A rule left out of the save is switched off by it, like one sent as switched off (ApplyRules).
+        var staysOn = dto.Rules.Where(r => r.IsActive).Select(r => r.Id).ToHashSet();
+        await GuardLookupRetargetAsync(
+            definition, dto.Fields, [.. rules.Where(r => !staysOn.Contains(r.Id)).Select(r => r.Id)], profile, ct).ConfigureAwait(false);
 
         ApplyFields(definition, dto.Fields, newFieldsMayBeRequired);
         ApplyFieldRoles(definition, dto.Fields);
@@ -1182,6 +1185,7 @@ public sealed class SaveRegistryDefinitionHandler(
     private async Task GuardLookupRetargetAsync(
         RegistryDef definition,
         IReadOnlyList<RegistryFieldSaveDto> wanted,
+        IReadOnlyCollection<int> switchedOffRuleIds,
         Security.AccessProfile profile,
         CancellationToken ct)
     {
@@ -1226,7 +1230,7 @@ public sealed class SaveRegistryDefinitionHandler(
         // якого в новій цілі немає (про це дізнались би лише під час виконання). Відмова з переліком.
         var consumers = await registries
             .FindFieldChainConsumersAsync(
-                definition.Id, changed.Select(c => (string)c.Field.Code).ToList(), UsageResponse.PageSize, ct)
+                definition.Id, changed.Select(c => (string)c.Field.Code).ToList(), switchedOffRuleIds, UsageResponse.PageSize, ct)
             .ConfigureAwait(false);
         if (consumers.Total > 0)
         {
