@@ -156,7 +156,7 @@ public sealed partial class MaterializeCellBindingTests
 
         for (var i = 1; i < documents; i++)
         {
-            await stand.AddDocumentAsync();
+            await stand.AddDocumentAsync(months);
         }
 
         return stand;

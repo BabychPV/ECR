@@ -1,0 +1,157 @@
+using System.Reflection;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Tests.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// pi-binding-year: a cell kept in January is written from March. The version of March's row says nothing about a person who has the cell open
+/// in January.
+/// </summary>
+public sealed partial class MaterializeCellBindingTests
+{
+    /// <summary>
+    /// The job has read that nobody holds the cell; a person types over it; the job writes. The number of the person stays, the same number too:
+    /// it is his now, and the next number of PI must not replace it. The other document of the batch is not held up.
+    /// </summary>
+    /// <remarks>
+    /// The order is set by the store: the person's transaction runs to its end inside the first call of the writer that comes after its plan.
+    /// Mutation: take the look at the marks out of <c>OwnerCellsAtCommit</c> - the job writes 754 over 5 and the mark stays.
+    /// </remarks>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(754)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "pi-binding-year")]
+    public async Task A_number_typed_over_while_the_job_writes_stays(int typed)
+    {
+        var stand = await RowOfMarchAsync(documents: 2);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var binding = await stand.BindColumnAsync(column, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.PointsAsync(Local2026, 90 * 24, _ => 1m);
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile));
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+
+        await stand.PointsAsync(Local2026.AddDays(65).AddMinutes(30), 10, _ => 1m);
+        meanwhile.Next = () => TypeOverAsync(stand, column, binding.Id, typed);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal(1, meanwhile.Ran);
+        Assert.Equal([(202601, column, (decimal?)typed)], await NumbersAsync(stand));
+        Assert.Equal("UserEdit", await stand.LastOriginAsync(column));
+        Assert.Equal(754m, (await stand.SourceValuesAsync(stand.Chain.TableInstanceId))[binding.Id].Value);
+        Assert.Equal(754m, (await OtherDocumentAsync(stand, column)).Value);
+
+        await stand.PointsAsync(Local2026.AddDays(66).AddMinutes(30), 10, _ => 1m);
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, (decimal?)typed)], await NumbersAsync(stand));
+        Assert.Equal(764m, (await OtherDocumentAsync(stand, column)).Value);
+    }
+
+    /// <summary>What the page of January leaves behind: the number, its mark, the journal and a new version of January's row.</summary>
+    private static async Task TypeOverAsync(Stand stand, int column, int bindingId, decimal typed)
+    {
+        await using var db = new TestDocumentBuilder(stand.Db.Database.GetConnectionString()!).CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var (row, period) = (stand.Chain.RowIds[0], stand.Chain.PeriodKey.Value);
+        db.CellFormulaOverrides.Add(CellFormulaOverride.ReplacingPi(
+            new CellAddress(stand.Chain.PeriodKey, row, column), stand.Chain.TableInstanceId, bindingId,
+            "manual instead of PI (test)", await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {period} AND Id = {row};
+            UPDATE doc.CellValue SET ValueNumeric = {typed} WHERE PeriodKey = {period} AND TableRowId = {row} AND ColumnDefId = {column};
+            INSERT INTO aud.CellChange
+                (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            SELECT SYSUTCDATETIME(), {period}, {stand.Chain.DocumentId}, Id, RowKey, {column}, N'744', {typed.ToString(System.Globalization.CultureInfo.InvariantCulture)}, 1, N'UserEdit', 0
+              FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row};
+            """);
+        await transaction.CommitAsync();
+    }
+
+    private static async Task<(int Period, decimal? Value)> OtherDocumentAsync(Stand stand, int column)
+    {
+        var instance = stand.Instances[1];
+        var found = await (
+                from r in stand.Db.TableRows.AsNoTracking()
+                where r.PeriodKeyValue == 202601 && r.TableInstanceId == instance
+                join c in stand.Db.CellValues.AsNoTracking() on new { r.PeriodKeyValue, r.Id } equals new { c.PeriodKeyValue, Id = c.TableRowId }
+                where c.ColumnDefId == column
+                select new { c.PeriodKeyValue, c.ValueNumeric })
+            .SingleAsync();
+        return (found.PeriodKeyValue, found.ValueNumeric);
+    }
+
+    /// <summary>What happens once inside a call of the product.</summary>
+    private sealed class Meanwhile
+    {
+        public Func<Task>? Next { get; set; }
+
+        public int Ran { get; private set; }
+
+        public void Run()
+        {
+            if (Next is { } next)
+            {
+                Next = null;
+                Task.Run(next).GetAwaiter().GetResult();
+                Ran++;
+            }
+        }
+    }
+
+    /// <summary>Before the first call of <paramref name="method"/> of the registered <typeparamref name="T"/> something else happens.</summary>
+    private static void Interrupt<T>(IServiceCollection services, string method, Meanwhile meanwhile)
+        where T : class
+    {
+        var registered = services.Last(d => d.ServiceType == typeof(T));
+        services.AddScoped(sp =>
+        {
+            var inner = registered.ImplementationFactory?.Invoke(sp)
+                        ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!);
+            var proxy = DispatchProxy.Create<T, Interrupted>();
+            ((Interrupted)(object)proxy).Set(inner, method, meanwhile);
+            return proxy;
+        });
+    }
+
+    /// <summary>Must not be sealed or private: the proxy of the runtime derives from it.</summary>
+    public class Interrupted : DispatchProxy
+    {
+        private object _inner = null!;
+        private string _method = null!;
+        private Action _meanwhile = null!;
+
+        internal void Set(object inner, string method, object meanwhile)
+            => (_inner, _method, _meanwhile) = (inner, method, ((Meanwhile)meanwhile).Run);
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == _method)
+            {
+                _meanwhile();
+            }
+
+            try
+            {
+                return targetMethod.Invoke(_inner, args);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is { } cause)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cause);
+                throw;
+            }
+        }
+    }
+}

@@ -145,17 +145,17 @@ public sealed partial class MaterializeCellBindingTests
     }
 
     /// <summary>A year table with its months in rows; the only row belongs to March.</summary>
-    private async Task<Stand> RowOfMarchAsync()
+    private async Task<Stand> RowOfMarchAsync(int documents = 1)
     {
-        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3, TableLayoutKind.PerPeriodInstance);
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents, months: 3, TableLayoutKind.PerPeriodInstance);
         var row = stand.Chain.RowDefIds[0];
         await stand.Db.RowDefs.Where(r => r.Id == row).ExecuteUpdateAsync(s => s.SetProperty(r => r.MonthNumber, (byte?)3));
         return stand;
     }
 
-    private async Task<ServiceProvider> YearProviderAsync()
+    private async Task<ServiceProvider> YearProviderAsync(Action<IServiceCollection>? change = null)
     {
-        var provider = BuildProvider();
+        var provider = BuildProvider(change);
         await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
         return provider;
     }
