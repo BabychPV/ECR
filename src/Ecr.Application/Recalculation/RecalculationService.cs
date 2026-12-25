@@ -1260,6 +1260,12 @@ public sealed class RecalculationService(
                     continue;
                 }
 
+                // As with a formula: a column of another month is written by the calculation of that month only, and read from there.
+                if (ownedElsewhere?.GetValueOrDefault(relationWrite.Record.TableDefId)?.Contains(relationWrite.Record.Address.ColumnDefId) == true)
+                {
+                    continue;
+                }
+
                 if (!byInstance.TryGetValue(relationWrite.TargetInstanceId, out var relationSink))
                 {
                     byInstance[relationWrite.TargetInstanceId] = relationSink = [];
