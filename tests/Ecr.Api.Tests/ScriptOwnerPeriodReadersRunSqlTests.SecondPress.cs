@@ -99,6 +99,33 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await StaleMonthsAsync(world));
     }
 
+    /// <summary>A number that is the same after rounding as it is stored is no change: nothing is marked and January gets no pass.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-needs-no-second-press")]
+    public async Task A_difference_that_is_rounded_away_ends_the_passes()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        await AddColumnAsync(world, "Y", 2, CellDataType.Calculated);
+        await AddColumnAsync(world, "V", 1, CellDataType.Calculated);
+        var march = await PublishRecordedAsync(world, "M03", Code("X", 3), "row.IN[3]", " / 1000000000000", library: false);
+        var february = await PublishRecordedAsync(world, "M02", Code("Y", 2), "row.X[3]", string.Empty, library: false);
+        var january = await PublishRecordedAsync(world, "M01", Code("V", 1), "row.Y[2]", string.Empty, library: false);
+        await DependAsync(world, february, march);
+        await DependAsync(world, january, february);
+        await SetInputAsync(world, month: 3, 10m);
+        await PressYearAsync(world, minutes: 0);
+        var marks = await MarksWrittenAsync(world);
+
+        await SetInputAsync(world, month: 3, 10.0000000001m);
+        var passes = await PressYearAsync(world, minutes: 10, month: 3);
+
+        Assert.DoesNotContain(Period(1), passes);
+        Assert.Equal(marks, await MarksWrittenAsync(world));
+        Assert.Empty(await StaleMonthsAsync(world));
+    }
+
     /// <summary>An approved January keeps its number: it is told by the comparison of states, not by a pass.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
