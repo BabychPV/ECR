@@ -19,19 +19,21 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="approved">January is approved before the row is added.</param>
     /// <param name="registry">The formula reads a registry too.</param>
     /// <param name="asPage">The button of the page: an empty row first, then an edit of the row that is there; otherwise a pasted row.</param>
+    /// <param name="monthFormula">Another formula writes a column of a month: the numbers of the year must not depend on it.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-late-row-year-number-missing")]
-    [InlineData(false, false, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
-    public Task A_row_added_on_the_page_of_the_year_gets_its_number_of_the_year(bool approved, bool registry, bool asPage)
+    [InlineData(false, false, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, true)]
+    public Task A_row_added_on_the_page_of_the_year_gets_its_number_of_the_year(bool approved, bool registry, bool asPage, bool monthFormula)
     {
         const string Formula = "YF";
         return OnYearlyPageAsync(
@@ -52,20 +54,46 @@ public sealed partial class MonthMirrorRowsApiTests
                         app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("PLAIN", "4"))).ConfigureAwait(true);
                 }
 
-                var expected = (Period: Jan, Row: "LATER", Value: (decimal?)8m);
-                var numbers = await CalculatedAsync(s, Formula).ConfigureAwait(true);
-                for (var i = 0; i < 100 && !numbers.Contains(expected); i++)
-                {
-                    await Task.Delay(200).ConfigureAwait(true);
-                    numbers = await CalculatedAsync(s, Formula).ConfigureAwait(true);
-                }
-
-                Assert.True(
-                    numbers.Contains(expected),
-                    $"numbers: {string.Join("; ", numbers)}\nanswer: {answer}\n{await StateAsync(s).ConfigureAwait(true)}"
-                    + $"\npage: {await RowOnPageAsync(client, page, "LATER").ConfigureAwait(true)}\nserver: {app.ErrorsText}");
+                await ExpectNumberAsync(s, app, client, page, Formula, "LATER", 8m, answer).ConfigureAwait(true);
             },
-            beforeStart: s => AddYearFormulaAsync(s, Formula, registry));
+            beforeStart: s => AddYearFormulaAsync(s, Formula, registry, monthFormula));
+    }
+
+    /// <summary>
+    /// A column of the year stays editable while one month is open, January approved or not. The number of the year made of it has to follow:
+    /// otherwise the page shows a new input next to the old number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    public Task An_edit_of_a_column_of_the_year_with_january_approved_renews_the_number_of_the_year()
+        => OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                var version = (await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true)).GetProperty("rowVersion").GetString();
+                var answer = await ExpectAsync(
+                    app, HttpStatusCode.OK, page.PatchRowAsync(client, s.RowKey, version, ("PLAIN", "5"))).ConfigureAwait(true);
+                await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, answer).ConfigureAwait(true);
+            },
+            beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false));
+
+    private static async Task ExpectNumberAsync(
+        Scenario s, EcrApiFactory app, HttpClient client, YearlyPage page, string formula, string rowKey, decimal value, string answer)
+    {
+        var expected = (Period: Jan, Row: rowKey, Value: (decimal?)value);
+        var numbers = await CalculatedAsync(s, formula).ConfigureAwait(false);
+        for (var i = 0; i < 100 && !numbers.Contains(expected); i++)
+        {
+            await Task.Delay(200).ConfigureAwait(false);
+            numbers = await CalculatedAsync(s, formula).ConfigureAwait(false);
+        }
+
+        Assert.True(
+            numbers.Contains(expected),
+            $"numbers: {string.Join("; ", numbers)}\nanswer: {answer}\n{await StateAsync(s).ConfigureAwait(false)}"
+            + $"\npage: {await RowOnPageAsync(client, page, rowKey).ConfigureAwait(false)}\nserver: {app.ErrorsText}");
     }
 
     private static async Task<JsonElement> RowOnPageAsync(HttpClient client, YearlyPage page, string rowKey)
@@ -88,7 +116,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>A column of the year with [PLAIN] * 2, on request with a factor that reads a registry and is always 1.</summary>
-    private static async Task AddYearFormulaAsync(Scenario s, string code, bool readsRegistry)
+    private static async Task AddYearFormulaAsync(Scenario s, string code, bool readsRegistry, bool monthFormula)
     {
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
@@ -107,6 +135,13 @@ public sealed partial class MonthMirrorRowsApiTests
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(
             formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["PLAIN"], filterJson: null, periodOffset: null, sortOrder: 0));
+        if (monthFormula)
+        {
+            var ofMonth = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "1 + 1", ExpressionDialect.Template);
+            ofMonth.AssignColumn(s.ColumnIds["M12"]);
+            db.FormulaDefs.Add(ofMonth);
+        }
+
         if (readsRegistry)
         {
             db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, null));
