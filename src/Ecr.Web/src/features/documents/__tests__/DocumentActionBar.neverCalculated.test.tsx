@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { calcStatusKey } from '../calcStatus/useDocumentCalcStatus';
+import { submissionTargetKey } from '@/features/workflow/api';
 import { DocumentActionBar } from '../DocumentActionBar';
 
 /**
@@ -114,6 +115,19 @@ describe('Submit of a sheet never calculated for the month', () => {
 
     await waitFor(() => expect(screen.getByTestId('document-submit').getAttribute('aria-disabled')).toBeNull());
     expect(targetReads).toBe(before + 1);
+  });
+
+  it('the calculation of the whole document asks again for the other sheets too, whose answer was read a moment ago', async () => {
+    const client = show();
+    never = false;
+    await screen.findByTestId('document-submit');
+    const other = (neverCalculated: boolean): unknown => ({ targetPeriodKey: Jan, monthColumns: [], periods: [{ periodKey: Jan, neverCalculated }] });
+    client.setQueryData(submissionTargetKey(1, 43, Jan, null), other(true));
+    client.setQueryData(submissionTargetKey(1, 44, Jan, null), other(false));
+    client.setQueryData(calcStatusKey(1, Jan), calcStatus('2026-01-05T00:00:00Z'));
+
+    await waitFor(() => expect(client.getQueryState(submissionTargetKey(1, 43, Jan, null))?.isInvalidated).toBe(true));
+    expect(client.getQueryState(submissionTargetKey(1, 44, Jan, null))?.isInvalidated).toBe(false);
   });
 
   it('tells a person without the right whom to ask and offers no action that would refuse them', async () => {
