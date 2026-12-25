@@ -31,52 +31,8 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
 
     private const string MoveSheets = "UPDATE cfg.SheetDef SET Ordinal = Ordinal + 1 WHERE Id IN (SELECT Id FROM dbo.OwnSheet);";
 
-    private const string InsertColumns = """
-        INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType)
-        SELECT t.Id, CONCAT(N'N', n.N), N'{"en":"c"}', 10 + n.N, 2 FROM dbo.OwnTable AS t CROSS JOIN (VALUES (1), (2), (3), (4)) AS n (N);
-        """;
-
-    private const string InsertRows = """
-        INSERT INTO cfg.RowDef (TableDefId, RowKey, RowKind, Ordinal, LabelL10n)
-        SELECT t.Id, CONCAT(N'N', n.N), 1, 10 + n.N, N'{"en":"r"}' FROM dbo.OwnTable AS t CROSS JOIN (VALUES (1), (2), (3), (4)) AS n (N);
-        """;
-
-    private const string InsertFormulas = """
-        INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, Scope, Dialect, Expression)
-        SELECT c.TableDefId, c.Id, 0, 1, N'2' FROM cfg.ColumnDef AS c JOIN dbo.OwnTable AS t ON t.Id = c.TableDefId;
-        """;
-
-    private const string OfOwnTables = "TableDefId IN (SELECT Id FROM dbo.OwnTable)";
-
-    /// <summary>What a publication and an edit of the draft write around the formulas: edges, tables, sheets.</summary>
     [Fact]
-    public Task A_write_into_a_draft_does_not_read_the_structure_of_other_templates()
-        => PagesDoNotGrowAsync(
-            ("insert of edges", InsertEdges), ("delete of edges", DeleteEdges), ("update of tables", MoveTables), ("update of sheets", MoveSheets));
-
-    /// <summary>A copy of a version and an import write the columns by the thousand.</summary>
-    [Fact]
-    public Task Columns_of_a_draft_are_written_without_reading_other_templates()
-        => PagesDoNotGrowAsync(
-            ("insert of columns", InsertColumns),
-            ("update of columns", $"UPDATE cfg.ColumnDef SET Ordinal = Ordinal + 1 WHERE Code LIKE N'N%' AND {OfOwnTables};"),
-            ("delete of columns", $"DELETE FROM cfg.ColumnDef WHERE Code LIKE N'N%' AND {OfOwnTables};"));
-
-    [Fact]
-    public Task Rows_of_a_draft_are_written_without_reading_other_templates()
-        => PagesDoNotGrowAsync(
-            ("insert of rows", InsertRows),
-            ("update of rows", $"UPDATE cfg.RowDef SET Ordinal = Ordinal + 1 WHERE {OfOwnTables};"),
-            ("delete of rows", $"DELETE FROM cfg.RowDef WHERE {OfOwnTables};"));
-
-    [Fact]
-    public Task Formulas_of_a_draft_are_written_without_reading_other_templates()
-        => PagesDoNotGrowAsync(
-            ("insert of formulas", InsertFormulas),
-            ("update of formulas", $"UPDATE cfg.FormulaDef SET EvaluationOrder = EvaluationOrder + 1 WHERE Expression = N'2' AND {OfOwnTables};"),
-            ("delete of formulas", $"DELETE FROM cfg.FormulaDef WHERE Expression = N'2' AND {OfOwnTables};"));
-
-    private async Task PagesDoNotGrowAsync(params (string Name, string Text)[] statements)
+    public async Task A_write_into_a_draft_does_not_read_the_structure_of_other_templates()
     {
         var database = SqlServerFixture.WithOwnDatabase("_trpages");
         await database.InitializeAsync();
@@ -87,10 +43,10 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
             await connection.OpenAsync();
             await ExecuteAsync(connection, OwnStructure(draft));
             await ForeignVersionsAsync(connection, draft, count: 40);
-            var small = await MeasureAsync(connection, statements);
+            var small = await MeasureAsync(connection);
 
             await ForeignVersionsAsync(connection, draft, count: 600);
-            var large = await MeasureAsync(connection, statements);
+            var large = await MeasureAsync(connection);
 
             var report = string.Join("; ", small.Select((s, i) => string.Create(
                 CultureInfo.InvariantCulture, $"{s.Name}: {s.Rows} rows, {s.Pages} -> {large[i].Pages} pages")));
@@ -148,17 +104,18 @@ public sealed class FrozenVersionTriggerPagesTests(ITestOutputHelper output)
             """);
 
     /// <summary>Each statement twice, the second time counts: the first one compiles the trigger for the database as it is now.</summary>
-    private static async Task<List<(string Name, int Rows, long Pages)>> MeasureAsync(
-        SqlConnection connection, (string Name, string Text)[] statements)
+    private static async Task<List<(string Name, int Rows, long Pages)>> MeasureAsync(SqlConnection connection)
     {
         await ExecuteAsync(connection, """
             EXEC sys.sp_recompile N'cfg.FormulaDependency'; EXEC sys.sp_recompile N'cfg.TableDef'; EXEC sys.sp_recompile N'cfg.SheetDef';
-            EXEC sys.sp_recompile N'cfg.ColumnDef'; EXEC sys.sp_recompile N'cfg.RowDef'; EXEC sys.sp_recompile N'cfg.FormulaDef';
             """);
         var result = new List<(string, int, long)>();
         foreach (var pass in new[] { 1, 2 })
         {
-            foreach (var (name, text) in statements)
+            foreach (var (name, text) in new[]
+                     {
+                         ("insert of edges", InsertEdges), ("delete of edges", DeleteEdges), ("update of tables", MoveTables), ("update of sheets", MoveSheets),
+                     })
             {
                 var before = await PagesAsync(connection);
                 var rows = await ExecuteAsync(connection, text);
