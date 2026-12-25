@@ -303,6 +303,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     [InlineData(null, -10, "doc", true)]
     [InlineData(null, 0.5 / 60, "doc", true)]
     [InlineData(null, 70, "doc", true)]
+    [InlineData(null, 57, "doc", true)]
     [InlineData(-10.0, 10, "doc", false)]
     [InlineData(10.0, 70, "doc", false)]
     [InlineData(null, 10, "sheet:{0}", false)]
@@ -335,6 +336,65 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
             doc, columns: [], formulas: [formula], sheets: [new(doc.SheetDefId, Approved.AddMinutes(-10)), new(doc.SheetDefId + 1, Approved.AddMinutes(-70))]);
 
         Assert.Equal([formula], found.Formulas);
+    }
+
+    /// <summary>
+    /// The number stands on one sheet and reads a number of another one, which reads the registry. A submission calculates its own sheet only, so
+    /// the other sheet has to be submitted first; a calculation of the whole document calculates them in their order. When the other sheet reads
+    /// the first one again, or a third one, only that calculation counts. The registry changed an hour before the approval.
+    /// </summary>
+    /// <param name="own">Minutes from the approval to the submission of the sheet with the number.</param>
+    /// <param name="other">The same for the other sheet.</param>
+    /// <param name="all">Minutes from the approval to a calculation of the whole document.</param>
+    /// <param name="far">The other sheet reads another one too.</param>
+    /// <param name="changed">Whether the formula is named.</param>
+    [Theory]
+    [InlineData(-30, -10, null, false, true)]
+    [InlineData(-10, -30, null, false, false)]
+    [InlineData(-10, -12, null, false, true)]
+    [InlineData(-10, -30, null, true, true)]
+    [InlineData(-10, null, -40, false, false)]
+    [InlineData(-30, -10, -40, false, false)]
+    [InlineData(-10, -30, -40, true, false)]
+    [InlineData(-50, null, -40, true, false)]
+    public async Task Another_sheet_counts_only_if_it_was_calculated_before_the_number(int own, int? other, int? all, bool far, bool changed)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var formula = 1_350_000_000 + doc.TableDefId;
+        await RegistryAsync(formula, Approved.AddMinutes(-60));
+        if (all is { } minutes)
+        {
+            await RunAsync(doc, Approved.AddMinutes(minutes), "doc");
+        }
+
+        var found = await FindAsync(
+            doc, columns: [], formulas: [formula],
+            sheets: [new(doc.SheetDefId, Approved.AddMinutes(own)), new(doc.SheetDefId + 1, other is { } at ? Approved.AddMinutes(at) : null)], far: far);
+
+        Assert.Equal(changed ? [formula] : [], found.Formulas);
+    }
+
+    /// <summary>
+    /// The number reads a calculated number without a month. On another sheet that one is calculated by the submission of its sheet, and the number
+    /// that reads it is not: then it changed for the number, though the approval is later. On the same sheet both are calculated together.
+    /// </summary>
+    /// <param name="otherSheet">The calculated number stands on another sheet.</param>
+    /// <param name="calculated">Minutes from the approval to the new calculated number.</param>
+    /// <param name="changed">Whether it is named.</param>
+    [Theory]
+    [InlineData(true, -10, true)]
+    [InlineData(true, -40, false)]
+    [InlineData(false, -10, false)]
+    public async Task A_calculated_number_of_another_sheet_is_compared_since_the_number_was_calculated(bool otherSheet, int calculated, bool changed)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        await CellAsync(doc, 0, 1, "1", "2", calculated, CellChangeOrigins.Recalculation);
+
+        var found = await FindAsync(
+            doc, columns: [], calculated: [doc.ColumnDefIds[1]], sheets: [new(otherSheet ? doc.SheetDefId + 1 : doc.SheetDefId, Approved.AddMinutes(-30))]);
+
+        Assert.False(found.Unknown);
+        Assert.Equal(changed ? [(RowKeyOf(doc, 0), doc.ColumnDefIds[1])] : [], found.Cells);
     }
 
     /// <summary>A document that did not exist yet has no number with the older data.</summary>
@@ -398,13 +458,45 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     public async Task Only_the_records_of_an_asked_calculated_column_count_against_the_limit(int others, int own, bool unknown)
     {
         var doc = await _builder.BuildAsync(Period);
-        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], others, CellChangeOrigins.Recalculation);
-        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[1], own, CellChangeOrigins.Recalculation);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[2], others, CellChangeOrigins.Recalculation, atOnce: 100);
+        await ManyCellsAsync([doc.DocumentId], doc.RowIds[0], doc.ColumnDefIds[1], own, CellChangeOrigins.Recalculation, atOnce: 100);
 
         var found = await FindAsync(doc, columns: [], calculated: [doc.ColumnDefIds[1]]);
 
         Assert.Equal((unknown, unknown ? 0 : 1), (found.Unknown, found.Cells.Count));
         Assert.All(found.Cells, c => Assert.Equal(doc.ColumnDefIds[1], c.ColumnDefId));
+    }
+
+    /// <summary>
+    /// The version before had another calculated column in the same table. The next one has its code in another table only, so nobody knows what became
+    /// of the column: it is no "other column" just because its code is still somewhere.
+    /// </summary>
+    /// <param name="elsewhere">Another table of the next version has a column with that code.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_calculated_column_that_left_its_table_is_unknown(bool elsewhere)
+    {
+        var doc = await _builder.BuildAsync(Period);
+        var next = await SameStructureAsync(doc, without: 2);
+        if (elsewhere)
+        {
+            await using var db = _builder.CreateContext();
+            var asked = next[1];
+            var sheet = await db.TableDefs.Where(t => db.ColumnDefs.Any(c => c.Id == asked && c.TableDefId == t.Id)).Select(t => t.SheetDefId).SingleAsync();
+            var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Elsewhere" });
+            var table = new TableDef(sheet, EcrCode.Create("ELSEWHERE"), name, 2, TableLayoutKind.Static, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync();
+            var column = doc.ColumnDefIds[2];
+            var code = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.Code).SingleAsync();
+            db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create(code), name, 1, CellDataType.Decimal));
+            await db.SaveChangesAsync();
+        }
+
+        await CellAsync(doc, 0, 2, "5", "7", minutes: 1, CellChangeOrigins.Recalculation);
+
+        Assert.True((await FindAsync(doc, columns: [], calculated: [next[1]])).Unknown);
     }
 
     /// <summary>
@@ -437,6 +529,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     [InlineData(-20, -10, null, false)]
     [InlineData(-20, null, -19, false)]
     [InlineData(-20, null, 1, true)]
+    [InlineData(-20, null, -4, true)]
     [InlineData(20, null, null, false)]
     public async Task Formulas_that_were_never_calculated_are_unknown(int lost, int? submitted, int? started, bool unknown)
     {
@@ -514,16 +607,20 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
 
     private async Task<SharedReadChanges> FindAsync(
         TestDocument doc, IReadOnlyCollection<int>? columns = null, IReadOnlyCollection<int>? formulas = null,
-        IReadOnlyCollection<int>? calculated = null, IReadOnlyCollection<SharedReadSheet>? sheets = null)
+        IReadOnlyCollection<int>? calculated = null, IReadOnlyList<SharedReadSheet>? sheets = null, bool far = false)
     {
         await using var db = _builder.CreateContext();
         await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET CreatedAt = {Approved.AddDays(-30)} WHERE Id = {doc.DocumentId}");
+        sheets ??= [new SharedReadSheet(doc.SheetDefId, Approved.AddMinutes(-1))];
         return await new SharedReadChangesReader(db).FindAsync(
-            new SharedReadQuestion(
-                doc.DocumentId, Period, Approved, columns ?? doc.ColumnDefIds, calculated ?? [], formulas ?? [],
-                sheets ?? [new SharedReadSheet(doc.SheetDefId, Approved.AddMinutes(-1))]),
-            CancellationToken.None);
+            Question(doc.DocumentId, columns ?? doc.ColumnDefIds, calculated ?? [], formulas ?? [], sheets, far), CancellationToken.None);
     }
+
+    /// <summary>The number stands on the first of the sheets.</summary>
+    private static SharedReadQuestion Question(
+        long documentId, IReadOnlyCollection<int> entered, IReadOnlyCollection<int> calculated, IReadOnlyCollection<int> formulas,
+        IReadOnlyList<SharedReadSheet> sheets, bool far)
+        => new(documentId, Period, Approved, entered, calculated, formulas, sheets);
 
     private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope, (int SheetDefId, DateTime At)? recorded = null)
     {
@@ -561,14 +658,18 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
             """);
     }
 
-    /// <summary>Records of one cell for each document, one per second after the approval, each with another value.</summary>
-    private async Task ManyCellsAsync(IReadOnlyCollection<long> documents, long rowId, int column, int count, string origin = CellChangeOrigins.UserEdit)
+    /// <summary>
+    /// Records of a column for each document, <paramref name="atOnce"/> of them in one second after the approval and the next in another, each with
+    /// another value.
+    /// </summary>
+    private async Task ManyCellsAsync(
+        IReadOnlyCollection<long> documents, long rowId, int column, int count, string origin = CellChangeOrigins.UserEdit, int atOnce = 1)
     {
         await using var db = _builder.CreateContext();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-            SELECT DATEADD(SECOND, n.N, {Approved}), {Period}, d.Id, {rowId} + n.N % 200, CONCAT(N'M', n.N % 200), {column}, CONCAT(n.N, N'.5'), CONCAT(n.N + 1, N'.5'), 1, {origin}
+            SELECT DATEADD(SECOND, (n.N + {atOnce} - 1) / {atOnce}, {Approved}), {Period}, d.Id, {rowId} + n.N % 200, CONCAT(N'M', n.N % 200), {column}, CONCAT(n.N, N'.5'), CONCAT(n.N + 1, N'.5'), 1, {origin}
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
              CROSS JOIN (SELECT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(documents)}) AS j) AS d
             """);
