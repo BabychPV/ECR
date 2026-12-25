@@ -23,7 +23,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     private const string StillMissing = "fx-missing-marks";
 
     /// <summary>A table with one row per month of <c>RowMonths</c>, or one row, in every month of the document.</summary>
-    private sealed record AddedTable(int TableDefId, int SheetDefId, string Code, IReadOnlyDictionary<string, int> Columns, IReadOnlyDictionary<int, long[]> Rows);
+    private sealed record AddedTable(int TableDefId, int SheetDefId, string Code, IReadOnlyDictionary<string, int> Columns, Dictionary<int, long[]> Rows);
 
     /// <summary>
     /// Another sheet calculates its number of February, the approved sheet adds these numbers up in February. A new version of the methodology
