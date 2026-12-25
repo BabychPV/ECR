@@ -226,7 +226,11 @@ public sealed partial class RecalculationJob
     /// The columns whose binding was switched on or off since the present run of the month. The results may be the same, because the methodology fills
     /// another column too, so no comparison of results finds them.
     /// </summary>
-    /// <remarks>One command. The changes of bindings are few and found by the index of the journal; what an approval holds is still shown.</remarks>
+    /// <remarks>
+    /// One command. The changes of bindings are few and found by the index of the journal; what an approval holds is still shown.
+    /// The state before the first change is compared with the one of now: switched off and on again is no change, and a record of it would keep
+    /// an approved month out of date for ever.
+    /// </remarks>
     private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsAsync(
         long documentId, int period, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
     {
@@ -240,7 +244,10 @@ public sealed partial class RecalculationJob
         var columns = await db.Database
             .SqlQuery<SwitchedColumn>(FormattableStringFactory.Create(
                 $$"""
-                SELECT DISTINCT i.Id AS Instance, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive
+                SELECT f.Instance, f.TableDefId, f.ColumnDefId, f.MethodologyId, f.OutputCode, f.IsActive
+                  FROM (
+                SELECT i.Id AS Instance, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive, sc.OldJson,
+                       ROW_NUMBER() OVER (PARTITION BY i.Id, b.Id ORDER BY sc.ChangedAt, sc.Id) AS N
                   FROM aud.StructureChange AS sc
                   JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
                   JOIN cfg.ColumnDef AS c ON c.Id = b.ColumnDefId AND c.IsDeleted = 0
@@ -250,8 +257,9 @@ public sealed partial class RecalculationJob
                    AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                 WHERE r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({3}) AS j)
                                   AND sc.ChangedAt >= COALESCE({{FullCalculation.SinceOfSheet("r", "t.SheetDefId")}}, {{FullCalculation.SinceOrAssumed("r")}}))
-                   AND ISNULL(JSON_VALUE(sc.OldJson, '$.isActive'), 'false') <> CASE WHEN b.IsActive = 1 THEN 'true' ELSE 'false' END
-                   AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)
+                   AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)) AS f
+                 WHERE f.N = 1
+                   AND ISNULL(JSON_VALUE(f.OldJson, '$.isActive'), 'false') <> CASE WHEN f.IsActive = 1 THEN 'true' ELSE 'false' END
                 OPTION (RECOMPILE)
                 """,
                 period, documentId, CalculationBindingChange.BindingEntityType, runsNow))
