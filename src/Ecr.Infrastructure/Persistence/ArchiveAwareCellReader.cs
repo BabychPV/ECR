@@ -159,6 +159,11 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     /// The rows go from the reader straight into the result (<see cref="NormalizedCellStore.ReadSliceCommandAsync"/>),
     /// so the table is held once; it is also the mapping of the hot slice (<c>ArchivedRegistryValueReadTests</c>).
     /// </para>
+    /// <para>
+    /// ⛔ The joins are named, here and in <see cref="ReadArchivedSlicesAsync"/>: the rows first, then one scan of the month in the compressed
+    /// table (<c>INDEX(1)</c>). Left to the server, it expected one cell, looked every cell of the month up one by one and scanned
+    /// <c>arc.TableRow</c> for each: minutes for 200,000 cells.
+    /// </para>
     /// </remarks>
     private async Task<List<CellRecord>> ArchivedAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -169,9 +174,9 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                 SELECT r.TableInstanceId, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.TableDefId,
                        c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
                        c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
-                FROM arc.CellValue c
-                JOIN arc.TableRow r
-                  ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                FROM arc.TableRow r
+                INNER HASH JOIN arc.CellValue c WITH (INDEX(1))
+                  ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.PeriodKey = @period
                 WHERE r.TableInstanceId = @instance
                   AND r.PeriodKey = @period
                   AND r.IsDeleted = 0
@@ -290,6 +295,12 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         var read = await NormalizedCellStore.ReadSliceCommandAsync(
                 db,
                 """
+                -- The months as values: with them the scans can leave the other months of the compressed tables out.
+                DECLARE @from int, @to int;
+                SELECT @from = MIN(t.PeriodKey), @to = MAX(t.PeriodKey)
+                FROM arc.TableInstance t
+                WHERE t.Id IN (SELECT CAST(j.value AS bigint) FROM OPENJSON(@ids) AS j);
+
                 WITH ti AS (
                     SELECT t.Id, MIN(t.PeriodKey) AS PeriodKey
                     FROM arc.TableInstance t
@@ -300,10 +311,10 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                        c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
                        c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
                 FROM ti
-                JOIN arc.TableRow r
-                  ON r.TableInstanceId = ti.Id AND r.PeriodKey = ti.PeriodKey AND r.IsDeleted = 0
-                JOIN arc.CellValue c
-                  ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                INNER HASH JOIN arc.TableRow r
+                  ON r.TableInstanceId = ti.Id AND r.PeriodKey = ti.PeriodKey AND r.IsDeleted = 0 AND r.PeriodKey BETWEEN @from AND @to
+                INNER HASH JOIN arc.CellValue c WITH (INDEX(1))
+                  ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.PeriodKey BETWEEN @from AND @to
                 ORDER BY ti.Id, c.TableRowId, c.ColumnDefId
                 """,
                 [new SqlParameter("@ids", SqlDbType.NVarChar, -1) { Value = idsJson }],

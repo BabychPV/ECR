@@ -1,5 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/CellChangeWatermarks.cs
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -29,7 +31,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// always, and rolling back the snapshot would roll it back.
 /// </para>
 /// </remarks>
-internal static class CellChangeWatermarks
+internal static partial class CellChangeWatermarks
 {
     /// <summary>How long the snapshot tries to get the table lock in all, ms.</summary>
     internal const int DefaultLockTimeoutMs = 2_000;
@@ -50,8 +52,9 @@ internal static class CellChangeWatermarks
     /// <param name="db">Context.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="lockTimeoutMs">Wait for the table lock in all, ms.</param>
+    /// <param name="logger">Where a failed clean-up after a cancel is written.</param>
     /// <returns>The boundary or <c>null</c>.</returns>
-    internal static async Task<long?> CommittedAsync(EcrDbContext db, CancellationToken ct, int lockTimeoutMs = DefaultLockTimeoutMs)
+    internal static async Task<long?> CommittedAsync(EcrDbContext db, CancellationToken ct, int lockTimeoutMs = DefaultLockTimeoutMs, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         if (db.Database.CurrentTransaction is not null)
@@ -92,12 +95,33 @@ internal static class CellChangeWatermarks
                     await db.Database.ExecuteSqlRawAsync(Reset, CancellationToken.None).ConfigureAwait(false);
                 }
             }
+#pragma warning disable CA1031 // The caller has to see why the attempt ended (a cancel), not that putting things in order failed.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                if (logger is not null)
+                {
+                    LogResetFailed(logger, failure);
+                }
+
+                // The transaction may still be open: the connection must not serve anybody else.
+                if (db.Database.GetDbConnection() is SqlConnection connection)
+                {
+                    SqlConnection.ClearPool(connection);
+                    await connection.CloseAsync().ConfigureAwait(false);
+                }
+            }
             finally
             {
                 await db.Database.CloseConnectionAsync().ConfigureAwait(false);
             }
         }
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "The connection that read the boundary of the cell journal could not be put in order; it is closed and not used again.")]
+    private static partial void LogResetFailed(ILogger logger, Exception exception);
 
     private const string Reset = "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; SET LOCK_TIMEOUT -1;";
 
