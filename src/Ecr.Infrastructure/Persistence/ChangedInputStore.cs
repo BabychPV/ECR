@@ -188,7 +188,7 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
             var names = new ChangedNames();
             if (column.IsMonthColumn)
             {
-                names.AddMonth(snapshot, column, byTable: false);
+                names.MonthBases.UnionWith(Ecr.Domain.Services.MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
             }
             else
             {

@@ -1,10 +1,14 @@
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -69,6 +73,35 @@ public sealed partial class ReaderMonthMarksTests
         Assert.True(
             months.SequenceEqual(marked ? LaterMonths : None),
             $"January has a new number in its column, a script reads it by the code; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
+    }
+
+    /// <summary>
+    /// The numbers of February are older than an edit of January. Who approves them is told what was changed and by whom, also when the script
+    /// names the column of January by its code.
+    /// </summary>
+    [Theory]
+    [InlineData(Reads.MonthColumn)]
+    [InlineData(Reads.MonthColumnByCode)]
+    public async Task The_edit_of_a_month_column_is_named_to_the_month_that_reads_it(Reads reads)
+    {
+        var s = await ArrangeAsync(reads: reads);
+        await EditAsync(s, s.MonthColumn);
+        await using var db = s.Builder.CreateContext();
+        await OutOfDateMarks.MarkAsync(
+            db, new TestClock(EditAt.AddMinutes(1)), s.Doc.ProjectId, [new OutOfDateMarks.SheetMonth(s.Doc.DocumentId, Feb, s.Doc.SheetDefId)],
+            CellChangeOrigins.ReadByOtherMonth, CancellationToken.None);
+        await db.SaveChangesAsync();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var snapshot = await new MetadataCache(memory, db).GetAsync(s.Doc.TemplateVersionId, CancellationToken.None);
+        var methodologyId = await db.MethodologyVersions.Where(v => v.Id == s.MethodologyVersionId).Select(v => v.MethodologyId).SingleAsync();
+
+        var changed = await new ChangedInputStore(db)
+            .LastBySheetAsync(s.Doc.DocumentId, Feb, RunAt, tableDefIds: null, [methodologyId], snapshot, CancellationToken.None);
+
+        Assert.True(
+            changed.Count == 1 && changed[0].PeriodKey == Jan && changed[0].ByUserId == 1,
+            $"January was edited by person 1 and February reads it ({reads}); told: "
+            + string.Join(", ", changed.Select(c => $"month {c.PeriodKey?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, person {c.ByUserId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}")));
     }
 
     /// <summary>

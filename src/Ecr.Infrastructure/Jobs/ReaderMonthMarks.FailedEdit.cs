@@ -158,7 +158,7 @@ public sealed partial class ReaderMonthMarks
                 var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
                 if (ofYearVersion)
                 {
-                    spoiled.AnyMonth.AddMonth(snapshot, column, byTable: false);
+                    spoiled.AnyMonth.MonthBases.UnionWith(names);
                     if (written && column.MonthNumber is { } number)
                     {
                         Add(Spoiled.In(spoiled.OfMonth, (month / 100 * 100) + number));
