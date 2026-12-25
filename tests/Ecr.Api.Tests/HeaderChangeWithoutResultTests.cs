@@ -24,4 +24,15 @@ public sealed class HeaderChangeWithoutResultTests(SqlServerFixture sql)
     [Trait("Requirement", "sweep-A-1")]
     public Task Header_change_whose_recalculation_ends_without_a_result_leaves_no_old_number_that_looks_present(JobEnd end)
         => new MethodologyScriptEndToEndTests(sql).HeaderChangeAsync(end);
+
+    /// <summary>
+    /// The month has a calculation, and its table is bound to nothing any more: the job of the change has nothing to calculate there, but it
+    /// is a calculation of the month all the same, and the mark goes.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-A-1")]
+    public Task Header_change_of_a_document_whose_bindings_were_switched_off_leaves_no_mark_for_good()
+        => new MethodologyScriptEndToEndTests(sql).HeaderChangeWithoutBindingsAsync();
 }

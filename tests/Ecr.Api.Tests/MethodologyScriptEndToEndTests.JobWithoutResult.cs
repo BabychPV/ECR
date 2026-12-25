@@ -47,6 +47,44 @@ public sealed partial class MethodologyScriptEndToEndTests
         await EndAndCheckAsync(app, u.Worker, s, ending, end, "OUT_A 14, Stale = False").ConfigureAwait(true);
     }
 
+    /// <summary>The bindings of the calculated table are switched off, then the header changes and its job succeeds.</summary>
+    internal async Task HeaderChangeWithoutBindingsAsync()
+    {
+        const string header = "FACTOR";
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        await IncludeSheetAsync(s.Builder, s.Document).ConfigureAwait(true);
+        await AddHeaderFormulaAsync(s, header, "F_FACTOR").ConfigureAwait(true);
+        using var app = AppWith(new JobEnding(s.Document.DocumentId));
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, "N").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, m, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, m, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, m).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(["OUT_A 20, Stale = False"], await ShownAsync(u.Worker, s).ConfigureAwait(true));
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.True(
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = {s.Document.TableDefId}").ConfigureAwait(true) > 0,
+                "Set-up: the table has no binding.");
+        }
+
+        await PatchHeaderAsync(app, u.Worker, s, header, "7").ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        await using var after = s.Builder.CreateContext();
+        Assert.Equal(1, await after.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND Origin = N'HeaderChanged'").SingleAsync().ConfigureAwait(true));
+        var status = await JsonAsync(
+            await u.Worker.GetAsync(new Uri(
+                $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(true),
+            HttpStatusCode.OK).ConfigureAwait(true);
+        Assert.True(status.GetProperty("staleMonths").GetArrayLength() == 0, $"The mark stayed: {status}\n{app.ErrorsText}");
+    }
+
     /// <summary>A new version of the methodology is published over a calculated month.</summary>
     internal async Task PublishedVersionAsync(JobEnd end)
     {
