@@ -15,6 +15,9 @@ public static class OutOfDateRecord
     /// <summary>The word the reason begins with, like those of <see cref="Domain.Entities.Workflow.SourceRefreshWords"/>.</summary>
     public const string Word = "outOfDate";
 
+    /// <summary>Name of the moment the numbers were calculated at, in the facts.</summary>
+    public const string CalculatedAtKey = "c";
+
     /// <summary>Length of the column; what doesn't fit is counted, never cut.</summary>
     public const int MaxLength = 1000;
 
@@ -96,7 +99,7 @@ public static class OutOfDateRecord
 
     private sealed record Content(
         [property: JsonPropertyName("k")] string State,
-        [property: JsonPropertyName("c")] DateTime? CalculatedAt,
+        [property: JsonPropertyName(CalculatedAtKey)] DateTime? CalculatedAt,
         [property: JsonPropertyName("n")] int Total,
         [property: JsonPropertyName("h")] int Hidden,
         [property: JsonPropertyName("s")] List<Entry> Sheets);

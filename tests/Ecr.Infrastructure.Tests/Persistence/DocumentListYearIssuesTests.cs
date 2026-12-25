@@ -2,11 +2,11 @@
 using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Common;
+using Ecr.Application.Documents;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
-using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -455,8 +455,8 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
     }
 
     /// <summary>
-    /// F50: whether a run calculated the sheet between the change and the approval is looked up among the runs of the project. The price of a
-    /// page doesn't follow how many runs the other documents of the project had in that time.
+    /// F50: a change before the approval is named by what the approval recorded. Runs have no index by document: asking them cost up to
+    /// 882,268 pages here, depending on the plan. The price doesn't follow how many runs the other documents of the project had.
     /// </summary>
     [Fact]
     public async Task Price_of_an_old_year_result_does_not_grow_with_the_runs_of_other_documents()
@@ -489,10 +489,16 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         await db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
             .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedAt, T0.AddHours(6)).SetProperty(a => a.ApprovedRowMark, long.MaxValue));
 
+        var record = OutOfDateRecord.Write(new OutOfDateFacts("hash", OutOfDateFacts.NotCalculatedAgain, T0, [], [], [], 0));
+
         // Calculated at T0, changed an hour later, approved at T0 + 6 hours, and the run after that took the number over.
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, StartedAt, FinishedAt, Status, InputsAsOfUtc, RegistryAsOfUtc)
             SELECT ProjectId, {f.Period}, Id, {T0.AddHours(7)}, {T0.AddHours(8)}, N'Current', {T0}, {T0} FROM doc.Document
+             WHERE ProjectId = {f.Document.ProjectId} AND Id >= {documents[0].Id} AND Id < {other};
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, At, Reason)
+            SELECT Id, {f.Document.SheetDefId}, {f.Period}, {(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved}, {(byte)ApprovalAction.Approve}, 1,
+                   {T0.AddHours(6)}, {record} FROM doc.Document
              WHERE ProjectId = {f.Document.ProjectId} AND Id >= {documents[0].Id} AND Id < {other};
             INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
             SELECT {T0.AddHours(1)}, d.Id, m.PeriodKey, d.Id * 1000, {f.Document.TableDefId}, 1, N'R1', m.Action, 1, m.Origin
