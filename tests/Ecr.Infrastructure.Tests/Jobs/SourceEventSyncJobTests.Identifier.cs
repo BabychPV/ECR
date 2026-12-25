@@ -66,5 +66,37 @@ public sealed partial class SourceEventSyncJobTests
         }
     }
 
+    /// <summary>
+    /// Two events of one equipment; the source corrects the start of the second one to the start of the first. The key "start + equipment"
+    /// (<c>UX_SEL_NaturalKey</c>) cannot tell them apart any more, and all links of the mapping are saved together.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-event-identifier")]
+    public async Task Start_corrected_to_the_start_of_another_event_does_not_stop_the_synchronisation()
+    {
+        await using var stand = await ArrangeAsync();
+        var first = Ev("E1", Start, End) with { PrimaryElementPath = "Unit A" };
+        var second = Ev("E2", Start.AddHours(1), End.AddHours(1)) with { PrimaryElementPath = "Unit A" };
+        var source = new FakeEventSource(first, second);
+        await RunAsync(stand, source);
+        Assert.Equal(["UNIT A", "UNIT A"], (await LinksAsync(stand)).Select(l => l.PrimaryElement));
+
+        var third = Ev("E3", Start.AddHours(3), End.AddHours(3)) with { PrimaryElementPath = "Unit A" };
+        source.Result = Read(first, second with { StartUtc = Start }, third);
+        for (var run = 1; run <= 2; run++)
+        {
+            var error = await Record.ExceptionAsync(() => RunAsync(stand, source));
+            Assert.True(error is null, $"Run {run}: one event stopped the synchronisation of all. {error?.GetBaseException().Message}");
+        }
+
+        var links = (await LinksAsync(stand)).OrderBy(l => l.SourceEventId, StringComparer.Ordinal).ToList();
+        Assert.Equal(["E1", "E2", "E3"], links.Select(l => l.SourceEventId));
+        Assert.Equal([Start, Start, Start.AddHours(3)], links.Select(l => l.StartUtc));
+        Assert.Equal(["EF-E1", "EF-E2", "EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.Equal(new DateTime(2026, 1, 28, 14, 9, 20), (await CellsAsync(stand, "EF-E2"))[stand.StartColumn].Date);
+    }
+
     private static SourceEventResult Read(params SourceEvent[] events) => new(events, false, null);
 }
