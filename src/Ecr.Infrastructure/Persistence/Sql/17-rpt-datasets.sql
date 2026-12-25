@@ -1024,7 +1024,14 @@ BEGIN
 
         -- Межа періодів. _PeriodKey = рік × 100 + місяць. Потік розрахунку (форма 3) — як широка вʼюха: місяць рядка = _PeriodKey.
         SET @where = N'';
-        IF @shape IN (0, 3)
+        IF @oneRowAYear = 1
+        BEGIN
+            -- The row of a year stands under the first month of the year: bounds "April to December" must not drop it with all its months. Which months
+            -- count, and that a month of a monthly version or of a copy lies inside the bounds, is decided inside the source (rpt.usp_DatasetYearSource).
+            IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from / 100 * 100 + 1);
+            IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to / 100 * 100 + 12);
+        END
+        ELSE IF @shape IN (0, 3)
         BEGIN
             IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from);
             IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to);
