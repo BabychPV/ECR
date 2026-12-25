@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
@@ -9,6 +10,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Tests.Jobs;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
@@ -141,7 +143,8 @@ public sealed partial class BindingMonthStoreCostTests
     /// <summary>
     /// The marks are written in the transaction of the publication, so its locks live until the commit: the new entries, and the lock of the
     /// journal of every document (<see cref="JournalOrder"/>). A person who saves takes the same shared lock and goes on; a run that starts
-    /// meanwhile must not read yet, and is put off.
+    /// meanwhile must not read yet, and is put off. A save of a registry that the version reads and a publication of a template wait for the
+    /// locks that the publication took before the marks.
     /// </summary>
     private async Task WhoWaitsForThePublicationAsync(TestDocument chain, int documents)
     {
@@ -156,8 +159,23 @@ public sealed partial class BindingMonthStoreCostTests
         var (runAlone, refused) = await RunMeanwhileAsync(chain, document);
         Assert.False(refused, "nobody holds the journal of the document");
 
+        int registry;
+        await using (var db = sql.CreateContext())
+        {
+            var read = new RegistryDef(
+                EcrCode.Create($"WP{Guid.NewGuid():N}"[..12].ToUpperInvariant()),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "Registry" }), isTemporal: false);
+            db.RegistryDefs.Add(read);
+            await db.SaveChangesAsync();
+            registry = read.Id;
+        }
+
         await using var transaction = await publication.Database.BeginTransactionAsync();
+        await new PublicationOrder(publication).EnterMethodologyAsync(CancellationToken.None);
+        await LockRegistryAsync(publication, registry);
         var watch = Stopwatch.StartNew();
+        var registrySave = WaitAsync(db => LockRegistryAsync(db, registry));
+        var templatePublication = WaitAsync(db => new PublicationOrder(db).EnterTemplateAsync(CancellationToken.None));
         var marks = Task.Run(() => store.MarkPublishedAsync([chain.TableDefId], months, CancellationToken.None));
         var (saves, longest) = (0, TimeSpan.Zero);
         while (!marks.IsCompleted)
@@ -183,17 +201,43 @@ public sealed partial class BindingMonthStoreCostTests
         var commit = Stopwatch.StartNew();
         await transaction.CommitAsync();
         commit.Stop();
+        var inAll = watch.Elapsed;
+        var (registryWaited, templateWaited) = (await registrySave, await templatePublication);
         var (runAfter, stillPutOff) = await RunMeanwhileAsync(chain, document);
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"who waits, {documents} documents, {months.Count} months: marks {written.TotalMilliseconds:0} ms, commit {commit.Elapsed.TotalMilliseconds:0} ms; a save alone {alone.TotalMilliseconds:0} ms, the longest of {saves} during the marks {longest.TotalMilliseconds:0} ms, before the commit {beforeCommit.TotalMilliseconds:0} ms; a run alone {runAlone.TotalMilliseconds:0} ms, before the commit put off: {putOff} after {runMeanwhile.TotalMilliseconds:0} ms (it comes again after {RecalculationDocumentLock.DeferDelay.TotalSeconds:0} s), after it {runAfter.TotalMilliseconds:0} ms; locks: {string.Join(", ", locks)}"));
+            $"who waits, {documents} documents, {months.Count} months: marks {written.TotalMilliseconds:0} ms, commit {commit.Elapsed.TotalMilliseconds:0} ms; a save alone {alone.TotalMilliseconds:0} ms, the longest of {saves} during the marks {longest.TotalMilliseconds:0} ms, before the commit {beforeCommit.TotalMilliseconds:0} ms; a run alone {runAlone.TotalMilliseconds:0} ms, before the commit put off: {putOff} after {runMeanwhile.TotalMilliseconds:0} ms (it comes again after {RecalculationDocumentLock.DeferDelay.TotalSeconds:0} s), after it {runAfter.TotalMilliseconds:0} ms; from the marks to the end of the commit with these questions {inAll.TotalMilliseconds:0} ms, a save of a registry waited {registryWaited}, a publication of a template {templateWaited}; locks: {string.Join(", ", locks)}"));
         Assert.True(putOff, "a run read while the publication was open");
         Assert.False(stillPutOff, "the publication is over");
         Assert.Contains($"journal of a document APPLICATION S x {documents}", locks);
         Assert.All(
             locks.Where(l => !l.Contains(" IS x ", StringComparison.Ordinal) && !l.Contains(" Sch-S x ", StringComparison.Ordinal)),
             l => Assert.Matches("^(RowChange (OBJECT IX|PAGE IX|KEY X)|journal of a document APPLICATION S) x [0-9]+$", l));
+    }
+
+    /// <summary>The lock of a registry as its save and the publication of a reader take it (<c>RegistryStore.LockDefinitionIsStaleAsync</c>).</summary>
+    private static Task LockRegistryAsync(EcrDbContext db, int registryDefId)
+        => db.Database.SqlQuery<int>(
+            $"SELECT DefinitionVersion AS Value FROM cfg.RegistryDef WITH (UPDLOCK, HOLDLOCK) WHERE Id = {registryDefId}").ToListAsync();
+
+    /// <summary>How long another connection waits for a lock, or the refusal it gets.</summary>
+    private async Task<string> WaitAsync(Func<EcrDbContext, Task> enter)
+    {
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var watch = Stopwatch.StartNew();
+        var refused = string.Empty;
+        try
+        {
+            await enter(db);
+        }
+        catch (Exception ex) when (ex is ConcurrencyConflictException or SqlException)
+        {
+            refused = $" and was refused ({ex.GetType().Name})";
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{watch.Elapsed.TotalMilliseconds:0} ms{refused}");
     }
 
     /// <summary>Another connection marks the months of the document as the save of its header does; to wait for a lock 5 s is an error.</summary>

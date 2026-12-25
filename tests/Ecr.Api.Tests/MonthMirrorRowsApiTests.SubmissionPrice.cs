@@ -68,7 +68,7 @@ public sealed partial class MonthMirrorRowsApiTests
             var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue: true).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
-            using var pages = new SessionPages(Measuring);
+            using var pages = new SessionPages(Measuring, sql.ConnectionString);
             var seen = await MeasureAsync(
                 () => ExpectAsync(app, HttpStatusCode.NoContent, SubmitMonthAsync(client, s, Oct))).ConfigureAwait(false);
             return (seen.Total, pages.Read, await FormulaJobsAsync(s).ConfigureAwait(false));
@@ -80,17 +80,23 @@ public sealed partial class MonthMirrorRowsApiTests
         }
     }
 
-    /// <summary>Logical pages of the sessions of the measured request: each connection is asked when it is opened and before it is closed.</summary>
+    /// <summary>
+    /// Logical pages of the sessions of the measured request. The count of a session starts again with the first command after its connection
+    /// comes from the pool, so it is read before the connection goes back, from another connection.
+    /// </summary>
     private sealed class SessionPages : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
-        private readonly ConcurrentDictionary<SqlConnection, long> _open = new();
+        private readonly ConcurrentDictionary<SqlConnection, bool> _used = new();
         private readonly ConcurrentBag<IDisposable> _subscriptions = [];
         private readonly AsyncLocal<StrongBox<bool>?> _measuring;
+        private readonly SqlConnection _asking;
         private long _read;
 
-        public SessionPages(AsyncLocal<StrongBox<bool>?> measuring)
+        public SessionPages(AsyncLocal<StrongBox<bool>?> measuring, string connectionString)
         {
             _measuring = measuring;
+            _asking = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
+            _asking.Open();
             _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
         }
 
@@ -106,29 +112,36 @@ public sealed partial class MonthMirrorRowsApiTests
 
         public void OnNext(KeyValuePair<string, object?> value)
         {
-            var opened = value.Key == "Microsoft.Data.SqlClient.WriteConnectionOpenAfter";
-            if ((!opened && value.Key != "Microsoft.Data.SqlClient.WriteConnectionCloseBefore")
-                || _measuring.Value is not { Value: true } measuring
-                || value.Value?.GetType().GetProperty("Connection")?.GetValue(value.Value) is not SqlConnection connection)
+            if (_measuring.Value is not { Value: true } measuring)
             {
                 return;
             }
 
-            measuring.Value = false; // The question of the test itself is not a command of the submission.
-            try
+            if (value.Key == "Microsoft.Data.SqlClient.WriteCommandBefore")
             {
-                if (opened)
+                if (Of(value.Value, "Command") is SqlCommand { Connection: { } used })
                 {
-                    _open[connection] = PagesOf(connection);
-                }
-                else if (_open.TryRemove(connection, out var before))
-                {
-                    Interlocked.Add(ref _read, PagesOf(connection) - before);
+                    _used[used] = true;
                 }
             }
-            finally
+            else if (value.Key == "Microsoft.Data.SqlClient.WriteConnectionCloseBefore"
+                && Of(value.Value, "Connection") is SqlConnection connection && _used.TryRemove(connection, out _))
             {
-                measuring.Value = true;
+                measuring.Value = false; // The question of the test itself is not a command of the submission.
+                try
+                {
+                    lock (_asking)
+                    {
+                        using var command = _asking.CreateCommand();
+                        command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @id";
+                        command.Parameters.AddWithValue("@id", connection.ServerProcessId);
+                        _read += (long)command.ExecuteScalar()!;
+                    }
+                }
+                finally
+                {
+                    measuring.Value = true;
+                }
             }
         }
 
@@ -146,13 +159,10 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 subscription.Dispose();
             }
+
+            _asking.Dispose();
         }
 
-        private static long PagesOf(SqlConnection connection)
-        {
-            using var command = connection.CreateCommand();
-            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return (long)command.ExecuteScalar()!;
-        }
+        private static object? Of(object? payload, string name) => payload?.GetType().GetProperty(name)?.GetValue(payload);
     }
 }
