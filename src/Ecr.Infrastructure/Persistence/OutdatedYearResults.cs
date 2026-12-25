@@ -60,8 +60,8 @@ internal static class OutdatedYearResults
                                                CROSS APPLY (SELECT CASE WHEN e.Reason LIKE N'{OutOfDateRecord.Word}=%' THEN SUBSTRING(e.Reason, LEN(N'{OutOfDateRecord.Word}=') + 1, 4000) END AS txt) q
                                                CROSS APPLY (SELECT CASE WHEN ISJSON(q.txt) = 1 THEN q.txt END AS facts) k
                                                WHERE e.DocumentId = a.DocumentId AND e.PeriodKey = a.PeriodKey AND e.SheetDefId = a.SheetDefId AND e.SheetCopyId IS NULL
-                                                 AND e.Action = {ApproveAction}
-                                               ORDER BY e.At DESC, e.Id DESC))
+                                                 AND e.Action = {ApproveAction} AND e.At = a.ApprovedAt   -- one moment for both: only this event is read
+                                               ORDER BY e.Id DESC))
                        AND EXISTS (SELECT 1 FROM cfg.TableDef mt WHERE mt.Id = rc.TableDefId AND mt.SheetDefId = a.SheetDefId)) mark
         INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = a.SheetDefId AND t.IsDeleted = 0
         INNER LOOP JOIN cfg.CalculationBinding b ON b.TableDefId = t.Id AND b.IsActive = 1
