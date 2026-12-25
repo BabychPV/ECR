@@ -3,7 +3,7 @@ import { render, type RenderResult } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { RegistryBatchItem, RegistryBatchResult, RegistryRow } from '@/features/registries/rows/api';
+import type { RegistryBatchItem, RegistryBatchResult, RegistryRow, RegistryRowsPage } from '@/features/registries/rows/api';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
 import { RegistryDataPage } from '../RegistryDataPage';
@@ -101,6 +101,8 @@ export interface ServerOptions {
   readonly holdRowsAfterCommit?: Promise<unknown>;
   /** The response status for rows of the `STREAM` target registry (`Lookup` matching); 200 by default. */
   readonly lookupStatus?: number;
+  /** Pages of the `STREAM` target registry by cursor (`null` - the first one); by default one page with one entry. */
+  readonly lookupPage?: (cursor: string | null) => RegistryRowsPage;
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
 }
@@ -161,6 +163,9 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
             status: options.lookupStatus,
             headers: { 'Content-Type': 'application/problem+json' },
           });
+        }
+        if (options.lookupPage !== undefined) {
+          return json(options.lookupPage(new URL(url, 'http://localhost').searchParams.get('cursor')));
         }
         return json({ items: [{ ...storedRows[0], id: 162, code: 'S162', display: '1D-2 · HP Separator Gas', values: {} }], nextCursor: null, totalCount: 1 });
       }
