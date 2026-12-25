@@ -94,11 +94,6 @@ public sealed partial class SourceImpactCascadeParityTests
             var version = new TemplateVersion(consumer.TemplateId, $"0.8.0.{tag}", 1, Now);
             db.TemplateVersions.Add(version);
             await db.SaveChangesAsync();
-            await db.TemplateVersions.Where(v => v.Id == version.Id)
-                .ExecuteUpdateAsync(x => x
-                    .SetProperty(v => v.Status, TemplateVersionStatus.Published)
-                    .SetProperty(v => v.PublishedAt, Now)
-                    .SetProperty(v => v.PublishedByUserId, 1));
             var sheet = new SheetDef(version.Id, EcrCode.Create($"RV{tag}"), NameOf(tag), 1);
             db.SheetDefs.Add(sheet);
             await db.SaveChangesAsync();
@@ -125,6 +120,12 @@ public sealed partial class SourceImpactCascadeParityTests
                 await db.SaveChangesAsync();
             }
 
+            // Published last: the structure of a published version is frozen.
+            await db.TemplateVersions.Where(v => v.Id == version.Id)
+                .ExecuteUpdateAsync(x => x
+                    .SetProperty(v => v.Status, TemplateVersionStatus.Published)
+                    .SetProperty(v => v.PublishedAt, Now)
+                    .SetProperty(v => v.PublishedByUserId, 1));
             db.ChangeTracker.Clear();
         }
     }
