@@ -8955,5 +8955,9 @@ reopened, or a person leaves the approved one.
 - The history keeps `outOfDate={json}` as the reason of the approval: whole entries within 1,000 characters, `n` is the total, `h` the hidden
   sheets, the names are those of the moment. A reader of the history gets the entries of the sheets they see, the others are counted. The
   audit journal (`Security.ViewAudit`) is not narrowed.
-- `IChangedInputStore`: which sheets changed after a calculation, by the journal; one command.
+- `outOfDate.registries`: reference data that the calculation uses and that changed after it (`code`, `name`, `changedAt`). It does not stop a
+  submission, but the person who approves is told. In the history it is an entry with `w: "registry"` and `i: 0`.
+- A change of another month is named only when the methodologies of the sheet read that column. When no such change is found,
+  `periodKey` and `changedBy` are `null`: "another month", nobody is named.
+- `IChangedInputStore`: which sheets and registries changed after a calculation. The number of commands is fixed.
 - No new database objects, no migration.

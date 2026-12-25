@@ -237,7 +237,7 @@ public sealed partial class YearResultInApprovedMonthTests
             db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, null));
 
             // As the publication leaves it. Without the graph the numbers count as made of the whole document.
-            db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, 3, null, null, null, null, null, 0));
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, Ecr.Expressions.Binding.DependencyExtractor.KindRegistry, null, null, null, null, null, 0));
         }
         else
         {
