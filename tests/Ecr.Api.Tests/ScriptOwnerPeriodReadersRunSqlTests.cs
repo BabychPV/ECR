@@ -61,7 +61,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         TestDocumentBuilder Builder,
         TestDocument Doc,
         IReadOnlyDictionary<int, long> Instances,
-        IReadOnlyDictionary<int, long> Rows,
+        Dictionary<int, long> Rows,
         IReadOnlyDictionary<int, int> InputColumns,
         string TableCode);
 
@@ -1064,6 +1064,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     {
         private readonly ServiceProvider _provider;
         private readonly TestClock _clock;
+        private readonly Queue<object?> _formulas = [];
 
         public Harness(string connectionString, DateTime now, bool running = false)
         {
@@ -1079,8 +1080,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     // Coalesced: одна задача на ціль; нова постановка заміняє ту, що чекає.
                     var target = call.ArgAt<string>(0);
                     var request = (RecalculationRequest)call.ArgAt<object?>(1)!;
-                    Queue[target] = request;
+                    // The one that waits keeps its place, and the history of the passes is merged, as both queues do it.
+                    Queue[target] = Queue.TryGetValue(target, out var waiting)
+                        ? request with { ReaderPasses = ReaderPassHistory.Union(waiting.ReaderPasses, request.ReaderPasses) }
+                        : request;
                     return Task.FromResult("job-" + target);
+                });
+            scheduler.EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+                    Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+                .Returns(call =>
+                {
+                    _formulas.Enqueue(call.ArgAt<object?>(1));
+                    return Task.FromResult("formulas-" + call.ArgAt<string>(0));
                 });
 
             var services = new ServiceCollection();
@@ -1095,7 +1106,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
         }
 
-        public Dictionary<string, RecalculationRequest> Queue { get; } = [];
+        public OrderedDictionary<string, RecalculationRequest> Queue { get; } = [];
+
+        /// <summary>What the jobs have reported.</summary>
+        public List<string> Messages { get; } = [];
 
         /// <summary>Поставлені проходи (ціль → завдання).</summary>
         public ICollection<RecalculationRequest> Passes => Queue.Values;
@@ -1120,7 +1134,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     DocumentId: world.Doc.DocumentId,
                     PeriodKey: periodKey,
                     TriggeredByUserId: 7),
-                new NoOpProgress(),
+                new Said(Messages),
                 CancellationToken.None);
         }
 
@@ -1169,17 +1183,62 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     await using var scope = _provider.CreateAsyncScope();
                     var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
                     _clock.Advance(TimeSpan.FromSeconds(1)); // One after the other, as in the queue: a run counts from its start.
-                    await job.ExecuteAsync(request, new NoOpProgress(), CancellationToken.None);
+                    await job.ExecuteAsync(request, new Said(Messages), CancellationToken.None);
                 }
             }
+        }
+
+        /// <summary>Runs the jobs of formulas that a recalculation has put in the queue, with the real job.</summary>
+        public async Task RunFormulasAsync()
+        {
+            while (_formulas.TryDequeue(out var payload))
+            {
+                await using var scope = _provider.CreateAsyncScope();
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                await scope.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>()
+                    .ExecuteAsync(payload, new Said(Messages), CancellationToken.None);
+            }
+        }
+
+        /// <summary>Runs everything that waits, and what that puts in the queue; an endless queue fails here.</summary>
+        /// <returns>The months of the passes, in their order.</returns>
+        public async Task<List<int>> DrainAsync()
+        {
+            var months = new List<int>();
+            await RunFormulasAsync();
+            while (Queue.Count > 0)
+            {
+                Assert.True(months.Count < 100, "The queue does not end: " + string.Join(", ", months));
+                var (target, request) = Queue.First();
+                Queue.Remove(target);
+                months.Add(request.PeriodKey!.Value);
+                await using (var scope = _provider.CreateAsyncScope())
+                {
+                    _clock.Advance(TimeSpan.FromSeconds(1));
+                    await scope.ServiceProvider.GetRequiredService<IRecalculationJob>()
+                        .ExecuteAsync(request, new Said(Messages), CancellationToken.None);
+                }
+
+                await RunFormulasAsync();
+            }
+
+            return months;
         }
 
         public async ValueTask DisposeAsync() => await _provider.DisposeAsync();
     }
 
-    private sealed class NoOpProgress : IJobProgress
+    private sealed class Said(List<string> messages) : IJobProgress
     {
-        public Task ReportAsync(int percent, string? message, CancellationToken ct) => Task.CompletedTask;
+        public Task ReportAsync(int percent, string? message, CancellationToken ct)
+        {
+            if (message is not null)
+            {
+                messages.Add(message);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private static string Code(string prefix, int month) => prefix + "_M" + month.ToString("00", CultureInfo.InvariantCulture);

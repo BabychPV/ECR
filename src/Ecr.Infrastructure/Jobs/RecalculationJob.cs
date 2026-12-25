@@ -1807,7 +1807,7 @@ public sealed partial class RecalculationJob(
             // ✎ LAND-YEAR L2b: читач (скрипт, колонка Calculated чужого місяця) порахований від результатів періоду-власника,
             // який цей же прогін перераховував: «актуальними» результати стають лише на перемиканні вище, тож читач бачив
             // ПОПЕРЕДНІ числа власника (як і формули з [Period:#k], WW-03). Другий прохід — coalesced-задача періоду-читача
-            // після перемикання; вона читає вже нові числа й сама нових не ставить (ForeignOwnerPass).
+            // після перемикання; вона читає вже нові числа (ForeignOwnerPass); її читачів ставить EnqueueReadersOfPassAsync.
             // ✎ PSS-04 / огляд M3: у ланцюжку періоди стають актуальними по одному, тож читач читає вже нові числа РАНІШИХ
             // власників. Читач ПІЗНІШОГО власника ланцюжка (ще не перерахованого) й читачі поза рештою ланцюжка (MS) отримують
             // прохід ОДРАЗУ, на цьому кроці: прохід стоїть у FIFO за ланцюжком (крок зберігає своє місце), тож іде після
@@ -1841,6 +1841,10 @@ public sealed partial class RecalculationJob(
                         ? monthChanges.ToDictionary(c => c.Key, c => c.Value.Columns)
                         : null)
                 .ConfigureAwait(false);
+            if (request is { ForeignOwnerPass: true, PeriodKey: { } passed, DocumentId: > 0 })
+            {
+                await EnqueueReadersOfPassAsync(request, passed, ct).ConfigureAwait(false);
+            }
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
             // задачі). Після перемикання: записується лише те, що справді стало актуальним.
@@ -1922,6 +1926,11 @@ public sealed partial class RecalculationJob(
                 // The calculation issue reported above stays readable inside this summary (review L3).
                 outcome = RefusedMonthsEnvelope(
                     refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(db, request.DocumentId, ct).ConfigureAwait(false));
+            }
+
+            if (_monthsInCircle.Count > 0)
+            {
+                outcome = MonthsInCircleEnvelope(_monthsInCircle, outcome);
             }
 
             summary = outcome;
@@ -2502,7 +2511,7 @@ public sealed partial class RecalculationJob(
     /// ✎ LAND-YEAR L2b: ставить другий прохід для періодів-читачів, що читали результати періодів-власників, перерахованих
     /// у ТОМУ САМОМУ прогоні (їхні нові числа стали актуальними лише після перемикання).
     /// </summary>
-    /// <param name="request">Завдання; <see cref="RecalculationRequest.ForeignOwnerPass"/> — другий прохід нових не ставить.</param>
+    /// <param name="request">Завдання; <see cref="RecalculationRequest.ForeignOwnerPass"/> — його читачів ставить <see cref="EnqueueReadersOfPassAsync"/>.</param>
     /// <param name="scopeByDocument">Періоди, які прогін рахував, за документами.</param>
     /// <param name="reads">Читачі: документ, період, періоди-власники.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -2529,20 +2538,6 @@ public sealed partial class RecalculationJob(
         }
     }
 
-    /// <summary>Ставить coalesced-прохід періоду-читача; сам прохід нових не ставить (<c>ForeignOwnerPass</c>).</summary>
-    /// <remarks>
-    /// ⚠ PSS-07 (D-561): прохід читача — без відкладення каскаду. Ланцюжок (PSS-04) ставить проходи ОДИН раз, після
-    /// останнього кроку; прохід за названий період — один на період-читача й злитий за ціллю.
-    /// </remarks>
-    private async Task EnqueueReaderPassAsync(RecalculationRequest request, long documentId, int period, CancellationToken ct)
-        => _ = await jobs!
-            .EnqueueCoalescedAsync<IRecalculationJob>(
-                Ecr.Application.Documents.RecalculateDocumentHandler.TargetOf(documentId, new PeriodKey(period)),
-                ReaderPassRequest(request, documentId, period),
-                ct,
-                request.TriggeredByUserId)
-            .ConfigureAwait(false);
-
     private static RecalculationRequest ReaderPassRequest(RecalculationRequest request, long documentId, int period)
         => request with
         {
@@ -2552,6 +2547,7 @@ public sealed partial class RecalculationJob(
             SheetDefId = null,
             FanOutParentJobId = null,
             ForeignOwnerPass = true,
+            ReaderPasses = ReaderPassHistory.With(request.ReaderPasses, period),
             ChainAfter = null,
             ChainDone = null,
             ChainElapsedMs = null,
@@ -2593,7 +2589,7 @@ public sealed partial class RecalculationJob(
     /// ✎ MS: ставить coalesced-прохід періодам-читачам, ЯКІ ПОЗА прогоном, коли прогін перерахував період-власник колонок
     /// <c>Calculated</c> цих читачів (місячні колонки версії YearWithMonthColumns, не-місячні — якір року).
     /// </summary>
-    /// <param name="request">Завдання; <see cref="RecalculationRequest.ForeignOwnerPass"/> — другий прохід нових не ставить.</param>
+    /// <param name="request">Завдання; <see cref="RecalculationRequest.ForeignOwnerPass"/> — його читачів ставить <see cref="EnqueueReadersOfPassAsync"/>.</param>
     /// <param name="scopeByDocument">Періоди, які прогін рахував, за документами.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="alsoExclude">✎ PSS-04 / огляд M3: періоди-читачі, яких прохід не ставить (решта ланцюжка порахує їх сама).</param>
@@ -3776,7 +3772,8 @@ public sealed partial class RecalculationJob(
                 {
                     await fanOut
                         .EnqueueReadersAsync(
-                            request.DocumentId, new PeriodKey(period), changed, onlyEarlierReaders: !wakeLaterReaders, hops: 1, ct)
+                            request.DocumentId, new PeriodKey(period), changed, onlyEarlierReaders: !wakeLaterReaders, hops: 1, ct,
+                            readerPasses: request.ReaderPasses)
                         .ConfigureAwait(false);
                 }
             }
@@ -3822,7 +3819,7 @@ public sealed partial class RecalculationJob(
             await fanOut
                 .EnqueueReadersAsync(
                     request.DocumentId, new PeriodKey(period), outputs.ChangedColumns,
-                    onlyEarlierReaders: !WakesLaterReaders(request, chain), hops: 1, ct)
+                    onlyEarlierReaders: !WakesLaterReaders(request, chain), hops: 1, ct, readerPasses: request.ReaderPasses)
                 .ConfigureAwait(false);
         }
     }
@@ -6376,6 +6373,9 @@ public sealed partial class RecalculationJob(
 /// perf-chain-only-months-that-read-changes: what watching has found for the months already calculated ("202604:right"), for the one log line
 /// at the end of the chain (<see cref="RecalculationJob.UnreadChanges.Watch"/>).
 /// </param>
+/// <param name="ReaderPasses">
+/// fx-year-needs-no-second-press: the passes of reader months that led to this job (<see cref="ReaderPassHistory"/>). Merging: union.
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -6414,7 +6414,8 @@ public sealed record RecalculationRequest(
     bool PersonEdit = false,
     string[]? ChainRefused = null,
     bool SettingsChanged = false,
-    string[]? ChainLaterMonths = null)
+    string[]? ChainLaterMonths = null,
+    int[]? ReaderPasses = null)
 {
     /// <summary>
     /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття

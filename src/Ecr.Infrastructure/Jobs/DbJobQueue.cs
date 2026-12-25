@@ -491,6 +491,19 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']'));
                     SET @rewrite = 1;
                 END
+                IF JSON_QUERY(@payload, '$.readerPasses') IS NOT NULL
+                   AND EXISTS (SELECT [value] FROM OPENJSON(@payload, '$.readerPasses')
+                               EXCEPT SELECT [value] FROM OPENJSON(@existing, '$.readerPasses'))
+                BEGIN
+                    -- fx-year-needs-no-second-press: the higher count of every month (ReaderPassHistory).
+                    SET @existing = JSON_MODIFY(@existing, '$.readerPasses', JSON_QUERY(N'[' + STUFF((
+                        SELECT N',' + u.v
+                        FROM (SELECT [value] AS v FROM OPENJSON(@existing, '$.readerPasses')
+                              UNION SELECT [value] FROM OPENJSON(@payload, '$.readerPasses')) AS u
+                        ORDER BY TRY_CAST(u.v AS int)
+                        FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'') + N']'));
+                    SET @rewrite = 1;
+                END
                 IF JSON_QUERY(@payload, '$.cascadePeriods') IS NOT NULL
                    AND EXISTS (SELECT [value] FROM OPENJSON(@payload, '$.cascadePeriods')
                                EXCEPT SELECT [value] FROM OPENJSON(@existing, '$.cascadePeriods'))

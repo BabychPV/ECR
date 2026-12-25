@@ -313,6 +313,11 @@ public sealed partial class ReaderMonthMarks(
 
         var missing = await UnmarkedAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
         missing.RemoveAll(m => marked?.Add((m.PeriodKey, m.SheetDefId)) == false);
+        if (_pass?.Run is not null)
+        {
+            _markedByRun.UnionWith(missing.Select(m => (documentId, m.PeriodKey, m.SheetDefId)));
+        }
+
         var year = _pass?.Run?.Year;
         foreach (var part in missing.GroupBy(m => year?.Done.Contains(m.PeriodKey) == false).ToList())
         {

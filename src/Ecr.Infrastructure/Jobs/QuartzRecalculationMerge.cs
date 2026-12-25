@@ -20,6 +20,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <item><c>adminClosedPeriods</c> (AC-45, P-1201-LIMITS) — ОБ'ЄДНАННЯ: правка адміністратора в закритому періоді не губиться.</item>
 /// <item><c>screenPeriods</c> - union: the month each person has on the screen is calculated. It gives no right to a closed month, only
 /// <c>adminClosedPeriods</c> does, and the two lists are never mixed.</item>
+/// <item><c>readerPasses</c> - union: the higher count of every month holds (<see cref="ReaderPassHistory"/>), a merge never starts it again.</item>
 /// <item><c>fanOutParentJobId</c> - the later project run holds; a request without one leaves it.</item>
 /// <item><c>overrideConfirmedAt</c> - approved months confirmed again while the job waits: the later moment holds, with its author and
 /// reason. The job of a source change carries the same fields and is merged here too.</item>
@@ -38,7 +39,7 @@ public static class QuartzRecalculationMerge
     private const string ConfirmedAt = "overrideConfirmedAt";
     private static readonly string[] Override = [ConfirmedAt, "overrideUserId", "overrideReason"];
     private static readonly string[] EitherOne = ["personEdit", "settingsChanged", "forceFull"];
-    private static readonly string[] PeriodLists = ["adminClosedPeriods", "screenPeriods"];
+    private static readonly string[] PeriodLists = ["adminClosedPeriods", "screenPeriods", "readerPasses"];
 
     /// <summary>Злиття (тіло задачі, що чекає; тіло нової постановки) → нове тіло.</summary>
     /// <param name="baseJson">Тіло задачі, що чекає.</param>
