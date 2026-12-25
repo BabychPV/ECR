@@ -35,6 +35,9 @@ public sealed class SourceRefreshJob(
     /// <summary>Catalogue key of the progress while the sources are read.</summary>
     public const string ReadingKey = "jobs.sourceRefreshReading";
 
+    /// <summary>Catalogue key of the progress while the job of a table reads the time windows of its rows (<c>sources</c>).</summary>
+    public const string OtherJobReadsKey = "jobs.sourceRefreshOtherJobReads";
+
     /// <summary>Catalogue key of the progress while the values are written.</summary>
     public const string WritingKey = "jobs.sourceRefreshWriting";
 
@@ -109,8 +112,17 @@ public sealed class SourceRefreshJob(
 
         // The job of a table asks the source for the same windows: beside it every row would be read twice, and the older answer could be written
         // last. It is waited for like any other reading.
-        if (!nobodyWaits && await WindowsAreReadAsync(feeds, lookup, ct).ConfigureAwait(false))
+        if (!nobodyWaits && await TablesOfOtherJobsAsync(feeds, lookup, ct).ConfigureAwait(false) is { Count: > 0 } tables)
         {
+            await progress
+                .ReportKeyAsync(
+                    ReadPercent, OtherJobReadsKey,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["sources"] = await NamesOfTablesAsync(tables, request.PeriodKey, ct).ConfigureAwait(false),
+                    },
+                    ct)
+                .ConfigureAwait(false);
             throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
         }
 
@@ -353,20 +365,35 @@ public sealed class SourceRefreshJob(
         TooEarly = 2,
     }
 
-    /// <summary>Whether the job of a table is reading the windows of its rows now; one that takes too long is not waited for.</summary>
-    private async Task<bool> WindowsAreReadAsync(SourceFeeds feeds, SourceJobLookup lookup, CancellationToken ct)
+    /// <summary>
+    /// The tables whose own job reads the windows of the rows now, or is to begin; one that takes too long is not waited for. A repeat that is put
+    /// off is none of them: this refresh reads the rows sooner.
+    /// </summary>
+    private async Task<List<long>> TablesOfOtherJobsAsync(SourceFeeds feeds, SourceJobLookup lookup, CancellationToken ct)
     {
-        foreach (var table in feeds.WindowTables)
+        if (feeds.WindowTables.Count == 0)
         {
-            var key = DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(table));
-            if (await lookup.FindAsync(key, knownJobId: null, ct).ConfigureAwait(false) is { State: "Running" } job
-                && clock.UtcNow - job.StartedAt <= settings.MaxReading)
-            {
-                return true;
-            }
+            return [];
         }
 
-        return false;
+        var tables = feeds.WindowTables.ToDictionary(t => DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(t)));
+        var busy = await lookup.BusyTargetsAsync(tables.Keys, clock.UtcNow - settings.MaxReading, ct).ConfigureAwait(false);
+        return [.. busy.Select(key => tables[key])];
+    }
+
+    /// <summary>Names of the sources that the rows of these tables ask.</summary>
+    private async Task<string> NamesOfTablesAsync(List<long> tables, int periodKey, CancellationToken ct)
+    {
+        var names = await (
+                from i in db.TableInstances.AsNoTracking().OriginalOnly()
+                where i.PeriodKeyValue == periodKey && tables.Contains(i.Id)
+                join m in db.RowWindowMaps on i.TableDefId equals m.TableDefId
+                where m.IsActive
+                from s in m.Sources
+                join e in db.SourceEntities on s.SourceEntityId equals e.Id
+                select new { e.Id, Name = e.DisplayName ?? e.Code })
+            .Distinct().OrderBy(e => e.Id).ToListAsync(ct).ConfigureAwait(false);
+        return string.Join(", ", names.Select(n => n.Name));
     }
 
     /// <summary>Reads the next portion of the rows with a time window; returns the sources of the rows that are still to be read.</summary>

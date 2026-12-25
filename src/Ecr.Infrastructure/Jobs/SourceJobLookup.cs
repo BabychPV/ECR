@@ -66,6 +66,42 @@ internal sealed class SourceJobLookup(EcrDbContext db, bool inDatabase)
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// Of these targets, those with a job that works now or is to begin: in one command, however many targets there are. A job that is put off to
+    /// a later moment is not one of them. The queue in memory begins at once and does not tell what it has put off: there only what runs counts.
+    /// </summary>
+    /// <param name="targetKeys">Targets as the queue stores them.</param>
+    /// <param name="oldest">A job that has worked, or could have begun, since before this moment is not one of them either.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<List<string>> BusyTargetsAsync(IReadOnlyCollection<string> targetKeys, DateTime oldest, CancellationToken ct)
+    {
+        var keys = JsonSerializer.Serialize(targetKeys);
+        var query = inDatabase
+            ? db.Database.SqlQuery<string>($"""
+                /* ecr:source-busy-targets */
+                SELECT j.TargetKey AS [Value]
+                  FROM OPENJSON({keys}) WITH (TargetKey nvarchar(200) '$') AS k
+                 CROSS APPLY (SELECT r.TargetKey
+                                FROM itg.JobProgress AS r WITH (INDEX(UX_JobProgress_Target_Running), FORCESEEK)
+                               WHERE r.TargetKey = k.TargetKey AND r.TargetKey IS NOT NULL AND r.[State] = 'Running' AND r.StartedAt >= {oldest}
+                              UNION ALL
+                              SELECT q.TargetKey
+                                FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_Queued), FORCESEEK)
+                               WHERE q.TargetKey = k.TargetKey AND q.TargetKey IS NOT NULL AND q.[State] = 'Queued'
+                                 AND q.AvailableAt <= SYSUTCDATETIME() AND q.AvailableAt >= {oldest}) AS j
+                """)
+            : db.Database.SqlQuery<string>($"""
+                /* ecr:source-busy-targets */
+                SELECT k.TargetKey AS [Value]
+                  FROM OPENJSON({keys}) WITH (TargetKey nvarchar(200) '$') AS k
+                 CROSS APPLY (SELECT TOP (1) m.JobId
+                                FROM itg.JobProgress AS m WITH (INDEX(PK_JobProgress), FORCESEEK)
+                               WHERE m.JobId >= k.TargetKey + N'~' AND m.JobId < k.TargetKey + N'~g'
+                                 AND m.[State] = 'Running' AND m.StartedAt >= {oldest}) AS j
+                """);
+        return [.. (await query.ToListAsync(ct).ConfigureAwait(false)).Distinct(StringComparer.Ordinal)];
+    }
+
     /// <summary>A job by its id.</summary>
     /// <param name="jobId">Job.</param>
     /// <param name="ct">Cancellation token.</param>
