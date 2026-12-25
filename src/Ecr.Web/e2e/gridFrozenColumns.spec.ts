@@ -399,6 +399,10 @@ test.describe('Grid scrollable rows are keyboard reachable', () => {
 /** «View», the choice of frozen columns, the menu closed by the same button - the focus stays on it, outside the table. */
 async function freezeAndCloseView(page: Page, choice: string): Promise<void> {
   await (await freeze(page)).selectOption(choice);
+  await closeView(page);
+}
+
+async function closeView(page: Page): Promise<void> {
   await page.locator('[data-grid-view-menu]').first().click();
   await expect(freezeSelect(page)).toBeHidden();
 }
@@ -451,10 +455,13 @@ test('frozen columns changed in «View»: the chosen range stays chosen, is seen
   const before = await copied(page);
   expect(before.trim().split('\n').map((line) => line.split('\t').length)).toEqual([2, 2]);
 
-  await freezeAndCloseView(page, '4');
+  await (await freeze(page)).selectOption('4');
 
+  // Seen while the menu is open: a click outside the table (the one that closes the menu) takes the frame off, with any choice or none.
   await expect(page.locator('revo-grid revogr-viewport-scroll.rgCol .selection-border-range')).toBeVisible();
-  expect(await copied(page)).toBe(before);
+  await closeView(page);
+  // The grid's own copy (the focus in the table) ends without a line break, ours with one.
+  expect((await copied(page)).trim()).toBe(before.trim());
 });
 
 test('frozen columns changed through a chosen range: nothing stays chosen rather than one cell', async ({ page }) => {
@@ -462,8 +469,9 @@ test('frozen columns changed through a chosen range: nothing stays chosen rather
   // M1 and M2: the new edge goes between them, and the grid draws no range across it.
   await chooseCells(page, { row: 1, col: 0 }, { row: 2, col: 1 });
 
-  await freezeAndCloseView(page, '4');
+  await (await freeze(page)).selectOption('4');
 
   await expect(page.locator('revo-grid .selection-border-range')).toHaveCount(0);
+  await closeView(page);
   expect(await copied(page)).toBe('untouched');
 });
