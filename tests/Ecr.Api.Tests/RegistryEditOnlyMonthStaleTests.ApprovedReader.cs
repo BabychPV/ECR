@@ -74,6 +74,38 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         Assert.Contains(StaleRefusal, await CheckAsync(app, author, s).ConfigureAwait(true), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Three sheets in a row: C reads B, B reads A, A reads the registry, and D reads it too. "Recalculate this sheet" on A gives A its new number; B
+    /// still holds the one made from the old, so C is not submitted with it. A recalculation of the document ends the refusal.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_recalculation_of_the_source_only_does_not_make_what_reads_it_new()
+    {
+        var (s, b, d) = await ArrangeTwoReadersAsync().ConfigureAwait(true);
+        var c = await AddRegistrySheetAsync(s, ordinal: 4).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        await SaveFormulaOfSheetAsync(app, author, s, c, $"{await AddressOfOutAsync(s, b).ConfigureAwait(true)} * 2").ConfigureAwait(true);
+        await ChangeAfterApprovalOfAsync(app, author, s, b, d, approve: false).ConfigureAwait(true);
+
+        await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
+        await ExpectFormulaAsync(app, author, s, 0, s.FormulaCode, 2 * Input).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(OutWithOneEntry, await OutAsync(s, b).ConfigureAwait(true));
+
+        var refused = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(submitter, s, c.SheetDefId)).ConfigureAwait(true);
+        Assert.Contains(StaleRefusal, refused, StringComparison.Ordinal);
+
+        await RecalculateAsync(app, author, s).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, c, 2 * OutWithTwoEntries).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, c.SheetDefId)).ConfigureAwait(true);
+    }
+
     private async Task<(Scenario Month, Reader B, Reader D)> ArrangeTwoReadersAsync()
     {
         var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(false);
@@ -81,27 +113,40 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         return (s, b, await AddRegistrySheetAsync(s).ConfigureAwait(false));
     }
 
-    /// <summary>The month is calculated, D is approved, then the registry gets its second entry.</summary>
-    private static async Task ChangeAfterApprovalOfAsync(EcrApiFactory app, HttpClient author, Scenario s, Reader b, Reader d)
-    {
-        _ = await ExpectAsync(
+    private static async Task SaveFormulaOfSheetAsync(EcrApiFactory app, HttpClient author, Scenario s, Reader sheet, string expression)
+        => _ = await ExpectAsync(
                 app, HttpStatusCode.OK,
                 author.PutAsJsonAsync(
                     new Uri(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"/api/v1/template-versions/{s.Document.TemplateVersionId}/tables/{d.TableDefId}/formulas/column/{d.OutColumnId}"),
+                            $"/api/v1/template-versions/{s.Document.TemplateVersionId}/tables/{sheet.TableDefId}/formulas/column/{sheet.OutColumnId}"),
                         UriKind.Relative),
-                    new { dialect = "Template", expression = $"REGCOUNT('{s.RegistryCode}', 1 = 1) * 3" }))
+                    new { dialect = "Template", expression }))
             .ConfigureAwait(false);
+
+    /// <summary>How a formula of another sheet names the number OUT of sheet B.</summary>
+    private static async Task<string> AddressOfOutAsync(Scenario s, Reader b)
+    {
+        await using var db = s.Builder.CreateContext();
+        var sheet = await db.SheetDefs.Where(d => d.Id == b.SheetDefId).Select(d => d.Code).SingleAsync().ConfigureAwait(false);
+        var table = await db.TableDefs.Where(t => t.Id == b.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
+        return $"[{sheet}].[{table}].[B1].[OUT]";
+    }
+
+    /// <summary>The month is calculated, D is approved, then the registry gets its second entry.</summary>
+    private static async Task ChangeAfterApprovalOfAsync(EcrApiFactory app, HttpClient author, Scenario s, Reader b, Reader d, bool approve = true)
+    {
+        await SaveFormulaOfSheetAsync(app, author, s, d, $"REGCOUNT('{s.RegistryCode}', 1 = 1) * 3").ConfigureAwait(false);
         await PublishReaderAsync(app, author, s, b).ConfigureAwait(false);
         await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(false);
         await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(false);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(false);
         await RecalculateAsync(app, author, s).ConfigureAwait(false);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(false);
-        await using (var db = s.Builder.CreateContext())
+        if (approve)
         {
+            await using var db = s.Builder.CreateContext();
             var userId = await db.Users.Where(u => u.UserName == s.UserName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
             var state = new ApprovalState(s.Document.DocumentId, d.SheetDefId, s.PeriodKey);
             state.Submit(userId, DateTime.UtcNow);
@@ -132,13 +177,13 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         return $"{check}\n{issues}";
     }
 
-    /// <summary>Sheet D: one table, one row, one formula column that reads the registry itself.</summary>
-    private async Task<Reader> AddRegistrySheetAsync(Scenario s)
+    /// <summary>Sheet D: one table, one row, one formula column; its formula is saved by the test.</summary>
+    private async Task<Reader> AddRegistrySheetAsync(Scenario s, int ordinal = 3)
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var now = DateTime.UtcNow;
         await using var db = s.Builder.CreateContext();
-        var sheet = new SheetDef(s.Document.TemplateVersionId, EcrCode.Create($"XD{tag}"), Name("Sheet D"), 3);
+        var sheet = new SheetDef(s.Document.TemplateVersionId, EcrCode.Create($"XD{tag}"), Name("Sheet D"), ordinal);
         db.SheetDefs.Add(sheet);
         _ = await db.SaveChangesAsync().ConfigureAwait(false);
         var table = new TableDef(

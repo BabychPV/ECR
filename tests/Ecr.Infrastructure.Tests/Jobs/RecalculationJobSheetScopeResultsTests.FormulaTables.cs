@@ -12,16 +12,15 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class RecalculationJobSheetScopeResultsTests
 {
     /// <summary>
-    /// After the change both tables are named; the run leaves out the approved sheet (or calculates only the first one), and then only the table of
-    /// the second sheet is.
+    /// After the change both tables are named. A run of the first sheet only does not calculate what reads its formula on other sheets, so no table is
+    /// told: any formula that reads the registry may still stand behind an old number. A run of the document leaves out the approved second sheet,
+    /// and then only its table is named, whatever ran before. A change after a run of one sheet names both tables again: nobody has seen it.
     /// </summary>
-    [Theory]
-    [InlineData(SecondRun.SecondSheetApproved)]
-    [InlineData(SecondRun.FirstSheetOnly)]
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-old-number-approved-other-reader")]
-    public async Task Only_the_table_that_was_left_out_is_named_after_a_change_of_a_registry(SecondRun second)
+    public async Task Only_the_table_that_was_left_out_is_named_after_a_change_of_a_registry()
     {
         var arranged = await ArrangeAsync(submitSecondSheet: false);
         var registry = await AddFormulaOfSecondSheetAsync(arranged);
@@ -35,14 +34,14 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             new[] { FirstSheet(arranged, registry), SecondSheet(arranged, registry, left) }.OrderBy(r => r.TableDefId),
             both.OrderBy(r => r.TableDefId));
 
-        if (second == SecondRun.SecondSheetApproved)
-        {
-            await SubmitSecondSheetAsync(arranged);
-        }
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Equal([new ChangedFormulaRegistry(registry)], await FormulaRegistriesAsync(arranged));
 
-        var request = SheetRequest(arranged, second == SecondRun.FirstSheetOnly ? arranged.Document.SheetDefId : null);
-        await RunJobAsync(arranged, request, label: 2_000m, at: Now.AddMinutes(2));
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(3));
+        Assert.Equal(both, await FormulaRegistriesAsync(arranged));
 
+        await SubmitSecondSheetAsync(arranged);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(4));
         Assert.Equal([SecondSheet(arranged, registry, left)], await FormulaRegistriesAsync(arranged));
     }
 
