@@ -399,6 +399,10 @@ test.describe('Grid scrollable rows are keyboard reachable', () => {
 /** «View», the choice of frozen columns, the menu closed by the same button - the focus stays on it, outside the table. */
 async function freezeAndCloseView(page: Page, choice: string): Promise<void> {
   await (await freeze(page)).selectOption(choice);
+  await closeView(page);
+}
+
+async function closeView(page: Page): Promise<void> {
   await page.locator('[data-grid-view-menu]').first().click();
   await expect(freezeSelect(page)).toBeHidden();
 }
@@ -436,3 +440,38 @@ for (const table of [
     expect(await copied(page)).toBe('untouched');
   });
 }
+
+/** Several cells, chosen as a person does it: a click and a click with Shift. */
+async function chooseCells(page: Page, from: { row: number; col: number }, to: { row: number; col: number }): Promise<void> {
+  await scrolledCell(page, from.row, from.col).click();
+  await scrolledCell(page, to.row, to.col).click({ modifiers: ['Shift'] });
+  await expect(page.locator('revo-grid .selection-border-range')).toBeVisible();
+}
+
+test('frozen columns changed in «View»: the chosen range stays chosen, is seen and Ctrl+C gives all of it', async ({ page }) => {
+  await open(page);
+  // M2 and M3 of two rows: they stay on the scrolled side when M1 becomes frozen too.
+  await chooseCells(page, { row: 1, col: 1 }, { row: 2, col: 2 });
+  const before = await copied(page);
+  expect(before.trim().split('\n').map((line) => line.split('\t').length)).toEqual([2, 2]);
+
+  await (await freeze(page)).selectOption('4');
+
+  // Seen while the menu is open: a click outside the table (the one that closes the menu) takes the frame off, with any choice or none.
+  await expect(page.locator('revo-grid revogr-viewport-scroll.rgCol .selection-border-range')).toBeVisible();
+  await closeView(page);
+  // The grid's own copy (the focus in the table) ends without a line break, ours with one.
+  expect((await copied(page)).trim()).toBe(before.trim());
+});
+
+test('frozen columns changed through a chosen range: nothing stays chosen rather than one cell', async ({ page }) => {
+  await open(page);
+  // M1 and M2: the new edge goes between them, and the grid draws no range across it.
+  await chooseCells(page, { row: 1, col: 0 }, { row: 2, col: 1 });
+
+  await (await freeze(page)).selectOption('4');
+
+  await expect(page.locator('revo-grid .selection-border-range')).toHaveCount(0);
+  await closeView(page);
+  expect(await copied(page)).toBe('untouched');
+});

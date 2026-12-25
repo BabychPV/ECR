@@ -2132,7 +2132,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [frozenColumns, data?.headerGroups, data?.columns],
   );
 
-  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cell stays the same: it is counted over all columns.
+  // Changing the freezing rebuilds the viewports, and the grid forgets its cursor. The chosen cells stay the same: they are counted over all columns.
   // ⛔ Dropped here before: the person's choice of frozen columns comes from the server after the table, and what was pasted into the cell clicked
   // meanwhile went into the first cell of the table, or nowhere without a word.
   const lastFrozenCount = useRef(frozenCount);
@@ -2141,26 +2141,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     lastFrozenCount.current = frozenCount;
     const node = gridContainer.current;
     const chosen = selection.current;
-    // The chosen cell stays chosen wherever the person is: the menu of the frozen columns is where the change comes from (fx-copy-after-freeze).
-    // It is drawn again, so nothing is chosen that is not seen; of several cells the first.
-    if (node === null || chosen === null) {
+    // The chosen cells stay chosen wherever the person is: the menu of the frozen columns is where the change comes from (fx-copy-after-freeze).
+    // The grid keeps one selection per side and draws none across the edge of the frozen columns: a range that the new edge cuts is dropped
+    // whole, not shrunk to one cell that would be copied without a word (fx-copy-range-after-freeze).
+    if (node === null || chosen === null || (chosen.range.fromColumn < frozenCount && chosen.range.toColumn >= frozenCount)) {
       selection.current = null;
       totalsSelection.current = null;
       publishFocus(tableInstanceId, periodKey, null);
       publishSelection(tableInstanceId, periodKey, null);
       return;
     }
-    const { anchor } = chosen;
-    const range = { fromRow: anchor.rowIndex, toRow: anchor.rowIndex, fromColumn: anchor.columnIndex, toColumn: anchor.columnIndex };
-    const one = { anchor, range };
-    selection.current = one;
+    const { anchor, range } = chosen;
+    const kept = { anchor, range };
+    selection.current = kept;
     totalsSelection.current = null;
     publishSelection(tableInstanceId, periodKey, range);
     const active = document.activeElement;
     const elsewhere = active !== null && active !== document.body && !node.contains(active);
     // Elsewhere: the page stays where the person is.
-    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false, elsewhere).then((revealed) => {
-      if (revealed && selection.current === one) publishFocus(tableInstanceId, periodKey, anchor);
+    const end = { x: range.toColumn, y: range.toRow };
+    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false, elsewhere, end).then((revealed) => {
+      if (revealed && selection.current === kept) publishFocus(tableInstanceId, periodKey, anchor);
     });
   }, [frozenCount, tableInstanceId, periodKey]);
 
