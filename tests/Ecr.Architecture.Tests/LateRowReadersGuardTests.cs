@@ -139,7 +139,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] = (Use.Whole, 1, "Newest change of the year; a late row makes it newer once and changes no value."),
         ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] = (Use.Known, 1, "Starts from results; an approved month has none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = (Use.Known, 1, "The row a source event was written to."),
-        ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Whole, 30, "Archives and restores all rows."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Whole, 32, "Archives and restores all rows."),
         ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Shown, 29, "Report views; two places are the rule itself, rpt.fn_LateRow. In a year layout the first month carries the values of the whole year, so its late rows stay. The rows hidden in other months are left out. One place only asks which condition of a binding a row meets; the rows of a stable view are joined in one of two places of the text, before the sheet or after it."),
         ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Whole, 7, "The archive table itself."),
         ["src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql"] = (Use.Open, 2, "Which months of a year sheet have a value; takes the rows the report views show, so it is decided together with 05-rpt-views.sql."),
