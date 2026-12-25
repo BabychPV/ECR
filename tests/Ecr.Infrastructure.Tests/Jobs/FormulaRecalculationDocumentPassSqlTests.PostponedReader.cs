@@ -54,10 +54,18 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
         Assert.Equal([Period(4), Period(5)], await MarkedAsync(world));
     }
 
-    /// <summary>The months that a full recalculation puts in the queue are not marked: its run would find its own months out of date.</summary>
+    /// <summary>
+    /// The job of formulas of a full recalculation writes new numbers in April and, in the same pass, in May. The results of the methodologies of
+    /// both months were calculated from the old ones, so both are out of date until a run has calculated them. The job alone, as long as it has
+    /// written nothing, marks nothing.
+    /// </summary>
+    /// <remarks>
+    /// The test said "not marked", so that the run would not find its own months out of date and work twice. That it calculates them once is in
+    /// ScriptOwnerPeriodReadersRunSqlTests.A_month_that_reads_a_changed_one_is_marked_until_its_only_run.
+    /// </remarks>
     [Fact]
     [Trait("Requirement", "fx-common-column-freshness")]
-    public async Task A_month_put_in_the_queue_by_a_full_recalculation_is_not_marked()
+    public async Task A_month_put_in_the_queue_by_a_full_recalculation_is_marked_when_its_formulas_have_changed()
     {
         var world = await ArrangeAsync(Chain);
         await CalculatedAsync(world, 3, 4, 5);
@@ -66,12 +74,14 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
         var april = JsonSerializer.Serialize(new FormulaRecalculationRequest(
             0, Period(4), [new DirtyCell(0, world.Doc.ColumnDefIds[3], world.Doc.TableDefId, 3, PeriodKey: Period(4))], world.Doc.DocumentId));
         await FailAsync(world, april);
+        Assert.Empty(await MarkedAsync(world));
+
         await using var db = world.Builder.CreateContext();
         await Job(db, world, Substitute.For<IBackgroundJobScheduler>(), Periods(world), marks: MarksOf(db, world))
             .ExecuteAsync(april, new CapturingJobProgress(), CancellationToken.None);
 
         Assert.NotEqual(before, await OutputAsync(world, 4));
-        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal([Period(4), Period(5)], await MarkedAsync(world));
     }
 
     /// <summary>Runs the job of the edit of March while the sheet of April is being submitted; the answer is the body of the job for April.</summary>
