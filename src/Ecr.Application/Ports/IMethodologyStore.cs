@@ -782,10 +782,9 @@ public sealed record CalculationFreshness(
 
 /// <summary>A registry that changed after the formulas of a table were calculated.</summary>
 /// <param name="Code">Code of the registry.</param>
-/// <param name="TableDefId">The table; <c>null</c> - not known (no run, or the last one was of one sheet): any formula that reads the registry may be old.</param>
+/// <param name="TableDefId">The table; <c>null</c> - the month has no run, so any formula that reads the registry may be old.</param>
 /// <param name="SheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
-/// <param name="SheetDefId">The sheet of the table, also when the table is not named; <c>null</c> - the month has no run. A month of
-/// another template version has tables and sheets of its own.</param>
+/// <param name="SheetDefId">The sheet of the table: a month of another template version has tables and sheets of its own.</param>
 public sealed record ChangedFormulaRegistry(string Code, int? TableDefId = null, long? SheetCopyId = null, int? SheetDefId = null);
 
 /// <summary>Підпис версії методології для людини: код методології й номер версії (F-21).</summary>

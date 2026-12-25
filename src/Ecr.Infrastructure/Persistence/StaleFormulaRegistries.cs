@@ -90,23 +90,39 @@ internal static class StaleFormulaRegistries
     /// The changed registries of one document as one value (JSON of <c>MethodologyStore.FormulaRegistryRow</c>), each with the tables whose
     /// formulas read it and have not been calculated since: it is a column of a statement that runs anyway. Without the table one approved sheet
     /// would hold every sheet that reads any reader of the registry.
-    /// <para>
-    /// A change before a last run of ONE sheet comes without a table, only with the sheets it left out: what reads that sheet elsewhere was made
-    /// from its old number, and the table that would tell so is the one just calculated. Any run of the document ends that.
-    /// </para>
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
-        (SELECT DISTINCT q.Code AS Code, q.ChangedAt AS ChangedAt, CASE WHEN q.OfOneSheet = 0 THEN q.TableId END AS TableDefId,
-                CASE WHEN q.OfOneSheet = 0 THEN q.CopyId END AS SheetCopyId, td.SheetDefId AS SheetDefId
-           FROM (SELECT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableId, reads.SheetCopyId AS CopyId,
-                        CASE WHEN rd.DataChangedAt <= x.StartedAt
-                              AND EXISTS (SELECT 1 FROM calc.CalculationRun AS sr WHERE sr.Id = x.RunId AND {FullCalculation.IsOfOneSheet("sr")})
-                             THEN 1 ELSE 0 END AS OfOneSheet
-                   FROM {ChangedOf(One(document), period)}) AS q
-           JOIN cfg.TableDef AS td ON td.Id = q.TableId
-          ORDER BY Code, TableDefId, SheetCopyId, SheetDefId
+        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId,
+                (SELECT td.SheetDefId FROM cfg.TableDef AS td WHERE td.Id = reads.TableDefId) AS SheetDefId
+           FROM {ChangedOf(One(document), period)}
+          ORDER BY rd.Code, reads.TableDefId, reads.SheetCopyId
+            FOR JSON PATH)
+        """;
+
+    /// <summary>
+    /// The registries that changed before the last run, one of ONE sheet, and after the month was last calculated in full, as one value in the shape of
+    /// <see cref="Json"/> without the table. What reads that sheet elsewhere was made from its old number, and the table that would tell so is the one just
+    /// calculated. Only while a sheet of the month is open: with every sheet and copy approved no run is allowed, and nobody could end it. The sheets are
+    /// those of the tables the document has in the month, as for the job, so a month of an older template version is judged by its own.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string BeforeSheetRunJson(string document, string period) => $"""
+        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+           FROM {ReadersOfChanged(One(document), period)}
+          WHERE rd.DataChangedAt <= x.StartedAt
+            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS sr WHERE sr.Id = x.RunId AND {FullCalculation.IsOfOneSheet("sr")})
+            AND EXISTS (SELECT 1
+                          FROM doc.TableInstance AS oi
+                          JOIN cfg.TableDef AS od ON od.Id = oi.TableDefId
+                         WHERE oi.PeriodKey = {period} AND oi.DocumentId = x.DocumentId
+                           AND NOT EXISTS (SELECT 1
+                                             FROM wf.ApprovalState AS oa
+                                            WHERE oa.DocumentId = x.DocumentId AND oa.PeriodKey = {period} AND oa.SheetDefId = od.SheetDefId
+                                              AND (oa.SheetCopyId = oi.SheetCopyId OR (oa.SheetCopyId IS NULL AND oi.SheetCopyId IS NULL))
+                                              AND oa.Status = 2))
             FOR JSON PATH)
         """;
 
@@ -155,12 +171,18 @@ internal static class StaleFormulaRegistries
                   FOR XML PATH(N'')), 1, 1, N'') + NCHAR(125)
         """;
 
+    /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>
+    private static string ChangedOf(string documents, string period) => $"""
+        {ReadersOfChanged(documents, period)}
+         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period)}
+        """;
+
     /// <summary>
     /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>
     /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
-    private static string ChangedOf(string documents, string period) => $"""
+    private static string ReadersOfChanged(string documents, string period) => $"""
         {Months(NewestRuns(documents, period))} AS x
           JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
@@ -169,7 +191,6 @@ internal static class StaleFormulaRegistries
                         JOIN doc.TableInstance AS ti
                           ON ti.TableDefId = f.TableDefId AND ti.PeriodKey = {period} AND ti.DocumentId = x.DocumentId
                        WHERE u.SourceKind = 0 AND u.RegistryDefId = rd.Id) AS reads
-         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period)}
         """;
 
     /// <summary>

@@ -201,7 +201,7 @@ public sealed class OldNumbersRead(
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
         var known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
-        var suspects = known.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.LostFormulaTables.Count > 0)
+        var suspects = known.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0)
             .Select(m => m.Key).ToHashSet();
         if (suspects.Count == 0)
         {
@@ -217,7 +217,8 @@ public sealed class OldNumbersRead(
 
         // One question for all months: with several registries a table may count as behind for one that it has not seen in another month only. Its own
         // recalculation takes that away.
-        _codes = [.. suspects.SelectMany(m => known[m].FormulaRegistries).Select(r => r.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        _codes = [.. suspects.SelectMany(m => known[m].FormulaRegistries.Select(r => r.Code).Concat(known[m].RegistriesBeforeSheetRun))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         var reading = _codes.Length == 0
             ? new Dictionary<int, DateTime>()
             : await versions.ListFormulasReadingRegistriesAsync(templateVersionId, _codes, ct).ConfigureAwait(false);
@@ -289,12 +290,17 @@ public sealed class OldNumbersRead(
     /// <summary>
     /// The tables of the month that have not been calculated since a registry changed; (<c>null</c>, <c>null</c>) - it may be any. A month before
     /// "move from month" names tables of its own template version, and nothing here says which formula of this version stands for them. One of an
-    /// approved sheet is passed over: it keeps its number, and no recalculation would ever take it off the list. Not so a sheet of this version after
-    /// a run of one sheet, when no table is named: another sheet may hold what it read before that run, and which ones are approved is known.
+    /// approved sheet is passed over: it keeps its number, and no recalculation would ever take it off the list. After a run of one sheet it may be
+    /// any too, whatever is approved: another sheet may hold what it read before that run.
     /// </summary>
     private HashSet<(int? TableDefId, long? SheetCopyId)> TablesBehind(CalculationFreshness month, Dictionary<int, int> sheetOfTable)
     {
         var tables = new HashSet<(int? TableDefId, long? SheetCopyId)>();
+        if (month.RegistriesBeforeSheetRun.Count > 0)
+        {
+            tables.Add((null, null));
+        }
+
         foreach (var left in month.FormulaRegistries)
         {
             if (left.TableDefId is { } table && sheetOfTable.ContainsKey(table))
@@ -303,7 +309,7 @@ public sealed class OldNumbersRead(
             }
             else if (left.SheetCopyId is { } copy
                 ? copy == readerCopy?.SheetCopyId
-                : left.SheetDefId is not { } sheet || !month.ApprovedSheets.Contains(sheet) || sheetOfTable.ContainsValue(sheet))
+                : left.SheetDefId is not { } sheet || !month.ApprovedSheets.Contains(sheet))
             {
                 tables.Add((null, null));
             }
