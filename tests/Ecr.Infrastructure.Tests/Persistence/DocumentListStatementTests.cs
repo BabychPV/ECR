@@ -19,17 +19,19 @@ public sealed class DocumentListStatementTests(SqlServerFixture sql)
 {
     private const int Month = 209306;
 
-    /// <param name="ofMonth">The list of one month; otherwise of all.</param>
+    /// <param name="month">The list of one month.</param>
+    /// <param name="year">The list of a whole year. With neither the number of issues is not asked for.</param>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task The_parts_of_the_statement_of_the_list_fit_together(bool ofMonth)
+    [InlineData(Month, null)]
+    [InlineData(null, Month / 100)]
+    [InlineData(null, null)]
+    public async Task The_parts_of_the_statement_of_the_list_fit_together(int? month, int? year)
     {
         var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Month);
         await using var db = sql.CreateContext();
 
         var page = await new DocumentStore(db).ListAsync(
-            document.ProjectId, ofMonth ? new PeriodKeyFilter(Month) : default, default, new CursorRequest(10), null, CancellationToken.None);
+            document.ProjectId, new PeriodKeyFilter(month), new DocumentListFilter(null, null, Year: year), new CursorRequest(10), null, CancellationToken.None);
 
         Assert.Equal(document.DocumentId, Assert.Single(page.Items).Id);
     }
