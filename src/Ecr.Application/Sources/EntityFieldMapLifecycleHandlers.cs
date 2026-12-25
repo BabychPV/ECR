@@ -96,6 +96,11 @@ public sealed class SetEntityFieldMapPausedHandler(
         // ФВ-12.10: старий і новий стан мапінгу — у журналі структурних змін, в одній транзакції зі зміною.
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            if (!paused)
+            {
+                await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
+            }
+
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             await IntegrationConfigAudit.WriteAsync(
                 audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id,
@@ -273,6 +278,7 @@ public sealed class AcceptSourceUnitChangeHandler(
         // ФВ-12.10: старий і новий стан мапінгу — у журналі структурних змін, в одній транзакції зі зміною.
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await EntityFieldMapLifecycle.RequireFieldNotRetiredAsync(sources, map, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             await IntegrationConfigAudit.WriteAsync(
                 audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, AcceptedEventType,
@@ -490,6 +496,26 @@ internal static class EntityFieldMapLifecycle
             await Ecr.Application.Registries.RegistryAccess
                 .RequireAsync(access, currentUser, Ecr.Application.Registries.UpsertRegistryEntryHandler.Permission, Ecr.Domain.Enums.GrantLevel.Write, owner, ct)
                 .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A mapping that starts to write must not write a retired field. Inside the transaction of the change: the registry row stays
+    /// locked, so a retirement of the field waits and then sees the mapping.
+    /// </summary>
+    public static async Task RequireFieldNotRetiredAsync(ICollectionStore sources, EntityFieldMap map, CancellationToken ct)
+    {
+        if (map.TargetRegistryFieldDefId is { } fieldId
+            && await sources.LockRegistryFieldIsRetiredAsync(fieldId, ct).ConfigureAwait(false))
+        {
+            throw new BusinessRuleException(
+                "ECR-REG-0422",
+                $"Registry field {fieldId} is retired: a source cannot write it.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REG-0422.retiredFieldMapping",
+                    ["registryFieldDefId"] = fieldId.ToString(CultureInfo.InvariantCulture),
+                });
         }
     }
 

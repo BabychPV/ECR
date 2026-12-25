@@ -106,6 +106,7 @@ export function suggestMapping(permitTable: PermitTypeTable, sheet: SheetTableRe
   const used = new Set<number>();
 
   return [...permitTable.columns]
+    .filter((column) => column.isRetired !== true)
     .sort((a, b) => a.order - b.order)
     .map((column) => {
       const match = sheet.columns.find((candidate) => !used.has(candidate.id) && candidate.isReadOnly && sameCode(candidate.code, column.code));
@@ -132,6 +133,7 @@ export function completeMapping(permitTable: PermitTypeTable, current: readonly 
   const byField = new Map(current.map((row) => [row.fieldCode, row] as const));
 
   return [...permitTable.columns]
+    .filter((column) => column.isRetired !== true)
     .sort((a, b) => a.order - b.order)
     .map((column) => byField.get(column.code) ?? { fieldCode: column.code, role: 'None' as const, sheetColumnId: null });
 }

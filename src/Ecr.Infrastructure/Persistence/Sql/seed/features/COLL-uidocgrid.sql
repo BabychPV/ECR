@@ -20,8 +20,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.banner.approvedBy', N'kz', N'{date} бекітілді, {name}'),
     (N'document.banner.rejected', N'ru', N'Возвращено на доработку'),
     (N'document.banner.rejected', N'kz', N'Түзетуге қайтарылды'),
-    (N'document.banner.rejectedBy', N'ru', N'Отклонено {date}, {name}'),
-    (N'document.banner.rejectedBy', N'kz', N'{date} қабылданбады, {name}'),
+    (N'document.banner.rejectedBy', N'ru', N'Возвращено на доработку {date}, {name}'),
+    (N'document.banner.rejectedBy', N'kz', N'{date} түзетуге қайтарылды, {name}'),
     (N'document.banner.rejectedNext', N'ru', N'Исправьте цифры, проверьте лист и отправьте его снова.'),
     (N'document.banner.rejectedNext', N'kz', N'Сандарды түзетіп, парақты тексеріп, қайта жіберіңіз.')
        ) AS v ([Key], Lang, Val)
@@ -41,7 +41,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.banner.approved', N'en', N'Approved', 1),
     (N'document.banner.approvedBy', N'en', N'Approved {date} by {name}', 1),
     (N'document.banner.rejected', N'en', N'Returned for corrections', 1),
-    (N'document.banner.rejectedBy', N'en', N'Rejected {date} by {name}', 1),
+    (N'document.banner.rejectedBy', N'en', N'Returned for corrections {date} by {name}', 1),
     (N'document.banner.rejectedNext', N'en', N'Correct the figures, validate the sheet and submit it again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

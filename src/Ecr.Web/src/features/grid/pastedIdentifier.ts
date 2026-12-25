@@ -1,128 +1,124 @@
 import type { ColumnDto, RegistryEntryDto, UnitRef } from '@/api/types';
+import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
+import { t } from '@/shared/i18n';
+import { copiedTextOf, type ListNames } from './listClipboard';
+import { entriesOfLevel } from './lookupLevel';
+
+/** What a pasted text means for a column: the text to store, or why it cannot be taken (in words for the person). */
+export type ReadCell = { readonly value: string } | { readonly refused: string };
 
 /**
- * Unit or registry entry code from the buffer → identifier (`R-01`).
+ * The name, the shown text or the code of a list entry (or a unit) from the buffer → its identifier (`R-01`).
  *
- * ⛔ In an Excel sheet the unit column holds `kg`, and the registry column holds
- * `KZ` or "Kazakhstan", not the internal numbers the person does not know. Without this
- * every such paste would get `422` "expects the identifier". The match is
- * EXACT only; otherwise the text goes as is and is rejected with an explanation.
- */
-export function pastedIdentifier(
-  text: string,
-  column: ColumnDto | undefined,
-  units: readonly UnitRef[],
-  entriesByRegistryId: ReadonlyMap<number, readonly RegistryEntryDto[]>,
-): string {
-  if (column === undefined || text.trim().length === 0 || Number.isFinite(Number(text.trim()))) return text;
-
-  if (column.dataType === 'Unit') {
-    const id = unitIdOfCode(text, units);
-
-    return id === null ? text : String(id);
-  }
-
-  if (column.dataType === 'Lookup' && column.lookupRegistryDefId !== null) {
-    const id = lookupIdOfText(text, entriesByRegistryId.get(column.lookupRegistryDefId) ?? []);
-
-    return id === null ? text : String(id);
-  }
-
-  return text;
-}
-
-/**
- * Unit identifier by its code, for paste from Excel, where the cell
- * holds `kg`, not a number (`R-01`).
+ * ⛔ In an Excel sheet the unit column holds `kg`, and the registry column holds `KZ` or "Kazakhstan", not the internal numbers the person does not
+ * know. The match is EXACT only. Nothing is guessed:
+ * - a text of several entries is refused, unless the block was copied from one of our tables: then `copiedId` tells which of THEM it was;
+ * - a bare number is looked up as a code or a name like any text; before, it was taken for the internal number of some entry;
+ * - a list that is not here cannot be searched: refused as well.
+ * Any other unknown text goes as is: the server refuses the cell and names the column, and the text stays in it.
  *
- * @returns `null` means there is no such unit; then the value goes as is and the
- * server decides (`422`).
+ * One function for a column, for all its cells: the lists are indexed once.
  */
-export function unitIdOfCode(text: string, units: readonly UnitRef[]): number | null {
-  const wanted = text.trim().toLowerCase();
-  if (wanted.length === 0) return null;
+export function pastedIdentifier(column: ColumnDto | undefined, lists: ListNames): (text: string, copiedId?: number | null) => ReadCell {
+  const isUnit = column?.dataType === 'Unit';
+  const registry = column?.dataType === 'Lookup' ? column.lookupRegistryDefId : null;
+  if (column === undefined || (!isUnit && registry === null)) return (value) => ({ value });
 
-  // ⛔ C1-03: an index over the unit array, not `find` for every pasted cell. The first match wins, as before.
-  return idByCodeIndexOf(units).get(wanted) ?? null;
+  const listed = registry === null ? undefined : lists.entries.get(registry);
+  const index = isUnit
+    ? lists.units && unitTextsOf(lists.units)
+    : listed && entryTextsOf(entriesOfLevel(listed, column.lookupFilter));
+  const shown = copiedTextOf(column, lists);
+
+  return (text, copiedId = null) => {
+    const value = text.trim();
+    if (value.length === 0) return { value: text };
+    if (index === undefined) return { refused: t('grid.pasteListNotLoaded', { value }) };
+
+    const found = index.find(value);
+    if (found.length === 1) return { value: String(found[0]) };
+    // An entry that is no longer offered (closed) is in no list, but its own copied cell names it.
+    if (copiedId !== null && (found.length === 0 ? shown(copiedId).trim() === value : found.includes(copiedId))) return { value: String(copiedId) };
+    if (found.length > 1) return { refused: t('grid.pasteEntryAmbiguous', { value, count: found.length, options: index.optionsOf(found) }) };
+
+    return Number.isFinite(Number(value)) ? { refused: t('grid.pasteEntryUnknown', { value }) } : { value: text };
+  };
 }
 
-const idByCodeCache = new WeakMap<readonly UnitRef[], ReadonlyMap<string, number>>();
-
-function idByCodeIndexOf(units: readonly UnitRef[]): ReadonlyMap<string, number> {
-  const known = idByCodeCache.get(units);
-  if (known !== undefined) return known;
-
-  const index = new Map<string, number>();
-  for (const unit of units) {
-    const code = unit.code.toLowerCase();
-    if (!index.has(code)) index.set(code, unit.id);
-  }
-  idByCodeCache.set(units, index);
-
-  return index;
+/** A list by its texts. */
+interface ListIndex {
+  /** Entries with this text: as written; else without regard to case; else by the part of the name before « — » (Excel has only the number). */
+  readonly find: (text: string) => readonly number[];
+  /** For a person: texts that each mean one of these entries. */
+  readonly optionsOf: (ids: readonly number[]) => string;
 }
 
-/**
- * Entry identifier by code or name — for pasting from Excel, where the cell
- * holds `KZ` or "Kazakhstan" rather than the entry number.
- *
- * ⚠ Only an EXACT match (case-insensitive): guessing a "similar" entry on
- * paste would silently substitute another one. No match — `null`, and the
- * value goes as is: the server answers `422`, the cell stays marked.
- */
-export function lookupIdOfText(text: string, entries: readonly RegistryEntryDto[]): number | null {
-  const wanted = text.trim().toLowerCase();
-  if (wanted.length === 0) return null;
+const LeadSeparator = ' — ';
+const MaxOptions = 5;
 
-  // ⛔ C1-03: two `entries.find(...)` per EVERY pasted cell — a reference of thousands of entries × a paste of
-  // thousands of cells gave tens of millions of comparisons in a synchronous `onPaste`. Now the index is built once
-  // per entries array (like `displayIndexOf`); the rule is the same: code before name, the first entry wins.
-  const index = textIndexOf(entries);
-
-  const exact = index.byCode.get(wanted) ?? index.byDisplay.get(wanted);
-  if (exact !== undefined) return exact;
-
-  // Display "143 — Aluminium oxide": Excel has only `143`. The part before " — " counts only if the match is unique.
-  const lead = index.byLead.get(wanted);
-  return lead !== undefined && lead !== AMBIGUOUS ? lead : null;
-}
-
-const AMBIGUOUS = -1;
-
-const LEAD_SEPARATOR = ' — ';
-
-interface TextIndex {
-  readonly byCode: ReadonlyMap<string, number>;
-  readonly byDisplay: ReadonlyMap<string, number>;
-  /** The display part before " — " → id; `AMBIGUOUS` if there are several such entries. */
-  readonly byLead: ReadonlyMap<string, number>;
-}
-
-const textCache = new WeakMap<readonly RegistryEntryDto[], TextIndex>();
-
-function textIndexOf(entries: readonly RegistryEntryDto[]): TextIndex {
-  const known = textCache.get(entries);
-  if (known !== undefined) return known;
-
-  const byCode = new Map<string, number>();
-  const byDisplay = new Map<string, number>();
-  const byLead = new Map<string, number>();
-  for (const entry of entries) {
-    const code = entry.code.toLowerCase();
-    if (!byCode.has(code)) byCode.set(code, entry.id);
-
-    const display = entry.display.toLowerCase();
-    if (!byDisplay.has(display)) byDisplay.set(display, entry.id);
-
-    const cut = display.indexOf(LEAD_SEPARATOR);
-    if (cut > 0) {
-      const lead = display.slice(0, cut).trim();
-      if (lead.length > 0) byLead.set(lead, byLead.has(lead) && byLead.get(lead) !== entry.id ? AMBIGUOUS : entry.id);
+/** `texts` - every text an entry is found by, the one it is shown with first. */
+function indexOf(items: readonly { readonly id: number; readonly texts: readonly string[]; readonly leads: readonly string[] }[]): ListIndex {
+  const exact = new Map<string, number[]>();
+  const anyCase = new Map<string, number[]>();
+  const byLead = new Map<string, number[]>();
+  const put = (map: Map<string, number[]>, text: string, id: number): void => {
+    const ids = map.get(text);
+    if (ids === undefined) map.set(text, [id]);
+    else if (!ids.includes(id)) ids.push(id);
+  };
+  for (const { id, texts, leads } of items) {
+    for (const text of texts) {
+      put(exact, text, id);
+      put(anyCase, text.toLowerCase(), id);
     }
+    for (const lead of leads) put(byLead, lead.toLowerCase(), id);
   }
+  const find = (text: string): readonly number[] => exact.get(text) ?? anyCase.get(text.toLowerCase()) ?? byLead.get(text.toLowerCase()) ?? [];
+  let textsById: ReadonlyMap<number, readonly string[]> | null = null;
 
-  const built = { byCode, byDisplay, byLead };
-  textCache.set(entries, built);
+  return {
+    find,
+    optionsOf: (ids) => {
+      textsById ??= new Map(items.map((item) => [item.id, item.texts]));
+      const options = ids.slice(0, MaxOptions).map((id) => {
+        const texts = textsById?.get(id) ?? [];
+
+        return texts.find((text) => find(text).length === 1) ?? texts[0] ?? '';
+      });
+
+      return [...new Set(options)].join(', ') + (ids.length > MaxOptions ? ', …' : '');
+    },
+  };
+}
+
+// ⛔ C1-03: an index over the list, not a pass over it for every pasted cell: a registry of thousands of entries × a paste of thousands of cells
+// gave tens of millions of comparisons in a synchronous `onPaste`. Kept as long as the list itself.
+const unitCache = new WeakMap<readonly UnitRef[], ListIndex>();
+const entryCache = new WeakMap<readonly RegistryEntryDto[], ListIndex>();
+
+function cached<T extends object>(cache: WeakMap<T, ListIndex>, list: T, build: () => ListIndex): ListIndex {
+  const known = cache.get(list);
+  if (known !== undefined) return known;
+  const built = build();
+  cache.set(list, built);
 
   return built;
 }
+
+const filled = (texts: readonly (string | undefined)[]): string[] => texts.map((text) => (text ?? '').trim()).filter((text) => text.length > 0);
+
+/** ⚠ `mW` and `MW` are two units: the case decides first. */
+export const unitTextsOf = (units: readonly UnitRef[]): ListIndex =>
+  cached(unitCache, units, () => indexOf(units.map(({ id, code }) => ({ id, texts: filled([code]), leads: [] }))));
+
+export const entryTextsOf = (entries: readonly RegistryEntryDto[]): ListIndex =>
+  cached(entryCache, entries, () => {
+    // The shown text: a permit of a list of several types has its type in it.
+    const labels = entryLabelsOf(entries);
+
+    return indexOf(entries.map(({ id, code, display }) => {
+      const cut = display.indexOf(LeadSeparator);
+
+      return { id, texts: filled([labels.get(id), display, code]), leads: filled([cut > 0 ? display.slice(0, cut) : undefined]) };
+    }));
+  });

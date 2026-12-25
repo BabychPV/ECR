@@ -452,11 +452,38 @@ public sealed class RecalculationService(
         // sheet exclusively here. A period check would let the action pass and leave its numbers out. Do not "fix" this to false;
         // an archive is refused here too.
         var errors = new List<FormulaErrorCell>();
+        var otherMonths = new HashSet<(int PeriodKey, int SheetDefId)>();
         await RecalculateDocumentAsync(
                 documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct,
-                errorSink: errors, allowClosed: true)
+                errorSink: errors, submittedYearWritten: otherMonths, allowClosed: true)
             .ConfigureAwait(false);
+        if (otherMonths.Count > 0)
+        {
+            await MarkSubmittedMonthsAsync(documentId, periodKey, otherMonths, ct).ConfigureAwait(false);
+        }
+
         return errors;
+    }
+
+    /// <summary>
+    /// A new number of the year is shown by the other submitted months too: their approvers are told, as after a job. The job of the edit
+    /// finds the number already there and would tell nobody. In the transaction of the caller, with the number itself.
+    /// </summary>
+    private async Task MarkSubmittedMonthsAsync(
+        long documentId, PeriodKey ofRun, HashSet<(int PeriodKey, int SheetDefId)> months, CancellationToken ct)
+    {
+        // The sheets are those of the run, so its version knows them all.
+        var version = (await rowStore.GetTableInstancesAsync(documentId, ofRun, ct).ConfigureAwait(false))[0].TemplateVersionId;
+        var codes = (await metadata.GetAsync(version, ct).ConfigureAwait(false)).Sheets.ToDictionary(s => s.Id, s => s.Code);
+        var now = clock.UtcNow;
+        await audit.WriteStructureChangesAsync(
+                [
+                    .. months.Order().Select(m => Calculations.RecalculatedAfterSubmissionEntry.Of(
+                        now, version, m.SheetDefId, codes[m.SheetDefId], sheetCopyId: null, documentId, m.PeriodKey, changedByUserId: 0,
+                        source: "submission")),
+                ],
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Спільне тіло повного прогону документа (або одного аркуша).</summary>
@@ -838,11 +865,10 @@ public sealed class RecalculationService(
         // ✎ LAND-YEAR B60: прогін ВІДКРИТОГО якоря річної розкладки — не-місячні цілі пишуться під АГРЕГАТНИМ станом
         // аркуша за місяцями року (як PATCH не-місячної колонки), а місячні C_M01 — під станом аркуша самого січня.
         // Роутер і календар уже в кеші scope (ForeignColumnsByTableAsync вище) — нових запитів тут немає.
-        // ⛔ Also when no column has another owner: a table with its months in rows is kept in the first month just the same, and without
-        // the year neither its rows nor their states would be known.
+        // ⛔ For every table of the year, also when no month column is calculated: otherwise an approved first month would lock the
+        // numbers of the year, and a row added afterwards would have none.
         var openAnchorYear = copyScope is null
-                             && (ownedElsewhere is not null
-                                 || instances.Any(i => tables.TryGetValue(i.TableDefId, out var held) && HoldsMonthsInRows(held)))
+                             && instances.Any(i => tables.TryGetValue(i.TableDefId, out var held) && monthRouter?.AppliesToTable(held) == true)
             ? await OpenAnchorYearAsync(instance, periodKey, ct).ConfigureAwait(false)
             : null;
 
@@ -1371,8 +1397,9 @@ public sealed class RecalculationService(
         var marks = formulaErrors is null
             ? null
             : new ApprovedMonthMarks(
-                [.. persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)], errors.Outcomes, changedIn,
+                [.. persisted.Where(p => Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode))], errors.Outcomes, changedIn,
                 IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)),
+                HasNumber: o => stored.TryGetValue(new CellKey(0, o.TableDefId, o.RowKey, o.Address.ColumnDefId), out var kept) && !kept.IsEmpty,
                 approvedRows);
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
@@ -1425,7 +1452,7 @@ public sealed class RecalculationService(
 
         // ✎ B104: прогін ВІДКРИТОГО якоря в Grace пише не-місячні цілі року — вони «пізні» за річним правилом
         // (AnnualPeriodRule.IsLate: є Grace і немає Open), як PATCH не-місячної колонки; місячні цілі (C_M01, таблиці
-        // поза маршрутизацією) — за станом самого якоря. Стани року читаються лише коли якір у Grace (≤ 12 запитів).
+        // поза маршрутизацією) — за станом самого якоря. Стани року читаються лише коли якір у Grace (один запит).
         var annualLateEdit = isLateEdit && openAnchorYear is not null
             ? Security.AnnualPeriodRule.IsLate(
                 await YearStatesAsync(instance.DocumentId, openAnchorYear, ct).ConfigureAwait(false))
@@ -2190,6 +2217,22 @@ public sealed class RecalculationService(
             if (heldSheet is { } held && held == sheet)
             {
                 writable.Add(sheet);
+
+                // The number of the year goes with the sheet, as the snapshot shows both. The other months show it too: they are locked, so
+                // none is submitted meanwhile with the old number.
+                if (openAnchor is { } year && copyId is null && year.Sheets.Contains(sheet))
+                {
+                    year.Writable.Add(sheet);
+                    var others = MonthsOf(sheetDefId, year.Months.Where(m => m != periodKey.Value));
+                    foreach (var (month, monthStatus) in WithStates(
+                                 others, await sheetGate.EnterOtherMonthsAsync(documentId, others, ct).ConfigureAwait(false)))
+                    {
+                        NoteSubmittedMonth(sheet, month, monthStatus);
+                    }
+
+                    holdsAny = true;
+                }
+
                 continue;
             }
 
@@ -2199,14 +2242,13 @@ public sealed class RecalculationService(
             {
                 // ✎ LAND-YEAR B60: відкритий якір — блокування всіх місяців аркуша за зростанням (як PATCH не-місячної
                 // колонки); стан для місячних цілей — сам період прогону, для не-місячних — агрегат.
+                // All months in one command: the price does not grow with them.
                 var statuses = new List<Domain.Enums.DocumentStatus>(anchorYear.Months.Count);
                 status = Domain.Enums.DocumentStatus.Draft;
-                foreach (var month in anchorYear.Months.Append(periodKey.Value).Distinct().Order())
+                var months = MonthsOf(sheetDefId, anchorYear.Months.Append(periodKey.Value));
+                foreach (var (month, monthStatus) in WithStates(
+                             months, await sheetGate.EnterSheetsWaitingForFirstAsync(documentId, months, holdsAny, ct).ConfigureAwait(false)))
                 {
-                    var monthStatus = holdsAny
-                        ? await sheetGate.EnterEditNoWaitAsync(documentId, sheetDefId, new PeriodKey(month), ct).ConfigureAwait(false)
-                        : await sheetGate.EnterEditAsync(documentId, sheetDefId, new PeriodKey(month), ct).ConfigureAwait(false);
-                    holdsAny = true;
                     statuses.Add(monthStatus);
                     if (monthStates is not null)
                     {
@@ -2270,6 +2312,14 @@ public sealed class RecalculationService(
 
         return writable;
     }
+
+    /// <summary>The original of a sheet in several months, in the order of locking.</summary>
+    private static List<SheetPeriod> MonthsOf(int sheetDefId, IEnumerable<int> months)
+        => [.. months.Distinct().Order().Select(m => new SheetPeriod(sheetDefId, null, m))];
+
+    private static IEnumerable<(int Month, Domain.Enums.DocumentStatus Status)> WithStates(
+        List<SheetPeriod> sheets, IReadOnlyList<Domain.Enums.DocumentStatus> states)
+        => sheets.Zip(states, (sheet, state) => (sheet.PeriodKey, state));
 
     /// <summary>Whether a pass writes a sheet in this state: an approved one only if an administrator asked for it.</summary>
     private static bool Writable(
@@ -2729,20 +2779,12 @@ public sealed class RecalculationService(
     /// <param name="documentId">Документ.</param>
     /// <param name="months">Ключі місяців року.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Лише прогін якоря річної розкладки в Grace (B104): ≤ 12 запитів на прогін, не гарячий шлях правки.</remarks>
+    /// <remarks>Лише прогін якоря річної розкладки в Grace (B104): один запит на прогін, не гарячий шлях правки.</remarks>
     private async Task<List<Domain.Enums.PeriodState>> YearStatesAsync(
         long documentId, IReadOnlyList<int> months, CancellationToken ct)
     {
-        var states = new List<Domain.Enums.PeriodState>(months.Count);
-        foreach (var month in months.Distinct().Order())
-        {
-            if (await periods.FindPeriodStateAsync(documentId, month, ct).ConfigureAwait(false) is { } state)
-            {
-                states.Add(state);
-            }
-        }
-
-        return states;
+        var states = await periods.FindPeriodStatesAsync(documentId, months, ct).ConfigureAwait(false);
+        return [.. months.Distinct().Order().Select(m => states.GetValueOrDefault(m)).OfType<Domain.Enums.PeriodState>()];
     }
 
     /// <summary>

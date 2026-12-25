@@ -22,6 +22,7 @@ import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import { volumeModeLabel } from './SourceEventMapsPanel';
@@ -340,6 +341,9 @@ export function SourceEventMapModal({
         {templates.isSuccess && catalog === undefined && (
           <Banner tone="warning" text={t('sourceEvents.templateMissing', { template })} testId="source-event-template-missing" />
         )}
+        <ListPartNote
+          part={templates.data?.some((item) => item.catalogCut === true) === true ? { shown: templates.data.length, total: null } : null}
+        />
 
         <Group grow align="start">
           <Select

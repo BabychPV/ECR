@@ -114,3 +114,26 @@ function resolveLocale(lang: Language): string {
 
   return FallbackLocale;
 }
+
+/** Locales that a cut-down ICU claims to know and has no numbers for → the one that writes numbers the same way. */
+const NumberTwins: Record<string, string> = { kk: 'ru' };
+const numberLocales = new Map<string, string>();
+
+/**
+ * The locale of NUMBERS. Chrome and Edge say that they support `kk` and then write `26,845.5`: the screen read
+ * «26,845» beside «22725». The browser is asked once what it writes; Kazakh writes `26 845,5`, as Russian does.
+ */
+export function numberLocale(lang: Language = language()): string {
+  const locale = formatLocale(lang);
+  const twin = NumberTwins[bcpTag(lang)];
+  if (twin === undefined) return locale;
+
+  let known = numberLocales.get(locale);
+  if (known === undefined) {
+    const probe = 12345.5;
+    known = new Intl.NumberFormat(locale).format(probe) === new Intl.NumberFormat(DefaultLanguage).format(probe) ? twin : locale;
+    numberLocales.set(locale, known);
+  }
+
+  return known;
+}

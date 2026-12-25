@@ -178,15 +178,15 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
-        // The different months of all projects: twelve a year. A month left out would keep looking current after its registry changed.
-        ("src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs", "db.Periods", 1),
-
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
         // A project left out would be closed to the administrator, or could be neither granted nor denied.
         ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects", 1),
         ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects", 1),
+
+        // Documents of one entry in the archive, two short rows each: a part of them is a wrong number of documents on the page of a permit.
+        ("src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs", "SqlQuery<DocumentPlaces>", 1),
 
         // Settings of the site and the journal of deleted connections: tens.
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),

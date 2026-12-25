@@ -17,12 +17,14 @@ namespace Ecr.Application.Recalculation;
 /// Whether the formula of a cell this pass did not work out would have been calculated by it, or does not exist any more: then the mark is of a
 /// cell that is not calculated now. Never true for a pass over a part of the cells.
 /// </param>
+/// <param name="HasNumber">Whether a cell has a stored number: without one there is nothing approved that could stay.</param>
 /// <param name="Rows">Rows of approved months in tables that hold their months in rows; <c>null</c> - the pass has none.</param>
 internal sealed record ApprovedMonthMarks(
     IReadOnlyList<FormulaErrorRow> Stored,
     IReadOnlyDictionary<CellAddress, FormulaCellOutcome> Outcomes,
     (int PeriodKey, int TableDefId, int ColumnDefId)? ChangedIn,
     Func<int, bool> IsGone,
+    Func<FormulaCellOutcome, bool> HasNumber,
     ApprovedRows? Rows = null)
 {
     /// <summary>Some mark was worked out again or lost its cell: it may have to go, although nothing is written.</summary>
@@ -52,7 +54,13 @@ internal sealed record ApprovedMonthMarks(
             foreach (var address in cells)
             {
                 still.Add(address);
-                if (known.ContainsKey(address) || OutcomeOf(address) is not { } outcome)
+                if (OutcomeOf(address) is not { } outcome)
+                {
+                    continue;
+                }
+
+                var code = HasNumber(outcome) ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
+                if (known.TryGetValue(address, out var mark) && mark.ErrorCode == code)
                 {
                     continue;
                 }
@@ -60,7 +68,7 @@ internal sealed record ApprovedMonthMarks(
                 upserts.Add(new FormulaErrorRow(
                     documentId, address.PeriodKey.Value, instanceId, outcome.TableDefId,
                     instances.FirstOrDefault(i => i.TableInstanceId == instanceId)?.SheetCopyId, address.TableRowId, outcome.RowKey,
-                    address.ColumnDefId, outcome.FormulaDefId, FormulaError.BlockedKind, FormulaError.ApprovedCode, InputsJson: null,
+                    address.ColumnDefId, outcome.FormulaDefId, FormulaError.BlockedKind, code, InputsJson: null,
                     ChangedIn?.PeriodKey, ChangedIn?.TableDefId, ChangedIn is null ? null : outcome.RowKey, ChangedIn?.ColumnDefId, now));
             }
         }

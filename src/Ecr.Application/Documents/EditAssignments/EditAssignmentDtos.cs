@@ -202,6 +202,11 @@ public sealed record ReturnEditAssignmentRequest(
 /// <param name="DisplayName">Ім'я.</param>
 public sealed record EditAssignmentCandidateDto(int UserId, string DisplayName);
 
+/// <summary>People found by a part of the name.</summary>
+/// <param name="Items">The first of them by name.</param>
+/// <param name="Part">Says that more people fit; <c>null</c> - these are all.</param>
+public sealed record EditAssignmentCandidatesDto(IReadOnlyList<EditAssignmentCandidateDto> Items, Common.ListPart? Part);
+
 /// <summary>Моя задача як виконавця або очікування валідації як власника.</summary>
 /// <param name="AssignmentId">Передача.</param>
 /// <param name="DocumentId">Документ.</param>

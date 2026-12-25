@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Select } from '@mantine/core';
-import { lookupLabel, useLookupOptions } from '@/features/registries/rc812/data';
+import { codeOf, useRegistryChoice } from '@/features/registries/rc812/useRegistryChoice';
 import { SystemRegistryRole, systemRegistryCode, useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { t } from '@/shared/i18n';
 
@@ -22,9 +22,8 @@ export function AreaSelect({ label, value, onChange, description, error, ...rest
   // The "Air permit areas" registry (Offshore / Onshore): the NAE node district is chosen from it, not typed (human 04.11).
   // ✎ no-hardcode-templates PR9: by the `air.area` role — the code is given by the server.
   const systemCodes = useSystemRegistryCodes();
-  const areas = useLookupOptions(systemRegistryCode(systemCodes.data, SystemRegistryRole.AirArea), '', null);
-  const rows = areas.data?.items ?? [];
-  const listed = rows.map((row) => ({ value: row.code, label: lookupLabel(row) }));
+  const areas = useRegistryChoice(systemRegistryCode(systemCodes.data, SystemRegistryRole.AirArea), null, value, codeOf);
+  const listed = areas.options;
   const data = [
     { value: '', label: t('permits.nae.manual.areaNone') },
     ...listed,
@@ -38,9 +37,14 @@ export function AreaSelect({ label, value, onChange, description, error, ...rest
       description={description}
       error={error}
       value={value}
-      data={data}
-      disabled={areas.isPending}
-      onChange={(next) => { if (next !== null) onChange(next); }}
+      data={[...data, ...areas.part]}
+      disabled={areas.all.isPending}
+      onChange={(next) => {
+        if (next === null) return;
+        areas.keep(next);
+        onChange(next);
+      }}
+      {...areas.search}
       {...rest}
     />
   );

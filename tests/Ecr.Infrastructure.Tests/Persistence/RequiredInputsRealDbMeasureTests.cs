@@ -20,11 +20,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// Land: план (сховища), рядки екземпляра, зріз і сканування — той самий шлях, що в <c>GetRequiredInputsHandler</c>, без
 /// заглушок. Вимір — у вивід тесту (і в теку тимчасових файлів); межа щедра — сторож катастрофи, не бенчмарк.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage7)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "D-577")]
 public sealed class RequiredInputsRealDbMeasureTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     /// <summary>Рядків у екземплярі: більший за найбільшу таблицю Land за місяць (≈ 15 тис.).</summary>
     private const int Rows = 20_000;

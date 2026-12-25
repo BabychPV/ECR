@@ -84,12 +84,13 @@ internal static class ProjectMonthsJobs
              WHEN COALESCE({job}.CreatedAt, {job}.StartedAt) > DATEADD(minute, -{UnreadableHoldMinutes}, SYSUTCDATETIME()) THEN 1 ELSE 0 END = 1
         """;
 
+    // The jobs and intents are few and known by key; without the hint the server read the whole queue twice, also for an empty list of jobs.
     private static readonly string NameAnySql = $"""
         SELECT CASE WHEN EXISTS (
             SELECT 1
               FROM (SELECT live.Payload
                       FROM OPENJSON(@jobs) AS j
-                      JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
+                      JOIN itg.JobProgress AS live WITH (FORCESEEK (PK_JobProgress (JobId))) ON live.JobId = CAST(j.[value] AS nvarchar(100))
                      WHERE EXISTS (SELECT 1
                                      FROM OPENJSON(@documents) WITH (d bigint) AS s
                                      JOIN doc.Document AS owner ON owner.Id = s.d
@@ -101,7 +102,7 @@ internal static class ProjectMonthsJobs
           OR EXISTS (
             SELECT 1
               FROM OPENJSON(@jobs) AS j
-              JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
+              JOIN itg.JobProgress AS live WITH (FORCESEEK (PK_JobProgress (JobId))) ON live.JobId = CAST(j.[value] AS nvarchar(100))
              WHERE EXISTS (SELECT 1
                              FROM OPENJSON(@documents) WITH (d bigint, y int) AS s
                              JOIN doc.Document AS owner ON owner.Id = s.d
@@ -109,13 +110,13 @@ internal static class ProjectMonthsJobs
           OR EXISTS (
             SELECT 1
               FROM OPENJSON(@jobs) AS j
-              JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
+              JOIN itg.JobProgress AS live WITH (FORCESEEK (PK_JobProgress (JobId))) ON live.JobId = CAST(j.[value] AS nvarchar(100))
              CROSS JOIN OPENJSON(@documents) WITH (d bigint) AS s
              WHERE live.TargetKey LIKE N'{RegistryImpactJobs.AnyTargetPrefix}%' AND {RegistryImpactJobs.Names("live", "s.d")})
           OR EXISTS (
             SELECT 1
               FROM OPENJSON(@intents) AS i
-              JOIN itg.RecalcOutbox AS o ON o.Id = CAST(i.[value] AS bigint)
+              JOIN itg.RecalcOutbox AS o WITH (FORCESEEK (PK_RecalcOutbox (Id))) ON o.Id = CAST(i.[value] AS bigint)
              CROSS JOIN OPENJSON(@documents) WITH (d bigint, y int) AS s
               JOIN doc.Document AS owner ON owner.Id = s.d
              WHERE {ProjectRecalcIntents.Names("owner.ProjectId", "s.d", "s.y")}) THEN 1 ELSE 0 END AS Value

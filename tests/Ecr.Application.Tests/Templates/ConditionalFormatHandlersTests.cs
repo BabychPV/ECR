@@ -5,6 +5,8 @@ using Ecr.Application.Security;
 using Ecr.Application.Templates;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
 using Xunit;
@@ -106,6 +108,41 @@ public sealed class ConditionalFormatHandlersTests
         await _rules.DidNotReceive().ReplaceAsync(
             Arg.Any<int>(), Arg.Any<IReadOnlyList<ConditionalFormatRule>>(), Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData("bogus", null, null)]
+    [InlineData("gt", "Main", "R9")]
+    public async Task A_refused_rule_names_its_column_in_the_language_of_the_name(string op, string? table, string? row)
+    {
+        AddColumn(_draft.Sheets.Single().Tables.Single(), "FLOW", "Flow", "Расход");
+
+        var ex = await Refused(Rule(op, column: "FLOW") with { Scope = row is null ? null : "row", TableCode = table, RowKeys = row is null ? null : [row] });
+
+        var name = Assert.IsType<LocalizedText>(ex.Details!["columnName"]);
+        Assert.Equal(("Flow (FLOW)", "Расход (FLOW)"), (name.Get("en"), name.Get("ru")));
+        Assert.Equal("FLOW", ex.Details["columnCode"]);
+    }
+
+    /// <summary>A rule applies to every column with the code: when they have different names, the code is the only common one.</summary>
+    [Fact]
+    public async Task A_column_named_differently_in_two_tables_stays_with_its_code()
+    {
+        var sheet = _draft.Sheets.Single();
+        AddColumn(sheet.Tables.Single(), "FLOW", "Flow", "Расход");
+        AddColumn(_builder.Table(sheet, "Second"), "FLOW", "Flow of gas", "Расход газа");
+
+        var ex = await Refused(Rule("bogus", column: "FLOW"));
+
+        Assert.Empty(Assert.IsType<LocalizedText>(ex.Details!["columnName"]).Values);
+    }
+
+    private Task<DomainException> Refused(ConditionalFormatRuleDto rule)
+        => Assert.ThrowsAsync<DomainException>(() => Save().HandleAsync(1, [rule], Current, CancellationToken.None));
+
+    private static void AddColumn(TableDef table, string code, string en, string ru)
+        => table.AddColumn(new ColumnDef(
+            table.Id, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = en, ["ru"] = ru }),
+            table.Columns.Count + 1, CellDataType.Decimal));
 
     [Fact]
     public async Task Невідома_колонка_відхиляється()

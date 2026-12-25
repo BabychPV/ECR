@@ -272,10 +272,8 @@ public sealed class DocumentDataExporter(
             .OrderBy(c => c.Ordinal)
             .ToList();
         var byColumn = columns.ToDictionary(c => c.Id);
-        var keys = rowIds.Keys
-            .OrderBy(k => snapshot.RowsByKey.TryGetValue((table.Id, k), out var def) ? def.Ordinal : int.MaxValue)
-            .ThenBy(k => k, StringComparer.Ordinal)
-            .ToList();
+        // The rows stand as on the screen and in the workbook (owner's rule): one order for all of them.
+        var keys = Paging.TableRowOrder.Of(rowIds, table).ConvertAll(r => r.RowKey);
         var keyById = rowIds.ToDictionary(p => p.Value, p => p.Key);
         var values = keys.ToDictionary(k => k, _ => new Dictionary<string, string>(StringComparer.Ordinal), StringComparer.Ordinal);
 

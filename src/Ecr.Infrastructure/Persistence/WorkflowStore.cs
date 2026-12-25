@@ -738,13 +738,7 @@ public sealed class WorkflowStore(
 
         // ⛔ C-6: місяць, відкритий лише для ЦЬОГО документа (08.11 (i)), — Grace і в календарі подання, як у рішенні
         // про подання (`AccessDecisionService`, `DocumentPeriodReopenRule`); інакше D-441 його не пропонує.
-        var reopened = (await db.DocumentPeriodReopens
-                .AsNoTracking()
-                .Where(x => x.DocumentId == documentId && x.ClosedAt == null && x.OpenUntil > utcNow)
-                .Select(x => x.PeriodKeyValue)
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToHashSet();
+        var (reopened, neverCalculated) = await SubmissionMonthMarks.ReadAsync(db, documentId, sheetDefId, utcNow, ct).ConfigureAwait(false);
 
         // ⚠ Те саме правило, що й `EffectivePeriodStateAsync` вище та `AccessDecisionService.BuildContextAsync`:
         // за датами — лише для АКТИВНОГО проєкту (`A7-25`), інакше збережений стан.
@@ -781,7 +775,8 @@ public sealed class WorkflowStore(
                         ? status.Status
                         : Domain.Enums.DocumentStatus.Draft,
                     status?.SubmittedByUserId,
-                    status?.CurrentStepId)),
+                    status?.CurrentStepId,
+                    neverCalculated.Contains(p.PeriodKeyValue))),
             ]);
     }
 

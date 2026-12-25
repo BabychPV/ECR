@@ -8,6 +8,7 @@ import { KeyValue } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useJobStatus } from './useJobStatus';
 import { JobFailure, attemptText, jobAuthor } from './JobFacts';
+import { jobMessage } from './myTasks';
 
 /**
  * Derived state of a schedule parent (P4): "scheduled N, completed M of N, errors K".
@@ -86,6 +87,7 @@ export default function JobDetailBody({
     );
   }
 
+  const message = jobMessage(status.message, summary?.jobCode);
   const createdAt = status.createdAt ?? summary?.createdAt ?? null;
 
   return (
@@ -115,7 +117,7 @@ export default function JobDetailBody({
         />
       )}
 
-      {status.message !== null && status.message !== '' && <Text size="sm">{status.message}</Text>}
+      {message !== null && <Text size="sm">{message}</Text>}
 
       <FanOutSummary status={status} />
 

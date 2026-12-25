@@ -60,7 +60,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// у рішенні, звернень стільки ж.
 /// </para>
 /// <para>
-/// ✎ b10 (D-567 (4)): Quartz у пам'яті (<c>D-563</c> дозволяє його малим інсталяціям; live — Quartz/InProcess) пише
+/// ✎ b10 (D-567 (4)): Quartz у пам'яті (<c>D-563</c> дозволяє його розробці й малим інсталяціям; типово черга — в базі) пише
 /// дзеркало прогресу без цілі й payload, але з <c>DocumentId</c> і <c>JobId = {тип}~{ціль}~{guid}</c> — ціль береться з
 /// <c>JobId</c>, і ворота бачать ті самі задачі, що в черзі в базі. Без payload жива задача Quartz на ціль місяця чекає
 /// завжди (прохід читача від натискання не відрізнити), задача формул джерела — увесь рік.
@@ -103,7 +103,7 @@ public sealed partial class SourceCascadePendingGate(
     IBackgroundJobScheduler? scheduler = null, IConfiguration? configuration = null, SourceRefreshSettings? refresh = null)
     : ISourceCascadePendingGate
 {
-    // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
+    // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563: розробка й малі інсталяції, типово черга — в базі) — рядок прогресу без
     // TargetKey, Lane і Payload, а JobId = `{тип}~{ціль}~{guid N}` (QuartzJobScheduler.TargetPrefixOf). Ціль такого рядка —
     // JobId без хвоста `~{guid}`: та сама форма, що TargetKey черги в базі. Рядок черги в базі — як доти (TargetKey).
     private const string EffectiveTarget = """
@@ -250,7 +250,7 @@ public sealed partial class SourceCascadePendingGate(
     private static readonly string DocumentLinksSql = """
         SELECT N'U', e.Tk, q.[State],
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN q.Payload END,
-               @t, CAST(@kind AS int), COALESCE(sd.TemplateId, sv.TemplateId),
+               @t, CAST(@kind AS int), COALESCE(sd.TemplateId, main.TemplateId),
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN 1 ELSE 0 END,
                q.DocumentId,
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN NULL ELSE y.Yr END, NULL, NULL, NULL
@@ -264,9 +264,9 @@ public sealed partial class SourceCascadePendingGate(
                               CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.year') AS int) END AS JsonYear,
                               CASE WHEN CHARINDEX(N'-p', e.Tk) > 0 THEN TRY_CAST(SUBSTRING(e.Tk, CHARINDEX(N'-p', e.Tk) + 2, 6) AS int) END AS TkPk,
                               CASE WHEN CHARINDEX(N'-y', e.Tk) > 0 THEN TRY_CAST(SUBSTRING(e.Tk, CHARINDEX(N'-y', e.Tk) + 2, 4) AS int) END AS TkYear) AS k
-          CROSS APPLY (SELECT COALESCE(NULLIF(k.JsonPk, 0) / 100, k.JsonYear, k.TkPk / 100, k.TkYear) AS Yr,
-                              COALESCE(NULLIF(k.JsonPk, 0), k.TkPk) AS Pk) AS y
-          LEFT JOIN cfg.TemplateVersion AS sv ON sv.Id = CASE WHEN sd.TemplateId IS NULL THEN doc.fn_VersionOf(sd.ProjectId, COALESCE(y.Pk, @period)) END
+          CROSS APPLY (SELECT COALESCE(NULLIF(k.JsonPk, 0) / 100, k.JsonYear, k.TkPk / 100, k.TkYear) AS Yr) AS y
+          LEFT JOIN doc.Project AS project ON project.Id = sd.ProjectId
+          LEFT JOIN cfg.TemplateVersion AS main ON main.Id = project.TemplateVersionId
          WHERE sd.Id <> @doc AND @t IS NOT NULL
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE N'{recalc}' OR e.Tk LIKE N'{formula}')
         """
@@ -285,16 +285,26 @@ public sealed partial class SourceCascadePendingGate(
         """;
 
     // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
-    // the template of the project is. Both indexes hold the key of the document, so none is opened; joined by hash, each is read once.
+    // the template of the project is. Both indexes hold the key of the document, so none is opened. The index of the templates holds the documents
+    // of all projects: it is sought by template and only between the first and the last document of the project. The order of the joins is
+    // named: the index of the project is read once, not once per document.
     // @also - sources a test names itself; they may be in another project.
     private const string SourceRangeSql = """
         DECLARE @firstSource bigint = NULL, @lastSource bigint = NULL;
+        DECLARE @firstOwn bigint = NULL, @lastOwn bigint = NULL, @mainIsSource bit = 0;
+        SELECT @firstOwn = MIN(d.Id), @lastOwn = MAX(d.Id) FROM doc.Document AS d WITH (INDEX(UQ_Document), FORCESEEK) WHERE d.ProjectId = @project;
+        IF @main IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s) SET @mainIsSource = 1;
         SELECT @firstSource = MIN(own.Id), @lastSource = MAX(own.Id)
-          FROM doc.Document AS own WITH (INDEX(UQ_Document))
-          JOIN doc.Document AS templated WITH (INDEX(IX_Document_Template)) ON templated.Id = own.Id
-         WHERE own.ProjectId = @project
-           AND ISNULL(templated.TemplateId, @main) IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s)
-        OPTION (HASH JOIN);
+          FROM (SELECT t.Id
+                  FROM OPENJSON(@sourceTemplates) AS s
+                 INNER LOOP JOIN doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId))) ON t.TemplateId = CAST(s.[value] AS int)
+                 WHERE t.Id BETWEEN @firstOwn AND @lastOwn
+                UNION ALL
+                SELECT t.Id
+                  FROM doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId)))
+                 WHERE @mainIsSource = 1 AND t.TemplateId IS NULL AND t.Id BETWEEN @firstOwn AND @lastOwn) AS templated
+         INNER HASH JOIN doc.Document AS own WITH (INDEX(UQ_Document), FORCESEEK) ON own.Id = templated.Id
+         WHERE own.ProjectId = @project;
         IF @also <> N'[]'
             SELECT @firstSource = MIN(x.Id), @lastSource = MAX(x.Id)
               FROM (SELECT @firstSource AS Id UNION ALL SELECT @lastSource UNION ALL SELECT CAST(a.[value] AS bigint) FROM OPENJSON(@also) AS a) AS x
@@ -305,16 +315,19 @@ public sealed partial class SourceCascadePendingGate(
 
     private static readonly string InMemoryExtendedSql = Extended(inMemory: true);
 
+    // The version is found before its row is sought: a function in the condition of cfg.TemplateVersion was asked for every template version
+    // of the installation, two pages each.
     private static string Extended(bool inMemory) =>
         """
         /* ecr:f5-cascade-gate */
         DECLARE @t int = NULL, @kind tinyint = NULL, @project int = NULL, @main int = NULL, @projects nvarchar(max) = NULL;
-        SELECT @t = COALESCE(d.TemplateId, v.TemplateId), @kind = p.PeriodKind, @project = d.ProjectId
+        SELECT @t = d.TemplateId, @kind = p.PeriodKind, @project = d.ProjectId
           FROM doc.Document AS d
           JOIN doc.Project AS p ON p.Id = d.ProjectId
-          LEFT JOIN cfg.TemplateVersion AS v ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, @period) ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @period) END
          WHERE d.Id = @doc;
-        SELECT @main = m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = doc.fn_VersionOf(@project, @period);
+        DECLARE @version int = doc.fn_VersionOf(@project, @period);
+        SELECT @main = m.TemplateId FROM cfg.TemplateVersion AS m WHERE m.Id = @version;
+        SET @t = COALESCE(@t, @main);
         SELECT @projects = CONCAT(N'[', STUFF((
             SELECT CONCAT(N',', x.ProjectId)
               FROM (SELECT @project AS ProjectId UNION SELECT d.ProjectId FROM OPENJSON(@also) AS a JOIN doc.Document AS d ON d.Id = CAST(a.[value] AS bigint)) AS x
@@ -627,12 +640,15 @@ public sealed partial class SourceCascadePendingGate(
                         && (e.ConsumerTemplateId == consumerTemplateId || templates.Contains(e.ConsumerTemplateId)))
             .ToLookup(e => e.ConsumerTemplateId);
         var direct = bySink.SelectMany(g => g.Select(e => e.EdgeKey)).ToHashSet();
+
+        // Every link reads the year of its consumer, so the chain stays in one year; only a link of the scope "All" may leave it.
+        int? onlyYear = bySink.Any(g => g.Any(e => e.Scope.Kind == PeriodScopeKind.All)) ? null : consumerYear;
         var chosen = new Dictionary<(int Edge, int Year), long>(
             ChosenSourcesProbe is not null
                 ? await ChosenSourcesProbe(direct, ct).ConfigureAwait(false)
                 : direct.Count == 0
                     ? new Dictionary<(int Edge, int Year), long>()
-                    : await ChosenDirectAsync(direct, await consumerProject().ConfigureAwait(false), ct).ConfigureAwait(false));
+                    : await ChosenDirectAsync(direct, await consumerProject().ConfigureAwait(false), ct, onlyYear).ConfigureAwait(false));
 
         var result = new HashSet<SourceNode>();
         var frontier = new List<(int Template, int Year)> { (consumerTemplateId, consumerYear) };
@@ -665,8 +681,13 @@ public sealed partial class SourceCascadePendingGate(
 
     /// <summary>✎ hse400-direct-ref P2: документ-джерело прямого посилання за кожен рік — у ПРОЄКТІ споживача (фільтр ДО вибору).</summary>
     internal async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenDirectAsync(
-        HashSet<int> edgeKeys, int projectId, CancellationToken ct)
+        HashSet<int> edgeKeys, int projectId, CancellationToken ct, int? onlyYear = null)
     {
+        if (onlyYear is { } year)
+        {
+            return await ChosenOfYearAsync(edgeKeys, projectId, year, ct).ConfigureAwait(false);
+        }
+
         var ids = edgeKeys.Select(k => -k).ToList();
         var readable = SourceLinks.ReadableTableIds(db);
         var rows = await (
@@ -687,6 +708,70 @@ public sealed partial class SourceCascadePendingGate(
             .ToListAsync(ct).ConfigureAwait(false);
         return rows.ToDictionary(r => (-r.TemplateId, r.Year), r => r.DocumentId);
     }
+
+    /// <summary>
+    /// The same choice for one year, by key: the documents of the source's template from the newest one down, the first that has a table of the
+    /// source in the year (as <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>). The query over all years reads the instances of every document.
+    /// </summary>
+    /// <remarks>
+    /// A document without a template of its own has the main one of the project. When no document has a table in the year, every one is looked at.
+    /// The second list of periods is a key that is not month 1-12 (normally none).
+    /// </remarks>
+    private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenOfYearAsync(
+        HashSet<int> edgeKeys, int projectId, int year, CancellationToken ct)
+    {
+        // TOP keeps the question about one document in its place: otherwise the server read the tables of every document first and looked them up
+        // in a work table (333 pages for 1,000 documents).
+        const string withTable = $"""
+            CROSS APPLY (SELECT TOP (1) f.Found FROM (
+                    SELECT 1 AS Found
+                      FROM OPENJSON(@months) WITH (PeriodKey int '$') AS k
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                           ON i.PeriodKey = k.PeriodKey AND i.DocumentId = d.Id
+                     WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql}
+                    UNION ALL
+                    SELECT 1
+                      FROM OPENJSON(@gaps) WITH (Lo int '$[0]', Hi int '$[1]') AS g
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
+                           ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = d.Id
+                     WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql}) AS f) AS has
+            """;
+
+        // The own documents of the template, the newest first: both indexes hold the key of the document, so none is opened, also not the documents of
+        // other projects between them.
+        static string Newest(string ofTemplate) => $"""
+            SELECT TOP (1) d.Id
+              FROM (SELECT TOP (2147483647) mine.Id
+                      FROM doc.Document AS named WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                     INNER HASH JOIN doc.Document AS mine WITH (INDEX(UQ_Document), FORCESEEK) ON mine.Id = named.Id
+                     WHERE {ofTemplate} AND named.Id BETWEEN own.FirstId AND own.LastId AND mine.ProjectId = p.Id
+                     ORDER BY mine.Id DESC) AS d
+                   {withTable}
+             ORDER BY d.Id DESC
+            """;
+        var statement = $"""
+            SELECT t.Id AS TemplateId, chosen.Id AS DocumentId
+              FROM OPENJSON(@templates) WITH (Id int '$') AS t
+             CROSS JOIN (SELECT p.Id, (SELECT v.TemplateId FROM cfg.TemplateVersion AS v WHERE v.Id = p.TemplateVersionId) AS MainTemplateId
+                           FROM doc.Project AS p WHERE p.Id = @project AND p.ExcludeFromSources = 0) AS p
+             CROSS APPLY (SELECT MIN(o.Id) AS FirstId, MAX(o.Id) AS LastId FROM doc.Document AS o WHERE o.ProjectId = p.Id) AS own
+             CROSS APPLY (SELECT MAX(x.Id) AS Id
+                            FROM (SELECT ({Newest("named.TemplateId = t.Id")}) AS Id
+                                  UNION ALL
+                                  SELECT ({Newest("p.MainTemplateId = t.Id AND named.TemplateId IS NULL")})) AS x) AS chosen
+             WHERE chosen.Id IS NOT NULL
+            """;
+        var rows = await db.Database.SqlQueryRaw<ChosenRow>(
+                statement,
+                new SqlParameter("@templates", JsonSerializer.Serialize(edgeKeys.Select(k => -k).Order())),
+                new SqlParameter("@project", projectId),
+                new SqlParameter("@months", JsonSerializer.Serialize(Enumerable.Range(1, 12).Select(m => (year * 100) + m))),
+                new SqlParameter("@gaps", JsonSerializer.Serialize(new[] { new[] { year * 100, year * 100 }, new[] { (year * 100) + 13, (year * 100) + 99 } })))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => (-r.TemplateId, year), r => r.DocumentId);
+    }
+
+    private sealed record ChosenRow(int TemplateId, long DocumentId);
 
     /// <summary>Чи ланка (задача документа-джерела чи задача впливу зв'язки до шаблону-джерела) доходить до справжнього джерела.</summary>
     private static bool ResolvedPends(Upstream upstream, HashSet<SourceNode> sources, GateRow row)

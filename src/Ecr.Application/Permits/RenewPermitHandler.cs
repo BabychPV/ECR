@@ -205,7 +205,9 @@ public sealed class RenewPermitHandler(
 
         foreach (var value in source)
         {
-            if (!fields.TryGetValue(value.RegistryFieldDefId, out var field) || field.Id == table.PermitField.Id)
+            // A retired field is not carried into the new permit: new entries don't have it. Nothing on a sheet reads it, or
+            // it could not have been retired.
+            if (!fields.TryGetValue(value.RegistryFieldDefId, out var field) || field.IsRetired || field.Id == table.PermitField.Id)
             {
                 continue;
             }

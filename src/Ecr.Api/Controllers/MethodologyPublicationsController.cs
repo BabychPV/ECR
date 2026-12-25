@@ -23,7 +23,7 @@ public sealed class MethodologyPublicationsController(ListMethodologyPublication
     /// <param name="id">Методологія.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/publications")]
-    [ProducesResponseType<IReadOnlyList<MethodologyPublicationEntry>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MethodologyPublicationsDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Publications(int id, CancellationToken ct)
         => Ok(await publications.HandleAsync(id, ct).ConfigureAwait(false));
 }

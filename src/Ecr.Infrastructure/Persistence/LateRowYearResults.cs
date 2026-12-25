@@ -21,7 +21,7 @@ namespace Ecr.Infrastructure.Persistence;
 internal static class LateRowYearResults
 {
     /// <summary>Whether the column <c>c</c> was added after the approval <c>a</c>; then no row of it has a result.</summary>
-    private const string LateColumn = """
+    internal const string LateColumn = """
         EXISTS (SELECT 1 FROM wf.ApprovedLateColumn m WHERE m.ApprovalStateId = a.Id AND m.ColumnDefId = c.Id)
         """;
 
@@ -66,24 +66,18 @@ internal static class LateRowYearResults
         """;
 
     /// <summary>
-    /// After a source <c>x</c> as for <see cref="ColumnsSql"/>: the documents (<c>a.DocumentId</c>) with a row or a column added after the
-    /// approval of the first month, whether its results are missing or not. Cheap: the list of documents asks it for every document.
+    /// After the approvals <c>a</c> (<see cref="OutdatedYearResults.ApprovalsSql"/>): those with a row or a column added after the approval,
+    /// whether its results are missing or not. Cheap: the list of documents asks it for every document.
     /// </summary>
-    public const string DocumentsSql = """
-        INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
-          ON a.DocumentId = x.d AND a.PeriodKey >= @lateFrom AND a.PeriodKey <= @lateTo AND a.SheetCopyId IS NULL
-             AND a.Status = 2 AND (a.ApprovedRowMark IS NOT NULL                                                   -- 2: Approved
-                                   OR EXISTS (SELECT 1 FROM wf.ApprovedLateColumn e WHERE e.ApprovalStateId = a.Id))
-        INNER LOOP JOIN cfg.SheetDef s ON s.Id = a.SheetDefId
-        INNER LOOP JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId AND v.Layout = 1 AND v.WorkflowMode <> 1   -- 1: YearWithMonthColumns, 1: None
-        INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = s.Id AND t.IsDeleted = 0
+    public const string ApprovedBeforeRowsSql = """
+        INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = a.SheetDefId AND t.IsDeleted = 0
         INNER LOOP JOIN doc.TableInstance i ON i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
-        WHERE (EXISTS (SELECT 1 FROM wf.ApprovedLateColumn m JOIN cfg.ColumnDef c ON c.Id = m.ColumnDefId
-                       WHERE m.ApprovalStateId = a.Id AND c.TableDefId = t.Id)
-               OR EXISTS (SELECT 1 FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
-                          WHERE r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
-                            AND r.Id > a.ApprovedRowMark))
-          AND NOT EXISTS (SELECT 1 FROM doc.Period p WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey / 100 * 100 AND p.PeriodKey < a.PeriodKey)
+        WHERE EXISTS (SELECT 1 FROM wf.ApprovedLateColumn m JOIN cfg.ColumnDef c ON c.Id = m.ColumnDefId
+                      WHERE m.ApprovalStateId = a.Id AND c.TableDefId = t.Id)
+           OR (a.ApprovedRowMark IS NOT NULL
+               AND EXISTS (SELECT 1 FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                           WHERE r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
+                             AND r.Id > a.ApprovedRowMark))
         """;
 
     private const string ListSql = $"""
@@ -92,7 +86,8 @@ internal static class LateRowYearResults
                                       WHERE h.DocumentId = a.DocumentId AND h.IsIncluded = 0 AND h.CopyOfId IS NULL AND hs.Code = s.Code)
                          THEN 1 ELSE 0 END AS bit) AS Excluded,
                a.PeriodKey, t.Id AS TableDefId, t.Code AS TableCode, c.Id AS ColumnDefId, c.Code AS ColumnCode, b.MethodologyId,
-               (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId) AS MethodologyCode, late.firstRow AS FirstRowKey, late.n AS [Rows], ISNULL(a.ApprovedAt, a.SubmittedAt) AS ApprovedAt
+               (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId) AS MethodologyCode, late.firstRow AS FirstRowKey, late.n AS [Rows], ISNULL(a.ApprovedAt, a.SubmittedAt) AS ApprovedAt,
+               CAST(NULL AS datetime2) AS Since
         FROM (SELECT d.Id AS d, d.ProjectId AS j
               FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateDocuments) k) w
               JOIN doc.Document d ON d.Id = w.id) x
@@ -125,7 +120,7 @@ internal static class LateRowYearResults
                      ORDER BY o.Id) v
         """;
 
-    /// <summary>The entries of the months, in the order of tables and columns.</summary>
+    /// <summary>The entries of the months, in the order of tables and columns, together with those of <see cref="OutdatedYearResults"/>.</summary>
     /// <param name="db">Context.</param>
     /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
     /// <param name="documentId">Document.</param>
@@ -137,7 +132,7 @@ internal static class LateRowYearResults
     {
         var found = periodKeys.Count == 0
             ? []
-            : (await FindAsync(db, exclusion, [documentId], periodKeys.Min(), periodKeys.Max(), ct).ConfigureAwait(false))
+            : (await FindAsync(db, exclusion, [documentId], periodKeys.Min(), periodKeys.Max(), withOutdated: true, ct).ConfigureAwait(false))
                 .FindAll(f => f.Rows > 0 && periodKeys.Contains(f.PeriodKey));
         if (found.Count == 0)
         {
@@ -151,7 +146,9 @@ internal static class LateRowYearResults
             .OrderBy(f => f.PeriodKey).ThenBy(f => f.TableDefId).ThenBy(f => f.ColumnCode, StringComparer.Ordinal)
             .ToLookup(
                 f => f.PeriodKey,
-                f => new CalculationIssueRow(
+                f => f.Since is { } since
+                    ? OutdatedYearResults.Entry(f.TableDefId, f.TableCode, f.ColumnCode, (f.MethodologyId, f.MethodologyCode), (f.FirstRowKey, f.Rows), since)
+                    : new CalculationIssueRow(
                     f.TableDefId, f.TableCode, SheetCopyId: null, RowNumber: 0, f.FirstRowKey, ICalculationIssueStore.YearResultMissing,
                     f.MethodologyCode, DateTime.SpecifyKind(f.ApprovedAt, DateTimeKind.Utc), f.MethodologyId, f.ColumnCode, Digits(f.PeriodKey % 100),
                     f.Rows)
@@ -168,13 +165,13 @@ internal static class LateRowYearResults
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
-    /// <param name="documentIds">Documents <see cref="DocumentsSql"/> gave.</param>
+    /// <param name="documentIds">Documents <see cref="ApprovedBeforeRowsSql"/> gave.</param>
     /// <param name="from">First month.</param>
     /// <param name="to">Last month.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<IReadOnlyDictionary<long, int>> CountAsync(
         EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, CancellationToken ct)
-        => (await FindAsync(db, exclusion, documentIds, from, to, ct).ConfigureAwait(false))
+        => (await FindAsync(db, exclusion, documentIds, from, to, withOutdated: false, ct).ConfigureAwait(false))
             .Where(f => !f.Excluded && f.Rows > 0)
             .GroupBy(f => f.DocumentId)
             .ToDictionary(g => g.Key, g => g.Select(f => (f.PeriodKey, f.TableDefId, f.ColumnCode)).Distinct().Count());
@@ -185,11 +182,11 @@ internal static class LateRowYearResults
     /// rule; the rule of a table is read once per version of its methodology.
     /// </remarks>
     private static async Task<List<Found>> FindAsync(
-        EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, CancellationToken ct)
+        EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, bool withOutdated, CancellationToken ct)
     {
         var found = await db.Database
             .SqlQueryRaw<Found>(
-                ListSql,
+                withOutdated ? $"{ListSql}\nUNION ALL\n{OutdatedYearResults.ListSql}" : ListSql,
                 Json("@lateDocuments", JsonSerializer.Serialize(documentIds)),
                 new Microsoft.Data.SqlClient.SqlParameter("@lateFrom", from),
                 new Microsoft.Data.SqlClient.SqlParameter("@lateTo", to),
@@ -270,6 +267,11 @@ internal static class LateRowYearResults
         for (var n = 0; n < found.Count; n++)
         {
             var entry = found[n];
+            if (entry.Since is not null)
+            {
+                continue;
+            }
+
             var version = ends.TryGetValue((entry.ProjectId, entry.PeriodKey), out var end)
                 ? versions[entry.MethodologyId]
                     .Where(v => v.EffectiveFrom <= end)
@@ -278,6 +280,7 @@ internal static class LateRowYearResults
                 : null;
             if (version is null)
             {
+                found[n] = entry with { Rows = 0 }; // Nothing is worked out in that month, reopened or not.
                 continue;
             }
 
@@ -310,5 +313,5 @@ internal static class LateRowYearResults
 
     private sealed record Found(
         long DocumentId, int ProjectId, int TemplateVersionId, long InstanceId, long? RowMark, int IsLate, string OutputCode, bool Excluded, int PeriodKey, int TableDefId, string TableCode, int ColumnDefId, string ColumnCode, int MethodologyId, string MethodologyCode,
-        string FirstRowKey, int Rows, DateTime ApprovedAt);
+        string FirstRowKey, int Rows, DateTime ApprovedAt, DateTime? Since);
 }

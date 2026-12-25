@@ -3,6 +3,7 @@ import { Anchor, Card, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { MyTasksSection } from '@/features/jobs/MyTasksSection';
 import { isChatUnavailable, useMentionTasks } from './api';
@@ -64,10 +65,11 @@ export function MentionTasksSection({
   }
 
   const items = query.data?.items ?? [];
-  if (items.length === 0) return null;
+  const part = query.data?.part ?? null;
+  if (items.length === 0 && part === null) return null;
 
   return (
-    <MyTasksSection id="my-tasks-mentions" title={t('tableChat.tasksTitle')} count={items.length}>
+    <MyTasksSection id="my-tasks-mentions" title={t('tableChat.tasksTitle')} count={`${String(items.length)}${part === null ? '' : '+'}`}>
       {items.map((task) => (
         <Card withBorder padding="xs" key={task.messageId} data-mention-task={task.messageId}>
           <Stack gap="xs">
@@ -94,6 +96,7 @@ export function MentionTasksSection({
           </Stack>
         </Card>
       ))}
+      <ListPartNote part={part} />
     </MyTasksSection>
   );
 }
