@@ -789,7 +789,7 @@ public sealed partial class PatchCellsTests
     private int WithMethodology(
         RequiredInputSeverity severity, CellDataType categoryType = CellDataType.String,
         int documentCategoryColumnId = 12, string matchJson = "{}", int requiredColumnId = 12,
-        MethodologyEngine engine = MethodologyEngine.Formulas, bool withRule = true)
+        MethodologyEngine engine = MethodologyEngine.Formulas, bool withRule = true, TableRowMode rowMode = TableRowMode.Dynamic)
     {
         var volume = new ColumnDef(
             tableDefId: 3, EcrCode.Create("Volume"),
@@ -807,7 +807,7 @@ public sealed partial class PatchCellsTests
         var table = new TableDef(
             sheetDefId: 1, EcrCode.Create("Main"),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "Main" }), 1,
-            TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
+            TableLayoutKind.MonthsInColumns, rowMode);
         typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(table, 3);
         table.AddColumn(volume);
         table.AddColumn(category);

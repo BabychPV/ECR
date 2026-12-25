@@ -20,7 +20,9 @@ public sealed partial class PatchCellsTests
     [Trait("Requirement", "row-formula-readers")]
     public async Task An_input_that_a_formula_of_the_row_writes_is_asked_for_only_in_the_other_rows()
     {
-        WithMethodology(RequiredInputSeverity.Block, engine: MethodologyEngine.Script, requiredColumnId: VolumeColumnId);
+        WithMethodology(
+            RequiredInputSeverity.Block, categoryType: CellDataType.Decimal, engine: MethodologyEngine.Script, requiredColumnId: VolumeColumnId,
+            rowMode: TableRowMode.Fixed);
         var versionId = _lastMethodology.Version.Id;
         _methodologies.GetReadFieldsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                       .Returns(Task.FromResult<IReadOnlyList<MethodologyReadFieldInfo>>(
@@ -31,7 +33,7 @@ public sealed partial class PatchCellsTests
             table.Id, RowKey.Create("R1"), 1, new LocalizedText(new Dictionary<string, string> { ["en"] = "R1" }), RowKind.Item);
         typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(row, 501);
         table.AddRow(row);
-        var formula = new FormulaDef(table.Id, FormulaScope.Row, "'Engine'", ExpressionDialect.Template);
+        var formula = new FormulaDef(table.Id, FormulaScope.Row, "1+1", ExpressionDialect.Template);
         formula.AssignRow(row.Id);
         table.AddFormula(formula);
 

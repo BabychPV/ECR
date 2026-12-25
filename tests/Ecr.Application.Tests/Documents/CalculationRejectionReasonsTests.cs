@@ -255,7 +255,7 @@ public sealed class CalculationRejectionReasonsTests
         {
             var template = new TemplateBuilder { TemplateVersionId = 9 };
             var sheet = template.Sheet("S03_STATIONARY_EQUIPMENT");
-            var table = template.Table(sheet, "T3_00", TableRowMode.Dynamic, TableLayoutKind.PerPeriodInstance);
+            var table = template.Table(sheet, "T3_00", FormulaOfRow ? TableRowMode.Fixed : TableRowMode.Dynamic, TableLayoutKind.PerPeriodInstance);
             var inputType = FormulaOfRow ? CellDataType.Lookup : CellDataType.String;
             var status = template.Column(table, "Land_Status", inputType);
             var fuel = template.Column(table, "Land_TypeFuel", inputType);
