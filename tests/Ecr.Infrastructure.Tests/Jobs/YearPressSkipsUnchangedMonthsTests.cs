@@ -199,20 +199,24 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     }
 
     /// <summary>
-    /// The present run of February calculated one sheet and carried nothing over, because the others have no results of methodologies. A change from before that
-    /// run is not in the numbers of the others, unless a run of the document stands between: the button of the document must not leave the month out, since a
-    /// refused submission sends the person there.
+    /// The present run of February calculated one sheet and carried nothing over, because the others have no results of methodologies. What changed before that
+    /// run is not in the numbers of the others, and nothing after it tells so: neither the moment nor the number of a record. The button of the document must not
+    /// leave the month out, since a refused submission sends the person there.
     /// </summary>
     /// <param name="wholeAgo">Hours before that run up to which the open sheets hold every change; <c>null</c> - it has not recorded it.</param>
     /// <param name="fullAgo">Hours from the last full run to it; <c>null</c> - none is known.</param>
+    /// <param name="rewritten">The change is a formula of February rewritten by an edit of January, not an edit of the data of the year.</param>
     /// <param name="flagged">Whether February is calculated.</param>
     [Theory]
-    [InlineData(24, 24, true)]
-    [InlineData(2, 24, false)]
-    [InlineData(null, 24, true)]
-    [InlineData(null, null, true)]
+    [InlineData(24, 24, false, true)]
+    [InlineData(24, 24, true, true)]
+    [InlineData(2, 24, true, true)]
+    [InlineData(null, 24, true, true)]
+    [InlineData(null, null, false, true)]
+    [InlineData(0, 24, true, false)]
     [Trait("Requirement", "fx-old-number-approved-other-reader")]
-    public async Task A_month_last_calculated_for_one_sheet_is_measured_from_the_last_run_of_the_document(int? wholeAgo, int? fullAgo, bool flagged)
+    public async Task A_month_last_calculated_for_one_sheet_is_calculated_by_the_button_of_the_document(
+        int? wholeAgo, int? fullAgo, bool rewritten, bool flagged)
     {
         var (builder, document) = await ArrangeAsync();
         var since = new Dictionary<string, string>();
@@ -221,22 +225,25 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             since["whole"] = HoursBefore(whole);
         }
 
+        await (rewritten
+            ? CellChangeAsync(document, 202602, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddHours(-6))
+            : CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6)));
         await FebruaryWasLastOfOneSheetAsync(document, document.SheetDefId, fullAgo, since);
-        await CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
 
         var run = await PressAsync(builder, document, screen: 202605, Press);
 
         Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
     }
 
-    /// <summary>The same for the button of a sheet, when February was last calculated for another sheet: what counts is the last run of this sheet.</summary>
+    /// <summary>The same for the button of a sheet, when February was last calculated for another sheet: this one was calculated before that.</summary>
     /// <param name="sheetAgo">Hours from the last run that calculated the sheet to the present one.</param>
-    /// <param name="flagged">Whether February is calculated.</param>
+    /// <param name="rewritten">As in the test before.</param>
     [Theory]
+    [InlineData(24, false)]
     [InlineData(24, true)]
-    [InlineData(2, false)]
+    [InlineData(2, true)]
     [Trait("Requirement", "fx-old-number-approved-other-reader")]
-    public async Task A_month_last_calculated_for_another_sheet_is_measured_from_the_last_run_of_this_one(int sheetAgo, bool flagged)
+    public async Task A_month_last_calculated_for_another_sheet_is_calculated_by_the_button_of_this_one(int sheetAgo, bool rewritten)
     {
         var (builder, document) = await ArrangeAsync();
         var since = new Dictionary<string, string>
@@ -244,18 +251,20 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             ["whole"] = HoursBefore(24),
             [document.SheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)] = HoursBefore(sheetAgo),
         };
+        await (rewritten
+            ? CellChangeAsync(document, 202602, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddHours(-6))
+            : CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6)));
         await FebruaryWasLastOfOneSheetAsync(document, document.SheetDefId + 1, fullAgo: 24, since);
-        await CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
 
         var run = await PressAsync(builder, document, screen: 202605, Press, sheet: document.SheetDefId);
 
-        Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
+        Assert.Equal([202602, 202605], run.Steps);
     }
 
     private static string HoursBefore(int hours)
         => Baseline.AddHours(-hours).ToString("yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The present run of February becomes one of one sheet that carried nothing over.</summary>
+    /// <summary>The present run of February becomes one of one sheet that carried nothing over and began after everything the journal holds.</summary>
     private async Task FebruaryWasLastOfOneSheetAsync(TestDocument document, int sheetDefId, int? fullAgo, Dictionary<string, string> since)
     {
         DateTime? fullAsOf = fullAgo is { } full ? Baseline.AddHours(-full) : null;
@@ -267,7 +276,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         });
         await using var db = Sql.CreateContext();
         Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
-            UPDATE calc.CalculationRun SET InputsAsOfUtc = NULL, FullAsOfUtc = {fullAsOf}, ModulesProfileJson = {profile}
+            UPDATE calc.CalculationRun
+               SET InputsAsOfUtc = NULL, FullAsOfUtc = {fullAsOf}, ModulesProfileJson = {profile},
+                   CellChangeWatermark = (SELECT MAX(Id) FROM aud.CellChange)
             WHERE DocumentId = {document.DocumentId} AND PeriodKey = 202602 AND Status = N'Current';
             """));
     }
