@@ -90,14 +90,42 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
     public async Task A_job_that_ends_by_itself_while_the_service_stops_stays_open_to_be_stored(bool deferred, string state)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
+        using var stopping = new CancellationTokenSource();
+        lifetime.ApplicationStopping.Returns(stopping.Token);
         var (jobId, provider) = Build(
-            deferred ? new JobDeferredException(TimeSpan.FromSeconds(5), "busy") : new TimeoutException(), services => services.AddSingleton(lifetime));
+            deferred ? new JobDeferredException(TimeSpan.FromSeconds(5), "busy") : new TimeoutException(), services => services.AddSingleton(lifetime),
+            whileRunning: stopping.Cancel);
         await using var _ = provider;
 
         await ExecuteAsync(provider, jobId, attempt: 0);
 
         Assert.Equal(state, await StateAsync(jobId));
+    }
+
+    /// <summary>
+    /// The scheduler starts a job after the service has begun to stop. It is stored, or its open row is, for the next process: nothing of it runs, and
+    /// its row does not change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stop-job-started-after-signal")]
+    public async Task A_job_started_while_the_service_stops_does_not_run_and_keeps_its_row()
+    {
+        var ran = false;
+        var lifetime = Substitute.For<IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
+        var (jobId, provider) = Build(new TimeoutException(), services => services.AddSingleton(lifetime), whileRunning: () => ran = true);
+        await using var _ = provider;
+        await using (var db = sql.CreateContext())
+        {
+            await new JobProgressStore(db).QueueAsync(
+                jobId, typeof(IFormulaRecalculationJob).FullName!, new DateTime(2026, 9, 21, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        }
+
+        await ExecuteAsync(provider, jobId, attempt: 0);
+
+        Assert.False(ran, "The job runs although nobody will tell it to stop.");
+        Assert.Equal("Queued", await StateAsync(jobId));
     }
 
     private (string JobId, ServiceProvider Provider) Build(
