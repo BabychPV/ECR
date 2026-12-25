@@ -60,11 +60,12 @@ public static class OutOfDateMarks
     /// <param name="origin">One of <see cref="Origins"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="openOnly">Approved sheets get no entry although the origin allows it: something else decides about them.</param>
+    /// <param name="at">Moment of the entry; <c>null</c> - now. A run that starts later than this takes the entry away.</param>
     /// <returns>How many entries were written.</returns>
     /// <exception cref="ArgumentException">The origin is not in <see cref="Origins"/>.</exception>
     public static async Task<int> MarkAsync(
         EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct,
-        bool openOnly = false)
+        bool openOnly = false, DateTime? at = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(clock);
@@ -74,7 +75,7 @@ public static class OutOfDateMarks
         var withoutRun = origin == CellChangeOrigins.FormulasNotWorkedOut;
         var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
         var marked = 0;
-        var now = clock.UtcNow;
+        var now = at ?? clock.UtcNow;
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));

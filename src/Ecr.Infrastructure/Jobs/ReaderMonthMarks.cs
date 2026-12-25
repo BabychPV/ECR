@@ -303,13 +303,14 @@ public sealed partial class ReaderMonthMarks(
 
         var missing = await UnmarkedAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
         missing.RemoveAll(m => marked?.Add((m.PeriodKey, m.SheetDefId)) == false);
-        if (missing.Count > 0)
+        var year = _pass?.Run?.Year;
+        foreach (var part in missing.GroupBy(m => year?.Done.Contains(m.PeriodKey) == false).ToList())
         {
             await OutOfDateMarks
                 .MarkAsync(
                     db, clock, missing[0].ProjectId,
-                    missing.ConvertAll(m => new OutOfDateMarks.SheetMonth(documentId, m.PeriodKey, m.SheetDefId)),
-                    CellChangeOrigins.ReadByOtherMonth, ct, openOnly: _pass?.Run is not null)
+                    [.. part.Select(m => new OutOfDateMarks.SheetMonth(documentId, m.PeriodKey, m.SheetDefId))],
+                    CellChangeOrigins.ReadByOtherMonth, ct, openOnly: _pass?.Run is not null, at: part.Key ? year?.Before : null)
                 .ConfigureAwait(false);
         }
     }
@@ -351,13 +352,11 @@ public sealed partial class ReaderMonthMarks(
                               SELECT t.SheetDefId
                                 FROM aud.RowChange AS rc
                                 JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
-                               WHERE jobs.Waiting = 0 AND m.PeriodKey NOT IN (SELECT CAST(l.[value] AS int) FROM OPENJSON({9}) AS l)
-                                 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
+                               WHERE jobs.Waiting = 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
                                  AND rc.Origin = {5}) AS s
                 """,
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
-                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc, FormulaJobCode, _pass?.Run?.JobId ?? string.Empty,
-                JsonSerializer.Serialize(_pass?.Run?.StillToSwitch ?? new HashSet<int>())))
+                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc, FormulaJobCode, _pass?.Run?.JobId ?? string.Empty))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

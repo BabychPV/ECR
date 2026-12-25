@@ -20,12 +20,12 @@ public sealed partial class RecalculationJob
     /// <param name="guards">What the run calculated.</param>
     /// <param name="formulas">Columns whose formulas the run changed.</param>
     /// <param name="changedResults">The changed results; asked for only if other months can read a calculated column.</param>
-    /// <param name="stillToSwitch">Months this job makes current later.</param>
+    /// <param name="year">The year in memory the run is a step of.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task MarkReaderMonthsAsync(
         RecalculationRequest request, int period, IReadOnlyList<SheetGuard> guards,
         HashSet<(int TableDefId, int ColumnDefId)> formulas,
-        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, HashSet<int> stillToSwitch, CancellationToken ct)
+        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, ReaderMonthMarks.YearInMemory? year, CancellationToken ct)
     {
         if (readerMonths is null || request.DocumentId <= 0 || monthRouter is not { Enabled: true } || !new PeriodKey(period).IsValid
             || await ComputedRoutingOfYearAsync(request.DocumentId, period, ct).ConfigureAwait(false) is not { } document)
@@ -57,9 +57,13 @@ public sealed partial class RecalculationJob
         }
 
         await readerMonths
-            .OnRunChangedAsync(request.DocumentId, period, own, lease?.Current?.JobId, stillToSwitch, ct)
+            .OnRunChangedAsync(request.DocumentId, period, own, lease?.Current?.JobId, year, ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>A step of a year in memory: what it marks in the months that have not had their turn.</summary>
+    private static ReaderMonthMarks.YearInMemory? YearInMemoryOf(InProcessChainScope? chain, RecalculationRequest request, int period)
+        => chain is null ? null : new(chain.StartedAt, new HashSet<int>(request.ChainDone ?? []) { period });
 
     /// <summary>The columns that show the changed results.</summary>
     private async Task<List<(int TableDefId, int ColumnDefId)>> ColumnsOfAsync(
