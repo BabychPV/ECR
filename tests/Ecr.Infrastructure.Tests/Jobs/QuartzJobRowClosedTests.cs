@@ -74,7 +74,7 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
         var (jobId, provider) = Build(
-            deferred ? new JobDeferredException(TimeSpan.FromSeconds(5)) : new TimeoutException(), services => services.AddSingleton(lifetime));
+            deferred ? new JobDeferredException(TimeSpan.FromSeconds(5), "busy") : new TimeoutException(), services => services.AddSingleton(lifetime));
         await using var _ = provider;
 
         await ExecuteAsync(provider, jobId, attempt: 0);
