@@ -103,6 +103,29 @@ public sealed partial class CalculationResultStore(
         return range[0];
     }
 
+    /// <summary>What a run gets at its creation and never changes: its month and its calculation subject.</summary>
+    /// <param name="Id">Run.</param>
+    /// <param name="PeriodKey">Month; <c>null</c> - a run without one.</param>
+    /// <param name="CalcSubjectId">Calculation subject; <c>null</c> - a run of documents.</param>
+    private sealed record WrittenRun(long Id, int? PeriodKey, int? CalcSubjectId);
+
+    private WrittenRun? _writtenRun;
+
+    /// <summary>
+    /// The run whose results are being written. A run writes them methodology by methodology, so its row is asked for once and not with
+    /// each of them. ⛔ Nothing else of the row is kept here: its state can change while it calculates.
+    /// </summary>
+    /// <returns><c>null</c> - no such run; the next call asks again.</returns>
+    private async Task<WrittenRun?> WrittenRunAsync(long calculationRunId, CancellationToken ct)
+        => _writtenRun?.Id == calculationRunId
+            ? _writtenRun
+            : _writtenRun = await db.CalculationRuns
+                .AsNoTracking()
+                .Where(r => r.Id == calculationRunId)
+                .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId))
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+
     /// <inheritdoc />
     public async Task WriteResultsAsync(
         long calculationRunId, IReadOnlyList<CalculationOutput> outputs, CancellationToken ct)
@@ -115,10 +138,7 @@ public sealed partial class CalculationResultStore(
             return;
         }
 
-        var run = await db.CalculationRuns
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
-            .ConfigureAwait(false)
+        var run = await WrittenRunAsync(calculationRunId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var nextId = await ReserveResultIdRangeAsync(values.Count, ct).ConfigureAwait(false);
@@ -207,10 +227,7 @@ public sealed partial class CalculationResultStore(
             return;
         }
 
-        var run = await db.CalculationRuns
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
-            .ConfigureAwait(false)
+        var run = await WrittenRunAsync(calculationRunId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var periodKey = run.PeriodKey ?? 0;
