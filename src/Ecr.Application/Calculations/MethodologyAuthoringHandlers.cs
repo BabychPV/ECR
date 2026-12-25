@@ -1289,6 +1289,21 @@ public sealed class SaveCalculationBindingHandler(
         if (bindingMonths is not null)
         {
             await bindingMonths.MarkAsync([tableDefId], months, ct).ConfigureAwait(false);
+            if (question is not null && binding.IsActive != (before?.IsActive == true))
+            {
+                var submitted = await bindingMonths.NoteSubmittedAsync(question, changedAt, ct).ConfigureAwait(false);
+                if (submitted.Count > 0)
+                {
+                    await audit.WriteStructureChangesAsync(
+                            [
+                                .. submitted.Select(s => RecalculatedAfterSubmissionEntry.Of(
+                                    changedAt, s.TemplateVersionId, s.SheetDefId, s.SheetCode, s.SheetCopyId, s.DocumentId, s.PeriodKey, userId,
+                                    source: "binding")),
+                            ],
+                            ct)
+                        .ConfigureAwait(false);
+                }
+            }
         }
 
         return new SavedBinding(
