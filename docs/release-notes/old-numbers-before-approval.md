@@ -18,4 +18,8 @@
 
 **After the update** some sheets may ask for a recalculation although nobody changed them today: their numbers were old before, and nothing said so. No number changes by itself, and an approved month keeps its numbers.
 
+**A change that is saved while a month is being approved** marks the approved month as out of date: its number was calculated before the change. What the mark says and what to do: return the sheet for edits, it is calculated again. Months approved before the update don't notice such a change.
+
+**A row added after a sheet was approved** is not part of that approved month. Another sheet that reads it no longer counts the row either; its number can change with the next recalculation. When the approved sheet is returned for edits, the row belongs to the month again, and approved sheets that read it are marked as out of date, also in the first month of the year.
+
 For the administrator: no new rights, nothing to set. For a program that approves through the API: such an approval is answered with 409 `ECR-DOC-0409` until it is repeated with `confirmedOutOfDate` = `outOfDate.hash` of the same answer.
