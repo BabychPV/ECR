@@ -168,6 +168,36 @@ public sealed partial class NightlyDependentDocumentsTests(SqlServerFixture sql,
         Assert.Equal(wakes ? NightlyReason.Publication : (NightlyReason?)null, await w.ReasonAsync());
     }
 
+    /// <summary>
+    /// A night that skips the document forgets nothing: the next one asks about the same change again, so a use recorded in between (the job
+    /// after a change of a binding) still wakes it.
+    /// </summary>
+    [Fact]
+    public async Task Change_skipped_in_one_night_wakes_the_document_when_its_use_is_recorded_later()
+    {
+        await using var w = await WorldAsync();
+        var version = await w.BoundAsync();
+        var registry = await w.RegistryAsync("LATER");
+        await w.ChangeAsync(registry, "data");
+        Assert.Null(await w.ReasonAsync());
+
+        await w.UseAsync(version, registry, "F1");
+
+        Assert.Equal(NightlyReason.Registry, await w.ReasonAsync(published: true));
+    }
+
+    /// <summary>The year button does not say which documents this one reads, so there any changed registry still counts.</summary>
+    [Fact]
+    public async Task Year_button_still_counts_any_registry()
+    {
+        await using var w = await WorldAsync();
+        await w.UseAsync(await w.BoundAsync(), await w.RegistryAsync("OWN"), "F1");
+
+        await w.ChangeAsync(await w.RegistryAsync("OTHER"), "data");
+
+        Assert.Equal(NightlyReason.Registry, await w.ReasonAsync(cellBranch: false));
+    }
+
     /// <summary>The other global changes wake every document as before, also when an unrelated registry changed with them.</summary>
     [Theory]
     [InlineData("template", NightlyReason.Publication)]

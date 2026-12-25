@@ -44,9 +44,9 @@ public sealed partial class NightlyDependentDocumentsTests
         private bool _draft;
 
         /// <summary>The decision; the templates are published here, because the structure of a published version cannot be changed.</summary>
-        public async Task<NightlyReason?> ReasonAsync()
+        public async Task<NightlyReason?> ReasonAsync(bool published = false, bool cellBranch = true)
         {
-            foreach (var id in _draft ? [] : new[] { document.TemplateVersionId, source.TemplateVersionId })
+            foreach (var id in _draft || published ? [] : new[] { document.TemplateVersionId, source.TemplateVersionId })
             {
                 (await db.TemplateVersions.SingleAsync(v => v.Id == id)).Publish(1, DateTime.UtcNow);
             }
@@ -56,6 +56,7 @@ public sealed partial class NightlyDependentDocumentsTests
                 db,
                 new NightlyInputProbe(
                     document.ProjectId, document.DocumentId, Since, [document.TemplateVersionId], _withSource ? [source.DocumentId] : []),
+                cellBranch,
                 CancellationToken.None);
         }
 
