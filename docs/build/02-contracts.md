@@ -7850,11 +7850,12 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
   `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
   An opened month whose recalculation cannot be queued: **`….openedMonthFailing`** (the reader may recalculate) or **`….openedMonthFailingNoRight`**,
-  with `months` as well. A successful recalculation of the whole document in each of these months, started after they were opened, ends the refusal
+  with `months` as well; a reader who may not see one of these months gets **`….openedMonthFailingHidden`** without them. A successful recalculation of the whole document in each of these months, started after they were opened, ends the refusal
   for this document and for the documents that read it; the stored recalculation goes on waiting for the others.
 - ✎ F59: `POST …/submit` answers 422 `ECR-SUB-4221` also when a formula of the sheet reads a stored number, of another sheet or another month, that is not worked
   out from today's data: a registry changed since, or the job of the formulas of an edit was lost. The same month: `staleSources…`; other months:
-  **`err.ECR-SUB-4221.staleSourceMonths`** or **`….staleSourceMonthsNoRight`** with `months` (`yyyy-MM, …`). Approved sheets and months that no recalculation may
+  **`err.ECR-SUB-4221.staleSourceMonths`** or **`….staleSourceMonthsNoRight`** with `months` (`yyyy-MM, …`), or
+  **`….staleSourceMonthsHidden`** without them when the reader may not see one. Approved sheets and months that no recalculation may
   write don't count. In a year layout only the month itself is looked at.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve

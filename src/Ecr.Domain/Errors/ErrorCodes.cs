@@ -614,7 +614,7 @@ public static class ErrorCodes
     /// <item><c>err.ECR-SUB-4221.staleSourceSheet</c>, <c>….staleSources</c>, <c>….staleSourcesNoRight</c>: the sheet reads results of
     /// another sheet that are out of date;</item>
     /// <item><c>err.ECR-SUB-4221.staleSourceMonths</c>, <c>….staleSourceMonthsNoRight</c>: it reads numbers of other months (<c>months</c>)
-    /// that are out of date;</item>
+    /// that are out of date; <c>….staleSourceMonthsHidden</c>: the reader may not see one of them, none is named;</item>
     /// <item><c>err.ECR-SUB-4221.validationBlocked</c> — незакриті блокувальні
     /// помилки валідації аркуша;</item>
     /// <item><c>err.ECR-SUB-4221.hiddenIssues</c> — блокувальні помилки лише в

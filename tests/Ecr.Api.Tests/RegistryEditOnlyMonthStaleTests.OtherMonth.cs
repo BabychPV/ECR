@@ -1,5 +1,8 @@
 // tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.OtherMonth.cs
+using System.Globalization;
 using System.Net;
+using System.Text.Json;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -83,6 +86,62 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await ExpectRefusedOrRightAsync(app, submitter, later, laterB).ConfigureAwait(true);
 
         await SubmitAfterRecalculationAsync(app, author, submitter, s, later, laterB).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The person sees only the month of the sheet: neither the refusal nor the question of the approval tells which other month is behind. A person who
+    /// sees both is told.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-of-other-month")]
+    public async Task A_month_the_person_may_not_see_is_not_named()
+    {
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (later, laterB) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var narrow = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit, later.PeriodKey).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        using var narrowApprover = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve, later.PeriodKey).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, MonthRead(s, later, byNumberOfMonth: false)).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        var month = string.Create(CultureInfo.InvariantCulture, $"{s.PeriodKey / 100}-{s.PeriodKey % 100:D2}");
+
+        var hidden = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(narrow, later, laterB.SheetDefId)).ConfigureAwait(true);
+        Assert.Contains($"\"{SubmitBlockChecks.StaleMonthsHiddenMessageKey}\"", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain(month, hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain("{months}", hidden, StringComparison.Ordinal);
+        var named = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(submitter, later, laterB.SheetDefId)).ConfigureAwait(true);
+        Assert.Contains($"\"{SubmitBlockChecks.StaleMonthsNoRightMessageKey}\"", named, StringComparison.Ordinal);
+        Assert.Contains(month, named, StringComparison.Ordinal);
+
+        // Submitted before the next edit is lost: the approval asks, and its question keeps the same rule.
+        await RecalculateAsync(app, author, s).ConfigureAwait(true);
+        await ExpectOutAsync(app, later, laterB, OutWithTwoEntries).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, later, laterB.SheetDefId)).ConfigureAwait(true);
+        await LoseAnEditAsync(app, s, from: 2 * Input, to: 3 * Input).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Null(await MonthOfChangeAsync(narrowApprover).ConfigureAwait(true));
+        Assert.Equal(s.PeriodKey, await MonthOfChangeAsync(approver).ConfigureAwait(true));
+
+        async Task<int?> MonthOfChangeAsync(HttpClient client)
+        {
+            var refused = await ExpectAsync(app, HttpStatusCode.Conflict, ApproveAsync(client, later, laterB, confirmed: null)).ConfigureAwait(true);
+            using var body = JsonDocument.Parse(refused);
+            var changes = body.RootElement.GetProperty("outOfDate").GetProperty("changes");
+            return Assert.Single(changes.EnumerateArray()).TryGetProperty("periodKey", out var told) && told.ValueKind == JsonValueKind.Number
+                ? told.GetInt32()
+                : null;
+        }
     }
 
     /// <summary>The sheet of the lost job itself is calculated by its own submission: it needs no refusal.</summary>
