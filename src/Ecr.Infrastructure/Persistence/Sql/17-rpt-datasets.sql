@@ -1573,38 +1573,31 @@ BEGIN
         THROW 50432, @msg, 1;
     END
 
-    -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). A wider data set is sorted with its numbers
-    -- in blocks of fifty, kept in a temporary table: taken out in the same statement the server would unfold every block for every number and
-    -- give up (error 8632). A narrower data set is read as before.
-    DECLARE @list nvarchar(max) = N'q.*', @outer nvarchar(max), @sort nvarchar(200) = N'[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]';
-    IF (SELECT COUNT(*) FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId) * 17 + 600 > 8060
-    BEGIN
-        DECLARE @c TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeText nvarchar(60) NOT NULL, At int NULL);
-        INSERT INTO @c (Ord, Name, TypeText)
-        SELECT r.column_ordinal, r.name, r.system_type_name FROM sys.dm_exec_describe_first_result_set(CONCAT(N'SELECT q.* FROM (', @body, N') AS q'), NULL, 0) AS r
-         WHERE r.name IS NOT NULL AND r.is_hidden = 0;
-        UPDATE c SET At = n.At
-          FROM @c AS c JOIN (SELECT Ord, ROW_NUMBER() OVER (ORDER BY Ord) - 1 AS At FROM @c WHERE TypeText LIKE N'decimal%' AND LEFT(Name, 1) <> N'_') AS n ON n.Ord = c.Ord;
-        IF EXISTS (SELECT 1 FROM @c WHERE At IS NOT NULL)
-            SELECT @list = STUFF(COALESCE((SELECT N', q.' + QUOTENAME(c.Name) FROM @c AS c WHERE c.At IS NULL ORDER BY c.Ord FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'')
-                                 + (SELECT N', CAST(' + STUFF((SELECT N' + ISNULL(CAST(q.' + QUOTENAME(c.Name) + N' AS binary(20)), 0x00)' FROM @c AS c WHERE c.At / 50 = b.No
-                                                                ORDER BY c.At FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 3, N'')
-                                           + N' AS varbinary(1000)) AS [_y' + CAST(b.No AS nvarchar(5)) + N']'
-                                      FROM (SELECT DISTINCT At / 50 AS No FROM @c WHERE At IS NOT NULL) AS b ORDER BY b.No FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N''),
-                   @outer = STUFF((SELECT N', ' + CASE WHEN c.At IS NULL THEN N'q.' + QUOTENAME(c.Name)
-                                                       ELSE CONCAT(N'CAST(NULLIF(SUBSTRING(q.[_y', c.At / 50, N'], ', c.At % 50 * 20 + 1, N', 20), 0x00) AS ', c.TypeText, N') AS ', QUOTENAME(c.Name)) END
-                                     FROM @c AS c ORDER BY c.Ord FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
-    END
-
-    SET @sql = CONCAT(N'SELECT TOP (@top) ', @list, N' ' + LEFT(@outer, 0) + N'INTO #page', N' FROM (
-', @body, N'
-) AS q
+    DECLARE @order nvarchar(300) = N' ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]', @page nvarchar(300) = N'', @where nvarchar(max) = N'
  WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3): під старими правилами й довідковий — спільний для проєктів (NULL); ✎ project-window 4d: під новими — лише рядки проєкту-власника місяця
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
-   AND (@so IS NULL OR q.[_SourceOrdinal] = @so)
- ORDER BY q.', @sort, N'
-OPTION (RECOMPILE);', N'
-SELECT ' + @outer + N' FROM #page AS q ORDER BY q.' + @sort + N';');
+   AND (@so IS NULL OR q.[_SourceOrdinal] = @so)';
+
+    -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). Of a wider data set only the keys are sorted;
+    -- its rows are read by them and come in no order, ReportDatasetViewGenerator sorts them. F152: packed into blocks for the sort,
+    -- 696 numbers took the server five times as long to plan as to plan both reads. A narrower data set is read once and comes sorted.
+    IF (SELECT COUNT(*) FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId) * 17 + 600 > 8060
+    BEGIN
+        DECLARE @keys nvarchar(300) = N'q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month], q.[_RowId], q.[_RowKey], q.[_SheetCopyOrdinal]';
+        SET @sql = CONCAT(N'SELECT TOP (@top) ', @keys, N' INTO #page FROM (
+', @body, N'
+) AS q', @where, @order, N'
+OPTION (RECOMPILE);
+');
+        SET @page = CONCAT(N'
+   AND EXISTS (SELECT k.* FROM #page AS k INTERSECT SELECT ', @keys, N')');
+        SET @order = N'';
+    END
+
+    SET @sql = CONCAT(@sql, N'SELECT TOP (@top) q.* FROM (
+', @body, N'
+) AS q', @where, @page, @order, N'
+OPTION (RECOMPILE);');
     EXEC sys.sp_executesql @sql, N'@top int, @p int, @pf int, @pt int, @so int',
          @top = @Top, @p = @ProjectId, @pf = @PeriodFrom, @pt = @PeriodTo, @so = @SourceOrdinal;
 END;
