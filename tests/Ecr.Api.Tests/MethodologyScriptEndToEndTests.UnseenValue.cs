@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/MethodologyScriptEndToEndTests.UnseenValue.cs
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -460,6 +461,63 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
         var again = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
+    }
+
+    /// <summary>
+    /// A publication that isn't divided into documents yet holds the submission, and the refusal says that: not "out of date", not "never
+    /// calculated". From the moment it goes on until its calculation ends no other reason appears, then the sheet is submitted. Who waits
+    /// for the jobs of the document waits for the publication too.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submit-unseen-value")]
+    public async Task A_waiting_publication_is_the_only_reason_until_its_calculation_ends()
+    {
+        using var app = AppWithoutAutomaticRecalculation();
+        var (s, _, u) = await ChainStandAsync(app, sourceReadsReader: false).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View", "Calculation.Recalculate"], s, GrantLevel.Submit).ConfigureAwait(true);
+        await using var db = s.Builder.CreateContext();
+        var intent = await db.RecalcOutbox.Where(i => i.Kind == RecalcIntents.MethodologyPublished).MaxAsync(i => i.Id).ConfigureAwait(true);
+        await AvailableAsync(TimeSpan.FromHours(1)).ConfigureAwait(true);
+        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 11m).ConfigureAwait(true);
+
+        var drained = DrainDocumentJobsAsync(app, u.Worker, s);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
+        Assert.Equal(SourceCascadePendingCheck.PublishWaitingMessageKey, KeyOf(body));
+        await Task.Delay(1000).ConfigureAwait(true);
+        Assert.False(drained.IsCompleted, "The wait for the jobs of the document is over while a publication is still to be divided.");
+
+        await AvailableAsync(TimeSpan.Zero).ConfigureAwait(true);
+        var keys = new List<string>();
+        for (var until = DateTime.UtcNow + Deadline; status != HttpStatusCode.NoContent; await Task.Delay(50).ConfigureAwait(true))
+        {
+            Assert.True(DateTime.UtcNow < until, string.Join(", ", keys));
+            (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+            if (status != HttpStatusCode.NoContent && !keys.Contains(KeyOf(body)))
+            {
+                keys.Add(KeyOf(body));
+            }
+        }
+
+        await drained.ConfigureAwait(true);
+        Assert.Empty(keys.Except([SourceCascadePendingCheck.PublishWaitingMessageKey, SourceCascadePendingCheck.OwnRecalculationMessageKey]));
+
+        async Task AvailableAsync(TimeSpan after)
+        {
+            var at = DateTime.UtcNow + after;
+            Assert.Equal(1, await db.RecalcOutbox.Where(i => i.Id == intent)
+                .ExecuteUpdateAsync(x => x.SetProperty(i => i.DispatchedAt, (DateTime?)null).SetProperty(i => i.ClaimedUntil, (DateTime?)null)
+                    .SetProperty(i => i.Attempts, 0).SetProperty(i => i.AvailableAt, at))
+                .ConfigureAwait(false));
+        }
+
+        static string KeyOf(string answer)
+        {
+            var at = answer.IndexOf("err.ECR-", StringComparison.Ordinal);
+            return at < 0 ? answer : answer[at..answer.IndexOf('"', at)];
+        }
     }
 
     /// <summary>Everybody who may submit in the project loses the sheet.</summary>
