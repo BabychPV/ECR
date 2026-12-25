@@ -27,6 +27,10 @@ internal static partial class ApprovedReadsMark
     /// The later months (bit m for month m) in which a change of a column may reach the sheet. Column 0 stands for "some column of the month": a
     /// month with more records than were looked at.
     /// </summary>
+    /// <remarks>
+    /// The months are known for what the sheet reads itself. On the way there (an input, a number made from it, the number the sheet reads) only
+    /// the columns are known: an input of March that belongs to the methodology of February's number marks January too. A mark too many.
+    /// </remarks>
     private static async Task<int> LaterAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target, int columnId,
         CancellationToken ct)
