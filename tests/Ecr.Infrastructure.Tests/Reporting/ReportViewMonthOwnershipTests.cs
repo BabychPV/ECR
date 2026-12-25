@@ -488,7 +488,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         // Одна похідна fam: місячні колонки - за місяцем екземпляра, введені не-місячні - за якорем року; приєднання хешем по
         // (документ, рік, RowKey), PeriodKind = 0 в умові.
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(definition, "\\) AS fam\\b"));
-        Assert.Contains("LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey", definition, StringComparison.Ordinal);
+        Assert.Contains("LEFT HASH JOIN (SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKey", definition, StringComparison.Ordinal);
         Assert.Contains("p.PeriodKind = 0 AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey", definition, StringComparison.Ordinal);
         // Q-17.perf3: в агрегацію fam ідуть лише комірки власників - мапа fm (колонка, місяць або 0 = якір, слот), хеш-зʼєднання.
         // Q-17.slotmap: мапа - рядки rpt.ViewSlot цієї вʼюхи з Mo (inline VALUES більше немає).

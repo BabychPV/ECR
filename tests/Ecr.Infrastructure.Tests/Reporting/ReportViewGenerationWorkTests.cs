@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewGenerationWorkTests.cs
+using System.Text.RegularExpressions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -111,8 +112,9 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             var withRule = 0;
             var withLateRows = 0;
             var withSheetFirst = 0;
-            foreach (var (name, text) in golden.Views)
+            foreach (var (name, goldenText) in golden.Views)
             {
+                var text = WithoutOwnerSource(goldenText);
                 // Three meant differences: where a month lies follows the log of transfers; the rows by month of a monthly version take each
                 // month only from its own sheet; the first month leaves out the rows added after its approval. Golden knows none of them;
                 // without them the texts are the same.
@@ -129,6 +131,8 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                     withRule++;
                     now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
                 }
+
+                now = WithoutOwnerSource(now);
 
                 // Where a join hint fixes the order, the sheet is joined before the rows: the same lines in another place.
                 if (now.Contains(" HASH JOIN ", StringComparison.Ordinal) || now.Contains(" LOOP JOIN ", StringComparison.Ordinal))
@@ -147,6 +151,26 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
             Assert.Equal(golden.Slots, current.Slots);
         }
+    }
+
+    /// <summary>
+    /// A fourth meant difference (perf-report-view-own-run-join): the results of the owner months are read before the bindings, for the project
+    /// asked, and the own run is not read where they replace it. That text is the same for every column, so it is left out on both sides; what the
+    /// columns bring stays. Its rows and pages have their own tests (ReportViewYearComputedTests).
+    /// </summary>
+    private static string WithoutOwnerSource(string text)
+    {
+        var result = Regex.Replace(text, @"FROM \(SELECT t\.(ProjectId, t\.)?DocumentId, t\.Yr,.*?\) AS t\) AS q", "FROM (the numbers of the owner months) AS q", RegexOptions.Singleline);
+        foreach (var part in new[]
+                 {
+                     "k.ProjectId, ", "q.ProjectId, ", "c.ProjectId, ", "od.ProjectId, ", "orv.ProjectId = d.ProjectId AND ", "fam.ProjectId = d.ProjectId AND ",
+                     " AND NOT (p.PeriodKind = 0 AND ti.SheetCopyId IS NULL)",
+                 })
+        {
+            result = result.Replace(part, string.Empty, StringComparison.Ordinal);
+        }
+
+        return result;
     }
 
     /// <summary>
