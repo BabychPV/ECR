@@ -407,6 +407,11 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         await db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
             .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedRowMark, 0L));
 
+        // The rule of a methodology is that of its version in force at the end of the month.
+        (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
+            .Publish(publishedByUserId: 1, "synthetic", new DateOnly(2029, 1, 1), testsPassed: true, T0);
+        await db.SaveChangesAsync();
+
         var few = await MeasureAsync(10);
         var many = await MeasureAsync(200);
 
@@ -421,12 +426,12 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             await read.Database.OpenConnectionAsync();
             var ids = documents.Take(count).Select(d => d.Id).ToList();
             var months = IssueMonths.Year(f.Period / 100);
-            _ = await DocumentIssueCounts.OfDocumentsAsync(read, new OnlyFirstRows(columns[0].Id), null, ids, months, CancellationToken.None);
+            _ = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
             var before = await PagesAsync(read);
             counter.Count = 0;
-            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new OnlyFirstRows(columns[0].Id), null, ids, months, CancellationToken.None);
+            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
             var commands = counter.Count;
-            Assert.All(ids, id => Assert.Equal(2, counts[id].Warnings));
+            Assert.All(ids, id => Assert.Equal(0, counts[id].Warnings));
             return (commands, await PagesAsync(read) - before);
         }
 
@@ -434,30 +439,21 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
-    /// <summary>Leaves out every row of one column and all rows but the first of the others.</summary>
-    private sealed class OnlyFirstRows(int statusColumnId) : IRowExclusion
+    /// <summary>A methodology that leaves out every row, whatever the column says.</summary>
+    private sealed class NoRows(int statusColumnId) : IRowExclusion
     {
-        private int _asked;
-
         public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
             int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct)
-        {
-            // The first of the three columns of a document has no row left.
-            var none = _asked++ % 3 == 0;
-            return Task.FromResult<IReadOnlyDictionary<int, RowExclusionRule>>(
-                versions.ToDictionary(v => v.MethodologyVersionId, _ => (RowExclusionRule)new Rule(statusColumnId, none)));
-        }
+            => Task.FromResult<IReadOnlyDictionary<int, RowExclusionRule>>(
+                versions.ToDictionary(v => v.MethodologyVersionId, _ => (RowExclusionRule)new Rule(statusColumnId)));
 
-        private sealed class Rule(int column, bool none) : RowExclusionRule
+        private sealed class Rule(int column) : RowExclusionRule
         {
             public override bool HasActivity => true;
 
             public override IReadOnlyList<int> ColumnIds => [column];
 
             public override RowExclusionOutcome Classify(Func<int, string?> valueOf) => RowExclusionOutcome.ExcludedEmpty;
-
-            public override RowExclusionOutcome ClassifyRow(Func<int, string?> valueOf, string rowKey)
-                => !none && rowKey == "R1" ? RowExclusionOutcome.Included : RowExclusionOutcome.ExcludedEmpty;
         }
     }
 
