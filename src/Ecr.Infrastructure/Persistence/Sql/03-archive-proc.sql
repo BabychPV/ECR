@@ -1662,14 +1662,15 @@ BEGIN
         --------------------------------------------------------------------
         BEGIN TRY
             -- H10: RowCnt and MaxVersion - the rows as they were when they were found identical to the archive (every edit of a cell gives
-            -- its row a new version).
+            -- its row a new version). TableVersion - the same for the table: a calculation writes its cells and then the table, not the rows.
             DECLARE @undo TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, RowCnt bigint NOT NULL, MaxVersion bigint NOT NULL,
+                                 TableVersion bigint NOT NULL,
                                  PRIMARY KEY (PeriodKey, Id));
             DECLARE @undoInst bigint = 0, @undoRows bigint = 0, @undoCells bigint = 0, @undoKept bigint = 0;
-            DECLARE @uPk int, @uId bigint;
+            DECLARE @uPk int, @uId bigint, @uCells bigint;
 
-            INSERT INTO @undo (PeriodKey, Id, RowCnt, MaxVersion)
-            SELECT d.PeriodKey, d.Id, seen.RowCnt, seen.MaxVersion
+            INSERT INTO @undo (PeriodKey, Id, RowCnt, MaxVersion, TableVersion)
+            SELECT d.PeriodKey, d.Id, seen.RowCnt, seen.MaxVersion, CAST(d.RowVersion AS bigint)
             FROM doc.TableInstance AS d
             CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
                            FROM doc.TableRow AS r
@@ -1768,7 +1769,23 @@ BEGIN
                     FROM doc.CellValue AS c
                     JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
                     WHERE c.PeriodKey = @uPk AND r.PeriodKey = @uPk AND r.TableInstanceId = @uId;
-                    SET @undoCells = @undoCells + @@ROWCOUNT;
+                    SET @uCells = @@ROWCOUNT;
+
+                    -- After the cells, not before: a calculation has its cells and then wants the table, so the other order would be a deadlock.
+                    -- Whoever saved a cell before it was deleted here has saved the new version of the table with it.
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM @undo AS u
+                        JOIN doc.TableInstance AS i WITH (UPDLOCK, HOLDLOCK) ON i.PeriodKey = u.PeriodKey AND i.Id = u.Id
+                        WHERE u.PeriodKey = @uPk AND u.Id = @uId AND CAST(i.RowVersion AS bigint) = u.TableVersion)
+                    BEGIN
+                        ROLLBACK;
+                        SET @undoKept = @undoKept + 1;
+                        DELETE FROM @undo WHERE PeriodKey = @uPk AND Id = @uId;
+                        CONTINUE;
+                    END;
+
+                    SET @undoCells = @undoCells + @uCells;
 
                     DELETE FROM doc.TableRow WHERE PeriodKey = @uPk AND TableInstanceId = @uId;
                     SET @undoRows = @undoRows + @@ROWCOUNT;
