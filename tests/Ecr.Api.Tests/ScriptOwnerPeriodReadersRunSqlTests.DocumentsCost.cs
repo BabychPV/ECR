@@ -36,7 +36,16 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         ("switched columns (F39)", "AS told"),
         ("submitted months of a switch", "AS IsOne"),
         ("tables with numbers of the year (F51, F52)", "[cfg].[TableRelationDef]"),
+        ("setup of a run", SetupPart),
     ];
+
+    private const string SetupPart = "AS Setup";
+
+    /// <summary>
+    /// The setup of a run: the months of one project, and the tables, bindings and methodologies of one document that has three tables. By seeks it is
+    /// about 70 pages. Next to the 250 projects of the other tests it was 30,000: it read the months of every project, for every version again.
+    /// </summary>
+    private const long PagesOfTheSetup = 500;
 
     private sealed record Statement(string Text, long Pages, long CpuMicroseconds);
 
@@ -74,6 +83,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         Print(1, one);
         Print(documents, all);
+        var setups = one.Concat(all).SelectMany(c => c.Statements.Where(s => s.Text.Contains(SetupPart, StringComparison.Ordinal))
+            .Select(s => (c.Name, s.Pages))).ToList();
+        Assert.True(setups.Count >= 8, $"four runs, with 1 and with {documents} documents, asked for the setup {setups.Count} times");
+        Assert.All(setups, s => Assert.True(
+            s.Pages <= PagesOfTheSetup, $"{s.Name}: the setup of one document cost {s.Pages} pages, allowed {PagesOfTheSetup}: it reads what belongs to others"));
         for (var i = 0; i < one.Count; i++)
         {
             Assert.True(
