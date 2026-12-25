@@ -2654,6 +2654,9 @@ BEGIN
                         WHERE gg.TemplateId = @tid AND CHARINDEX(N'rpt.ViewSlot', OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V'))) > 0
                           AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
     BEGIN
+        -- Nothing to do here, but an earlier run that still goes has read another state and must not write it.
+        IF EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS w WHERE w.Kind = 'W' AND w.Id = @tid)
+            DELETE FROM rpt.ViewFingerprint WHERE Kind = 'W' AND Id = @tid;
         COMMIT TRANSACTION;
         INSERT INTO @result (ViewName, Action, Warning)
         SELECT LEFT(gg.ViewName, 128), N'Skipped', NULL FROM @groups AS gg WHERE gg.TemplateId = @tid;
@@ -2893,7 +2896,7 @@ BEGIN
     DECLARE @changeSlot TABLE (ViewName sysname NOT NULL, ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, Scope int NOT NULL,
                                PRIMARY KEY (ViewName, ColumnDefId, Slot, Scope));
     DECLARE @changeNo int, @fetched int, @cGroup int, @cView sysname, @cHeader nvarchar(400), @cSql nvarchar(max), @cMapDiff bit, @cCodes nvarchar(max);
-    DECLARE @tableKey int, @tableSig varchar(64), @ddlStart datetime2(3), @ddlSpent int = 0, @errNo int, @errView sysname, @waitNo int, @changed bit;
+    DECLARE @tableKey int, @tableSig varchar(64), @ddlStart datetime2(3), @ddlSpent int = 0, @errNo int, @errView sysname, @waitNo int, @changed bit, @kept bit = 0;
     DECLARE @waiting TABLE (No int IDENTITY(1, 1) PRIMARY KEY, ViewName sysname NOT NULL);
 
     -- @each: a transaction for each table; otherwise the one that took the lock above stays open to the end (all together, or the caller's).
@@ -3850,6 +3853,7 @@ next_group:
             BEGIN
                 DELETE FROM rpt.ViewProjectScope WHERE TemplateId = @tid;
                 INSERT INTO rpt.ViewProjectScope (TemplateId, ProjectId, Scope) SELECT @tid, p.ProjectId, p.Scope FROM @ps AS p;
+                DELETE FROM rpt.ViewFingerprint WHERE Kind = 'T' AND Id IN (SELECT x.TableDefId FROM @gt AS x WHERE x.TemplateId = @tid);   -- made for the old scopes
             END
             SET @changeNo = (SELECT MIN(No) FROM @change);
             WHILE @changeNo IS NOT NULL
@@ -3908,6 +3912,7 @@ next_group:
             END
             ELSE
             BEGIN
+                SET @kept = 1;
                 SET @failure = COALESCE(@failure, CONCAT(N'rpt.usp_GenerateStableViews: the views of rpt.', @errView, N' were not made (error ', @errNo,
                     N') and keep the previous definitions; the other tables of the template are not touched by it. ',
                     CASE WHEN @errNo = 208 THEN N'A table they read is missing: apply the Sql scripts of this release in order and run it again.'
@@ -3946,7 +3951,8 @@ next_group:
         THROW 50423, @message, 1;
     END
     DELETE FROM rpt.ViewFingerprint WHERE Kind = 'W' AND Id = @tid;   -- an earlier run that still goes finds none and stops
-    IF @waits = 0 AND @scopeDiff = 1 AND @whole = 0
+    -- @kept: the old view of a table that could not be made does not know a new scope; the new views know the old ones too, so the old map stays.
+    IF @waits = 0 AND @kept = 0 AND @scopeDiff = 1 AND @whole = 0
     BEGIN
         DELETE v FROM rpt.ViewProjectScope AS v
          WHERE v.TemplateId = @tid AND NOT EXISTS (SELECT 1 FROM @ps AS p WHERE p.ProjectId = v.ProjectId AND p.Scope = v.Scope);

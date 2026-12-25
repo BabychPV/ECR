@@ -232,6 +232,9 @@ public sealed partial class ReportViewGenerator(
     /// <summary>✎ PSS-10: дія в результаті <c>rpt.usp_GenerateStableViews</c> для шаблону, чиї вʼюхи лишилися старими.</summary>
     public const string BlockedAction = "Blocked";
 
+    /// <summary>The row of the run over all templates that names a fault of another template while something waits.</summary>
+    private const string FailedAction = "Failed";
+
     /// <summary>Another writer makes the views of the template now; in the run over all templates it is the row <see cref="BusyAction"/>.</summary>
     public const int BusyError = 50423;
 
@@ -285,6 +288,7 @@ public sealed partial class ReportViewGenerator(
         // perf-report-views-job-blocks-recalc: skipping is per template now - "skipped" only when EVERYTHING was skipped (no other row).
         bool sawSkipped = false, sawOther = false;
         (int Code, string Reason)? blocked = null;
+        string? failed = null;
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
         if (wasClosed)
@@ -332,6 +336,11 @@ public sealed partial class ReportViewGenerator(
                     continue;
                 }
 
+                if (string.Equals(reader.GetString(1), FailedAction, StringComparison.Ordinal) && !reader.IsDBNull(2))
+                {
+                    failed ??= WithoutDetail(reader.GetString(2));
+                }
+
                 if (!string.Equals(reader.GetString(1), "Skipped", StringComparison.Ordinal))
                 {
                     status?.RowWidth(reader.GetString(0), TooWide(reader.IsDBNull(2) ? null : reader.GetString(2)));
@@ -352,6 +361,12 @@ public sealed partial class ReportViewGenerator(
             {
                 await db.Database.CloseConnectionAsync().ConfigureAwait(false);
             }
+        }
+
+        // Nobody would hear of it until the readers let go: the error itself comes only when nothing waits any more.
+        if (blocked is { } waits && failed is not null)
+        {
+            blocked = (waits.Code, WithoutDetail(waits.Reason) + " Another template could not be made: " + failed);
         }
 
         return (sawSkipped && !sawOther, blocked);
