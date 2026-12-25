@@ -111,7 +111,8 @@ public sealed class SubmitSheetHandler(
     IUiStringCatalog? uiStrings = null,
 
     // Follow-up of opening a month nobody opened (SheetNameRecalculation.OpenMonthAsync); `null` - tests.
-    IBackgroundJobScheduler? jobs = null)
+    IBackgroundJobScheduler? jobs = null,
+    Microsoft.Extensions.Logging.ILogger<SubmitSheetHandler>? logger = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -291,7 +292,7 @@ public sealed class SubmitSheetHandler(
 
         if (oldNumbers is not null && jobs is { EnlistsInCallerTransaction: false })
         {
-            await oldNumbers.EnqueueAsync(jobs, documentId, ct).ConfigureAwait(false);
+            await oldNumbers.EnqueueAfterCommitAsync(jobs, documentId, logger).ConfigureAwait(false);
         }
 
         // ✎ D-451: подання вже закомічене. Лист — лише за ввімкненим правилом матриці, у чергу; збій листа

@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Recalculation;
 
@@ -9,8 +10,34 @@ namespace Ecr.Application.Recalculation;
 /// </summary>
 /// <param name="Reader">The month that keeps them.</param>
 /// <param name="Sources">The columns of the submitted month they are made of.</param>
-public sealed record OldYearNumbers(PeriodKey Reader, IReadOnlyList<CrossPeriodSource> Sources)
+public sealed partial record OldYearNumbers(PeriodKey Reader, IReadOnlyList<CrossPeriodSource> Sources)
 {
+    /// <summary>
+    /// The same for a queue that keeps its jobs outside the transaction, once the submission is saved. Never throws: the sheet is submitted, and
+    /// a queue that does not answer must not make that an error. The numbers stay old then, and the log names them.
+    /// </summary>
+    /// <param name="jobs">Queue.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="logger">Log; <c>null</c> - tests.</param>
+    public async Task EnqueueAfterCommitAsync(IBackgroundJobScheduler jobs, long documentId, ILogger? logger)
+    {
+        try
+        {
+            await EnqueueAsync(jobs, documentId, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (logger is not null)
+            {
+                NotQueued(logger, ex, documentId, Reader.Value);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "The sheet is submitted, but the recalculation of the numbers of the year was not queued (document {DocumentId}, month {PeriodKey}): they stay old. Recalculate the document.")]
+    private static partial void NotQueued(ILogger logger, Exception exception, long documentId, int periodKey);
+
     /// <summary>Queues the job of formulas an edit of these columns would have queued; it joins one that waits already.</summary>
     /// <param name="jobs">Queue.</param>
     /// <param name="documentId">Document.</param>

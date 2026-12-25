@@ -50,13 +50,41 @@ public sealed partial class RecalculationService
             var pending = await ComputeAsync(
                     representative, dirty: null, ct, knownInstances: instances, crossPeriodSources: sources, writeSubmitted: true)
                 .ConfigureAwait(false);
-            if (pending is not null && SheetsWithNumbersOfYear(pending).Count > 0)
+            if (pending is { OpenAnchorYear: { } year }
+                && await MayBeWrittenAsync(documentId, first, SheetsWithNumbersOfYear(pending), year, ct).ConfigureAwait(false))
             {
                 return new OldYearNumbers(first, sources);
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether the job of formulas would write one of these numbers: the first month may be calculated and the sheet is not approved in every
+    /// month. Otherwise the job has nothing to do, each submission would ask for it again, and the next one would wait until it is over.
+    /// </summary>
+    private async Task<bool> MayBeWrittenAsync(
+        long documentId, PeriodKey first, HashSet<(int SheetDefId, long? CopyId)> sheets, IReadOnlyList<int> year, CancellationToken ct)
+    {
+        if (sheets.Count == 0
+            || await periods.FindPeriodStateAsync(documentId, first.Value, ct).ConfigureAwait(false) is not { } state
+            || Calculations.RecalculationWritePolicy.Check(
+                await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false), state, hasSubmittedSheets: false)
+            != Calculations.RecalculationWriteDenial.None)
+        {
+            return false;
+        }
+
+        if (workflow is null)
+        {
+            return true;
+        }
+
+        var states = await workflow.GetSheetsForPeriodsAsync(documentId, year, ct).ConfigureAwait(false);
+        return sheets.Any(sheet => Security.AnnualPeriodRule.AggregateStatus(year.Select(month =>
+            states.GetValueOrDefault(month)?.FirstOrDefault(a => a.SheetDefId == sheet.SheetDefId && a.SheetCopyId is null)?.Status
+            ?? Domain.Enums.DocumentStatus.Draft)) != Domain.Enums.DocumentStatus.Approved);
     }
 
     /// <summary>
