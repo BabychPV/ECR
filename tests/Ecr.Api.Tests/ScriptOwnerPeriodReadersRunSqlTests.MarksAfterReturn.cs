@@ -90,6 +90,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         /// <summary>Both, in one pass over the same rows.</summary>
         Both,
+
+        /// <summary>Both, and the one of January by a <c>visible var</c>, which is no output of the script but may fill a column (D-175).</summary>
+        OfTheYearAndAVisibleVarOfTheMonth,
     }
 
     /// <summary>
@@ -98,12 +101,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// show it, and a number of the year is calculated only with January: it counts the rows of the whole year.
     /// </summary>
     /// <remarks>
-    /// Mutations: one list of rows for all outputs - the first two cases or the last one are red, whichever list it is.
+    /// Mutations: one list of rows for all outputs - the first two cases or the others are red, whichever list it is; only the
+    /// outputs of the script are asked for their columns - the visible var counts the added row.
     /// </remarks>
     [Theory]
     [InlineData(FilledColumns.OfTheMonth)]
     [InlineData(FilledColumns.OfTheYear)]
     [InlineData(FilledColumns.Both)]
+    [InlineData(FilledColumns.OfTheYearAndAVisibleVarOfTheMonth)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", LateRows)]
@@ -112,14 +117,19 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
         var read = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], "V");
         var (ofMonth, ofYear) = (filled != FilledColumns.OfTheYear, filled != FilledColumns.OfTheMonth);
+        var visible = filled == FilledColumns.OfTheYearAndAVisibleVarOfTheMonth;
         var text = $"rows from {world.TableCode};\ntable Src = {read.Code};"
-                   + (ofMonth ? "\noutput M: kg = Sum(Src.V) * 2;" : string.Empty)
+                   + (ofMonth ? $"\n{(visible ? "visible var" : "output")} M: kg = Sum(Src.V) * 2;" : string.Empty)
                    + (ofYear ? "\noutput Z: kg = Sum(Src.V) * 3;" : string.Empty);
         var methodologyId = await PublishOnAsync(
-            world, world.Doc.TableDefId, await ColumnIdAsync(world, ofMonth ? Code("X", 1) : "ZRES"), ofMonth ? "M" : "Z", text);
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, ofMonth && !visible ? Code("X", 1) : "ZRES"), ofMonth && !visible ? "M" : "Z", text);
         if (filled == FilledColumns.Both)
         {
             await AddOutputAsync(world, methodologyId, "Z", await ColumnIdAsync(world, "ZRES"));
+        }
+        else if (visible)
+        {
+            await BindAsync(world, methodologyId, "M", await ColumnIdAsync(world, Code("X", 1)));
         }
 
         await SetCellAsync(world, read, month: 1, row: 0, "V", 10m);
@@ -151,6 +161,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var row = new Ecr.Domain.Entities.Calculations.MethodologyOutput(version.Id, EcrCode.Create(output), unitId, 2);
         row.SetPerSubstance(false);
         db.MethodologyOutputs.Add(row);
+        await db.SaveChangesAsync();
+        await BindAsync(world, methodologyId, output, columnId);
+    }
+
+    private static async Task BindAsync(World world, int methodologyId, string output, int columnId)
+    {
+        await using var db = world.Builder.CreateContext();
         db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(world.Doc.TableDefId, columnId, methodologyId, output, "{}"));
         await db.SaveChangesAsync();
     }
