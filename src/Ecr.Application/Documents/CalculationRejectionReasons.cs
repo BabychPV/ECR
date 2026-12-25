@@ -71,6 +71,10 @@ internal sealed record CalculationRejectionColumn(string Code, LocalizedText Nam
 /// звернень до бази (таблиця «місяці в колонках» — зрізом AN-164b); інакше на таблицю +1 запит екземплярів року і по
 /// 1 запиту рядків на період-власник (≤ 13), а зріз AN-164b не читається (план Q-17 його заміняє).
 /// </para>
+/// <para>
+/// LIMIT: a months-in-columns table without that plan (a sheet copy; a version without the year layout) reads its whole slice, one statement
+/// for each such table with refused rows and each month. In the answer for a year these reads are not shared between the months.
+/// </para>
 /// </remarks>
 internal sealed class CalculationRejectionReasons(
     IRowStore rowStore,

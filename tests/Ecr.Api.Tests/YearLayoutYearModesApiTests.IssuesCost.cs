@@ -84,7 +84,7 @@ public sealed partial class YearLayoutYearModesApiTests
     /// owner month computes; the rows of a sheet copy, which has values of its own in every month.
     /// </summary>
     /// <remarks>
-    /// Not red on the code before the repair: it holds the old answer. MUTATIONS of <c>CalculationIssueHints.LogicalOf</c>, each red:
+    /// Not red on the code before the repair: it holds the old answer. MUTATIONS of <c>CalculationIssueHints.ValueInMonth</c>, each red:
     /// the opened month instead of the owner for a column the owner computes; a calculated cell without a value hiding the entered one. The
     /// months of an archived year: <see cref="ArchivedYearOwnerMonthApiTests"/>.
     /// </remarks>
