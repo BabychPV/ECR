@@ -819,5 +819,8 @@ internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, lo
 {
     /// <summary>The approved sheets that hold the older numbers; <c>null</c> - the row is about the month as a whole.</summary>
     public IReadOnlyList<int>? SheetDefIds { get; init; }
+
+    /// <summary>The findings of several sources this one was joined from; <c>null</c> - there is one source.</summary>
+    public IReadOnlyList<SourceIssueFinding>? PerSource { get; init; }
 }
 

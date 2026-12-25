@@ -222,7 +222,8 @@ public sealed class GetCalculationIssuesHandler(
 
     /// <summary>
     /// Only months in which the reader sees at least one table of the document: other months are not named here. The same for sheets: a
-    /// row about approved sheets names those the reader sees, and is left out when there is none.
+    /// row about approved sheets names those the reader sees, and is left out when there is none. A row about several sources is joined
+    /// again from the sources of what is left.
     /// </summary>
     private async Task<IReadOnlyList<SourceIssueRow>> OfSeenMonthsAsync(
         AccessProfile profile, long documentId, IReadOnlyList<SourceIssueRow> rows, CancellationToken ct)
@@ -235,11 +236,19 @@ public sealed class GetCalculationIssuesHandler(
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         return
         [
-            .. rows.Where(r => DocumentSheetVisibility.SeesIssueOfMonth(scope, r.PeriodKey, r.ApprovedSheets?.Select(s => s.SheetDefId)))
-                .Select(r => r.ApprovedSheets is null
-                    ? r
-                    : r with { ApprovedSheets = [.. r.ApprovedSheets.Where(s => scope.InPeriod(new PeriodKey(r.PeriodKey)).CanReadSheet(s.SheetDefId))] }),
+            .. rows
+                .Select(r => (r.PerSource ?? [r])
+                    .Where(s => DocumentSheetVisibility.SeesIssueOfMonth(scope, s.PeriodKey, s.ApprovedSheets?.Select(x => x.SheetDefId)))
+                    .Select(OfSeenSheets)
+                    .ToList())
+                .Where(sources => sources.Count > 0)
+                .Select(sources => SourceIssueRow.Join(sources)),
         ];
+
+        SourceIssueRow OfSeenSheets(SourceIssueRow row)
+            => row.ApprovedSheets is null
+                ? row
+                : row with { ApprovedSheets = [.. row.ApprovedSheets.Where(s => scope.InPeriod(new PeriodKey(row.PeriodKey)).CanReadSheet(s.SheetDefId))] };
     }
 
     /// <summary>

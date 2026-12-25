@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Sheets.cs
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -310,16 +311,13 @@ internal sealed partial class DocumentSourceIssues
         return [.. sheets];
     }
 
-    /// <summary>
-    /// Findings of one kind about one month are one row of the panel: the source of the first link, the sheets of all of them and the
-    /// earliest of their approvals.
-    /// </summary>
+    /// <summary>Findings of one kind about one month are one row of the panel (<see cref="SourceIssueRow.Join"/>).</summary>
     private static SourceIssueFinding OneRow(IEnumerable<SourceIssueFinding> findings)
     {
         var all = findings.ToList();
         return all.Count == 1
             ? all[0]
-            : all[0] with { Row = all[0].Row with { ApprovedAt = all.Min(f => f.Row.ApprovedAt) }, SheetDefIds = SheetsOf(all) };
+            : all[0] with { Row = SourceIssueRow.Join([.. all.Select(f => f.Row)]), SheetDefIds = SheetsOf(all), PerSource = all };
     }
 
     /// <summary>These sheets, or <c>null</c> when none of them has a moment of approval.</summary>

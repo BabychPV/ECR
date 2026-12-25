@@ -225,7 +225,12 @@ public sealed class DocumentSourceMonthGate(
             .OrderBy(s => s.Ordinal).ThenBy(s => s.Id)
             .Select(s => new SourceIssueSheet(s.Id, s.NameL10n))
             .ToListAsync(ct).ConfigureAwait(false);
-        return findings.Select(f => f.SheetDefIds is { } own ? f.Row with { ApprovedSheets = names.FindAll(n => own.Contains(n.SheetDefId)) } : f.Row);
+        return findings.Select(f => f.PerSource is { } sources ? SourceIssueRow.Join([.. sources.Select(Named)]) : Named(f));
+
+        SourceIssueRow Named(SourceIssueFinding finding)
+            => finding.SheetDefIds is { } own
+                ? finding.Row with { ApprovedSheets = names.FindAll(n => own.Contains(n.SheetDefId)) }
+                : finding.Row;
     }
 
     /// <inheritdoc />

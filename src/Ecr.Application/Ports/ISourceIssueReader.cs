@@ -43,6 +43,32 @@ public sealed record SourceIssueRow(
     /// calculated apart; <c>null</c> - the row is about the whole month. The caller names only sheets the reader may see.
     /// </summary>
     public IReadOnlyList<SourceIssueSheet>? ApprovedSheets { get; init; }
+
+    /// <summary>
+    /// The rows this one was joined from, one for each source with its own sheets and moments; <c>null</c> - there is one source. A caller
+    /// that shows only some of them joins those again.
+    /// </summary>
+    public IReadOnlyList<SourceIssueRow>? PerSource { get; init; }
+
+    /// <summary>
+    /// Rows of one kind about one month, as one row of the panel: the source of the first, the sheets of all (<c>null</c> - one of them is
+    /// about the month as a whole) and the earliest of their approvals.
+    /// </summary>
+    /// <param name="rows">At least one row, each about one source.</param>
+    public static SourceIssueRow Join(IReadOnlyList<SourceIssueRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return rows.Count == 1
+            ? rows[0]
+            : rows[0] with
+            {
+                ApprovedAt = rows.Min(r => r.ApprovedAt),
+                ApprovedSheets = rows.Any(r => r.ApprovedSheets is null)
+                    ? null
+                    : [.. rows.SelectMany(r => r.ApprovedSheets!).DistinctBy(s => s.SheetDefId)],
+                PerSource = rows,
+            };
+    }
 }
 
 /// <summary>An approved sheet whose source changed since.</summary>
