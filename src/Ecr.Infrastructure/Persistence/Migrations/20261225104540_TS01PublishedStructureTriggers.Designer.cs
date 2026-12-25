@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20261224130000_TS01PublishedStructureTriggers")]
+    [Migration("20261225104540_TS01PublishedStructureTriggers")]
     partial class TS01PublishedStructureTriggers
     {
         /// <inheritdoc />
@@ -2985,6 +2985,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("RelationKind")
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_RegField_Rel");
+
+                    b.Property<DateTime?>("RetiredAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("RetiredByUserId")
+                        .HasColumnType("int");
 
                     b.Property<string>("SystemRole")
                         .HasMaxLength(64)
