@@ -47,7 +47,10 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Equal(["->7", "10->12"], cells.Select(c => $"{c.OldValue}->{c.NewValue}"));
         Assert.Equal("SRC-A", cells[1].Reason);
         Assert.Equal((2, null), (read.Count, read.ReadUpTo));
-        Assert.Equal(5, await store.CountRecordsAsync(scope, CancellationToken.None));
+
+        // The five records of the list and that of the submission's own recalculation: the indexes don't tell it apart, and the count is only
+        // compared with itself. The one before the submission and the error of a formula don't count.
+        Assert.Equal(6, await store.CountRecordsAsync(scope, CancellationToken.None));
 
         // Page by page: nothing lost, nothing twice.
         var first = Assert.Single((await store.ReadCellsAsync(scope, 1, 100, null, CancellationToken.None)).Cells);
