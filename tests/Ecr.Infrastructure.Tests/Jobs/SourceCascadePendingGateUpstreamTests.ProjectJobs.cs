@@ -38,7 +38,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var ofProject = (w.Source.TemplateId, w.Source.DocumentId);
             await StatisticsAsync();
             var alone = (await PriceAsync(w.Source, ofTemplate), await PriceAsync(w.Source, ofProject));
-            var aloneReads = _lastReads;
+            var aloneReads = await ReadsOfLastAsync();
             long foreign = 0;
             for (var i = 0; i < projects; i++)
             {
@@ -52,7 +52,9 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
             await StatisticsAsync();
             var among = (await PriceAsync(w.Source, ofTemplate), await PriceAsync(w.Source, ofProject));
-            var text = $"alone {alone}, with {projects * documentsEach} documents of {projects} other projects {among}; pages alone: {aloneReads}; among them: {_lastReads}";
+            var amongReads = await ReadsOfLastAsync();
+            var text = $"alone {alone}, with {projects * documentsEach} documents of {projects} other projects {among}; reads alone: {aloneReads}; among them: {amongReads}";
+            Assert.True(aloneReads.DocumentRows == amongReads.DocumentRows, text);
             Assert.True(alone.Item1.Commands == 1 && among.Item1.Commands == 1 && among.Item1.Pages <= alone.Item1.Pages + 10, text);
             Assert.True(alone.Item2.Commands == 1 && among.Item2.Commands == 1 && among.Item2.Pages <= alone.Item2.Pages + 10, text);
 
@@ -203,12 +205,13 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                 """);
             await AddSourcesAsync(10);
             var few = await PriceAsync(w.Source, template: template);
+            var fewReads = await ReadsOfLastAsync();
             await AddSourcesAsync(990);
             var many = await PriceAsync(w.Source, template: template);
-            var manyReads = _lastReads;
+            var manyReads = await ReadsOfLastAsync();
             await AddYearsAsync();
             var years = await PriceAsync(w.Source, template: template);
-            var text = $"10 source documents {few}, 1,000 source documents {many}, with two more years {years}; pages of one year: {manyReads}; of three: {_lastReads}";
+            var text = $"10 source documents {few}, 1,000 source documents {many}, with two more years {years}; reads of 10: {fewReads}; of 1,000: {manyReads}";
             Assert.True(few.Commands == (ownProject ? 4 : 1) && many.Commands == few.Commands && years.Commands == few.Commands, text);
             Assert.True(many.Pages <= few.Pages + 60, text);
             Assert.True(years.Pages <= many.Pages + 60, text);
