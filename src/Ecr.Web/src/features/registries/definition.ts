@@ -144,6 +144,17 @@ export function sumRuleParameters(rule: RuleDraft): SumRuleParameters | null {
   };
 }
 
+/** The open forms "Sum of the parts" by the place of the rule. The page keeps them: a tab that is left is unmounted. */
+export type SumForms = Readonly<Record<number, SumRuleParameters>>;
+
+/** The codes of the rules whose form is open (a rule without a code - its number in the list): their values are in no rule yet. */
+export function openSums(forms: SumForms, rules: readonly RuleDraft[]): string[] {
+  // A new rule may have become another kind meanwhile: its form is not shown, and must not block anything.
+  return rules.flatMap((rule, index) =>
+    forms[index] !== undefined && rule.ruleKind === 'Expression' ? [rule.code.trim() || String(index + 1)] : [],
+  );
+}
+
 /** The condition the server writes for a "sum of children" rule (`RegistryRuleTemplates.ChildSumExpression`); only to recognise it, not to read it. */
 const WrittenSum = /^ABS\(REGSUM\('[^']+', ROW\.\S+ = THIS, ROW\.\S+\) - .+\) <= .+ OR REGCOUNT\('[^']+', ROW\.\S+ = THIS\) = 0$/;
 

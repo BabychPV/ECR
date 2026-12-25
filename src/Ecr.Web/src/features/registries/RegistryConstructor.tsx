@@ -31,6 +31,8 @@ import {
   type LinkEdits,
   type FieldDraft,
   type RuleDraft,
+  type SumForms,
+  type SumRuleParameters,
 } from './definition';
 import { localized } from '@/shared/i18n/localized';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
@@ -561,10 +563,13 @@ export function RegistryRelations({
 function RuleCondition({
   rule,
   canEdit,
+  isSumOpen,
   onChange,
 }: {
   readonly rule: RuleDraft;
   readonly canEdit: boolean;
+  /** The form "Sum of the parts" is open: it replaces what would be typed here. */
+  readonly isSumOpen: boolean;
   readonly onChange: (rule: RuleDraft) => void;
 }): JSX.Element {
   const sum = sumRuleParameters(rule);
@@ -574,9 +579,15 @@ function RuleCondition({
         size="xs"
         flex={1}
         label={t('registries.expression')}
-        description={hasLostParameters(rule) ? t('registries.rules.lostParameters') : undefined}
+        description={
+          !hasLostParameters(rule)
+            ? undefined
+            : canEdit
+              ? t('registries.rules.lostParameters')
+              : t('registries.rules.lostParametersRead')
+        }
         value={rule.expression}
-        disabled={!canEdit}
+        disabled={!canEdit || isSumOpen}
         error={canEdit && !isComplete(rule) ? t('registries.ruleIncomplete') : undefined}
         onChange={(event) => onChange({ ...rule, expression: event.currentTarget.value })}
       />
@@ -589,9 +600,13 @@ function RuleCondition({
         size="xs"
         flex={1}
         label={t('registries.expression')}
-        description={t('registries.rules.fromParameters', { child: sum.child, field: sum.field, target: sum.target })}
+        description={
+          canEdit
+            ? t('registries.rules.fromParameters', { child: sum.child, field: sum.field, target: sum.target })
+            : t('registries.rules.fromParametersRead', { child: sum.child, field: sum.field, target: sum.target })
+        }
         value={rule.expression}
-        disabled={!canEdit}
+        disabled={!canEdit || isSumOpen}
         readOnly
       />
       <DecimalInput
@@ -599,7 +614,7 @@ function RuleCondition({
         w={150}
         label={t('registries.rules.tolerance')}
         value={sum.tolerance}
-        disabled={!canEdit}
+        disabled={!canEdit || isSumOpen}
         error={canEdit && !isTolerance(sum.tolerance) ? t('registries.rules.badTolerance') : undefined}
         onValueChange={(next) => onChange(withTolerance(rule, next))}
       />
@@ -621,20 +636,24 @@ function RuleCondition({
  */
 export function RegistryRules({
   rules,
-  registryId,
+  sums,
   canEdit,
   onChange,
   onAdd,
 }: {
   readonly rules: readonly RuleDraft[];
-  /** The registry of the rules: what a sum rule can add up are its parts. Without it nothing is offered. */
-  readonly registryId?: number;
+  /** The registry of the rules (what a sum rule can add up are its parts) and the open forms. Without it nothing is offered. */
+  readonly sums?: {
+    readonly registryId: number;
+    readonly forms: SumForms;
+    /** The values of the form of a rule; `null` - it is closed. */
+    readonly onChange: (index: number, values: SumRuleParameters | null) => void;
+  };
   readonly canEdit: boolean;
   readonly onChange: (index: number, rule: RuleDraft) => void;
   readonly onAdd: () => void;
 }): JSX.Element {
   const focus = useListFocus(rules.length);
-  const [summing, setSumming] = useState<number | null>(null);
 
   return (
     <Stack gap="xs" ref={focus.container}>
@@ -667,85 +686,90 @@ export function RegistryRules({
 
       {rules.length === 0 && <Text c="dimmed">{t('registries.noRules')}</Text>}
 
-      {rules.map((rule, index) => (
-        <Stack key={rule.id ?? `new-${index}`} gap={4}>
-          <Group gap="xs" align="end" wrap="nowrap" data-focus-row="">
-            <TextInput
-              size="xs"
-              miw={160}
-              label={t('registries.ruleCode')}
-              value={rule.code}
-              disabled={!canEdit || rule.id !== null}
-              error={canEdit && sumRuleParameters(rule) !== null && rule.code.trim() === '' ? t('registries.rules.codeRequired') : undefined}
-              onChange={(event) => onChange(index, { ...rule, code: event.currentTarget.value })}
-            />
+      {rules.map((rule, index) => {
+        const form = sums?.forms[index];
+        return (
+          <Stack key={rule.id ?? `new-${index}`} gap={4}>
+            <Group gap="xs" align="end" wrap="nowrap" data-focus-row="">
+              <TextInput
+                size="xs"
+                miw={160}
+                label={t('registries.ruleCode')}
+                value={rule.code}
+                disabled={!canEdit || rule.id !== null}
+                error={canEdit && sumRuleParameters(rule) !== null && rule.code.trim() === '' ? t('registries.rules.codeRequired') : undefined}
+                onChange={(event) => onChange(index, { ...rule, code: event.currentTarget.value })}
+              />
 
-            {rule.id === null ? (
+              {rule.id === null ? (
+                <Select
+                  allowDeselect={false}
+                  size="xs"
+                  miw={150}
+                  label={t('registries.ruleKind')}
+                  value={rule.ruleKind}
+                  data={[...RuleKinds]}
+                  onChange={(next) => {
+                    if (next !== null) onChange(index, { ...rule, ruleKind: next });
+                  }}
+                />
+              ) : (
+                <Badge variant="light" mb="xs">
+                  {rule.ruleKind}
+                </Badge>
+              )}
+
+              <RuleCondition rule={rule} canEdit={canEdit} isSumOpen={form !== undefined} onChange={(next) => onChange(index, next)} />
+
               <Select
                 allowDeselect={false}
                 size="xs"
-                miw={150}
-                label={t('registries.ruleKind')}
-                value={rule.ruleKind}
-                data={[...RuleKinds]}
-                onChange={(next) => {
-                  if (next !== null) onChange(index, { ...rule, ruleKind: next });
-                }}
+                miw={120}
+                label={t('registries.severity')}
+                value={rule.severity}
+                data={[...Severities]}
+                disabled={!canEdit}
+                onChange={(next) => { if (next !== null) onChange(index, { ...rule, severity: next }); }}
               />
-            ) : (
-              <Badge variant="light" mb="xs">
-                {rule.ruleKind}
-              </Badge>
+
+              <Checkbox
+                mb="xs"
+                label={t('registries.ruleActive')}
+                checked={rule.isActive}
+                disabled={!canEdit}
+                onChange={(event) =>
+                  onChange(index, { ...rule, isActive: event.currentTarget.checked })
+                }
+              />
+            </Group>
+            {canEdit && sums !== undefined && rule.ruleKind === 'Expression' && (
+              form !== undefined ? (
+                <SumRuleForm
+                  rule={rule}
+                  registryId={sums.registryId}
+                  values={form}
+                  onValues={(next) => sums.onChange(index, next)}
+                  onApply={(next) => {
+                    onChange(index, next);
+                    sums.onChange(index, null);
+                  }}
+                  onCancel={() => sums.onChange(index, null)}
+                />
+              ) : (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  style={{ alignSelf: 'start' }}
+                  aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
+                  onClick={() => sums.onChange(index, sumRuleParameters(rule) ?? { child: '', field: '', target: '', tolerance: '' })}
+                >
+                  {t('registries.rules.chooseSum')}
+                </Button>
+              )
             )}
-
-            <RuleCondition rule={rule} canEdit={canEdit} onChange={(next) => onChange(index, next)} />
-
-            <Select
-              allowDeselect={false}
-              size="xs"
-              miw={120}
-              label={t('registries.severity')}
-              value={rule.severity}
-              data={[...Severities]}
-              disabled={!canEdit}
-              onChange={(next) => { if (next !== null) onChange(index, { ...rule, severity: next }); }}
-            />
-
-            <Checkbox
-              mb="xs"
-              label={t('registries.ruleActive')}
-              checked={rule.isActive}
-              disabled={!canEdit}
-              onChange={(event) =>
-                onChange(index, { ...rule, isActive: event.currentTarget.checked })
-              }
-            />
-          </Group>
-          {canEdit && registryId !== undefined && rule.ruleKind === 'Expression' && (
-            summing === index ? (
-              <SumRuleForm
-                rule={rule}
-                registryId={registryId}
-                onApply={(next) => {
-                  onChange(index, next);
-                  setSumming(null);
-                }}
-                onCancel={() => setSumming(null)}
-              />
-            ) : (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                style={{ alignSelf: 'start' }}
-                aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
-                onClick={() => setSumming(index)}
-              >
-                {t('registries.rules.chooseSum')}
-              </Button>
-            )
-          )}
-        </Stack>
-      ))}
+          </Stack>
+        );
+      })}
     </Stack>
   );
 }

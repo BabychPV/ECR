@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Group, Paper, Select, Text } from '@mantine/core';
 import { apiFetch } from '@/api/client';
@@ -8,7 +8,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { DecimalInput } from '@/shared/ui/DecimalInput';
-import { isTolerance, isTarget, serverText, sumRuleParameters, withSumParameters, type RuleDraft } from './definition';
+import { isTolerance, isTarget, serverText, withSumParameters, type RuleDraft, type SumRuleParameters } from './definition';
 import { compositionOf } from './rc816/composition';
 
 /** The registries that are a part of this one: only their fields can be added up (`RegistryRuleCompiler.ChildSumExpression`). */
@@ -45,24 +45,24 @@ const named = (item: { readonly code: string; readonly nameL10n: RegistryDefDto[
 
 /**
  * What a "sum of children" rule adds up: chosen from the definitions, never read out of the condition. The server writes the condition
- * from it at the save.
+ * from it at the save. The values belong to the page (`SumForms`).
  */
 export function SumRuleForm({
   rule,
   registryId,
+  values,
+  onValues,
   onApply,
   onCancel,
 }: {
   readonly rule: RuleDraft;
   readonly registryId: number;
+  readonly values: SumRuleParameters;
+  readonly onValues: (values: SumRuleParameters) => void;
   readonly onApply: (rule: RuleDraft) => void;
   readonly onCancel: () => void;
 }): JSX.Element {
-  const now = sumRuleParameters(rule);
-  const [child, setChild] = useState<string | null>(now?.child ?? null);
-  const [field, setField] = useState<string | null>(now?.field ?? null);
-  const [target, setTarget] = useState(now?.target ?? '');
-  const [tolerance, setTolerance] = useState(now?.tolerance ?? '');
+  const { child, field, target, tolerance } = values;
   const parts = useParts(registryId);
 
   return (
@@ -89,19 +89,16 @@ export function SumRuleForm({
                 value={all.some((part) => part.code === child) ? child : null}
                 data={all.map(named)}
                 allowDeselect={false}
-                onChange={(next) => {
-                  setChild(next);
-                  setField(null);
-                }}
+                onChange={(next) => onValues({ ...values, child: next ?? '', field: '' })}
               />
               <Select
                 size="xs"
                 label={t('registries.rules.childField')}
                 value={chosen}
                 data={fields.map(named)}
-                disabled={child === null}
+                disabled={child === ''}
                 allowDeselect={false}
-                onChange={setField}
+                onChange={(next) => onValues({ ...values, field: next ?? '' })}
               />
               <DecimalInput
                 size="xs"
@@ -109,7 +106,7 @@ export function SumRuleForm({
                 label={t('registries.rules.target')}
                 value={target}
                 error={target !== '' && !isTarget(target)}
-                onValueChange={(next) => setTarget(serverText(next))}
+                onValueChange={(next) => onValues({ ...values, target: serverText(next) })}
               />
               <DecimalInput
                 size="xs"
@@ -117,14 +114,12 @@ export function SumRuleForm({
                 label={t('registries.rules.tolerance')}
                 value={tolerance}
                 error={tolerance !== '' && !isTolerance(tolerance)}
-                onValueChange={(next) => setTolerance(serverText(next))}
+                onValueChange={(next) => onValues({ ...values, tolerance: serverText(next) })}
               />
               <Button
                 size="xs"
-                disabled={child === null || chosen === null || !isTarget(target) || !isTolerance(tolerance)}
-                onClick={() => {
-                  if (child !== null && chosen !== null) onApply(withSumParameters(rule, { child, field: chosen, target, tolerance }));
-                }}
+                disabled={chosen === null || !isTarget(target) || !isTolerance(tolerance)}
+                onClick={() => onApply(withSumParameters(rule, values))}
               >
                 {t('registries.rules.setSum')}
               </Button>

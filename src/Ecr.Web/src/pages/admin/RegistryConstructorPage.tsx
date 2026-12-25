@@ -38,9 +38,11 @@ import {
   isComplete,
   isFieldComplete,
   NumericFieldTypes,
+  openSums,
   toDraft,
   type FieldDraft,
   type RuleDraft,
+  type SumForms,
 } from '@/features/registries/definition';
 import {
   draftNewFields,
@@ -97,6 +99,7 @@ export function RegistryConstructorPage(): JSX.Element {
   const session = useSession();
 
   const [rules, setRules] = useState<RuleDraft[]>([]);
+  const [sums, setSums] = useState<SumForms>({});
   const [newFields, setNewFields] = useState<FieldDraft[]>([]);
   const [reason, setReason] = useState('');
   const [linkEdits, setLinkEdits] = useState<LinkEdits>({});
@@ -244,6 +247,7 @@ export function RegistryConstructorPage(): JSX.Element {
   /** The last successful draft save (body and version), until the form seeding consumes it (L9-39). */
   const sentDraft = useRef<{ body: SaveRegistryDraftBody; rowVersion: string } | null>(null);
   const latestRequest = useRef<SaveRegistryDefinitionDto | null>(null);
+  const anySumOpen = useRef(false);
 
   /*
    * ⚠ The draft of rules and new fields is synchronised with the server response, and
@@ -275,11 +279,12 @@ export function RegistryConstructorPage(): JSX.Element {
       saved !== null &&
       sent !== null &&
       saved.rowVersion === sent.rowVersion &&
-      !sameDraft(sent.body, latestRequest.current)
+      (anySumOpen.current || !sameDraft(sent.body, latestRequest.current))
     ) {
       return;
     }
 
+    setSums({}); // They are about the rules that are replaced now.
     if (saved === null) {
       // New fields are reset right here: after publishing they have already become
       // EXISTING fields in the fresh `definition.data`, and leaving them as a draft
@@ -293,7 +298,7 @@ export function RegistryConstructorPage(): JSX.Element {
       return;
     }
 
-    setRules(draftRules(saved, language()));
+    setRules(draftRules(saved, language(), definition.data.rules));
     setNewFields(draftNewFields(saved, language()));
     setLinkEdits(draftLinkEdits(saved.fields, definition.data));
     setLevelEdits(draftLevelEdits(saved.fields, definition.data));
@@ -330,10 +335,13 @@ export function RegistryConstructorPage(): JSX.Element {
   // ⚠ The seeding effect reads the current form via a ref: with `request` in the dependencies the seeding would fire
   // on every edit.
   latestRequest.current = request;
+  const summing = openSums(sums, rules);
+  anySumOpen.current = summing.length > 0;
 
   // Retiring a field rereads the description, and that seeds the form again: unsaved edits would be lost.
   const unsaved =
     newFields.length > 0 ||
+    summing.length > 0 ||
     [linkEdits, levelEdits, roleEdits].some((edits) => Object.keys(edits).length > 0) ||
     reason.trim() !== '' ||
     (definition.data !== undefined &&
@@ -400,6 +408,7 @@ export function RegistryConstructorPage(): JSX.Element {
               code={loaded.code}
               definitionVersion={loaded.definitionVersion}
               request={request}
+              saveBlocked={summing.length > 0 ? t('registries.rules.sumOpen', { rules: summing.join(', ') }) : null}
               reason={reason}
               onReasonChange={setReason}
               onSaved={(body, rowVersion) => {
@@ -495,7 +504,15 @@ export function RegistryConstructorPage(): JSX.Element {
               <Tabs.Panel value="rules" pt="sm">
                 <RegistryRules
                   rules={rules}
-                  registryId={loaded.id}
+                  sums={{
+                    registryId: loaded.id,
+                    forms: sums,
+                    onChange: (index, values) =>
+                      setSums((all) => {
+                        const { [index]: _, ...others } = all;
+                        return values === null ? others : { ...others, [index]: values };
+                      }),
+                  }}
                   canEdit={mayEdit}
                   onChange={(index, rule) =>
                     setRules((all) => all.map((item, i) => (i === index ? rule : item)))

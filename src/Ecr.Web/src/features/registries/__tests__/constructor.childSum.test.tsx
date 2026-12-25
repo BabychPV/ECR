@@ -5,7 +5,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { chooseOption } from '@/test/mantineSelect';
 import { RegistryRules } from '../RegistryConstructor';
-import { emptyRule, isComplete, type RuleDraft } from '../definition';
+import { emptyRule, isComplete, type RuleDraft, type SumForms } from '../definition';
+import { draftRules } from '../registryDraft';
 
 const text = (en: string) => ({ values: { en } });
 const field = (code: string, dataType: string, lookupRegistryDefId: number | null = null) => ({ code, dataType, lookupRegistryDefId, nameL10n: text(code) });
@@ -46,13 +47,20 @@ let current: RuleDraft;
 
 function Stand({ rule, canEdit = true }: { readonly rule: RuleDraft; readonly canEdit?: boolean }): JSX.Element {
   const [shown, setShown] = useState(rule);
+  const [forms, setForms] = useState<SumForms>({});
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   current = shown;
 
   return (
     <QueryClientProvider client={client}>
       <MantineProvider>
-        <RegistryRules rules={[shown]} registryId={1} canEdit={canEdit} onChange={(_, next) => setShown(next)} onAdd={() => undefined} />
+        <RegistryRules
+          rules={[shown]}
+          sums={{ registryId: 1, forms, onChange: (index, values) => setForms(values === null ? {} : { [index]: values }) }}
+          canEdit={canEdit}
+          onChange={(_, next) => setShown(next)}
+          onAdd={() => undefined}
+        />
       </MantineProvider>
     </QueryClientProvider>
   );
@@ -102,6 +110,7 @@ describe('a rule made from its parameters', () => {
 
     expect(expression().disabled).toBe(true);
     expect(tolerance().disabled).toBe(true);
+    expect(screen.getByText(/registries\.rules\.fromParametersRead/)).toBeDefined();
   });
 
   it.each([null, '{"field":"SHARE"}', 'not json'])('control: a rule with its own condition stays editable (%s)', (parametersJson) => {
@@ -110,6 +119,17 @@ describe('a rule made from its parameters', () => {
 
     expect(current.expression).toBe('[SHARE] > 0');
     expect(screen.queryByRole('textbox', { name: /registries\.rules\.tolerance/ })).toBeNull();
+  });
+});
+
+describe('a draft from before the parameters were sent back', () => {
+  const published = { ...ChildSum, id: 7, messageL10n: text('sum'), parametersJson: ChildSum.parametersJson ?? null };
+  const restored = (expression: string) =>
+    draftRules({ rules: [{ ...published, expression, parametersJson: null }] } as unknown as Parameters<typeof draftRules>[0], 'en', [published])[0]?.parametersJson;
+
+  it('has those of the rule in force, as the server will, if the condition is the same', () => {
+    expect(restored(ChildSum.expression)).toBe(ChildSum.parametersJson);
+    expect(restored('[SHARE] > 0')).toBeNull();
   });
 });
 
