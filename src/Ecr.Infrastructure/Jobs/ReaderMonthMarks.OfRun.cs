@@ -20,11 +20,21 @@ public sealed partial class ReaderMonthMarks
 {
     /// <summary>The run whose numbers are being followed.</summary>
     /// <param name="JobId">Its job; it runs while it asks and must not count as a calculation that may take the mark away unseen.</param>
-    /// <param name="StillToSwitch">
-    /// Months the same job has calculated already and makes current later: they read the old numbers, and their run started before this mark, but
-    /// a mark older than their start would go with them. For them an older mark is never enough.
-    /// </param>
-    private sealed record OfRun(string? JobId, IReadOnlySet<int> StillToSwitch);
+    /// <param name="Year">The recalculation of a year it is a step of, if all its months start at one moment.</param>
+    private sealed record OfRun(string? JobId, YearInMemory? Year);
+
+    /// <summary>
+    /// A recalculation of a year with the queue in memory: the runs of all its months start when the year started. A mark of now would stay on a
+    /// month that is calculated later in it and does read the new number. So a month that has not had its turn is marked just before that
+    /// moment: its run takes the mark away, and if its turn never comes the mark stays, because its current run is older.
+    /// </summary>
+    /// <param name="StartedAt">Start of every run of the year.</param>
+    /// <param name="Done">Months that have had their turn, this one included: they are marked now.</param>
+    internal sealed record YearInMemory(DateTime StartedAt, IReadOnlySet<int> Done)
+    {
+        /// <summary>The moment before the start, as exact as the journal and the runs keep it (<c>datetime2(3)</c>).</summary>
+        public DateTime Before => StartedAt.AddMilliseconds(-2);
+    }
 
     /// <summary>What the scripts read, kept for the steps of one job; an edit reads it anew.</summary>
     private readonly Dictionary<(long DocumentId, int Year), MethodologyReaders> _readersOfRun = [];
@@ -36,10 +46,10 @@ public sealed partial class ReaderMonthMarks
     /// <param name="periodKey">Month of the run.</param>
     /// <param name="columnDefIds">Columns with changed numbers that this month owns.</param>
     /// <param name="jobId">Job of the run; <c>null</c> - not known.</param>
-    /// <param name="stillToSwitch">Months the same job makes current later.</param>
+    /// <param name="year">The year in memory the run is a step of; <c>null</c> - it has a start of its own.</param>
     /// <param name="ct">Cancellation token.</param>
     internal async Task OnRunChangedAsync(
-        long documentId, int periodKey, IReadOnlyCollection<int> columnDefIds, string? jobId, IReadOnlySet<int> stillToSwitch,
+        long documentId, int periodKey, IReadOnlyCollection<int> columnDefIds, string? jobId, YearInMemory? year,
         CancellationToken ct)
     {
         if (columnDefIds.Count == 0 || layouts is not { HasAny: true })
@@ -47,7 +57,7 @@ public sealed partial class ReaderMonthMarks
             return;
         }
 
-        using (Follow(new EditPass([periodKey], run: new OfRun(jobId, stillToSwitch)) { Readers = _readersOfRun, Versions = _versionsOfRun }))
+        using (Follow(new EditPass([periodKey], run: new OfRun(jobId, year)) { Readers = _readersOfRun, Versions = _versionsOfRun }))
         {
             await MarkReadersAsync(_pass!, columnDefIds.Select(c => (documentId, periodKey, c)), inputs: false, ct).ConfigureAwait(false);
         }
@@ -59,8 +69,9 @@ public sealed partial class ReaderMonthMarks
     /// </summary>
     /// <param name="jobId">Job of the run; <c>null</c> - not known.</param>
     /// <param name="calculated">Months whose methodologies the job calculates with these formulas: they have read them.</param>
-    public IDisposable FollowFormulasOfRun(string? jobId, IEnumerable<int> calculated)
-        => Follow(new EditPass([.. calculated], run: new OfRun(jobId, new HashSet<int>())) { Readers = _readersOfRun, Versions = _versionsOfRun });
+    /// <param name="year">The year in memory the job is a step of; <c>null</c> - it has a start of its own.</param>
+    internal IDisposable FollowFormulasOfRun(string? jobId, IEnumerable<int> calculated, YearInMemory? year = null)
+        => Follow(new EditPass([.. calculated], run: new OfRun(jobId, year)) { Readers = _readersOfRun, Versions = _versionsOfRun });
 
     private Following Follow(EditPass pass)
     {

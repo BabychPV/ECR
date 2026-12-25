@@ -2,6 +2,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -30,6 +31,29 @@ public sealed partial class ReaderMonthMarksTests
         Assert.True(many.First.Pages - ten.First.Pages <= 190 * 20, numbers);
     }
 
+    /// <summary>
+    /// A year in memory: all its runs start at one moment. The month whose turn comes later is marked before that moment, so its run takes the
+    /// mark away; the month whose turn never comes stays out of date, and so does the one that was calculated before.
+    /// </summary>
+    [Fact]
+    public async Task In_a_year_in_memory_only_the_run_of_a_month_takes_its_mark_away()
+    {
+        var s = await ArrangeAsync();
+        await CalculateAsync(s, Jan, EditAt);
+        await using (var db = s.Builder.CreateContext())
+        {
+            await Marks(db, s, at: EditAt.AddMinutes(1), metadata: await MetadataAsync(s)).OnRunChangedAsync(
+                s.Doc.DocumentId, Feb, [s.Common], jobId: null, new ReaderMonthMarks.YearInMemory(EditAt, new HashSet<int> { Jan, Feb }),
+                CancellationToken.None);
+        }
+
+        Assert.True(await StaleAsync(s, Jan), "calculated before the change");
+        Assert.True(await StaleAsync(s, Mar), "its turn has not come");
+        await CalculateAsync(s, Mar, EditAt);
+        Assert.False(await StaleAsync(s, Mar), "calculated after the change");
+        Assert.True(await StaleAsync(s, Jan));
+    }
+
     private async Task<((int Commands, long Pages) First, (int Commands, long Pages) Next)> RunCostAsync(int readers)
     {
         var s = await ArrangeAsync();
@@ -51,7 +75,7 @@ public sealed partial class ReaderMonthMarksTests
         {
             var pages = await PagesAsync(db);
             counter.Count = 0;
-            await marks.OnRunChangedAsync(s.Doc.DocumentId, period, [s.Common], jobId: null, new HashSet<int>(), CancellationToken.None);
+            await marks.OnRunChangedAsync(s.Doc.DocumentId, period, [s.Common], jobId: null, year: null, CancellationToken.None);
             var commands = counter.Count;
             return (commands, await PagesAsync(db) - pages);
         }

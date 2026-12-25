@@ -1590,7 +1590,7 @@ public sealed partial class RecalculationJob(
 
                                     await MarkReaderMonthsAsync(
                                             request, period, guards, formulaOutputs?.ChangedColumns ?? [], StepResultsAsync,
-                                            periodRuns.Keys.Where(p => p > period).ToHashSet(), token)
+                                            YearInMemoryOf(chainScope, request, period), token)
                                         .ConfigureAwait(false);
 
                                     waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
@@ -1644,7 +1644,7 @@ public sealed partial class RecalculationJob(
                             await RefuseIfApprovedLaterAsync(request, period, token).ConfigureAwait(false);
                         }
                         : null;
-                    using (readerMonths?.FollowFormulasOfRun(lease?.Current?.JobId, [period]))
+                    using (readerMonths?.FollowFormulasOfRun(lease?.Current?.JobId, [period], YearInMemoryOf(chainScope, request, period)))
                     {
                         await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct, hold).ConfigureAwait(false);
                     }
