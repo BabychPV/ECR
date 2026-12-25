@@ -6,7 +6,9 @@ export const rounded = (value: number): string => String(Math.round(value * 1e6)
 
 /** Why Σ is not compared with 100 % and who can change it. */
 export function sumNotCheckedText(check: GasSumCheck): string {
-  return t('gasComposition.sumNotChecked', { registry: check.registryCode });
+  return check.ruleCode === null
+    ? t('gasComposition.sumNotChecked', { registry: check.registryCode })
+    : t('gasComposition.sumBadTolerance', { registry: check.registryCode, rule: check.ruleCode });
 }
 
 /** What the comparison of Σ with 100 % says, what it means for the calculations and what to do next. */

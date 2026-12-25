@@ -1,5 +1,6 @@
 import type { components } from '@/api/schema';
 import type { RegistryDefinitionDto, RegistryFieldSaveDto } from '@/api/types';
+import { normalizeDecimal } from '@/shared/format/decimal';
 import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 
 /**
@@ -137,9 +138,10 @@ export interface ChildSumRule {
   readonly severity: string;
 }
 
+/** ⛔ The same reading as on the server (`RegistryRuleTemplates.Number`): in a text no comma and no exponent. */
 function numberParameter(value: unknown): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  if (typeof value === 'string' && parseDecimal(value) !== null) return value.trim();
+  if (typeof value === 'string' && normalizeDecimal(value) !== null) return value.trim();
   return null;
 }
 
@@ -166,13 +168,14 @@ export function childSumRules(definition: Pick<RegistryDefinitionDto, 'rules'>):
 
     const p = parameters as Record<string, unknown>;
     const target = numberParameter(p['target']);
-    const tolerance = numberParameter(p['tolerance'] ?? 0);
+    const tolerance = 'tolerance' in p ? numberParameter(p['tolerance']) : '0';
     if (
       p['template'] !== 'childSum'
       || typeof p['child'] !== 'string'
       || typeof p['field'] !== 'string'
       || target === null
       || tolerance === null
+      || tolerance.startsWith('-')
     ) {
       continue;
     }

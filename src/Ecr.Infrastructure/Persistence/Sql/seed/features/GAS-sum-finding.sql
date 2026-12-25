@@ -3,7 +3,21 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'gasComposition.editor.sumEmpty', N'en', N'There is no composition. The version is only marked «No composition»: a calculation that uses it gets no mol % values. Enter the components if they are known.', 1),
-    (N'gasComposition.sumNotChecked', N'en', N'Σ is not compared with 100 %: the registry {registry} has no active rule that adds up the components and names the allowed deviation. Ask the administrator of registries to add the rule or to switch it on.', 1)
+    (N'gasComposition.sumNotChecked', N'en', N'Σ is not compared with 100 %: the registry {registry} has no active rule that adds up the components and names the allowed deviation. Ask the administrator of registries to add the rule or to switch it on.', 1),
+    (N'registries.rules.fromParameters', N'en', N'The system writes this condition itself: the sum of {field} in {child} must be {target} ± the allowed deviation. Change the number in the field «Allowed deviation»; the condition is written anew when the registry is saved. For another condition switch this rule off and add a new one.', 1),
+    (N'registries.rules.tolerance', N'en', N'Allowed deviation', 1),
+    (N'registries.rules.badTolerance', N'en', N'Enter a number, zero or more, for example 0.5.', 1),
+    (N'registries.rules.codeRequired', N'en', N'Enter the code of the rule.', 1),
+    (N'gasComposition.sumBadTolerance', N'en', N'Σ is not compared with 100 %: the allowed deviation in the rule {rule} of the registry {registry} is not a number. Ask the administrator of registries to correct it on the «Rules» tab of that registry.', 1),
+    (N'registries.rules.lostParameters', N'en', N'This condition adds up the parts of an entry, but what it was made from is lost, so checks that need the allowed deviation do not see the rule. Press «Sum of the parts» and choose again what is added up.', 1),
+    (N'registries.rules.chooseSum', N'en', N'Sum of the parts', 1),
+    (N'registries.rules.setSum', N'en', N'Use this sum', 1),
+    (N'registries.rules.child', N'en', N'Registry of the parts', 1),
+    (N'registries.rules.childField', N'en', N'Field to add up', 1),
+    (N'registries.rules.target', N'en', N'Sum must be', 1),
+    (N'registries.rules.sumHint', N'en', N'The system writes the condition from these values when the registry is saved; it replaces the condition the rule has now.', 1),
+    (N'registries.rules.noParts', N'en', N'There is nothing to add up', 1),
+    (N'registries.rules.noPartsHint', N'en', N'No registry is a part of this one. Add to the other registry a field that points here and is marked as a composition.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -13,7 +27,35 @@ SELECT v.[Key], v.Lang, v.Val
     (N'gasComposition.editor.sumEmpty', N'ru', N'Состава нет. Версия лишь отмечается как «Нет состава»: расчёт, который её использует, не получает значений мол. %. Введите компоненты, если они известны.'),
     (N'gasComposition.editor.sumEmpty', N'kz', N'Құрам жоқ. Нұсқа тек «Құрамы жоқ» деп белгіленеді: оны қолданатын есептеу мол. % мәндерін алмайды. Компоненттер белгілі болса, оларды енгізіңіз.'),
     (N'gasComposition.sumNotChecked', N'ru', N'Σ не сравнивается со 100 %: в справочнике {registry} нет действующего правила, которое складывает компоненты и задаёт допустимое отклонение. Попросите администратора справочников добавить или включить это правило.'),
-    (N'gasComposition.sumNotChecked', N'kz', N'Σ 100 %-бен салыстырылмайды: {registry} анықтамалығында компоненттерді қосып, рұқсат етілген ауытқуды беретін қолданыстағы ереже жоқ. Анықтамалықтар әкімшісінен осы ережені қосуды немесе іске қосуды сұраңыз.')
+    (N'gasComposition.sumNotChecked', N'kz', N'Σ 100 %-бен салыстырылмайды: {registry} анықтамалығында компоненттерді қосып, рұқсат етілген ауытқуды беретін қолданыстағы ереже жоқ. Анықтамалықтар әкімшісінен осы ережені қосуды немесе іске қосуды сұраңыз.'),
+    (N'registries.rules.fromParameters', N'ru', N'Это условие система пишет сама: сумма {field} в {child} должна быть {target} ± допустимое отклонение. Число меняется в поле «Допустимое отклонение»; условие перепишется при сохранении справочника. Если нужно другое условие, отключите это правило и добавьте новое.'),
+    (N'registries.rules.fromParameters', N'kz', N'Бұл шартты жүйе өзі жазады: {child} ішіндегі {field} қосындысы {target} ± рұқсат етілген ауытқу болуы керек. Санды «Рұқсат етілген ауытқу» өрісінде өзгертіңіз; шарт анықтамалық сақталғанда қайта жазылады. Басқа шарт керек болса, бұл ережені өшіріп, жаңасын қосыңыз.'),
+    (N'registries.rules.tolerance', N'ru', N'Допустимое отклонение'),
+    (N'registries.rules.tolerance', N'kz', N'Рұқсат етілген ауытқу'),
+    (N'registries.rules.badTolerance', N'ru', N'Введите число, ноль или больше, например 0.5.'),
+    (N'registries.rules.badTolerance', N'kz', N'Нөл немесе одан үлкен сан енгізіңіз, мысалы 0.5.'),
+    (N'registries.rules.codeRequired', N'ru', N'Введите код правила.'),
+    (N'registries.rules.codeRequired', N'kz', N'Ереженің кодын енгізіңіз.'),
+    (N'gasComposition.sumBadTolerance', N'ru', N'Σ не сравнивается со 100 %: допустимое отклонение в правиле {rule} справочника {registry} не является числом. Попросите администратора справочников исправить его на вкладке правил этого справочника.'),
+    (N'gasComposition.sumBadTolerance', N'kz', N'Σ 100 %-бен салыстырылмайды: {registry} анықтамалығының {rule} ережесіндегі рұқсат етілген ауытқу сан емес. Анықтамалықтар әкімшісінен оны осы анықтамалықтың ережелер қойындысында түзетуді сұраңыз.'),
+    (N'registries.rules.lostParameters', N'ru', N'Это условие складывает части записи, но данные, из которых оно составлено, потеряны, и проверки, которым нужно допустимое отклонение, не видят правила. Нажмите «Сумма частей» и выберите заново, что складывается.'),
+    (N'registries.rules.lostParameters', N'kz', N'Бұл шарт жазбаның бөліктерін қосады, бірақ ол құрастырылған деректер жоғалған, сондықтан рұқсат етілген ауытқу қажет тексерулер ережені көрмейді. «Бөліктер қосындысы» түймесін басып, не қосылатынын қайта таңдаңыз.'),
+    (N'registries.rules.chooseSum', N'ru', N'Сумма частей'),
+    (N'registries.rules.chooseSum', N'kz', N'Бөліктер қосындысы'),
+    (N'registries.rules.setSum', N'ru', N'Использовать эту сумму'),
+    (N'registries.rules.setSum', N'kz', N'Осы қосындыны қолдану'),
+    (N'registries.rules.child', N'ru', N'Справочник частей'),
+    (N'registries.rules.child', N'kz', N'Бөліктер анықтамалығы'),
+    (N'registries.rules.childField', N'ru', N'Складываемое поле'),
+    (N'registries.rules.childField', N'kz', N'Қосылатын өріс'),
+    (N'registries.rules.target', N'ru', N'Сумма должна быть'),
+    (N'registries.rules.target', N'kz', N'Қосынды болуы керек'),
+    (N'registries.rules.sumHint', N'ru', N'Условие система составит из этих значений при сохранении справочника; оно заменит нынешнее условие правила.'),
+    (N'registries.rules.sumHint', N'kz', N'Шартты жүйе анықтамалық сақталғанда осы мәндерден құрастырады; ол ереженің қазіргі шартын ауыстырады.'),
+    (N'registries.rules.noParts', N'ru', N'Складывать нечего'),
+    (N'registries.rules.noParts', N'kz', N'Қосатын ештеңе жоқ'),
+    (N'registries.rules.noPartsHint', N'ru', N'Ни один справочник не является частью этого. Добавьте в другой справочник поле, которое указывает сюда и отмечено как композиция.'),
+    (N'registries.rules.noPartsHint', N'kz', N'Бірде-бір анықтамалық осының бөлігі емес. Басқа анықтамалыққа осыған сілтейтін және композиция деп белгіленген өріс қосыңыз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

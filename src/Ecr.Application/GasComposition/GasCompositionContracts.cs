@@ -59,7 +59,7 @@ public sealed record GasStreamListDto(
 /// <summary>The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it.</summary>
 /// <param name="RegistryCode">Code of the registry of cases that holds the rule.</param>
 /// <param name="RuleCode">Code of the rule; <c>null</c> - no active rule adds up the components.</param>
-/// <param name="Tolerance">Allowed deviation from 100, mol %; <c>null</c> - the sum is not compared.</param>
+/// <param name="Tolerance">Allowed deviation from 100, mol %; <c>null</c> - the sum is not compared: no rule, or the tolerance of the named one is not a number.</param>
 public sealed record GasSumCheckDto(string RegistryCode, string? RuleCode, decimal? Tolerance);
 
 /// <summary>Компонент для редактора.</summary>

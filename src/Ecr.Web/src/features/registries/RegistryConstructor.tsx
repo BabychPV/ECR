@@ -22,6 +22,10 @@ import {
   Severities,
   isComplete,
   isFieldComplete,
+  isTolerance,
+  hasLostParameters,
+  sumRuleParameters,
+  withTolerance,
   type LevelEdits,
   type RoleEdits,
   type LinkEdits,
@@ -31,11 +35,13 @@ import {
 import { localized } from '@/shared/i18n/localized';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
 import type { ListPart } from '@/shared/ui/listPart';
+import { DecimalInput } from '@/shared/ui/DecimalInput';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import { useListFocus } from '@/shared/a11y/focusHooks';
 import { FieldRoleCell } from './FieldRoleCell';
 import { RegistryFieldForm } from './RegistryFieldForm';
+import { SumRuleForm } from './SumRuleForm';
 import './registryConstructor.css';
 
 /**
@@ -549,6 +555,59 @@ export function RegistryRelations({
 }
 
 /**
+ * The condition of a rule. ⛔ If the server writes it from the parameters, it is read-only: what is typed over it would be replaced without a
+ * word. The number that people do change is offered beside it.
+ */
+function RuleCondition({
+  rule,
+  canEdit,
+  onChange,
+}: {
+  readonly rule: RuleDraft;
+  readonly canEdit: boolean;
+  readonly onChange: (rule: RuleDraft) => void;
+}): JSX.Element {
+  const sum = sumRuleParameters(rule);
+  if (sum === null) {
+    return (
+      <TextInput
+        size="xs"
+        flex={1}
+        label={t('registries.expression')}
+        description={hasLostParameters(rule) ? t('registries.rules.lostParameters') : undefined}
+        value={rule.expression}
+        disabled={!canEdit}
+        error={canEdit && !isComplete(rule) ? t('registries.ruleIncomplete') : undefined}
+        onChange={(event) => onChange({ ...rule, expression: event.currentTarget.value })}
+      />
+    );
+  }
+
+  return (
+    <>
+      <TextInput
+        size="xs"
+        flex={1}
+        label={t('registries.expression')}
+        description={t('registries.rules.fromParameters', { child: sum.child, field: sum.field, target: sum.target })}
+        value={rule.expression}
+        disabled={!canEdit}
+        readOnly
+      />
+      <DecimalInput
+        size="xs"
+        w={150}
+        label={t('registries.rules.tolerance')}
+        value={sum.tolerance}
+        disabled={!canEdit}
+        error={canEdit && !isTolerance(sum.tolerance) ? t('registries.rules.badTolerance') : undefined}
+        onValueChange={(next) => onChange(withTolerance(rule, next))}
+      />
+    </>
+  );
+}
+
+/**
  * Registry rules editor — **four kinds** (`H-10`).
  *
  * ⛔ The rule kind is chosen only at creation: the parameters and predicate mean
@@ -562,16 +621,20 @@ export function RegistryRelations({
  */
 export function RegistryRules({
   rules,
+  registryId,
   canEdit,
   onChange,
   onAdd,
 }: {
   readonly rules: readonly RuleDraft[];
+  /** The registry of the rules: what a sum rule can add up are its parts. Without it nothing is offered. */
+  readonly registryId?: number;
   readonly canEdit: boolean;
   readonly onChange: (index: number, rule: RuleDraft) => void;
   readonly onAdd: () => void;
 }): JSX.Element {
   const focus = useListFocus(rules.length);
+  const [summing, setSumming] = useState<number | null>(null);
 
   return (
     <Stack gap="xs" ref={focus.container}>
@@ -605,67 +668,83 @@ export function RegistryRules({
       {rules.length === 0 && <Text c="dimmed">{t('registries.noRules')}</Text>}
 
       {rules.map((rule, index) => (
-        <Group key={rule.id ?? `new-${index}`} gap="xs" align="end" wrap="nowrap" data-focus-row="">
-          <TextInput
-            size="xs"
-            miw={160}
-            label={t('registries.ruleCode')}
-            value={rule.code}
-            disabled={!canEdit || rule.id !== null}
-            onChange={(event) => onChange(index, { ...rule, code: event.currentTarget.value })}
-          />
+        <Stack key={rule.id ?? `new-${index}`} gap={4}>
+          <Group gap="xs" align="end" wrap="nowrap" data-focus-row="">
+            <TextInput
+              size="xs"
+              miw={160}
+              label={t('registries.ruleCode')}
+              value={rule.code}
+              disabled={!canEdit || rule.id !== null}
+              error={canEdit && sumRuleParameters(rule) !== null && rule.code.trim() === '' ? t('registries.rules.codeRequired') : undefined}
+              onChange={(event) => onChange(index, { ...rule, code: event.currentTarget.value })}
+            />
 
-          {rule.id === null ? (
+            {rule.id === null ? (
+              <Select
+                allowDeselect={false}
+                size="xs"
+                miw={150}
+                label={t('registries.ruleKind')}
+                value={rule.ruleKind}
+                data={[...RuleKinds]}
+                onChange={(next) => {
+                  if (next !== null) onChange(index, { ...rule, ruleKind: next });
+                }}
+              />
+            ) : (
+              <Badge variant="light" mb="xs">
+                {rule.ruleKind}
+              </Badge>
+            )}
+
+            <RuleCondition rule={rule} canEdit={canEdit} onChange={(next) => onChange(index, next)} />
+
             <Select
               allowDeselect={false}
               size="xs"
-              miw={150}
-              label={t('registries.ruleKind')}
-              value={rule.ruleKind}
-              data={[...RuleKinds]}
-              onChange={(next) => {
-                if (next !== null) onChange(index, { ...rule, ruleKind: next });
-              }}
+              miw={120}
+              label={t('registries.severity')}
+              value={rule.severity}
+              data={[...Severities]}
+              disabled={!canEdit}
+              onChange={(next) => { if (next !== null) onChange(index, { ...rule, severity: next }); }}
             />
-          ) : (
-            <Badge variant="light" mb="xs">
-              {rule.ruleKind}
-            </Badge>
+
+            <Checkbox
+              mb="xs"
+              label={t('registries.ruleActive')}
+              checked={rule.isActive}
+              disabled={!canEdit}
+              onChange={(event) =>
+                onChange(index, { ...rule, isActive: event.currentTarget.checked })
+              }
+            />
+          </Group>
+          {canEdit && registryId !== undefined && rule.ruleKind === 'Expression' && (
+            summing === index ? (
+              <SumRuleForm
+                rule={rule}
+                registryId={registryId}
+                onApply={(next) => {
+                  onChange(index, next);
+                  setSumming(null);
+                }}
+                onCancel={() => setSumming(null)}
+              />
+            ) : (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                style={{ alignSelf: 'start' }}
+                aria-label={`${t('registries.rules.chooseSum')}: ${rule.code}`}
+                onClick={() => setSumming(index)}
+              >
+                {t('registries.rules.chooseSum')}
+              </Button>
+            )
           )}
-
-          <TextInput
-            size="xs"
-            flex={1}
-            label={t('registries.expression')}
-            value={rule.expression}
-            disabled={!canEdit}
-            error={canEdit && !isComplete(rule) ? t('registries.ruleIncomplete') : undefined}
-            onChange={(event) =>
-              onChange(index, { ...rule, expression: event.currentTarget.value })
-            }
-          />
-
-          <Select
-            allowDeselect={false}
-            size="xs"
-            miw={120}
-            label={t('registries.severity')}
-            value={rule.severity}
-            data={[...Severities]}
-            disabled={!canEdit}
-            onChange={(next) => { if (next !== null) onChange(index, { ...rule, severity: next }); }}
-          />
-
-          <Checkbox
-            mb="xs"
-            label={t('registries.ruleActive')}
-            checked={rule.isActive}
-            disabled={!canEdit}
-            onChange={(event) =>
-              onChange(index, { ...rule, isActive: event.currentTarget.checked })
-            }
-          />
-        </Group>
+        </Stack>
       ))}
     </Stack>
   );

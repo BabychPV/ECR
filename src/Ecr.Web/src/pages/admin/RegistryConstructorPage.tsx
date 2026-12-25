@@ -495,6 +495,7 @@ export function RegistryConstructorPage(): JSX.Element {
               <Tabs.Panel value="rules" pt="sm">
                 <RegistryRules
                   rules={rules}
+                  registryId={loaded.id}
                   canEdit={mayEdit}
                   onChange={(index, rule) =>
                     setRules((all) => all.map((item, i) => (i === index ? rule : item)))

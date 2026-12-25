@@ -458,7 +458,8 @@ public const string ProvisionOperation = "ProvisionFlert";
             RegistryRuleTemplates.ChildSumExpression(
                 compositionCode, FlertCompositionSchema.RowCase, FlertCompositionSchema.RowMolPct, target, tolerance),
             ValidationSeverity.Warning,
-            Text("Σ mol % of the composition is not 100 ± 0.5", "Σ мол. % состава не равна 100 ± 0.5"),
+            // No number: the tolerance can be changed, and the text would stay.
+            Text("Σ mol % of the composition differs from 100 by more than the rule allows", "Σ мол. % состава отличается от 100 больше, чем допускает правило"),
             parameters));
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
     }

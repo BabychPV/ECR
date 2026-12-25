@@ -457,20 +457,23 @@ public sealed class RegistryRuleCompiler(Parser parser)
         }
 
         var target = RegistryRuleTemplates.Number(parametersJson, RegistryRuleTemplates.TargetParameter);
-        var tolerance = RegistryRuleTemplates.Number(parametersJson, RegistryRuleTemplates.ToleranceParameter) ?? 0m;
+        var tolerance = RegistryRuleTemplates.Tolerance(parametersJson);
         if (target is null)
         {
             diagnostics.Add(Parameter(RegistryRuleTemplates.TargetParameter, null));
             return null;
         }
 
-        if (tolerance < 0)
+        if (tolerance is null)
         {
-            diagnostics.Add(Parameter(RegistryRuleTemplates.ToleranceParameter, tolerance.ToString(CultureInfo.InvariantCulture)));
+            diagnostics.Add(Parameter(
+                RegistryRuleTemplates.ToleranceParameter,
+                RegistryRuleTemplates.Number(parametersJson, RegistryRuleTemplates.ToleranceParameter)?.ToString(CultureInfo.InvariantCulture)
+                    ?? RegistryRuleTemplates.Text(parametersJson, RegistryRuleTemplates.ToleranceParameter)));
             return null;
         }
 
-        return RegistryRuleTemplates.ChildSumExpression(child.Code, composition.Code, field.Code, target.Value, tolerance);
+        return RegistryRuleTemplates.ChildSumExpression(child.Code, composition.Code, field.Code, target.Value, tolerance.Value);
     }
 
     /// <summary>Посилання документа й методології — у правилі довідника їх немає (§6, «Діалект»).</summary>
