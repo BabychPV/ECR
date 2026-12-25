@@ -4,6 +4,7 @@ using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
 using Ecr.Application.Sources;
 using Ecr.Application.Sources.CellBindings;
+using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
