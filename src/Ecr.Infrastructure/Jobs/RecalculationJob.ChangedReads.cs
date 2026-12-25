@@ -22,7 +22,7 @@ public sealed partial class RecalculationJob
     /// <summary>What to do with a later month that reads none of the changed numbers.</summary>
     public enum UnreadChanges
     {
-        /// <summary>Plan as before, record nothing.</summary>
+        /// <summary>Plan as before, keep no verdicts.</summary>
         Off,
 
         /// <summary>Plan as before and report every month that would have been left out although its numbers changed.</summary>
