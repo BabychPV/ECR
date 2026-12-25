@@ -1,6 +1,8 @@
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -87,6 +89,46 @@ public sealed partial class SourceRefreshTests
             Assert.Null(await StepAsync(app, w, asked));
             Assert.Equal(1, source.Windows);
             Assert.Equal([8m], await NumbersAsync(db, w));
+        }
+        finally
+        {
+            await ForgetJobsAsync(db, w);
+        }
+    }
+
+    /// <summary>
+    /// The row has the number of a closed window, and the source was corrected since: a person who asks for the newest values gets the new number.
+    /// A row is asked for once in a refresh, not at all when it was read a moment ago (the time of the setting), and never when a person has typed
+    /// the number. A source that had refused a window long ago is asked again too, instead of being named as failed without a question.
+    /// </summary>
+    [Theory]
+    [InlineData(RowWindowValueStatus.Fetched, null, 60, 8, 1)]
+    [InlineData(RowWindowValueStatus.SourceError, ErrorCodes.SourceUnavailable, 60, 8, 1)]
+    [InlineData(RowWindowValueStatus.Fetched, null, 1, 5, 0)]
+    [InlineData(RowWindowValueStatus.KeptManual, null, 60, 5, 0)]
+    [Trait("AC", "AC-U")]
+    [Trait("Card", "D43")]
+    public async Task Closed_window_is_read_again_when_a_person_asks(RowWindowValueStatus before, string? code, int minutesAgo, int number, int reads)
+    {
+        var w = await RowsWorldAsync(events: false);
+        await using var db = Context();
+        var asked = DateTime.UtcNow;
+        await RecordedAsync(db, w, before, code, asked.AddMinutes(-minutesAgo));
+        var row = await db.TableRows.Where(r => r.PeriodKeyValue == PeriodKeyValue && r.TableInstanceId == w.Doc.TableInstanceId).Select(r => r.Id).SingleAsync();
+        db.CellValues.Add(new CellValue(new CellAddress(w.Doc.PeriodKey, row, w.ColumnId), w.Doc.TableDefId, new CellValueData { ValueNumeric = 5m }));
+        await db.SaveChangesAsync();
+        var source = new RowsSource(w.SourceName, refuses: false);
+        using var app = StoppedHost(source);
+        try
+        {
+            for (var step = 0; step < 2; step++)
+            {
+                var end = await StepAsync(app, w, asked);
+                Assert.True(end is null, $"The refresh is not done: {end?.GetType().Name} {end?.Message}, windows read: {source.Windows}");
+            }
+
+            Assert.Equal([(decimal)number], await NumbersAsync(db, w));
+            Assert.Equal(reads, source.Windows);
         }
         finally
         {
