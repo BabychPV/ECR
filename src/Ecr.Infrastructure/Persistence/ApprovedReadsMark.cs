@@ -181,10 +181,9 @@ internal static class ApprovedReadsMark
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
+          JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
          WHERE EXISTS (SELECT 1 FROM @w AS w
-                         JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
-                        WHERE w.PeriodKey <= t.PeriodKey AND (w.PeriodKey < t.PeriodKey OR k.SameMonth = 1)
-                          AND w.PeriodKey / 100 = t.PeriodKey / 100
+                        WHERE w.PeriodKey < t.PeriodKey + k.SameMonth AND w.PeriodKey / 100 = t.PeriodKey / 100
                         GROUP BY w.PeriodKey
                        HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.Since)
         OPTION (RECOMPILE, LOOP JOIN);
