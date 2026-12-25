@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Expressions.Binding;
 using Ecr.Expressions.Functions;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -65,7 +66,8 @@ public static class OutOfDateMarks
     private const string ReadsHere = "/*without a run: reads*/";
 
     /// <summary>The formula <c>hf</c> reads the header (<c>DependencyExtractor.KindHeader</c>).</summary>
-    private const string ReadsHeader = "EXISTS (SELECT 1 FROM cfg.FormulaDependency AS hd WHERE hd.FormulaDefId = hf.Id AND hd.DependsOnKind = 1)";
+    private static readonly string ReadsHeader =
+        $"EXISTS (SELECT 1 FROM cfg.FormulaDependency AS hd WHERE hd.FormulaDefId = hf.Id AND hd.DependsOnKind = {DependencyExtractor.KindHeader})";
 
     /// <summary>The formula <c>hf</c> may show the name of its sheet: by its text, the rule of <c>SheetDisplayNames.MayUse</c>.</summary>
     private const string ReadsSheetName = $"hf.Expression LIKE N'%{FunctionRegistry.SheetNameFunction}%'";

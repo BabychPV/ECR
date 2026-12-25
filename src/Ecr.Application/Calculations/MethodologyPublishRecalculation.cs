@@ -218,7 +218,7 @@ public static partial class MethodologyPublishRecalculation
     private static partial void LogPortionFailed(ILogger logger, Exception exception, int methodologyId, int versionId, int count);
 
     [LoggerMessage(Level = LogLevel.Error,
-        Message = "Methodology {MethodologyId} version {VersionId} published, but it is not known whether a calculation ran meanwhile: a month calculated during the publication may show a number of the old version.")]
+        Message = "Methodology {MethodologyId} version {VersionId} published, but it is not known whether a calculation ran meanwhile: a month calculated during the publication may show a number of the old version. Recalculate the months that were calculated at that time.")]
     private static partial void LogNotMarked(ILogger logger, Exception exception, int methodologyId, int versionId);
 
     [LoggerMessage(EventId = 7342, Level = LogLevel.Error,
