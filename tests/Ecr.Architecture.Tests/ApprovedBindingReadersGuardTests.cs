@@ -52,7 +52,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
         ["src/Ecr.Infrastructure/Jobs/NightlyChangeDependence.cs"] = (Use.Planning, 2, "Which documents a change wakes at night; approved sheets are not calculated, a wider answer only costs time."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] = (Use.Planning, 2, "Which later months follow a change: the columns an output fills, and whether the bindings are those of the previous run."),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 3, "Methodologies of a run of some tables, and the months in which a script that names a month column works."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] = (Use.Planning, 2, "Which columns show the changed results of a run, or begin or stop to show one, for the mark of the months that read them; approved sheets get none."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ShownResults.cs"] = (Use.Planning, 1, "Which changed results a submitted or open month shows itself; only for the mark, no number is shown or changed."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] = (Use.Planning, 1, "Where a submitted month showed a number that is gone; only for the mark, no number is shown or changed."),
