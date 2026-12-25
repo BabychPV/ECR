@@ -39,7 +39,7 @@ public sealed class PasswordHasherTests(ITestOutputHelper output)
     /// Only time shows this, so the border has a reserve on both sides. Right against wrong (the former test, below 3 times) are two equal
     /// numbers, and a slow machine alone made 3.12, 3.22 and 3.93 of them. Here one password is checked against a hash of 200,000 iterations
     /// and one of 1,000: the work is 200 times as large, a check that answers without it takes the same time for both. The border is 14, near
-    /// the middle of 1 and 200 in times: the fastest of 15 rounds would have to be wrong 14 times to cross it from either side.
+    /// the middle of 1 and 200 in times (25.12 on GitHub: 188 to 193, and 1.0 without the work): the fastest of 15 rounds would have to be wrong 14 times to cross it from either side.
     /// </remarks>
     [Theory]
     [InlineData(Password)]
