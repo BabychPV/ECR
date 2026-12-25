@@ -334,6 +334,19 @@ describe('RegistriesList (UI-35)', () => {
       expect(screen.getByRole('button', { name: 'Units of measure' })).toBeTruthy();
     });
 
+    // F84: "Used in: Not used anywhere" stood above "3 references": the first counts template columns only, the second everything.
+    it('F84: no template column, but other uses: the drawer does not say "not used anywhere", and both numbers say what they count', async () => {
+      mockFetch(['Registry.View', 'Registry.EditDefinition'], Extended);
+      await loadCatalog('en', 'private');
+      show('/admin/registries?panel=UNITS');
+
+      const drawer = await screen.findByRole('dialog');
+      expect(await within(drawer).findByText('3 references of all kinds')).toBeTruthy();
+      expect(within(drawer).queryByText('Not used anywhere')).toBeNull();
+      expect(within(drawer).getByText('In templates')).toBeTruthy();
+      expect(within(drawer).getByText('no columns or header fields')).toBeTruthy();
+    });
+
     it('без права: usedIn/hasDraft = null — колонок Used in і State немає', async () => {
       mockFetch(
         ['Registry.View'],

@@ -971,7 +971,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
       },
     );
 
-    const approve = await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
+    const approve = await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2026)⟧' });
     await waitFor(() => expect(approve.getAttribute('aria-disabled')).toBe('true'));
     expect(describedText(approve)).toContain('workflow.approveSourceNotApproved (period=January 2026, source=January 2026)');
     expect(screen.getByRole('button', { name: '⟦workflow.reject⟧' }).getAttribute('aria-disabled')).toBeNull();
@@ -993,7 +993,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
       },
     );
 
-    const approve = await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
+    const approve = await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2026)⟧' });
     await waitFor(() => expect(gets.some((u) => u.includes('/submission-target'))).toBe(true));
     expect(approve.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(approve);
@@ -1107,18 +1107,19 @@ describe('панель дій: спершу місяць, потім його д
   });
 });
 
-describe('звичайний документ без розкладки «рік» — без змін', () => {
-  it('поданий якір: «Approve» без місяця, без ▾, запит — за періодом сторінки', async () => {
+describe('звичайний документ без розкладки «рік»', () => {
+  // F83: «Submit» named the month, «Approve» and its dialog ("Approve this sheet?") did not.
+  it('F83: «Approve» і діалог називають місяць сторінки, без ▾; запит — за періодом сторінки', async () => {
     show({ 4: 'Submitted' }, { state: 'Submitted', lock: 'sheetSubmitted', yearLayout: false });
 
-    const approve = await screen.findByRole('button', { name: '⟦workflow.approve⟧' });
-    expect(approve.getAttribute('data-period-key')).toBeNull();
+    const approve = await screen.findByTestId('document-approve');
+    expect(approve.textContent).toBe('⟦workflow.approvePeriod (period=January 2026)⟧');
+    expect(approve.getAttribute('data-period-key')).toBe(String(Jan));
     expect(screen.queryByRole('button', { name: '⟦workflow.pickApprovePeriod⟧' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /workflow\.approvePeriod/ })).toBeNull();
 
     fireEvent.click(approve);
     const dialog = await changesAreRead(await screen.findByRole('dialog'));
-    expect(within(dialog).getByText('⟦workflow.approveTitle⟧')).toBeTruthy();
+    expect(within(dialog).getByText('⟦workflow.approvePeriodTitle (period=January 2026)⟧')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
 
     await waitFor(() => expect(approvePosts()).toHaveLength(1));

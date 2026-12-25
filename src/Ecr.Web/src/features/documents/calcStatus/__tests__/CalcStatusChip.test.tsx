@@ -1,12 +1,13 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { JSX } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
 import { CalcStatusChip } from '../CalcStatusChip';
 import { calcStatusOf, NoPreviousMonths, previousMonthsAfter, previousShown, showsPreviousState, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
 import { useNotices, useRegisterNoticeLine } from '../../notices/noticeStore';
+import { useStatusRequests } from '../../notices/useOpenStatus';
 import { CalcStatusPollMs } from '../useDocumentCalcStatus';
 
 /**
@@ -241,6 +242,27 @@ describe('CalcStatusChip', () => {
     expect(screen.getByTestId('calc-status').getAttribute('data-calc-issues')).toBe('true');
     expect(document.getElementById(chip.getAttribute('aria-describedby') ?? '')?.textContent).toContain('calcStatus.issuesHint');
     expect(screen.queryByTestId('calc-status-action')).toBeNull();
+  });
+
+  // F67: the reasons are on the Issues tab; the hint has the button that opens it, and only this hint has it.
+  it('Calculated with issues: the hint opens the Issues tab', async () => {
+    const opened: string[] = [];
+    renderHook(() => useStatusRequests((tab) => opened.push(tab)));
+    show([dto()], Idle, vi.fn(), true);
+    await waitFor(() => expect(kind()).toBe('upToDate'));
+    fireEvent.click(screen.getByTestId('calc-status-chip'));
+    fireEvent.click(await screen.findByRole('button', { name: '⟦document.notices.showIssues⟧' }));
+
+    expect(opened).toEqual(['issues']);
+    await waitFor(() => expect(screen.queryByRole('button', { name: '⟦document.notices.showIssues⟧' })).toBeNull());
+  });
+
+  it('a state without issues offers no way to the Issues tab', async () => {
+    show([dto({ lastFailure: null, resultsStale: true, staleMonths: [{ periodKey: 202601, since: null, recalculable: true, lockedReason: null }] })]);
+    await waitFor(() => expect(kind()).toBe('stale'));
+    fireEvent.click(screen.getByTestId('calc-status-chip'));
+    await screen.findByText(/document\.staleResults\.hint/, { selector: 'p' });
+    expect(screen.queryByRole('button', { name: '⟦document.notices.showIssues⟧' })).toBeNull();
   });
 
   // ✎ submitted-months AC-4: перелік проблем ще вантажиться — «✓ Calculated» було б неправдою (людина бачила його поруч із проблемами).
