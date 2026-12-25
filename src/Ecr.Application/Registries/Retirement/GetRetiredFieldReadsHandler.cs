@@ -1,0 +1,112 @@
+using Ecr.Application.Calculations;
+using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Registries.Retirement;
+
+/// <summary>What of the calculations of one month reads a retired registry field.</summary>
+/// <param name="Items">One entry for each reader and field; empty when no retired field is read.</param>
+/// <param name="CanBringBack">The person who asks may bring a field back.</param>
+public sealed record RetiredFieldReadsDto(IReadOnlyList<RetiredFieldReadDto> Items, bool CanBringBack);
+
+/// <summary>One calculation that reads one retired field.</summary>
+/// <param name="ReaderName">Names of the reader, outermost first: sheet, table, column; or the methodology.</param>
+/// <param name="FieldName">Field.</param>
+/// <param name="RegistryName">Registry of the field.</param>
+/// <param name="RetiredAt">When the field was retired.</param>
+/// <param name="MayRead">The name of the field is computed in the text: it may read this field.</param>
+public sealed record RetiredFieldReadDto(
+    IReadOnlyList<LocalizedText> ReaderName, LocalizedText FieldName, LocalizedText RegistryName, DateTime RetiredAt, bool MayRead);
+
+/// <summary>
+/// A month given back is calculated with the versions it had, and a field may have been retired while it was approved: entries
+/// made since have no value of it. Nothing is refused and nothing is calculated differently; this is what the month is told.
+/// </summary>
+public sealed class GetRetiredFieldReadsHandler(
+    IRegistryStore registries,
+    IRegistryFieldReaderStore store,
+    RegistryFieldReaders readers,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Right to see a document.</summary>
+    public const string Permission = "Document.View";
+
+    /// <summary>Reads of retired fields by the calculations of the month. Right <see cref="Permission"/>.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<RetiredFieldReadsDto> HandleAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        await Documents.DocumentVisibility
+            .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct).ConfigureAwait(false);
+
+        var canBringBack = profile.Has(SaveRegistryDefinitionHandler.Permission)
+                           && profile.Has(PublishRegistryDefinitionHandler.Permission);
+        var definitions = (await registries.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
+        var retired = definitions.Values.Where(d => d.Fields.Any(f => f.IsRetired)).Select(d => d.Id).ToList();
+
+        // Most installations retire nothing: they pay for this one question only.
+        if (retired.Count == 0 || await store.FindDocumentMonthAsync(documentId, periodKey, ct).ConfigureAwait(false) is not { } month)
+        {
+            return new RetiredFieldReadsDto([], canBringBack);
+        }
+
+        var shapes = RegistryShapeCatalog.From([.. definitions.Values], new Dictionary<int, IReadOnlyList<Domain.Entities.Configuration.RegistryKeyDef>>());
+        var reaching = definitions.Keys
+            .Where(id => retired.Exists(r => RegistryFieldReads.MayReach(id, r, definitions))).ToList();
+        var reads = await readers.ReadsOfMonthAsync(month, reaching, shapes, ct).ConfigureAwait(false);
+
+        // One entry for a reader and a field; a literal read says more than a computed one.
+        var found = new Dictionary<(string Kind, int Id, int FieldId), (int RegistryId, bool MayRead)>();
+        foreach (var (kind, id, list) in reads)
+        {
+            foreach (var read in list)
+            {
+                foreach (var (registry, field) in RetiredFieldGuard.Walk(read, shapes, definitions))
+                {
+                    if (field is not { IsRetired: true } || RegistryAccess.IsDenied(profile, registry.Id))
+                    {
+                        continue;
+                    }
+
+                    var key = (kind, id, field.Id);
+                    var mayRead = read.Path is null;
+                    if (!found.TryGetValue(key, out var known) || (known.MayRead && !mayRead))
+                    {
+                        found[key] = (registry.Id, mayRead);
+                    }
+                }
+            }
+        }
+
+        if (found.Count == 0)
+        {
+            return new RetiredFieldReadsDto([], canBringBack);
+        }
+
+        List<int> Of(string kind) => [.. found.Keys.Where(k => k.Kind == kind).Select(k => k.Id).Distinct()];
+        var names = await store
+            .ListReaderNamesAsync(
+                Of(UsageKinds.TemplateFormula), Of(UsageKinds.ValidationRule), Of(UsageKinds.MethodologyFormula), ct)
+            .ConfigureAwait(false);
+
+        var items = found
+            .Select(entry =>
+            {
+                var registry = definitions[entry.Value.RegistryId];
+                var field = registry.Fields.Single(f => f.Id == entry.Key.FieldId);
+                return new RetiredFieldReadDto(
+                    names.TryGetValue((entry.Key.Kind, entry.Key.Id), out var name) ? name : [],
+                    field.NameL10n, registry.NameL10n, field.RetiredAt!.Value, entry.Value.MayRead);
+            })
+            .OrderBy(i => i.RetiredAt)
+            .ToList();
+
+        return new RetiredFieldReadsDto(items, canBringBack);
+    }
+}

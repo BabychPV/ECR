@@ -140,15 +140,16 @@ public sealed class RegistryFieldReaders(
             v => Range([.. v.Months.Select(d => d.ToString("yyyy-MM", CultureInfo.InvariantCulture))]));
 
         var candidates = current.Where(v => v.Version.MayReadField).Select(v => v.Version).ToList();
-        var verdicts = await ScriptsAsync(candidates, shapes, Judge, known, readScripts, ct).ConfigureAwait(false);
-        if (verdicts is null)
+        var scriptReads = await ScriptsAsync(candidates, shapes, known, readScripts, ct).ConfigureAwait(false);
+        if (scriptReads is null)
         {
             return null;
         }
 
         foreach (var version in candidates)
         {
-            if (verdicts[version.Id] is { } unsure)
+            var reads = scriptReads[version.Id];
+            if ((reads is null ? true : Judge(reads)) is { } unsure)
             {
                 result.Add(new RegistryFieldReader(
                     new UsageItemDto(
@@ -189,6 +190,80 @@ public sealed class RegistryFieldReaders(
                 .OrderBy(r => r.CannotTell)
                 .ThenBy(r => r.Use.Label, StringComparer.Ordinal),
         ];
+    }
+
+    /// <summary>
+    /// What the calculations of one month of a document read: the formulas and rules of its template version and the methodology
+    /// versions that month takes, of the methodologies bound to that template version. The number of commands does not grow with
+    /// the formulas or the versions.
+    /// </summary>
+    /// <param name="month">The month.</param>
+    /// <param name="registryDefIds">Registries that matter and every registry that links to them.</param>
+    /// <param name="shapes">Registry definitions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Kind and id of each reader (a script version or a formula) with what it reads.</returns>
+    public async Task<IReadOnlyList<(string Kind, int Id, IReadOnlyList<RegistryFieldRead> Reads)>> ReadsOfMonthAsync(
+        UnapprovedMonth month, IReadOnlyCollection<int> registryDefIds, RegistryShapeCatalog shapes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(month);
+        var result = new List<(string, int, IReadOnlyList<RegistryFieldRead>)>();
+        var templates = (await store.ListCurrentTemplateVersionsAsync([month], ct).ConfigureAwait(false))
+            .Where(v => v.Value.Contains(month.PeriodKey))
+            .ToDictionary(v => v.Key, _ => string.Empty);
+        if (templates.Count == 0)
+        {
+            return result;
+        }
+
+        var texts = await store.ListTemplateReadersAsync(templates, ct).ConfigureAwait(false);
+        if (texts.Count > 0)
+        {
+            var columns = await store
+                .ListLookupColumnsAsync([.. texts.Select(t => t.TemplateVersionId).Distinct()], ct)
+                .ConfigureAwait(false);
+            foreach (var text in texts)
+            {
+                // A text that does not parse is shown as a formula error, not here.
+                if (formulaEngine.Parse(text.Expression, text.Dialect).Expression is { } parsed)
+                {
+                    result.Add((
+                        text.Kind, int.Parse(text.Id, CultureInfo.InvariantCulture),
+                        TemplateRegistryUses.FieldReadsOf(parsed.Root, [.. columns[text.TemplateVersionId]], shapes)));
+                }
+            }
+        }
+
+        var bound = await store.ListBoundMethodologiesAsync([.. templates.Keys], ct).ConfigureAwait(false);
+        var versions = bound.Count == 0
+            ? []
+            : (await store.ListMethodologyVersionsAsync(registryDefIds, ct).ConfigureAwait(false))
+                .Where(v => bound.Contains(v.MethodologyId)).ToList();
+        var taken = CurrentMethodologyVersions.Of(versions, [month.Start])
+            .Where(v => v.Months.Count > 0).Select(v => v.Version).ToList();
+        var candidates = taken.Where(v => v.MayReadField).ToList();
+        var scriptReads = (await ScriptsAsync(candidates, shapes, new ScriptReadSet(), readScripts: true, ct).ConfigureAwait(false))!;
+        foreach (var candidate in candidates)
+        {
+            if (scriptReads[candidate.Id] is { } reads)
+            {
+                result.Add((UsageKinds.MethodologyFormula, candidate.Id, reads));
+            }
+        }
+
+        var recorded = await store
+            .ListRecordedPathUsesAsync(taken.ToDictionary(v => v.Id, _ => string.Empty), templates, ct)
+            .ConfigureAwait(false);
+        foreach (var use in recorded.Where(u => u.Kind != UsageKinds.RegistryRule))
+        {
+            // The id of a methodology use starts with the version; of a template use it is the formula.
+            var id = int.Parse(use.Id.Split(':')[0], CultureInfo.InvariantCulture);
+            if (shapes.CodeOf(use.RegistryDefId) is { } code)
+            {
+                result.Add((use.Kind, id, [new RegistryFieldRead(code, use.FieldPath.Split('.'))]));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>The months in brackets, first to last; nothing for a version that no month takes.</summary>
@@ -234,18 +309,17 @@ public sealed class RegistryFieldReaders(
     }
 
     /// <summary>
-    /// The verdict of every candidate, by version; <c>null</c> - a script has to be compiled and that is not allowed now. The
+    /// What every candidate reads, by version (<c>null</c> - it cannot be told); the whole answer is <c>null</c> when a script has to be compiled and that is not allowed now. The
     /// number of commands does not grow with the versions; a library is loaded once for each date it is imported on.
     /// </summary>
-    private async Task<IReadOnlyDictionary<int, bool?>?> ScriptsAsync(
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<RegistryFieldRead>?>?> ScriptsAsync(
         List<MethodologyReaderVersion> candidates,
         RegistryShapeCatalog shapes,
-        Func<IReadOnlyList<RegistryFieldRead>, bool?> judge,
         ScriptReadSet known,
         bool readScripts,
         CancellationToken ct)
     {
-        var verdicts = new Dictionary<int, bool?>();
+        var verdicts = new Dictionary<int, IReadOnlyList<RegistryFieldRead>?>();
         if (candidates.Count == 0)
         {
             return verdicts;
@@ -334,10 +408,10 @@ public sealed class RegistryFieldReaders(
         {
             verdicts[candidate.Id] = keys.TryGetValue(candidate.Id, out var key) && known.TryGet(key, out var reads)
                                      && reads.Scopes is { } scopes
-                ? judge(RegistryReadResolver.FieldReads(
+                ? RegistryReadResolver.FieldReads(
                     scopes, [.. columns[candidate.MethodologyId]], shapes,
-                    sources[candidate.Id].Kind == MethodologyKind.Library, shapes.Codes))
-                : true;
+                    sources[candidate.Id].Kind == MethodologyKind.Library, shapes.Codes)
+                : null;
         }
 
         return verdicts;
