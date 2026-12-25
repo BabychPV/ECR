@@ -20,7 +20,8 @@ public sealed class OutOfDateMarksTests
     [Trait(TestCategories.Category, TestCategories.Static)]
     public void The_list_holds_every_origin_that_is_written_and_the_one_of_the_migration()
     {
-        Assert.Equal(4, OutOfDateMarks.Origins.Count);
+        Assert.Equal(5, OutOfDateMarks.Origins.Count);
+        Assert.Contains(CellChangeOrigins.RegistryChanged, OutOfDateMarks.Origins);
         Assert.Contains(CellChangeOrigins.VersionMigration, OutOfDateMarks.Origins);
         foreach (var origin in Written)
         {
@@ -32,7 +33,7 @@ public sealed class OutOfDateMarksTests
     /// <summary>An origin that is not listed cannot be written: the job that reads the marks would not see it.</summary>
     [Theory]
     [InlineData(CellChangeOrigins.UserEdit)]
-    [InlineData("RegistryChanged")]
+    [InlineData("SomethingNew")]
     [InlineData("")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Static)]

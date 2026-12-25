@@ -147,6 +147,11 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\n" + NightlyRecalculationStart.LiveSql + "\n) AS migrated"
         + "\nUNION ALL\n" + RegistryImpactJobs.LiveSql(inMemory ? EffectiveTarget : null);
 
+    // fx-registry-change-month-without-run: `G` - the intent that marks the months without a run after a change of a registry (RegistryMonthMarks).
+    // It holds like a job after a change of a registry (RegistryImpactJobs): the target names the registry, the year is open, and the gate asks the
+    // question of that job for the document. The key of the intent is `registry{id}`.
+    private const string RegistryMarkTarget = "CASE WHEN o.Kind = @markKind THEN N'~registry-impact-r' + SUBSTRING(o.DedupKey, 9, 20) + N'-' ELSE o.DedupKey END";
+
     // integ-recalc-self-heal: `D` - a part (document and year) of a publish, `P` - a publish that is not split into parts yet.
     // UX_RecalcOutbox_Dedup holds the unclaimed intents: a seek per document-year. The claimed ones are outside of it: the narrow index
     // of the pending rows finds them, and only they are looked up in the table. The attempt that a claim has just begun has not failed.
@@ -161,6 +166,10 @@ public sealed partial class SourceCascadePendingGate(
           FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
          WHERE o.Kind = @publishKind AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
         UNION ALL
+        SELECT N'G', N'~registry-impact-r' + SUBSTRING(o.DedupKey, 9, 20) + N'-', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+          FROM itg.RecalcOutbox AS o WITH (FORCESEEK(UX_RecalcOutbox_Dedup(Kind)))
+         WHERE o.Kind = @markKind AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL
+        UNION ALL
         SELECT N'M', waiting.DedupKey, NULL, NULL, NULL, NULL, NULL, NULL, @doc, @period / 100, waiting.Id, waiting.Attempts, waiting.AvailableAt
           FROM (
         """ + "\n" + ProjectRecalcIntents.WaitingForDocumentSql + "\n" + """
@@ -169,17 +178,17 @@ public sealed partial class SourceCascadePendingGate(
 
     // `S` - an approved or returned source sheet (SourceApprovalIntents), only in the statement of an installation with source links.
     private static string ClaimedIntentsSql(bool withSources) => """
-        SELECT CASE WHEN o.Kind = @publishKind THEN N'P' WHEN o.Kind = @partKind THEN N'D'
+        SELECT CASE WHEN o.Kind = @publishKind THEN N'P' WHEN o.Kind = @partKind THEN N'D' WHEN o.Kind = @markKind THEN N'G'
         """ + (withSources ? $"\n               WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN N'S'" : "")
         + "\n               WHEN " + ProjectRecalcIntents.Names("own.ProjectId", "@doc", "@period / 100") + "\n" + """
                     THEN N'M' ELSE N'I' END,
-        """ + (withSources ? $"\n               CASE WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN approval.TargetKey ELSE o.DedupKey END, " : "\n               o.DedupKey, ") + "CASE WHEN o.Kind = @partKind THEN CONVERT(nvarchar(30), o.CreatedAt, 126) END,\n" + """
+        """ + (withSources ? $"\n               CASE WHEN o.Kind = '{RecalcIntents.SourceApproval}' THEN approval.TargetKey ELSE " + RegistryMarkTarget + " END, " : "\n               " + RegistryMarkTarget + ", ") + "CASE WHEN o.Kind = @partKind THEN CONVERT(nvarchar(30), o.CreatedAt, 126) END,\n" + """
                CASE WHEN o.Kind = @partKind THEN o.PayloadJson END, NULL, NULL, NULL, NULL, NULL, NULL,
                o.Id, CASE WHEN o.Attempts > 0 THEN o.Attempts - 1 ELSE 0 END, o.AvailableAt
           FROM itg.RecalcOutbox AS o WITH (INDEX(IX_RecalcOutbox_Pending))
          CROSS JOIN (SELECT (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc) AS ProjectId) AS own
         """ + (withSources ? SourceApprovalIntents.OfClaimedSql : "\n")
-        + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, {ProjectRecalcIntents.Kinds}"
+        + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, @markKind, {ProjectRecalcIntents.Kinds}"
         + (withSources ? $", '{RecalcIntents.SourceApproval}')" : ")");
 
     private static readonly string CascadeSql = Cascade(inMemory: false);
@@ -502,6 +511,7 @@ public sealed partial class SourceCascadePendingGate(
             // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
             new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
             new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
+            new("@markKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.RegistryMonthMark },
             new("@partLike", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.DedupKeyMaxLength)
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },
             new("@sourceTemplates", System.Data.SqlDbType.NVarChar, -1) { Value = links.Templates },

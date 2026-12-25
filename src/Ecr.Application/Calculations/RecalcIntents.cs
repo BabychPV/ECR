@@ -34,6 +34,9 @@ public static class RecalcIntents
     /// </summary>
     public const string DocumentPeriods = "DocumentPeriods";
 
+    /// <summary>A registry changed: the job marks the months without a run whose formulas read it (<c>RegistryMonthMarks</c>).</summary>
+    public const string RegistryMonthMark = "RegistryMonthMark";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>A1 intent.</summary>
@@ -51,6 +54,12 @@ public static class RecalcIntents
         int[] keys = [.. periodKeys.Distinct().Order()];
         return Create(OpenedPeriod, Invariant($"project{projectId}:{string.Join(',', keys)}"), new OpenedPeriodPayload(projectId, keys));
     }
+
+    /// <summary>The intent to mark the months without a run after a change of a registry.</summary>
+    /// <remarks>The key names the registry: changes made before the job has started are one piece of work.</remarks>
+    /// <param name="registryDefId">The registry that changed.</param>
+    public static RecalcIntent ForRegistryMonthMark(int registryDefId)
+        => Create(RegistryMonthMark, Invariant($"registry{registryDefId}"), new RegistryMonthMarkPayload(registryDefId));
 
     /// <summary>A3 intent.</summary>
     /// <param name="methodologyId">Methodology.</param>
@@ -131,6 +140,10 @@ public static class RecalcIntents
         => key.Length <= longest ? key : "sha:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Payload of <see cref="RegistryMonthMark"/>.</summary>
+    /// <param name="RegistryDefId">The registry that changed.</param>
+    public sealed record RegistryMonthMarkPayload(int RegistryDefId);
 
     /// <summary>A1 payload.</summary>
     public sealed record MigrationPayload(int ProjectId, int FormulaTables, DateTime RequestedAt);
