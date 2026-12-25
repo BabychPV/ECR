@@ -855,7 +855,10 @@ public sealed class ConsistencyCheckJob(
                   && (version.Status == TemplateVersionStatus.Published
                       || version.Status == TemplateVersionStatus.Deprecated)
                   && !db.FormulaDefs.Any(f =>
-                      f.TableDefId == column.TableDefId && f.ColumnDefId == column.Id && !f.IsDeleted)
+                      f.TableDefId == column.TableDefId && !f.IsDeleted
+
+                      // A formula of a row without a column writes every column of its row, as FormulaOutputs.ColumnsOf says.
+                      && (f.ColumnDefId == column.Id || (f.ColumnDefId == null && f.Scope == FormulaScope.Row)))
                   && !db.CalculationBindings.Any(b => b.ColumnDefId == column.Id && b.IsActive)
             orderby column.Id
             select new UnboundColumnRow(column.Id, table.Code, column.Code, sheet.TemplateVersionId);
