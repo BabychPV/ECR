@@ -8,6 +8,7 @@ import type { MappingPreview } from '@/api/types';
 import { issue, table } from '@/features/calculationIssues/__tests__/fixtures';
 import { DocumentOwnerFilter } from '@/features/documents/DocumentOwnerFilter';
 import { UnmatchedRowsBanner } from '@/features/documents/UnmatchedRowsBanner';
+import { JobListCeiling } from '@/features/jobs/api';
 import { ProjectTasksSection } from '@/features/jobs/ProjectTasksSection';
 import { MappingRows } from '@/features/mapping/MappingRows';
 import { MethodologyPublicationsPanel } from '@/features/methodologies/MethodologyPublicationsPanel';
@@ -249,11 +250,23 @@ describe('a screen with a cut list says so', () => {
     expect((await lastOption('Area')).textContent).toContain('common.shownSoFar');
   });
 
+  // The server refuses a list longer than its limit, so the request of one more than is shown has to stay within it.
   it('documents whose recalculation failed', async () => {
-    const job = (n: number) => ({ jobId: `j${String(n)}`, documentId: n, state: 'Failed', errorCode: null });
-    serve({ '/api/v1/jobs': Array.from({ length: FailedListLimit + 1 }, (_, n) => job(n + 1)) });
+    const failed = Array.from({ length: JobListCeiling + 10 }, (_, n) => ({ jobId: `j${String(n)}`, documentId: n + 1, state: 'Failed', errorCode: null }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const limit = Number(new URL(String(input), 'http://localhost').searchParams.get('limit'));
+        const refused = limit > JobListCeiling;
+        const body = refused ? { title: 'No', status: 422, errorCode: 'ECR-REQ-0422', correlationId: 'c' } : failed.slice(0, limit);
+
+        return new Response(JSON.stringify(body), { status: refused ? 422 : 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
     show(<RecalcFailedDocuments parentJobId="p" />);
 
+    await waitFor(() => expect(document.body.textContent).not.toContain('common.loading'), { timeout: 5000 });
+    expect(document.body.textContent).not.toContain('recalcProgress.failedListError');
     expect(await note()).toContain(`common.shownSoFar (shown=${String(FailedListLimit)})`);
     expect(document.querySelectorAll('[data-recalc-failed-doc]')).toHaveLength(FailedListLimit);
   });

@@ -483,6 +483,34 @@ public sealed class JobListMineTests(SqlServerFixture sql)
         Assert.Contains(messageKey, await refused.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The failed documents of one project recalculation are asked with a limit of their own; numbers, not <c>MaxLimit</c>, so that the
+    /// limit cannot move together with the test. That the browser stays within it is held by <c>OneMoreThanShownTests</c>.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(50, HttpStatusCode.OK)]
+    [InlineData(51, HttpStatusCode.UnprocessableEntity)]
+    public async Task The_failed_jobs_of_a_schedule_are_given_up_to_the_limit(int limit, HttpStatusCode expected)
+    {
+        using var app = new EcrApiFactory(sql);
+
+        var author = await SignedInAsync(app).ConfigureAwait(true);
+        using var client = author.Client;
+
+        var answer = await client
+            .GetAsync(new Uri($"/api/v1/jobs?mine=true&state=Failed&parentJobId=x&limit={limit}", UriKind.Relative))
+            .ConfigureAwait(true);
+
+        Assert.True(answer.StatusCode == expected, $"limit {limit}: {answer.StatusCode}, expected {expected}. {app.ErrorsText}");
+        if (expected != HttpStatusCode.OK)
+        {
+            Assert.Contains(
+                "err.ECR-REQ-0422.jobLimit", await answer.Content.ReadAsStringAsync().ConfigureAwait(true), StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>One page of the list from <paramref name="place"/>, and the place after it (<c>null</c> - nothing on it).</summary>
     private static async Task<(List<string> Ids, string? Place)> PageAsync(
         HttpClient client, EcrApiFactory app, string query, string? place)
