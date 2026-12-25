@@ -108,6 +108,21 @@ describe('a value of the whole year kept by an approved month', () => {
     expect(readSeedEnCatalog()).toMatch(/yearMissing\.why', N'en', N'[^']*return the sheet to draft/);
   });
 
+  it('says that data of another month changed after the calculation, apart from the numbers a run has compared', () => {
+    const outdated = { ...held('Z1', '100000000000'), kind: 'YearResultOutdated' } as CalculationIssue;
+    const issues = buildDocumentIssues(sources([outdated, held('Z2', '001000000000')])).items;
+
+    expect(issues.map((item) => item.causeKind).sort()).toEqual(['yearHeld', 'yearOutdated']);
+    const item = issues.find((one) => one.causeKind === 'yearOutdated');
+    expect(item).toMatchObject({ severity: 'warning', count: 1, periods: [] });
+    expect(item?.problem).toContain('Name of Z1');
+    expect(item?.why).toContain('yearOutdated.why');
+    expect(item?.why).toContain('January');
+    expect(item?.target).toMatchObject({ type: 'cell', tableInstanceId: 11, rowKey: 'R1', columnCode: 'Z1' });
+    expect(countByTable([outdated, held('Z2', '001000000000')]).get('T1')).toBe(2);
+    expect(readSeedEnCatalog()).toMatch(/yearOutdated\.why', N'en', N'[^']*has not been calculated again[^']*return the sheet to draft/);
+  });
+
   it('is not counted as a row without a rule at the table', () => {
     const rule = { ...held('Z1', ''), kind: 'NoMatchingRule' } as CalculationIssue;
 

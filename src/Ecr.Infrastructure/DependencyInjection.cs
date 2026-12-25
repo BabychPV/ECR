@@ -244,6 +244,7 @@ public static class DependencyInjection
         services.AddScoped<IPermitHistoryStore, PermitHistoryStore>();
         services.AddScoped<IAuditReader, AuditReader>();
         services.AddScoped<ISubmittedSheetChangeStore, AuditReader>();
+        services.AddScoped<IChangedInputStore, ChangedInputStore>();
         services.AddSingleton<ChangedCellMarkCache>();
         services.AddScoped<IChangedCellMarkStore, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();
@@ -288,6 +289,7 @@ public static class DependencyInjection
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.NaeReferenceResolver>();
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.SubstanceReferenceResolver>();
         services.AddScoped<IRegistryUseStore, RegistryUseStore>(); // RT-23b
+        services.AddScoped<IRegistryFieldReaderStore, RegistryFieldReaderStore>(); // registry-retire-field
         services.AddScoped<IMethodologySourceReadStore, MethodologySourceReadStore>(); // no-hardcode PR3
         services.AddScoped<IRegistryImpactStore, RegistryImpactStore>(); // RT-25
         services.AddScoped<IMethodologyRegistryEdges, DocumentDependencies.MethodologyRegistryEdges>(); // B179 L1: єдиний читач методологій графа
@@ -541,6 +543,7 @@ public static class DependencyInjection
 
         // S1 review (MED): clock skew bound of the "written after the previous run" check (Jobs:Recalculation:CellChangeSkewSeconds).
         Jobs.RecalculationJob.ConfigureCellChangeSkew(configuration);
+        Jobs.RecalculationJob.ConfigureLaterMonths(configuration);
 
         // PR5: budget of a chain step that continues in place (Jobs:Recalculation:StepBudgetMs; 0 - one month per step).
         Jobs.RecalculationJob.ConfigureStepBudget(configuration);

@@ -19,8 +19,9 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// with what stands against one table of the year, and a typed value that lies in a copy nobody reads. A table with the months recorded and no
 /// such value is not named.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed partial class MonthRowsCheckTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     /// <param name="named">The document names its template; otherwise it has the template of its project.</param>
     [Theory]

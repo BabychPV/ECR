@@ -8,13 +8,13 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 /**
  * `X-22`: at 1280 the job list was wider than the screen (live: table 1114 px
  * in a 996 window), and «Started»/«Watch» stood past the right edge. The widest is
- * the job message (an export key of 32 characters without spaces).
+ * the job message.
  *
  * ✎ UI-28: the message is the second line of the job name (mockup `twoLine`), and
  * there is no actions column at all.
  */
 
-const Key = '02df27c667a74410b463b142ae6bedbf';
+const Key = 'Writing the sheets of the workbook: a long sentence that does not fit into the row of the list and is cut there';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -28,7 +28,7 @@ describe('JobsPage: довге повідомлення не розсуває т
       vi.fn(async (input: RequestInfo | URL) =>
         new Response(
           JSON.stringify(String(input).endsWith('/api/v1/me') ? { userId: 7, userName: 'tester', permissions: ['System.ViewHealth'], denies: [], grants: {}, isSimulation: false, language: 'uk', mustChangePassword: false } : [
-            { jobCode: 'Ecr.Application.Ports.IExcelExportJob', jobId: 'job-1', percent: 100, state: 'Succeeded', message: Key, startedAt: '2026-09-19T09:00:00Z', updatedAt: '2026-09-19T09:10:00Z' },
+            { jobCode: 'Ecr.Application.Ports.IExcelExportJob', jobId: 'job-1', percent: 40, state: 'Running', message: Key, startedAt: '2026-09-19T09:00:00Z', updatedAt: '2026-09-19T09:10:00Z' },
           ]),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),

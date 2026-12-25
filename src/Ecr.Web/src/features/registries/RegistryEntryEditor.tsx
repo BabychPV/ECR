@@ -288,17 +288,18 @@ function EntryForm({
           and doing it blind, without a single created registry, makes no sense. */}
       {registry.fields.length > 0 && (
         <Stack gap="xs" mt="sm">
-          {registry.fields.map((field) => (
+          {/* A retired field is shown only where a value is stored, and only to read. */}
+          {registry.fields.filter((field) => field.isRetired !== true || (initial.values[field.code] ?? '') !== '').map((field) => (
             <TextInput
               key={field.id}
               // ⛔ X-16: the label was the field code, the description — the raw type (`Decimal`).
-              label={localized(field.nameL10n) || field.code}
+              label={`${localized(field.nameL10n) || field.code}${field.isRetired === true ? ` (${t('registries.field.retired')})` : ''}`}
               // ⚠ `required`, not " *" in the label text: a screen reader announces an asterisk in a label
               // as "asterisk" and does not know the field is required.
               required={field.isRequired}
               description={`${field.code} · ${dataTypeLabel(field.dataType)}`}
               value={values[field.code] ?? ''}
-              disabled={readOnly}
+              disabled={readOnly || field.isRetired === true}
               onChange={(event) => {
                 // ⛔ The same defect class as `CreateDocumentModal.tsx`:
                 // React nulls `event.currentTarget` right after the handler

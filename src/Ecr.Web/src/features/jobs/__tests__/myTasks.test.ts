@@ -113,8 +113,8 @@ describe('P2-05: навантаження шапки', () => {
   const recalc = (state: string): JobSummary =>
     ({ ...job(state), jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob' }) as JobSummary;
 
-  it('адреса несе limit', () => {
-    expect(myTasksUrl()).toBe(`/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=${String(MyTasksLimit)}`);
+  it('адреса несе limit: на одну більше, ніж показано', () => {
+    expect(myTasksUrl()).toBe(`/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=${String(MyTasksLimit + 1)}`);
     expect(MyTasksLimit).toBeLessThan(50);
   });
 

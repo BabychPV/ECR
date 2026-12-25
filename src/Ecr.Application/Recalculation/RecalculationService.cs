@@ -890,7 +890,8 @@ public sealed partial class RecalculationService(
                     snapshot, instances.Select(i => tables.GetValueOrDefault(i.TableDefId)).OfType<Domain.Entities.Configuration.TableDef>()
                         .Where(HoldsMonthsInRows),
                     openAnchorYear, instance.DocumentId, workflow, periods,
-                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets), ct)
+                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets),
+                    heldSheet is { CopyId: null } submitting ? (submitting.SheetDefId, periodKey.Value) : null, ct)
                 .ConfigureAwait(false);
 
         List<int> targets;
@@ -1266,6 +1267,12 @@ public sealed partial class RecalculationService(
                     && rowKeyByRowIdByInstance.TryGetValue(relationWrite.TargetInstanceId, out var keysOfTarget)
                     && keysOfTarget.TryGetValue(relationWrite.Record.Address.TableRowId, out var keyOfTarget)
                     && rowMonths.Kept.Contains((relationWrite.Record.TableDefId, keyOfTarget)))
+                {
+                    continue;
+                }
+
+                // As with a formula: a column of another month is written by the calculation of that month only, and read from there.
+                if (ownedElsewhere?.GetValueOrDefault(relationWrite.Record.TableDefId)?.Contains(relationWrite.Record.Address.ColumnDefId) == true)
                 {
                     continue;
                 }
@@ -2371,7 +2378,7 @@ public sealed partial class RecalculationService(
         // ФВ-0.2: діапазони цієї формули — за ключами, зафіксованими при публікації.
         context.UseFormula(formula, parsed.Root);
 
-        foreach (var (rowKey, columnDefId) in Targets(table, formula, rowIds, rowFilter))
+        foreach (var (rowKey, columnDefId) in Targets(table, formula, context.RowKeys.Of(table, formula), rowIds, rowFilter))
         {
             // ✎ LAND-YEAR L1: обчислювана колонка з чужим власником (лише YearWithMonthColumns) — її пише прогін
             // власника; тут ні обчислення, ні запису (контекст тримає значення власника зі зрізу).
@@ -2851,6 +2858,7 @@ public sealed partial class RecalculationService(
     /// </remarks>
     /// <param name="table">Таблиця формули.</param>
     /// <param name="formula">Формула.</param>
+    /// <param name="rowKey">The row the formula stands in; <c>null</c> - it has none.</param>
     /// <param name="rowIds">Ключ рядка → ідентифікатор рядка в екземплярі.</param>
     /// <param name="rowFilter">
     /// Рядки, які треба порахувати; <c>null</c> — усі (повний прогін або
@@ -2859,11 +2867,10 @@ public sealed partial class RecalculationService(
     private static IEnumerable<(string RowKey, int ColumnDefId)> Targets(
         Domain.Entities.Configuration.TableDef table,
         Domain.Entities.Configuration.FormulaDef formula,
+        string? rowKey,
         IReadOnlyDictionary<string, long> rowIds,
         IReadOnlySet<long>? rowFilter)
     {
-        var rowKey = FormulaOutputs.RowKeyOf(table, formula);
-
         switch (formula.Scope)
         {
             case Domain.Enums.FormulaScope.Column when formula.ColumnDefId is { } columnId:

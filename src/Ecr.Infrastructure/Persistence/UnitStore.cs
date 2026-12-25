@@ -250,9 +250,13 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
         // Таблиці даних: один рядок на таблицю, без підрахунку (див. порт).
         // ⚠ Кожен зовнішній ключ на uom.Unit мусить мати тут або вище свій запит — інакше
         // видалення падає на FK голим 500 замість 409. Стереже UnitUsageForeignKeyTests.
+        var inLiveCells = await db.CellValues.AnyAsync(x => x.ValueUnitId == unitId, ct).ConfigureAwait(false);
         foreach (var (table, any) in new (string, Func<Task<bool>>)[]
         {
-            ("doc.CellValue", () => db.CellValues.AnyAsync(x => x.ValueUnitId == unitId, ct)),
+            ("doc.CellValue", () => Task.FromResult(inLiveCells)),
+
+            // One line for the cells, live or archived: while a year is moved or given back both places hold the same ones.
+            ("arc.CellValue", async () => !inLiveCells && await ArchivedCellsUseUnitAsync(unitId, ct).ConfigureAwait(false)),
             ("doc.DocumentHeaderValue", () => db.DocumentHeaderValues.AnyAsync(x => x.ValueUnitId == unitId, ct)),
             ("dic.RegistryValue", () => db.RegistryValues.AnyAsync(x => x.ValueUnitId == unitId, ct)),
             ("calc.CalculationResult", () => db.CalculationResults.AnyAsync(x => x.UnitId == unitId, ct)),
@@ -278,6 +282,19 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
 
         return new UsageResponse(total, items);
     }
+
+    /// <summary>Whether a cell of an archived year names the unit.</summary>
+    /// <remarks>
+    /// The archive has no foreign key: without this question the unit was deleted, or its factor changed under the archived numbers, and a year
+    /// that names a deleted unit cannot be given back. It has no index by unit either: one compressed column is read, up to the first use.
+    /// </remarks>
+    private async Task<bool> ArchivedCellsUseUnitAsync(int unitId, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM arc.CellValue WHERE ValueUnitId = {unitId}) THEN 1 ELSE 0 END AS Value
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false) == 1;
 
     /// <summary>Чи тримає одиницю знімок заархівованого року (<c>arc.CalculationResult</c>, F-11).</summary>
     private async Task<bool> ArchivedResultsUseUnitAsync(int unitId, CancellationToken ct)

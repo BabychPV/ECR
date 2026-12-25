@@ -50,6 +50,7 @@ function isTooLong(number: string): boolean {
 export function furtherErrors(fields: readonly FurtherField[], values: FurtherValues): Readonly<Record<string, string>> {
   const errors: Record<string, string> = {};
   for (const field of fields) {
+    if (field.isRetired === true) continue;
     const value = (values[field.code] ?? '').trim();
     if (isMissing(field, value)) errors[field.code] = t('permits.further.required');
     else if (value !== '' && (field.dataType === 'Decimal' || field.dataType === 'Int')) {
@@ -65,8 +66,9 @@ export function furtherErrors(fields: readonly FurtherField[], values: FurtherVa
 
 /** Values for the request; an empty text clears the field. Call only without errors. */
 export function furtherBody(fields: readonly FurtherField[], values: FurtherValues): Record<string, string> {
+  // A retired field is read only: it is not sent, so a new permit does not get it and an old one keeps what it has.
   return Object.fromEntries(
-    fields.map((field) => {
+    fields.filter((field) => field.isRetired !== true).map((field) => {
       const value = (values[field.code] ?? '').trim();
       if (field.dataType === 'Bool') return [field.code, value === '' && field.required ? 'false' : value];
       if (field.dataType === 'Decimal' || field.dataType === 'Int') return [field.code, value === '' ? '' : (wireNumber(value) ?? value)];
@@ -78,7 +80,7 @@ export function furtherBody(fields: readonly FurtherField[], values: FurtherValu
 
 /** Required fields without a value, flags too: the server refuses a renewal while one of them has none. */
 export function missingFields(fields: readonly FurtherField[]): FurtherField[] {
-  return fields.filter((field) => field.required && (field.value ?? '') === '');
+  return fields.filter((field) => field.isRetired !== true && field.required && (field.value ?? '') === '');
 }
 
 /** Fields to fold: in a long list the optional ones that are empty in the saved permit. */

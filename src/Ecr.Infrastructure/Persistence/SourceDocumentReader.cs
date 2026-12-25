@@ -57,14 +57,20 @@ public sealed class SourceDocumentReader(
         ArgumentNullException.ThrowIfNull(templateCode);
 
         // Стан-ворота шаблону-джерела (cfg.Template.SourceState); «лише затверджене» — споживач бачить лише затверджені місяці.
-        var state = await db.Templates.AsNoTracking()
-            .Where(t => t.Code == templateCode)
-            .Select(t => (DocumentSourceState?)t.SourceState)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // A setting of the template, as its tables: read once per job (outside a job every time).
+        var state = await CalculationJobCache.SharedReadAsync(
+            $"source-template-state:{templateCode.ToUpperInvariant()}:g{CalculationJobCache.Current?.ForeignGeneration}",
+            () => db.Templates.AsNoTracking()
+                .Where(t => t.Code == templateCode)
+                .Select(t => (DocumentSourceState?)t.SourceState)
+                .FirstOrDefaultAsync(ct),
+            ct).ConfigureAwait(false);
         var approvedOnly = state == DocumentSourceState.ApprovedOnly;
 
         var loader = new SourceDocumentCompositionReader(db, results, templateCode, cache, logger);
-        var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
+
+        // Only the year asked for: a yearly job asks 12 to 14 times, and the other years, archived ones among them, would be read each time.
+        var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId, (year, year)).ConfigureAwait(false);
         if (!years.Contains(year))
         {
             return null;
@@ -97,7 +103,18 @@ public sealed class SourceDocumentReader(
                 select (DateTime?)r.ModifiedAt)
             .MaxAsync(ct).ConfigureAwait(false);
         var document = await instances.Select(i => (DateTime?)i.ModifiedAt).MaxAsync(ct).ConfigureAwait(false);
-        return rows is null ? document : document is null ? rows : (rows > document ? rows : document);
+        var changed = rows is null ? document : document is null ? rows : (rows > document ? rows : document);
+
+        // The year lies in the archive (or a part of it): its rows and documents carry the same times there.
+        var archived = await ArchivedAsync(projectId, templateCode, year, ct).ConfigureAwait(false);
+        if (archived.Count > 0)
+        {
+            var archivedRows = await ArchivedSourceDocuments.RowsAsync(db, archived, ct).ConfigureAwait(false);
+            var last = DateTime.SpecifyKind(archived.Select(a => a.DocumentModifiedAt).Concat(archivedRows.Select(r => r.ModifiedAt)).Max(), DateTimeKind.Utc);
+            changed = changed is null || last > changed ? last : changed;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
@@ -110,7 +127,7 @@ public sealed class SourceDocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
-        return await (
+        var live = await (
                 from t in db.Templates.AsNoTracking()
                 where t.Code == templateCode
                 join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
@@ -123,6 +140,8 @@ public sealed class SourceDocumentReader(
                 select doc.Id)
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
+        var archived = await ArchivedAsync(projectId, templateCode, year, ct).ConfigureAwait(false);
+        return [.. live.Union(archived.Select(a => a.DocumentId))];
     }
 
     /// <inheritdoc />
@@ -161,6 +180,8 @@ public sealed class SourceDocumentReader(
                 where doc.ProjectId == projectId
                 select (long?)i.DocumentId)
             .MaxAsync(ct).ConfigureAwait(false);
+        var archived = await ArchivedSourceDocuments.InstancesAsync(db, tables, projectId, (year, year), ct).ConfigureAwait(false);
+        document = archived.Select(a => (long?)a.DocumentId).Append(document).Max();
         if (document is not { } documentId)
         {
             return [];
@@ -174,6 +195,20 @@ public sealed class SourceDocumentReader(
                 .Select(a => new SourceApprovedPart(a.Key.Month, a.Key.DocumentId, a.Key.TableDefId, a.Value))
                 .OrderBy(p => p.Month).ThenBy(p => p.PartId),
         ];
+    }
+
+    /// <summary>The archived tables of the template's documents of the project in the year.</summary>
+    private async Task<List<ArchivedSourceDocuments.Instance>> ArchivedAsync(int projectId, string templateCode, int year, CancellationToken ct)
+    {
+        var tables = await (
+                from t in db.Templates.AsNoTracking()
+                where t.Code == templateCode
+                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                select d.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        return await ArchivedSourceDocuments.InstancesAsync(db, tables, projectId, (year, year), ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

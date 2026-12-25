@@ -120,8 +120,9 @@ public sealed record PermitDto(
 /// <param name="Value">
 /// The value as text: a number invariant and without loss, a date <c>yyyy-MM-dd</c>, a flag <c>true</c> / <c>false</c>; <c>null</c> - empty.
 /// </param>
+/// <param name="IsRetired">The field is retired: a new permit doesn't get it, the value of an old one is read only.</param>
 public sealed record PermitHeaderFieldDto(
-    string Code, Dictionary<string, string> NameL10n, string DataType, bool Required, string? Value);
+    string Code, Dictionary<string, string> NameL10n, string DataType, bool Required, string? Value, bool? IsRetired = null);
 
 /// <summary>Запит на заведення дозволу (чернеткою).</summary>
 /// <param name="TypeCode">Опублікований тип.</param>

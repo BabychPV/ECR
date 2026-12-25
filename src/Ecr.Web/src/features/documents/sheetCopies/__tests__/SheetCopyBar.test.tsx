@@ -133,6 +133,7 @@ describe('SheetCopyBar: додати копію', () => {
     expect(sent).toEqual([{ url: '/api/v1/documents/42/sheets/10/copies', method: 'POST', body: null }]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['document-tables', 42] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['document', 42] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['required-inputs', 42] });
   });
 
   it('відмова сервера — банер із причиною, вкладка не змінюється', async () => {

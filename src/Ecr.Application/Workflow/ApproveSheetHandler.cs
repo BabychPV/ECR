@@ -53,7 +53,9 @@ public sealed class ApproveSheetHandler(
     // R4: what the sheet is approved with (bindings, row mark), stored with the final step; `null` - test factories.
     IApprovedContentStore? approvedContent = null,
     // A decision to leave an approved value ends when another value is approved; `null` - test factories.
-    IWaitingValueStore? waitingValues = null)
+    IWaitingValueStore? waitingValues = null,
+    // A sheet that got out of date is approved only with a confirmation of what changed; `null` - test factories.
+    OutOfDateApproval? outOfDate = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -158,11 +160,12 @@ public sealed class ApproveSheetHandler(
     /// refuses the approval. <c>null</c> — compared with the state at the beginning of the request (a script; a rejection doesn't vouch
     /// for the numbers and isn't compared).
     /// </param>
+    /// <param name="confirmedOutOfDate">Mark of the facts the person confirmed (<see cref="OutOfDateFacts.Hash"/>); <c>null</c> - nothing.</param>
     /// <exception cref="ConcurrencyConflictException">Стан аркуша змінився після того, як погоджувач його побачив.</exception>
     public async Task HandleAsync(
         long documentId, int sheetDefId, int periodKey, bool approved, string? reason, long? sheetCopyId,
         SourceImpactConfirmation? confirmedImpact, string? expectedStatusRevision, CancellationToken ct,
-        string? seenChanges = null)
+        string? seenChanges = null, string? confirmedOutOfDate = null)
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
@@ -233,6 +236,9 @@ public sealed class ApproveSheetHandler(
         var countedAhead = changesScope is null || seenChanges is null
             ? null
             : await changes!.CountAheadAsync(changesScope, seenChanges, ct).ConfigureAwait(false);
+        var outOfDateAhead = approved && outOfDate is not null
+            ? await outOfDate.FindAsync(profile, documentId, sheetDefId, key, ct).ConfigureAwait(false)
+            : null;
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
@@ -279,7 +285,8 @@ public sealed class ApproveSheetHandler(
                 // ⚠ D-440: правило чотирьох очей (F-25, заборона самопогодження) скасоване безумовно —
                 // той, хто подав, погоджує сам, якщо роль поточного кроку і грант це дають (рішення вище).
                 // Слід лишається в журналі: `GetWorkflowHistoryHandler` позначає таке погодження.
-                await ApproveCoreAsync(state, documentId, sheetDefId, periodKey, approved, reason, userId, sheetCopyId, profile, confirmedImpact, approvedOverride, innerCt)
+                await ApproveCoreAsync(state, documentId, sheetDefId, periodKey, approved, reason, userId, sheetCopyId, profile, confirmedImpact, approvedOverride,
+                    outOfDateAhead, confirmedOutOfDate, innerCt)
                     .ConfigureAwait(false);
 
                 // ✎ B80 (T-A): лише ОСТАТОЧНИЙ крок (стан став Approved) і лише оригінал аркуша; проміжний крок — ні.
@@ -434,6 +441,8 @@ public sealed class ApproveSheetHandler(
         AccessProfile profile,
         SourceImpactConfirmation? confirmedImpact,
         System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?> approvedOverride,
+        OutOfDateApproval.Ahead? outOfDateAhead,
+        string? confirmedOutOfDate,
         CancellationToken ct)
     {
         var key = new PeriodKey(periodKey);
@@ -460,6 +469,12 @@ public sealed class ApproveSheetHandler(
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
                     Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
+
+            // On any step: every signature is given with this knowledge or not at all.
+            var knownOutOfDate = outOfDateAhead is null
+                ? null
+                : await outOfDate!.EnsureConfirmedAsync(outOfDateAhead, confirmedOutOfDate, documentId, key, ct)
+                    .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).
             // Документ, який став би `Approved` після першого підпису,
@@ -521,7 +536,7 @@ public sealed class ApproveSheetHandler(
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.
             var action = step is { NextStepId: not null } ? ApprovalAction.ApproveStep : ApprovalAction.Approve;
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, action, userId, now, stepOrdinal: step?.Ordinal),
+                ApprovalEvent.For(state, fromStatus, action, userId, now, knownOutOfDate, step?.Ordinal),
                 ct).ConfigureAwait(false);
 
             // ⛔ ПРОМІЖНИЙ крок пишеться в аудит окремо. На рядку стану є лише

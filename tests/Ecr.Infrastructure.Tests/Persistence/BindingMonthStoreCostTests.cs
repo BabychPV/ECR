@@ -23,10 +23,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// The months a changed binding reaches are listed while the person waits for the save: the price is the documents of the template, not
 /// every document of the database.
 /// </summary>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-binding-marks-cost")]
 public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     /// <summary>Pages that may come on top when the other documents become ten times as many: a deeper index, not a longer reading.</summary>
     private const int DeeperIndexes = 20;
@@ -272,14 +273,21 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
     }
 
     /// <summary>Asks for the months, checks the answer and sends the recorded commands again to see their pages.</summary>
-    private async Task<(int Commands, long Pages, string Detail)> ListAsync(TestDocument chain)
+    private Task<(int Commands, long Pages, string Detail)> ListAsync(TestDocument chain)
+        => PagesAsync(async db =>
+        {
+            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
+            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+        });
+
+    /// <summary>The commands of <paramref name="read"/>, sent again to see their pages.</summary>
+    private async Task<(int Commands, long Pages, string Detail)> PagesAsync(Func<EcrDbContext, Task> read)
     {
         var recorder = new Recorder();
         await using (var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
         {
-            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
-            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+            await read(db);
         }
 
         await using var connection = new SqlConnection(sql.ConnectionString);

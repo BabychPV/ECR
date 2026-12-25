@@ -51,8 +51,8 @@ public interface ISourceEventViewStore
     /// <summary>Скільки зв'язків мапінгу під фільтром.</summary>
     public Task<int> CountLinksAsync(int mapId, PiEventFilter filter, CancellationToken ct);
 
-    /// <summary>Зв'язки рядка документа (рядок події; у нормі один).</summary>
-    public Task<IReadOnlyList<PiEventLink>> LinksOfRowAsync(long tableInstanceId, string rowKey, int take, CancellationToken ct);
+    /// <summary>Зв'язки рядка документа за період (рядок події; у нормі один).</summary>
+    public Task<IReadOnlyList<PiEventLink>> LinksOfRowAsync(long tableInstanceId, string rowKey, int periodKey, int take, CancellationToken ct);
 
     /// <summary>Значення атрибутів за останнім прочитанням для зв'язків.</summary>
     public Task<IReadOnlyList<PiObservedValue>> ValuesAsync(IReadOnlyCollection<long> linkIds, CancellationToken ct);

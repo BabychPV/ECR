@@ -16,8 +16,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// the plain statement without named joins.
 /// </summary>
 /// <remarks>The rows are put straight into <c>arc.*</c>, into months no other test uses: a real transfer empties a shared partition.</remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class ArchivedSliceCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Month = 209905;
     private const int LaterMonth = 209906;
@@ -25,6 +26,9 @@ public sealed class ArchivedSliceCostTests(SqlServerFixture sql, ITestOutputHelp
     private const int Rows = 100;
     private const int Columns = 20;
     private const int Others = 40;
+
+    /// <summary>Rows whose cells one command adds: a transaction cannot give its log back before it ends.</summary>
+    private const int RowsPerPortion = 500;
 
     /// <summary>One more document in the month is a part of the compressed columns, not a look-up per cell (2,000 of them).</summary>
     private const int PagesPerDocument = 20;
@@ -174,16 +178,31 @@ public sealed class ArchivedSliceCostTests(SqlServerFixture sql, ITestOutputHelp
             SELECT {month}, {instances} + N / {Rows}, {instances} + N / {Rows}, {TableDefId}, '2020-01-01', '2020-01-01' FROM #r WHERE N % {Rows} = 0;
             INSERT INTO arc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, ModifiedAt)
             SELECT {month}, {rows} + N, {instances} + N / {Rows}, CONCAT(N'R', N % {Rows}), NULL, N % {Rows} + 1, 0, '2020-01-01' FROM #r;
-            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
-            SELECT {month}, {rows} + r.N, c.N, {TableDefId}, r.N * 100 + c.N + {month % 100}, c.N % 2, 0
-              FROM #r AS r CROSS JOIN (SELECT TOP ({Columns}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns) AS c;
+            CHECKPOINT;
+            DECLARE @from int = {first * Rows};
+            WHILE @from < {(first + count) * Rows}
+            BEGIN
+                INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                SELECT {month}, {rows} + r.N, c.N, {TableDefId}, r.N * 100 + c.N + {month % 100}, c.N % 2, 0
+                  FROM #r AS r CROSS JOIN (SELECT TOP ({Columns}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns) AS c
+                 WHERE r.N >= @from AND r.N < @from + {RowsPerPortion};
+                SET @from += {RowsPerPortion};
+                CHECKPOINT;
+            END;
+
             ALTER INDEX CCI_arc_TableRow ON arc.TableRow REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             ALTER INDEX CCI_arc_CellValue ON arc.CellValue REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             """);
 
     private Task CleanUpAsync(long instances, long rows)
         => ExecuteAsync($"""
-            DELETE arc.CellValue WHERE PeriodKey IN ({Month}, {LaterMonth}) AND TableDefId = {TableDefId};
+            DECLARE @deleted int = 1;
+            WHILE @deleted > 0
+            BEGIN
+                DELETE TOP ({RowsPerPortion * Columns}) arc.CellValue WHERE PeriodKey IN ({Month}, {LaterMonth}) AND TableDefId = {TableDefId};
+                SET @deleted = @@ROWCOUNT;
+                CHECKPOINT;
+            END;
             DELETE arc.TableRow WHERE PeriodKey IN ({Month}, {LaterMonth}) AND Id >= {rows} AND Id < {rows + ((Others + 2) * Rows)};
             DELETE arc.TableInstance WHERE PeriodKey IN ({Month}, {LaterMonth}) AND Id >= {instances} AND Id < {instances + Others + 2};
             """);

@@ -686,7 +686,7 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
     expect(required.closest('.mantine-InputWrapper-root')?.querySelector(clearSelector)).toBeNull();
   });
 
-  it('великий довідник: у списку не більше 50 пунктів, пошук лишається по всьому переліку (C1-04)', async () => {
+  it('великий довідник: у списку не більше 50 пунктів і рядок про решту, пошук лишається по всьому переліку (C1-04)', async () => {
     // ⛔ Мутаційний доказ: прибери `limit` у `Select` поля Lookup — у DOM усі 60 пунктів, тест червоніє.
     const entries = Array.from({ length: 60 }, (_, index) =>
       registryEntry({ id: 1000 + index, display: `Location ${String(index).padStart(3, '0')}` }),
@@ -703,7 +703,10 @@ describe('DocumentHeaderPanel: Lookup-поле — picker за довідник�
 
     fireEvent.click(select);
     await screen.findByRole('option', { name: 'Location 000' });
-    expect(screen.getAllByRole('option')).toHaveLength(50);
+    // 50 entries and a last line that says there are more.
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(51);
+    expect(options.at(-1)?.textContent).toContain('common.listPart');
 
     // Пошук іде по ВСЬОМУ переліку, а не по показаних 50.
     fireEvent.change(select, { target: { value: 'Location 059' } });

@@ -10,6 +10,7 @@ import { notificationCloseButtonProps, showApiError } from '@/shared/ui/notify';
 import { errorCodeText } from '@/shared/ui/problemText';
 import { t } from '@/shared/i18n';
 import { useSettledAction } from '@/features/grid/settleEdits';
+import { ReadyFile } from './ReadyFile';
 import { exportFormatOptions, type ExportFormat } from './exportFormat';
 
 /** What to export and for which period. */
@@ -153,6 +154,11 @@ export function ExportButton({
   // the toast would be shown again every time the component re-renders for
   // any other reason (e.g. a change of `periodKey` in a neighbouring select).
   const reported = useRef<string | null>(null);
+  /** The job whose finished file the person has closed. */
+  const [closed, setClosed] = useState<string | null>(null);
+  // Without its own button the state stands in the page (the status line), and the finished file too: a notice lay over the buttons.
+  const inFlow = !withTrigger && started.documentId === documentId;
+  const exportKey = job.data?.message ?? '';
 
   useEffect(() => {
     if (jobId === null || outcome === null || outcome === 'running') return;
@@ -179,8 +185,7 @@ export function ExportButton({
      * — `e2e/zz-walkthrough.spec.ts` relies on it; the toast is rendered in
      * the same document.
      */
-    if (outcome === 'succeeded') {
-      const exportKey = job.data?.message ?? '';
+    if (outcome === 'succeeded' && !inFlow) {
       if (exportKey.length > 0) {
         notifications.show({
           id: `export-ready-${jobId}`,
@@ -212,7 +217,7 @@ export function ExportButton({
         closeButtonProps: notificationCloseButtonProps,
       });
     }
-  }, [jobId, outcome, job.data?.errorCode, job.data?.message, started.documentId, started.format]);
+  }, [jobId, outcome, job.data?.errorCode, exportKey, inFlow, started.documentId, started.format]);
 
   const startIn = (target: ExportFormat): void => {
     if (running) return;
@@ -231,6 +236,16 @@ export function ExportButton({
 
   if (!withTrigger) {
     // ⚠ `role="status"`: the build runs in the background, the screen reader must hear that it is in progress.
+    if (!running && outcome === 'succeeded' && inFlow && exportKey.length > 0 && closed !== jobId) {
+      return (
+        <ReadyFile
+          href={`/api/v1/documents/${String(documentId)}/export/${encodeURIComponent(exportKey)}`}
+          label={exportReadyLabel(started.format)}
+          onClose={() => setClosed(jobId)}
+        />
+      );
+    }
+
     return running ? (
       <Group gap="xs" wrap="nowrap" role="status" data-testid="export-running-label" data-export-state="running">
         <Loader size={12} />

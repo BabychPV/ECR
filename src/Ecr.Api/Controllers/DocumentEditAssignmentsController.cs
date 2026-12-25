@@ -137,10 +137,10 @@ public sealed class DocumentEditAssignmentsController(
     public async Task<IActionResult> Copy(
         long documentId, [FromBody] CopyEditAssignmentRequest request, CancellationToken ct)
         => Ok(await batch.CopyAsync(documentId, request, ct).ConfigureAwait(false));
-    /// <summary>Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID).</summary>
+    /// <summary>Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20 і ознака «є ще»; без email і SID).</summary>
     [HttpGet("candidates")]
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // T8: per-user limit, 429
-    [ProducesResponseType<IReadOnlyList<EditAssignmentCandidateDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<EditAssignmentCandidatesDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

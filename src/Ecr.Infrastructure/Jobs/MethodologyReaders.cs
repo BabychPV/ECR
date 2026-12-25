@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,6 +30,15 @@ internal sealed class ChangedNames
     /// <summary>Nothing changed that a script could read.</summary>
     public bool IsEmpty => Codes.Count == 0 && MonthBases.Count == 0;
 
+    /// <summary>Adds the names of other changed columns.</summary>
+    /// <param name="other">Their names.</param>
+    public void Add(ChangedNames other)
+    {
+        Codes.UnionWith(other.Codes);
+        MonthBases.UnionWith(other.MonthBases);
+        Tables.UnionWith(other.Tables);
+    }
+
     /// <summary>Adds a column that a script reads by its own code.</summary>
     /// <param name="snapshot">Template version of the column.</param>
     /// <param name="column">Column.</param>
@@ -36,6 +46,19 @@ internal sealed class ChangedNames
     {
         Codes.Add(column.Code);
         if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
+        {
+            Tables.Add(table.Code);
+        }
+    }
+
+    /// <summary>Adds a month column that a script reads for another month.</summary>
+    /// <param name="snapshot">Template version of the column.</param>
+    /// <param name="column">Column.</param>
+    /// <param name="byTable">A script that reads its table by name counts too: for which month is not recorded.</param>
+    public void AddMonth(TemplateVersionSnapshot snapshot, ColumnDef column, bool byTable)
+    {
+        MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+        if (byTable && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
         {
             Tables.Add(table.Code);
         }

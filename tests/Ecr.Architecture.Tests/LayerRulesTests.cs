@@ -178,12 +178,24 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
+        // At most two rows for each sheet of one document; a sheet left out would be approved without a word about it.
+        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OwnMonth>", 1),
+
+        // One row for each column changed in another month of the year; one left out could name the wrong person.
+        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),
+
+        // The months of one document in one year, a row each; a month left out would give back a month without naming what it reads.
+        ("src/Ecr.Infrastructure/Persistence/RegistryFieldReaderStore.cs", "db.DocumentSheets", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
         // A project left out would be closed to the administrator, or could be neither granted nor denied.
         ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects", 1),
         ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects", 1),
+
+        // Documents of one entry in the archive, two short rows each: a part of them is a wrong number of documents on the page of a permit.
+        ("src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs", "SqlQuery<DocumentPlaces>", 1),
 
         // Settings of the site and the journal of deleted connections: tens.
         ("src/Ecr.Infrastructure/Persistence/PeriodStore.cs", "db.PeriodPolicies", 1),

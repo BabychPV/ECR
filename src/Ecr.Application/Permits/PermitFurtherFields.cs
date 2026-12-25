@@ -31,7 +31,8 @@ internal static class PermitFurtherFields
     /// <param name="values">Stored values by field id.</param>
     internal static IReadOnlyList<PermitHeaderFieldDto> Dtos(RegistryDef header, IReadOnlyDictionary<int, RegistryRowValue> values)
         => [.. Of(header).Select(f => new PermitHeaderFieldDto(
-            f.Code, PermitTypeReader.Copy(f.NameL10n.Values), f.DataType.ToString(), f.IsRequired || f.IsKey, Text(f, values.GetValueOrDefault(f.Id))))];
+            f.Code, PermitTypeReader.Copy(f.NameL10n.Values), f.DataType.ToString(), f.IsRequired || f.IsKey, Text(f, values.GetValueOrDefault(f.Id)),
+            f.IsRetired))];
 
     /// <summary>
     /// Adds what the request says about these fields to the values to write. Checked before any writing: a code the type doesn't have,
@@ -60,6 +61,14 @@ internal static class PermitFurtherFields
         foreach (var field in fields)
         {
             var named = asked.TryGetValue(field.Code, out var text);
+
+            // A retired field is not carried into the new permit, the same as in the table rows: new entries don't have it. A
+            // value the request names is still passed on, and the writer refuses it in words.
+            if (takeOver && field.IsRetired && !named)
+            {
+                continue;
+            }
+
             if (!named)
             {
                 text = Text(field, stored.GetValueOrDefault(field.Id));

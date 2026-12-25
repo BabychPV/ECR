@@ -1,4 +1,4 @@
-import { formatLocale } from '@/shared/format';
+import { numberLocale } from '@/shared/format';
 
 // Apart from `clipboard.ts` (grid chunk budget): typing a number needs the reading rules, laying out a paste is loaded separately.
 
@@ -30,7 +30,7 @@ const separatorsByLocale = new Map<string, Separators>();
 
 /**
  * Locale separators come from the same `Intl.NumberFormat` the grid uses to SHOW
- * numbers (`formatDecimal` -> `formatLocale()`). One source of truth: what the grid
+ * numbers (`formatDecimal` -> `numberLocale()`). One source of truth: what the grid
  * writes, paste reads.
  */
 function separatorsOf(locale: string): Separators {
@@ -82,9 +82,9 @@ function isGrouped(text: string, separator: string): boolean {
  *    is invariant notation (this is how the grid itself copies, `cellText`), i.e.
  *    decimal; a comma that is neither in the locale is ambiguous.
  *
- * ⚠ The default locale is `formatLocale()`: the same one the grid formats with.
+ * ⚠ The default locale is `numberLocale()`: the same one the grid formats with.
  */
-export function readNumber(raw: string, locale: string = formatLocale()): NumberReading {
+export function readNumber(raw: string, locale: string = numberLocale()): NumberReading {
   // ⛔ T2-10: a space inside is thousands grouping only (`1 234 567`); `1 2` used to silently become 12 (as on the server).
   const trimmed = raw.trim();
   if (/\s/.test(trimmed) && !/^[+-]?\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?(?:[eE][+-]?\d+)?$/.test(trimmed)) {
@@ -174,7 +174,7 @@ export function readNumber(raw: string, locale: string = formatLocale()): Number
  * silently changes the value by a factor of a thousand. Paste rejects this with an explanation
  * (`planPaste`).
  */
-export function parseNumber(raw: string, locale: string = formatLocale()): number | null {
+export function parseNumber(raw: string, locale: string = numberLocale()): number | null {
   const reading = readNumber(raw, locale);
   if (reading.kind !== 'number') return null;
 

@@ -1739,7 +1739,9 @@ function TemplateVersionEditor(): JSX.Element {
               columns={conditionalFormatTable.columns.map((column) => ({
                 code: column.code,
                 label: localized(column.headerL10n) || column.code,
+                headerGroupId: column.headerGroupId,
               }))}
+              headerGroups={conditionalFormatTable.headerGroups}
             />
           </Suspense>
         )}

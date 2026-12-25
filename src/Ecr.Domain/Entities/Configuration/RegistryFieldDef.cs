@@ -69,7 +69,9 @@ public sealed class RegistryFieldDef : Entity<int>
 
         NameL10n = name;
         Ordinal = ordinal;
-        IsRequired = isRequired;
+
+        // A retired field is never required: new entries don't have it.
+        IsRequired = isRequired && !IsRetired;
     }
 
     /// <summary>Позначає поле ключовим при створенні опису.</summary>
@@ -163,6 +165,36 @@ public sealed class RegistryFieldDef : Entity<int>
         }
 
         SystemRole = role;
+    }
+
+    /// <summary>
+    /// When the field was retired (UTC); <c>null</c> - it is in use. A retired field stays in the definition with all its values:
+    /// new entries don't have it, new choices don't offer it, old entries show it read only.
+    /// </summary>
+    public DateTime? RetiredAt { get; private set; }
+
+    /// <summary>Who retired the field; <c>null</c> as <see cref="RetiredAt"/>.</summary>
+    public int? RetiredByUserId { get; private set; }
+
+    /// <summary>Whether the field is retired.</summary>
+    public bool IsRetired => RetiredAt is not null;
+
+    /// <summary>Retires the field. A required field stops being required. No value is changed.</summary>
+    /// <param name="userId">Who retires.</param>
+    /// <param name="utcNow">Moment (UTC).</param>
+    /// <remarks>What refuses a retirement (mapping, role, key, composition, readers) is checked by the handler.</remarks>
+    public void Retire(int userId, DateTime utcNow)
+    {
+        RetiredAt = utcNow;
+        RetiredByUserId = userId;
+        IsRequired = false;
+    }
+
+    /// <summary>Brings a retired field back. It returns as optional: entries made meanwhile have it empty.</summary>
+    public void BringBack()
+    {
+        RetiredAt = null;
+        RetiredByUserId = null;
     }
 
     /// <summary>Вказує одиницю значення поля.</summary>

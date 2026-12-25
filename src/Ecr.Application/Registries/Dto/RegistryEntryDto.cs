@@ -77,3 +77,16 @@ public sealed record RegistryEntryDetailDto(
     DateOnly? ValidTo,
     IReadOnlyDictionary<string, string?> Values,
     string? LevelCode = null);
+
+/// <summary>The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date.</summary>
+/// <param name="Id">Entry id.</param>
+/// <param name="Code">Stable code.</param>
+/// <param name="DisplayL10n">Name in all languages of the catalogue.</param>
+/// <param name="ValidFrom">First day of validity; <c>null</c>: no limit.</param>
+/// <param name="ValidTo">Last day of validity; <c>null</c>: no limit.</param>
+public sealed record RegistryEntryNameDto(
+    long Id,
+    string Code,
+    LocalizedText DisplayL10n,
+    DateOnly? ValidFrom,
+    DateOnly? ValidTo);

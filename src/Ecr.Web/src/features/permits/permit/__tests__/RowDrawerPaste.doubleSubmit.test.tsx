@@ -20,7 +20,7 @@ import { permit, permitType, PlacesRegistry, rowsFor } from './permitFixtures';
  *
  * - `RowDrawer` «Save»: `submit` звіряє `write.isPending`; «Delete row»: `disabled={remove.isPending}` з наступним
  *   рендером; власник монтує шторку лише за `{drawerHere && …}` (`<Drawer opened>`), успіх закриває її.
- * - `PasteDialog` «Add N rows»: `busy` ставиться синхронно в обробнику кліку (дискретна подія — рендер до наступного
+ * - `PasteDialog` «Add rows: N»: `busy` ставиться синхронно в обробнику кліку (дискретна подія — рендер до наступного
  *   кліку), кнопка вимкнена, обробник звіряє `busy !== null`; успіх закриває діалог.
  *
  * Мутації (локально): без `write.isPending ||` у `submit` — червоний перший тест; `disabled={remove.isPending}` →
@@ -186,7 +186,7 @@ describe('B149: RowDrawer і PasteDialog — один запис на дію', (
     expect(saveBatch).toHaveBeenCalledTimes(1);
   });
 
-  it('PasteDialog: подвійний клік «Add N rows» запускає один запис; після успіху діалог знято', async () => {
+  it('PasteDialog: подвійний клік «Add rows: N» запускає один запис; після успіху діалог знято', async () => {
     saveBatch.mockImplementation((_code, items, dryRun) => Promise.resolve(applied(items, dryRun)));
     await openLimits();
     fireEvent.click(screen.getByRole('button', { name: 'Paste from Excel…' }));
@@ -200,7 +200,7 @@ describe('B149: RowDrawer і PasteDialog — один запис на дію', (
       expect(check).toHaveProperty('disabled', false);
     });
     fireEvent.click(check);
-    const add = await within(dialog).findByRole('button', { name: 'Add 2 rows' });
+    const add = await within(dialog).findByRole('button', { name: 'Add rows: 2' });
     await waitFor(() => {
       expect(add).toHaveProperty('disabled', false);
     });

@@ -70,6 +70,7 @@ import { isRequiredInputsRefusal, refreshAllRequiredInputs } from '@/features/gr
  * background job fails, and `SheetActions` sits inside the `DocumentPage`/`PeriodsPage` budget.
  */
 const LazyJobFailureView = lazy(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }));
+const RetiredReadsNotice = lazy(() => import('@/features/documents/retiredReads/RetiredReadsNotice'));
 
 /** The same props as `JobFailure`: the toast carries the code and correlation (`X-04`), while the component code appears only on failure. */
 function JobFailure(props: ComponentProps<typeof LazyJobFailureView>): JSX.Element {
@@ -547,6 +548,18 @@ function changedSinceSeen(error: unknown): number | null {
   return extensions?.['messageKey'] === 'err.ECR-DOC-0409.changedSinceSeen' ? Number(extensions['count'] ?? 1) : null;
 }
 
+/** The approval of out-of-date numbers was not confirmed, or what was confirmed is not true any more. */
+function outOfDateRefusal(error: unknown): boolean {
+  if (!(error instanceof EcrApiError) || error.problem.status !== 409) return false;
+  const key = error.problem.extensions2?.['messageKey'];
+
+  return (
+    key === 'err.ECR-DOC-0409.approvalOutOfDate' ||
+    key === 'err.ECR-DOC-0409.approvalOutOfDateChanged' ||
+    key === 'err.ECR-DOC-0409.approvalMonthMoved'
+  );
+}
+
 /** ✎ Audit BL-1: the failure key for approving/rejecting a sheet that changed after opening. */
 const ApprovalStateChangedKey = 'err.ECR-DOC-0409.approvalStateChanged';
 
@@ -650,6 +663,8 @@ ull - there are no earlier ones. */
          * obstacle as `blockedReason`, in words for the actions row; `null` - no obstacle.
          */
         readonly waitText: string | null;
+        /** The obstacle is that the sheet was never calculated, and `recalculate.run` of this person removes it. */
+        readonly recalculateFirst: boolean;
       })
     | null;
   /**
@@ -786,6 +801,8 @@ export function useSheetActions({
   const askedAt = useRef<ActionTarget>(here);
   // Numbers that came while the person was reading the list in the approval dialog; the last approval was refused because of them.
   const [newerChanges, setNewerChanges] = useState<number | null>(null);
+  // The last approval was refused because the numbers are out of date in another way than the person confirmed.
+  const [readAgain, setReadAgain] = useState(false);
   // The sheet the list in that dialog belongs to (state, not `askedAt`: a ref isn't read during render).
   const [approving, setApproving] = useState<ActionTarget>(here);
 
@@ -803,6 +820,7 @@ export function useSheetActions({
     setAskedPeriod(at.periodKey);
     setApproving(at);
     setNewerChanges(null);
+    setReadAgain(false);
     setAsking(action);
   };
 
@@ -913,6 +931,8 @@ export function useSheetActions({
         confirmedImpact?: ConfirmedImpact | undefined;
         /** Token of the list of changes since the submission the person read; the server refuses if anything came after it. */
         seenChanges?: string | null;
+        /** Mark of the out-of-date numbers the person was told about and confirms. */
+        confirmedOutOfDate?: string | null;
       },
     ) =>
       apiFetch(`/api/v1/documents/${documentId}/approve`, {
@@ -926,6 +946,7 @@ export function useSheetActions({
           ...impactPart(verdict.confirmedImpact),
           ...revisionPart(seenApprovalRevision(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId)),
           ...(verdict.seenChanges == null ? {} : { seenChanges: verdict.seenChanges }),
+          ...(verdict.confirmedOutOfDate == null ? {} : { confirmedOutOfDate: verdict.confirmedOutOfDate }),
         } satisfies ApproveSheetRequest),
       }),
     onSuccess: async (_result, verdict) => {
@@ -941,11 +962,13 @@ export function useSheetActions({
       // Numbers came after the person had read the list: not approved; the dialog stays (or comes back after the impact dialog)
       // with how many and the list read again.
       const newer = changedSinceSeen(error);
-      if (newer !== null) {
+      const outOfDate = verdict.approved && outOfDateRefusal(error);
+      if (newer !== null || outOfDate) {
         setImpactAsk(null);
         askedAt.current = verdict;
         setApproving(verdict);
         setNewerChanges(newer);
+        setReadAgain(outOfDate);
         setAsking('approve');
         void queryClient.invalidateQueries({
           queryKey: changesSinceSubmissionKey(documentId, verdict.sheetDefId, verdict.periodKey, verdict.sheetCopyId),
@@ -1641,12 +1664,6 @@ export function useSheetActions({
       : ownJob?.stepDone != null && ownJob.stepTotal != null
         ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
         : t('document.head.waitRecalculatingNoStep');
-  const submitBlockedReason =
-    submitPeriod === null
-      ? null
-      : unapprovedSource !== null
-        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1724,7 +1741,8 @@ export function useSheetActions({
   // computed cells is not allowed either (mockup: `Recalculate` is disabled when `readOnlyReason()`).
   // ✎ RC14-B: a submitted/approved NEIGHBOURING sheet does not hide the draft button, but disables it with
   // a reason (`DisabledReason`) - previously "Recalculate" (and F9) silently disappeared.
-  const canRecalculate = !dataLocked && !narrow && can(me, 'Document.View');
+  const hasRecalculateRight = can(me, 'Document.View');
+  const canRecalculate = !dataLocked && !narrow && hasRecalculateRight;
   // ✎ DOCUX L1 / ST-3 (confirmed by the server 26.11): a submitted sheet is recalculated (202 + a job); "nothing to calculate" -
   // only when EVERYTHING in scope is APPROVED (the original and each copy of the sheet); a yearly document does not refuse because of an approved
   // month. The disabled button - only then; the decision is `recalcBlockOf` (the server truth from `calc-status`, when there is one).
@@ -1748,6 +1766,48 @@ export function useSheetActions({
         : recalcBlock === 'locked'
           ? t('workflow.recalculateLocked')
           : null;
+  // The sheet was never calculated for the month of the button: the server refuses with `neverCalculated`. Said before the click, with what
+  // helps: the recalculation of what is on screen (a yearly layout calculates all its months), the other month when this one is closed or not
+  // open, a wider screen, or, only without the right itself, whom to ask.
+  const neverCalculated =
+    submitPeriod !== null && target?.periods.find((period) => period.periodKey === submitPeriod)?.neverCalculated === true;
+  const recalculatesTarget = submitPeriod === periodKey || (yearLayout && !dataLocked);
+  const neverCalculatedReason = !neverCalculated
+    ? null
+    : [
+        t('workflow.submitNeverCalculated', { period: periodLabel(submitPeriod) }),
+        !hasRecalculateRight
+          ? t('workflow.submitNeverCalculated.ask')
+          : narrow
+            ? t('workflow.submitNeverCalculated.narrow')
+            : !recalculatesTarget
+              ? t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })
+              : dataLocked
+                ? t('workflow.recalculateLocked')
+                : (recalcBlockedReason ?? t('workflow.submitNeverCalculated.recalculate')),
+      ].join(' ');
+  const submitBlockedReason =
+    submitPeriod === null
+      ? null
+      : unapprovedSource !== null
+        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
+        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : neverCalculatedReason));
+  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !ownRecalcPending;
+
+  // A calculation has ended, whoever started it: every sheet that still counts as never calculated is asked again, also one of another tab
+  // (its answer would be taken from the cache).
+  const calculatedState = `${String(ownRecalcPending)}/${calcStatus.data?.calculatedAt ?? ''}`;
+  const seenCalculatedState = useRef(calculatedState);
+  useEffect(() => {
+    if (seenCalculatedState.current === calculatedState) return;
+    seenCalculatedState.current = calculatedState;
+    if (ownRecalcPending) return;
+    void queryClient.invalidateQueries({
+      queryKey: ['submission-target', documentId],
+      predicate: ({ state: { data } }) =>
+        ((data as Partial<SubmissionTarget> | null | undefined)?.periods ?? []).some((period) => period.neverCalculated),
+    });
+  }, [calculatedState, ownRecalcPending, queryClient, documentId]);
   const recalcBusy = recalculate.isPending || recalcRunning || settled.settling;
 
   /*
@@ -1919,14 +1979,17 @@ export function useSheetActions({
         sheetCopyId={approving.sheetCopyId}
         sheetCode={sheetCode ?? ''}
         newerChanges={newerChanges}
+        readAgain={readAgain}
         title={monthly ? t('workflow.approvePeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.approveTitle')}
         text={t('workflow.approveHint')}
         consequences={issueConsequences}
         isPending={decide.isPending || settled.settling || impactChecking}
-        onConfirm={(seenChanges) =>
+        onConfirm={(seenChanges, confirmedOutOfDate) =>
           settled.run(() =>
             guardImpact('approve', askedAt.current, (confirmed) =>
-              decide.mutateAsync({ ...askedAt.current, approved: true, reason: null, confirmedImpact: confirmed, seenChanges }),
+              decide.mutateAsync({
+                ...askedAt.current, approved: true, reason: null, confirmedImpact: confirmed, seenChanges, confirmedOutOfDate,
+              }),
             ),
           )
         }
@@ -1979,7 +2042,13 @@ export function useSheetActions({
           ).catch(() => undefined);
         }}
         onClose={() => setAsking(null)}
-      />
+      >
+        {asking === 'reopen' && (
+          <Suspense fallback={null}>
+            <RetiredReadsNotice documentId={documentId} periodKey={askedPeriod} />
+          </Suspense>
+        )}
+      </LazyReasonModal>
 
       <LazySourceImpactModal
         opened={editNotice !== null}
@@ -2058,7 +2127,15 @@ export function useSheetActions({
           // ⛔ Only a confirmed target (`confirmedPeriod`): while the data are stand-in, a click sends nothing.
           // UAT-p3 №1: the click only opens a confirmation with the month name; "Submit" in the dialog submits.
           blockedReason: submitBlockedReason,
-          waitText: submitBlockedReason === null ? null : unapprovedSource !== null ? submitBlockedReason : recalcWaitText,
+          waitText:
+            submitBlockedReason === null
+              ? null
+              : unapprovedSource !== null
+                ? submitBlockedReason
+                : waitsForFirstCalculation
+                  ? t('document.head.neverCalculated')
+                  : recalcWaitText,
+          recalculateFirst: waitsForFirstCalculation && canRecalculate && recalculatesTarget && recalcBlockedReason === null,
           run: () => {
             if (confirmedPeriod === null || submitBlockedReason !== null) return;
             // ✎ DOCUX L9 (Q6): empty required cells - no request, focus on the first, the explanation in the message row.

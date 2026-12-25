@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Not at a failed attempt that is repeated, nor when the host stops: the job runs again and writes its numbers.
+/// Not at a failed attempt that is repeated, nor when a worker of the queue in the database stops: the job runs again and writes its numbers.
 /// </para>
 /// <para>
 /// ⛔ Doesn't throw, except when it is cancelled itself: the job is over, and a mark that cannot be written must not hide why. Nobody repeats
@@ -117,8 +117,9 @@ public sealed partial class FailedFormulaJobMarks(
             {
                 edited.Add((month, cell.ColumnDefId));
             }
-            else if (cell is { OfEdit: true, SourcePeriod: { } sourcePeriod, TableDefId: { } table })
+            else if (cell is { SourcePeriod: { } sourcePeriod, TableDefId: { } table })
             {
+                // Of an edit or of a recalculation: the month keeps the number of before either way, and only this mark says so.
                 sources.Add((month, new CrossPeriodSource(sourcePeriod, table, cell.ColumnDefId, cell.OwnerInput == true)));
             }
         }
