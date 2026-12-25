@@ -272,14 +272,21 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
     }
 
     /// <summary>Asks for the months, checks the answer and sends the recorded commands again to see their pages.</summary>
-    private async Task<(int Commands, long Pages, string Detail)> ListAsync(TestDocument chain)
+    private Task<(int Commands, long Pages, string Detail)> ListAsync(TestDocument chain)
+        => PagesAsync(async db =>
+        {
+            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
+            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+        });
+
+    /// <summary>The commands of <paramref name="read"/>, sent again to see their pages.</summary>
+    private async Task<(int Commands, long Pages, string Detail)> PagesAsync(Func<EcrDbContext, Task> read)
     {
         var recorder = new Recorder();
         await using (var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
         {
-            var month = Assert.Single(await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], CancellationToken.None));
-            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+            await read(db);
         }
 
         await using var connection = new SqlConnection(sql.ConnectionString);

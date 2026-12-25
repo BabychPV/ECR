@@ -49,8 +49,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
 
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
-        var (status, body) = await WorkflowAsync(author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true })
-            .ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
 
         Assert.True(status == HttpStatusCode.UnprocessableEntity, $"{value}: submitted with {(int)status} {body}");
         Assert.Contains(
@@ -74,7 +73,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         using var app = AppWithoutAutomaticRecalculation();
         var (s, _, u) = await UnseenStandAsync(app, calculate: false, noNumbers).ConfigureAwait(true);
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
-        var sheet = new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true };
+        var early = await SubmitAsync(author, s).ConfigureAwait(true);
+        Assert.Contains(SubmitBlockChecks.NeverCalculatedMessageKey, early.Body, StringComparison.Ordinal);
 
         var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
         Assert.Contains(SubmitBlockChecks.NeverCalculatedMessageKey, check.Body, StringComparison.Ordinal);
@@ -85,7 +85,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // The stored check was made before the calculation; the refusal in it is gone without a new check.
         Assert.DoesNotContain(SubmitBlockChecks.NeverCalculatedMessageKey, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
-        var submitted = await WorkflowAsync(author, s, "submit", sheet).ConfigureAwait(true);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
@@ -158,8 +158,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var numbers = string.Join(", ", await ResultsAsync(u.Worker, s).ConfigureAwait(true));
 
         var check = await WorkflowAsync(author, s, "validate", new { periodKey = s.PeriodKey }).ConfigureAwait(true);
-        var (status, body) = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
 
         var key = overlooked is Overlooked.CalculatedForAnotherSheetOnly or Overlooked.CalculatedTwiceForAnotherSheetOnly
             ? SubmitBlockChecks.NeverCalculatedMessageKey
@@ -170,8 +169,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Contains(key, await StoredCheckAsync(author, s).ConfigureAwait(true), StringComparison.Ordinal);
 
         await RecalculateAsync(app, u.Worker, s, s.Document.SheetDefId).ConfigureAwait(true);
-        var again = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var again = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(again.Status == HttpStatusCode.NoContent, again.Body);
     }
 
@@ -195,8 +193,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s, b.Document.SheetDefId).ConfigureAwait(true);
 
         Assert.Equal(number, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
-        var submitted = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
@@ -227,8 +224,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await RecalculateAsync(app, u.Worker, s, other.Document.SheetDefId).ConfigureAwait(true);
 
         Assert.Equal(80m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
-        var submitted = await WorkflowAsync(
-            author, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true }).ConfigureAwait(true);
+        var submitted = await SubmitAsync(author, s).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 
@@ -244,7 +240,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     {
         using var app = new EcrApiFactory(sql);
         var (s, _, u) = await UnseenStandAsync(app, calculate: true).ConfigureAwait(true);
-        using var author = await SignInAsync(app, [], s, GrantLevel.Submit).ConfigureAwait(true);
+        using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
         var unread = await AddSheetToDocumentAsync(s, value: 1m).ConfigureAwait(true);
 
         await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 20m).ConfigureAwait(true);
@@ -488,8 +484,26 @@ public sealed partial class MethodologyScriptEndToEndTests
             """).ConfigureAwait(false) > 0);
     }
 
-    private static Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, Stand s)
-        => WorkflowAsync(client, s, "submit", new { sheetDefId = s.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true });
+    /// <summary>
+    /// Submits, and asks before that what the page reads for its button: a sheet that was never calculated is marked there exactly when the
+    /// submission is refused for that, so nobody presses a button that then refuses them, and nobody is stopped for nothing.
+    /// </summary>
+    private static async Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, Stand s, int? sheetDefId = null)
+    {
+        var sheet = sheetDefId ?? s.Document.SheetDefId;
+        var target = await JsonAsync(
+            await client.GetAsync(new Uri(
+                $"/api/v1/documents/{s.Document.DocumentId}/submission-target?sheetDefId={sheet}&periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(false),
+            HttpStatusCode.OK).ConfigureAwait(false);
+        var month = target.GetProperty("periods").EnumerateArray().Single(p => p.GetProperty("periodKey").GetInt32() == s.PeriodKey);
+        var marked = month.TryGetProperty("neverCalculated", out var never) && never.ValueKind == System.Text.Json.JsonValueKind.True;
+
+        var answer = await WorkflowAsync(client, s, "submit", new { sheetDefId = sheet, periodKey = s.PeriodKey, acknowledgeWarnings = true })
+            .ConfigureAwait(false);
+        var refused = answer.Body.Contains("err.ECR-SUB-4221.neverCalculated", StringComparison.Ordinal);
+        Assert.True(marked ? answer.Status == HttpStatusCode.UnprocessableEntity : !refused, $"marked before: {marked}; {(int)answer.Status} {answer.Body}");
+        return answer;
+    }
 
     /// <summary>The third sheet of <see cref="ChainStandAsync"/>, when it was asked for.</summary>
     private Stand? _sourceOfSource;
@@ -655,8 +669,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var (s, b, _) = await UnseenStandAsync(app, calculate: false).ConfigureAwait(true);
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
 
-        var submitted = await WorkflowAsync(author, s, "submit", new { sheetDefId = b.Document.SheetDefId, periodKey = s.PeriodKey, acknowledgeWarnings = true })
-            .ConfigureAwait(true);
+        var submitted = await SubmitAsync(author, s, b.Document.SheetDefId).ConfigureAwait(true);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, submitted.Body);
     }
 

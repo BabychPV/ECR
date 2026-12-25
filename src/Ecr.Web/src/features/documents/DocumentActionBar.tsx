@@ -331,8 +331,19 @@ export function DocumentActionBar({
   const submitWait = submitPrimary && eff.submit !== null && !eff.submit.checking ? eff.submit.waitText : null;
   const approveWait = eff.approve !== null ? eff.approve.waitText : null;
   const requiredMissing = submitPrimary && submitWait === null && requiredHeader !== null ? requiredHeader.missing : 0;
+  const recalculateFirst = submitWait !== null && eff.submit?.recalculateFirst === true ? actions.recalculate : null;
   const blockReason =
-    submitWait !== null || approveWait !== null ? (
+    recalculateFirst !== null ? (
+      <UnstyledButton
+        className="ecr-head-link"
+        id={whyId}
+        data-testid="document-head-recalculate-first"
+        disabled={recalculateFirst.loading}
+        onClick={recalculateFirst.run}
+      >
+        {t('document.head.recalculateFirst')}
+      </UnstyledButton>
+    ) : submitWait !== null || approveWait !== null ? (
       <span className="ecr-head-block" id={whyId} data-testid="document-head-block-reason">
         {submitWait ?? approveWait}
       </span>

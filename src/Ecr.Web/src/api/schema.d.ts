@@ -62834,6 +62834,11 @@ export interface components {
         /** @description Відкритий (`Open`/`Grace`) період у виборі подання. */
         SubmissionPeriodDto: {
             /**
+             * @description The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.
+             * @default false
+             */
+            neverCalculated: boolean;
+            /**
              * Format: int32
              * @description Ключ періоду.
              */
