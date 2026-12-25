@@ -70,7 +70,7 @@ public sealed class UpdateSourceEventMapHandler(
             command.VolumeMode, command.FilterAttribute, command.FilterScope, command.FilterValue, command.Fields);
 
         var old = IntegrationConfigAudit.Snapshot(SourceEventMapSupport.ToDto(map));
-        var built = await SourceEventMapSupport.BuildSpecsAsync(store, sources, command.Fields, ct, groups).ConfigureAwait(false);
+        var built = await SourceEventMapSupport.BuildSpecsAsync(store, sources, command.Fields, map.TableDefId, ct, groups).ConfigureAwait(false);
 
         var specs = built.Select(b => b.Spec).ToList();
 
