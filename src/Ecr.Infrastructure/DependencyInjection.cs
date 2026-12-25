@@ -244,6 +244,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditReader, AuditReader>();
         services.AddScoped<ISubmittedSheetChangeStore, AuditReader>();
         services.AddScoped<IChangedInputStore, ChangedInputStore>();
+        services.AddScoped<ISharedReadChanges, SharedReadChangesReader>();
         services.AddSingleton<ChangedCellMarkCache>();
         services.AddScoped<IChangedCellMarkStore, AuditReader>();
         services.AddScoped<IConsistencyIssueReader, ConsistencyIssueReader>();

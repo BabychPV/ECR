@@ -8993,3 +8993,15 @@ reopened, or a person leaves the approved one.
   `periodKey` and `changedBy` are `null`: "another month", nobody is named.
 - `IChangedInputStore`: which sheets and registries changed after a calculation. The number of commands is fixed.
 - No new database objects, no migration.
+
+### What the shared numbers of a year read, changed since the approval (F61)
+
+- `ISharedReadChanges`: which of the asked columns and formulas of the first month changed after a moment. One command; the journals of values
+  and of rows are read for one document and one month from that moment on, at most 2,000 records together.
+- `Unknown` means "can't tell": more records than that, a part of the journal is in the archive, or a column of an earlier template version
+  has no namesake in the present one. The caller treats it as changed.
+- A value that was changed back is not a change. An added or deleted row changes every asked column of its table. A registry is known as a
+  whole, by the time of its last data change.
+- A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
+  asked: such a formula is `Unknown` for the caller.
+- No new database objects, no migration.
