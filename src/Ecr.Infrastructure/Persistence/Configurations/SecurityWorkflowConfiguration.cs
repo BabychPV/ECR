@@ -208,8 +208,6 @@ public sealed class ApprovedHiddenRowConfiguration : IEntityTypeConfiguration<Ap
 /// <summary>Configuration of <see cref="ApprovedLateColumn"/>.</summary>
 /// <remarks>
 /// No cascade, as with <see cref="ApprovedHiddenRow"/>: whoever deletes an approval and forgets its late columns fails loudly.
-/// TODO(LC01): the table has no migration yet. <c>ExcludeFromMigrations</c> keeps the model equal to the snapshot until then; remove it
-/// in the commit that generates LC01, together with <c>PendingSchema</c> of the test kit.
 /// </remarks>
 public sealed class ApprovedLateColumnConfiguration : IEntityTypeConfiguration<ApprovedLateColumn>
 {
@@ -218,7 +216,7 @@ public sealed class ApprovedLateColumnConfiguration : IEntityTypeConfiguration<A
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.ToTable("ApprovedLateColumn", "wf", t => t.ExcludeFromMigrations());
+        builder.ToTable("ApprovedLateColumn", "wf");
         builder.HasKey(x => new { x.ApprovalStateId, x.ColumnDefId });
         builder.HasOne<ApprovalState>()
                .WithMany()

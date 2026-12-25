@@ -9034,6 +9034,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("ApprovedHiddenRow", "wf");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovedLateColumn", b =>
+                {
+                    b.Property<long>("ApprovalStateId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ColumnDefId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ApprovalStateId", "ColumnDefId");
+
+                    b.ToTable("ApprovedLateColumn", "wf");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>
                 {
                     b.Property<long>("Id")
@@ -11523,6 +11536,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_ApprHiddenRow_State");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovedLateColumn", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Workflow.ApprovalState", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalStateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ApprLateColumn_State");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>
