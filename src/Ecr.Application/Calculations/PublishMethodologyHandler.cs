@@ -2093,13 +2093,31 @@ public sealed class PublishMethodologyHandler(
         _publishMarks = new PublicationMarks(tables, months, at);
     }
 
-    /// <summary>Calculated months of the tables in which the version is in force (the rule of the engine).</summary>
+    /// <summary>
+    /// Calculated months of the tables in which the version is in force (the rule of the engine) and which the publication recalculates. The
+    /// mark says that the system calculates the month by itself, so a month that is closed or archived gets none: when it opens, its number is
+    /// compared with the publications.
+    /// </summary>
     private async Task<IReadOnlyList<CalculatedTableMonth>> MonthsInForceAsync(
         IReadOnlyList<int> tables, Methodology methodology, MethodologyVersion version, CancellationToken ct)
-        => bindingMonths is null || tables.Count == 0
-            ? []
-            : [.. (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
-                .Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version))];
+    {
+        if (bindingMonths is null || tables.Count == 0)
+        {
+            return [];
+        }
+
+        var months = (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
+            .Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version))
+            .ToList();
+        if (months.Count == 0 || recalculation is null)
+        {
+            return months;
+        }
+
+        static CalculationTarget TargetOf(CalculatedTableMonth m) => new(m.DocumentId, new PeriodKey(m.PeriodKey));
+        var calculable = (await recalculation.FilterRecalculableAsync([.. months.Select(TargetOf)], ct).ConfigureAwait(false)).ToHashSet();
+        return months.FindAll(m => calculable.Contains(TargetOf(m)));
+    }
 
     /// <summary>
     /// After the commit: a calculation that ran during the publication may have read the old version, its months are marked again. Never
