@@ -1,5 +1,6 @@
 // src/Ecr.Application/Documents/DocumentVisibility.cs
 using System.Globalization;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -79,6 +80,40 @@ public static class DocumentVisibility
     public static Task RequireVisibleInPeriodAsync(
         IAccessDecisionService access, AccessProfile profile, long documentId, int periodKey, CancellationToken ct)
         => VisibleInPeriodAsync(access, profile, documentId, periodKey, permission: null, ct);
+
+    /// <summary>
+    /// Whether the person opens the card of the document in this period (<c>GET /documents/{id}?periodKey=</c>), without reading the card:
+    /// for what is asked beside it. The card costs a dozen commands; this costs one, and one more when the right comes from a role that is valid
+    /// only in some projects.
+    /// </summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="currentUser">Who asks.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the data asked for.</param>
+    /// <param name="permission">The right to view the document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The profile of the person, whose right in the project of the document is checked.</returns>
+    /// <exception cref="AccessDeniedException">Not signed in, or the right is in no project at all.</exception>
+    /// <exception cref="NotFoundException">
+    /// <c>ECR-DOC-0404</c> — no such document, an invisible one, or one in a project without the right: the same answer as that of the card
+    /// (<see cref="GetDocumentHandler"/>), so that nobody learns from the difference which documents exist.
+    /// </exception>
+    public static async Task<AccessProfile> RequireCardAsync(
+        IAccessDecisionService access, ICurrentUser currentUser, long documentId, int periodKey, string permission, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireInAnyProjectAsync(access, currentUser, permission, ct).ConfigureAwait(false);
+        await VisibleInPeriodAsync(access, profile, documentId, periodKey, permission: null, ct).ConfigureAwait(false);
+        try
+        {
+            await RequirePermissionAsync(access, profile, documentId, permission, ct).ConfigureAwait(false);
+        }
+        catch (AccessDeniedException)
+        {
+            throw NotFound(documentId);
+        }
+
+        return profile;
+    }
 
     /// <summary>
     /// ✎ b30 (огляд R3 HIGH-1/MED): з періодів ВЖЕ ВИДИМОГО документа — ті, у яких читач його бачить (те саме правило, що й

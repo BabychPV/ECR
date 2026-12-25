@@ -85,12 +85,20 @@ public sealed class PermitHistoryStore(EcrDbContext db) : IPermitHistoryStore
     }
 
     /// <inheritdoc />
-    public Task<bool> RowHasPartsOfAsync(
+    /// <remarks>
+    /// The parts of a month have the ids of its own template version: opened in a month after a move, the row has the parts of the months
+    /// before it as well. The other ids of the table are asked for only when the row has parts under them.
+    /// </remarks>
+    public async Task<bool> RowHasPartsOfAsync(
         long documentId, int tableDefId, long? sheetCopyId, string rowKey, long registryEntryId, CancellationToken ct)
-        => db.CellPermitParts.AsNoTracking().AnyAsync(
-            p => p.DocumentId == documentId && p.TableDefId == tableDefId && p.SheetCopyId == sheetCopyId
-                 && p.RowKey == rowKey && p.RegistryEntryId == registryEntryId,
-            ct);
+    {
+        var tables = await db.CellPermitParts.AsNoTracking()
+            .Where(p => p.DocumentId == documentId && p.SheetCopyId == sheetCopyId && p.RowKey == rowKey && p.RegistryEntryId == registryEntryId)
+            .Select(p => p.TableDefId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return tables.Count > 0
+               && (tables.Contains(tableDefId)
+                   || (await PermitHistoryUsage.VersionsOfTableAsync(db, tableDefId, ct).ConfigureAwait(false)).Intersect(tables).Any());
+    }
 
     /// <inheritdoc />
     public void Add(PermitSegment segment) => db.PermitSegments.Add(segment);

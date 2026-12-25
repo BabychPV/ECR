@@ -448,6 +448,7 @@ public static class DependencyInjection
         services.AddScoped<Registries.SaveRegistryDefinitionHandler>();
         services.AddScoped<Registries.Retirement.RegistryFieldRetirementHandler>();
         services.AddScoped<Registries.Retirement.RegistryFieldReaders>();
+        services.AddScoped<Registries.Retirement.GetRetiredFieldReadsHandler>();
         services.AddScoped<Registries.GetRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.SaveRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.PublishRegistryDefinitionHandler>();

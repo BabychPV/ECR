@@ -189,6 +189,21 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
             new UnitOfWork(db, clock, user), audit ?? Substitute.For<IAuditWriter>(), access, user, clock);
     }
 
+    private GetRetiredFieldReadsHandler MonthReads(EcrDbContext db, params string[] permissions)
+    {
+        var (user, clock) = Actors();
+        var access = Access(permissions);
+        access.CanReadDocumentAsync(Arg.Any<Ecr.Application.Security.AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Ecr.Application.Security.EditDecision.Allow());
+        var methodologies = new MethodologyStore(db, 1000);
+        var store = new RegistryFieldReaderStore(db);
+        var readers = new RegistryFieldReaders(
+            store, new MethodologyDraftStore(db),
+            new ScriptSourceCompiler(new MethodologyDraftStore(db), methodologies), new RealFormulaEngine(),
+            new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
+        return new GetRetiredFieldReadsHandler(new RegistryStore(db), store, readers, access, user);
+    }
+
     private async Task PublishAsync(int versionId, IAuditWriter audit)
     {
         var (user, clock) = Actors();
