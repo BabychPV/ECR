@@ -57,25 +57,43 @@ public static class FormulaTargetConflicts
         foreach (var table in PublishChecks.LiveTables(version.Sheets))
         {
             var columns = table.Columns.Where(c => !c.IsDeleted).ToDictionary(c => c.Id);
+            var rowKeys = new Dictionary<int, string>();
+            foreach (var row in table.Rows)
+            {
+                if (!row.IsDeleted)
+                {
+                    rowKeys.TryAdd(row.Id, row.RowKeyValue);
+                }
+            }
+
             var targets = table.Formulas
                 .Where(f => !f.IsDeleted)
                 .OrderBy(f => f.Id)
-                .Select(f => Target.Of(f, table, columns, formulaEngine))
+                .Select(f => Target.Of(f, rowKeys, columns, formulaEngine))
                 .Where(t => t is not null)
                 .Select(t => t!)
                 .ToList();
 
-            for (var i = 0; i < targets.Count; i++)
+            // From the last formula to the first: the places hold the later ones only, so each two formulas are compared once.
+            var found = new List<(int First, int Second, string Cell)>();
+            var later = new Places();
+            for (var i = targets.Count - 1; i >= 0; i--)
             {
-                for (var j = i + 1; j < targets.Count; j++)
+                foreach (var j in later.MeetingWith(targets[i]))
                 {
                     compared?.Invoke();
                     if (Cell(targets[i], targets[j], columns) is { } cell)
                     {
-                        diagnostics.Add(Diagnostic(table, targets[i], targets[j], cell));
+                        found.Add((i, j, cell));
                     }
                 }
+
+                later.Add(targets[i], i);
             }
+
+            diagnostics.AddRange(found
+                .OrderBy(f => f.First).ThenBy(f => f.Second)
+                .Select(f => Diagnostic(table, targets[f.First], targets[f.Second], f.Cell)));
         }
 
         return diagnostics;
@@ -128,6 +146,59 @@ public static class FormulaTargetConflicts
                 ["table"] = table.Code,
             });
 
+    /// <summary>
+    /// Formulas by the place they write to: two meet only where the rows are the same or one has all rows, and so for the columns. A table of
+    /// thousands of formulas of cells has no such two, and each with each would be millions of comparisons.
+    /// </summary>
+    private sealed class Places
+    {
+        /// <summary>A row and a column; "any" - whatever the formulas have there, "all" (<c>null</c>) included.</summary>
+        private readonly record struct Place(bool AnyRow, string? RowKey, bool AnyColumn, int? ColumnDefId);
+
+        private readonly Dictionary<Place, List<int>> _formulas = [];
+
+        public void Add(Target target, int index)
+        {
+            Put(new Place(false, target.RowKey, false, target.ColumnDefId));
+            Put(new Place(true, null, false, target.ColumnDefId));
+            Put(new Place(false, target.RowKey, true, null));
+            Put(new Place(true, null, true, null));
+
+            void Put(Place place)
+            {
+                if (!_formulas.TryGetValue(place, out var there))
+                {
+                    _formulas[place] = there = [];
+                }
+
+                there.Add(index);
+            }
+        }
+
+        /// <summary>Formulas that may write into a cell of this one, each of them once.</summary>
+        public IEnumerable<int> MeetingWith(Target target)
+        {
+            // A formula of all rows meets those of any row; a formula of one row - those of this row and of all rows.
+            List<(bool Any, string? Key)> rows = [(target.RowKey is null, target.RowKey)];
+            if (target.RowKey is not null)
+            {
+                rows.Add((false, null));
+            }
+
+            List<(bool Any, int? Id)> columns = [(target.ColumnDefId is null, target.ColumnDefId)];
+            if (target.ColumnDefId is not null)
+            {
+                columns.Add((false, null));
+            }
+
+            return
+                from r in rows
+                from c in columns
+                from index in _formulas.GetValueOrDefault(new Place(r.Any, r.Key, c.Any, c.Id)) ?? []
+                select index;
+        }
+    }
+
     /// <summary>Ціль формули: рядок і колонка; <c>null</c> — «усі».</summary>
     private sealed record Target(string? RowKey, int? ColumnDefId, ExpressionValueType? ResultType, string Address)
     {
@@ -138,11 +209,9 @@ public static class FormulaTargetConflicts
                 : Enum.GetValues<ExpressionValueType>().Any(t => FormulaTargetTypes.Accepts(column.DataType, t));
 
         public static Target? Of(
-            FormulaDef formula, TableDef table, Dictionary<int, ColumnDef> columns, IFormulaEngine engine)
+            FormulaDef formula, Dictionary<int, string> rowKeys, Dictionary<int, ColumnDef> columns, IFormulaEngine engine)
         {
-            var rowKey = formula.RowDefId is { } rowId
-                ? table.Rows.FirstOrDefault(r => r.Id == rowId && !r.IsDeleted)?.RowKeyValue
-                : null;
+            var rowKey = formula.RowDefId is { } rowId ? rowKeys.GetValueOrDefault(rowId) : null;
 
             int? columnId = formula.ColumnDefId is { } id && columns.ContainsKey(id) ? id : null;
             var columnCode = columnId is { } c ? columns[c].Code : null;
