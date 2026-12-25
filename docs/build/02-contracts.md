@@ -7856,7 +7856,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   out from today's data: a registry changed since, or the job of the formulas of an edit was lost. The same month: `staleSources…`; other months:
   **`err.ECR-SUB-4221.staleSourceMonths`** or **`….staleSourceMonthsNoRight`** with `months` (`yyyy-MM, …`), or
   **`….staleSourceMonthsHidden`** without them when the reader may not see one. Approved sheets and months that no recalculation may
-  write don't count. In a year layout only the month itself is looked at.
+  write don't count. In a year layout a number is looked for in the month that keeps it: that of a month column in its month, any other in the first
+  month of the year. The numbers of the year on the sheet itself count too, except in the first month, whose submission calculates them.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
   digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.

@@ -351,6 +351,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="bindings">Bindings of these tables that the caller has read for several months; <c>null</c> - they are read here.</param>
+    /// <param name="known">State of the months that the caller has read; <c>null</c> - it is read here.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesAsync(
         StaleCheckDependencies deps,
         TemplateVersionSnapshot snapshot,
@@ -359,7 +360,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         long documentId,
         int periodKey,
         CancellationToken ct,
-        ResultBindings? bindings = null)
+        ResultBindings? bindings = null,
+        IReadOnlyDictionary<int, CalculationFreshness>? known = null)
     {
         ArgumentNullException.ThrowIfNull(deps);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -373,7 +375,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         var messages = new List<ValidationMessage>();
         var oldNumbers = new Workflow.OldNumbersRead(
             deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey, deps.Periods,
-            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow);
+            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow, known: known);
         foreach (var sheet in snapshot.Sheets)
         {
             var tableIds = sheet.Tables.Where(t => !t.IsDeleted && presentTables.Contains(t.Id)).Select(t => t.Id).ToList();

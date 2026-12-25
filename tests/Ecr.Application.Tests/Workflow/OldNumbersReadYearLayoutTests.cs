@@ -171,6 +171,19 @@ public sealed class OldNumbersReadYearLayoutTests
         await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
     }
 
+    /// <summary>The Issues of a year ask month by month: the state of the months, read once for all of them, is not read again for each.</summary>
+    [Fact]
+    public async Task The_state_of_the_months_that_the_caller_has_is_not_read_again()
+    {
+        Reads(_b.M03, _a.Sum);
+        var known = Enumerable.Range(January, 12).ToDictionary(m => m, m => m == January ? Lost(_a) : Fresh());
+        var question = new OldNumbersRead(
+            _methodologies, _versions, _snapshot, Version, Document, March, _periods, yearLayout: true, workflow: _workflow, known: known);
+
+        Assert.Equal([January], await question.MonthsBehindAsync(_b.Sheet, CancellationToken.None));
+        Assert.Empty(_methodologies.ReceivedCalls());
+    }
+
     private static CalculationFreshness Fresh() => new(null, null);
 
     private static CalculationFreshness Lost(SheetOfYear sheet)
