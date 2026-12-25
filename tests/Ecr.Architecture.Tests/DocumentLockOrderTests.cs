@@ -37,6 +37,8 @@ public sealed class DocumentLockOrderTests
     [InlineData(".CountSubmittedSheetsForOwnerChangeAsync(", ".FindDocumentForOwnerChangeAsync(", "TransferDocumentOwnerHandler.cs")]
     [InlineData(".EnterStructureAsync(", ".CountSubmittedSheetsForOwnerChangeAsync(", "TransferDocumentOwnerHandler.cs")]
     [InlineData(".LockProjectVersionAsync(", ".EnterStructureAsync(", "MigrateDocumentVersionHandler.cs")]
+    [InlineData(".LockProjectOfAsync(", ".EnterStructureAsync(", "PurgeDocumentHandler.cs")]
+    [InlineData(".LockProjectAsync(", ".PurgeDocumentsAsync(", "PurgeProjectHandler.cs")]
     public void Locks_are_taken_in_the_common_order(string first, string second, string known)
     {
         var both = new List<string>();
