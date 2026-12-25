@@ -7046,7 +7046,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID). */
+        /** Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20 і ознака «є ще»; без email і SID). */
         get: {
             parameters: {
                 query?: {
@@ -7066,9 +7066,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["EditAssignmentCandidateDto"][];
-                        "text/json": components["schemas"]["EditAssignmentCandidateDto"][];
-                        "text/plain": components["schemas"]["EditAssignmentCandidateDto"][];
+                        "application/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/plain": components["schemas"]["EditAssignmentCandidatesDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -49333,6 +49333,12 @@ export interface components {
              * @description Користувач.
              */
             userId: number;
+        };
+        /** @description People found by a part of the name. */
+        EditAssignmentCandidatesDto: {
+            /** @description The first of them by name. */
+            items: components["schemas"]["EditAssignmentCandidateDto"][];
+            part: null | components["schemas"]["ListPart"];
         };
         /** @description Передача зрізу з виконавцями. */
         EditAssignmentDto: {

@@ -15138,6 +15138,34 @@
         ],
         "type": "object"
       },
+      "EditAssignmentCandidatesDto": {
+        "description": "People found by a part of the name.",
+        "properties": {
+          "items": {
+            "description": "The first of them by name.",
+            "items": {
+              "$ref": "#/components/schemas/EditAssignmentCandidateDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Says that more people fit; `null` - these are all."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "part"
+        ],
+        "type": "object"
+      },
       "EditAssignmentDto": {
         "description": "Передача зрізу з виконавцями.",
         "properties": {
@@ -61843,26 +61871,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EditAssignmentCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EditAssignmentCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EditAssignmentCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
                 }
               }
             },
@@ -61929,7 +61948,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID).",
+        "summary": "Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20 і ознака «є ще»; без email і SID).",
         "tags": [
           "DocumentEditAssignments"
         ]
