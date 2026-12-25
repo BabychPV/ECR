@@ -86,6 +86,39 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     }
 
     /// <summary>
+    /// A changed registry entry starts no calculation, it marks the month: the copy is held by the mark, and the recalculation it asks for reaches
+    /// the copy as well.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_changed_registry_holds_the_copy_until_the_recalculation_that_reaches_it()
+    {
+        var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        var copy = await AddCopyAsync(s, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(true);
+        var copyB = b with { RowId = copy.RowId };
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, copyB, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        await AddEntryAsync(s, "E2").ConfigureAwait(true);
+        await ChangeRegistryAsync(s).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(OutWithOneEntry, await OutAsync(s, copyB).ConfigureAwait(true));
+        Assert.True((await FreshnessAsync(s).ConfigureAwait(true)).Stale, "the copy has the old number and the month is not marked");
+        await ExpectCopyRefusedOrRightAsync(app, submitter, s, copyB, copy.SheetCopyId).ConfigureAwait(true);
+
+        await RecalculateAsync(app, author, s).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, copyB, OutWithTwoEntries).ConfigureAwait(true);
+    }
+
+    /// <summary>
     /// The number that is read is the one of the original, and it is old: its job was lost. Only a copy of that sheet is submitted afterwards, which
     /// calculates the copy and not the original. The original has never been submitted, so nothing is stored about it.
     /// </summary>

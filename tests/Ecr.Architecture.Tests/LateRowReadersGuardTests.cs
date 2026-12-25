@@ -66,6 +66,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs"] = (Use.Shown, 2, "Permits of the rows of the month."),
         ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs"] = (Use.Known, 1, "Permit history of one row."),
         ["src/Ecr.Application/Permits/History/SaveCellSplitsHandler.cs"] = (Use.Known, 1, "Split of the month of one row."),
+        ["src/Ecr.Application/Recalculation/CopyPass.cs"] = (Use.Known, 1, "Rows that a copy of a sheet reads after an edit of another sheet; read for RecalculationService, which decides what of an approved month is written."),
         ["src/Ecr.Application/Recalculation/RecalculationService.cs"] = (Use.Open, 2, "Recalculates an approved month only when somebody orders it; the first month then takes the rows of the whole year."),
         ["src/Ecr.Application/Security/LateRows.cs"] = (Use.Shown, 1, "Rows of a table that is read in pages: its sums, filter, sort and manual cells count the rows the grid shows."),
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] = (Use.Shown, 2, "Permit checks of the month."),
