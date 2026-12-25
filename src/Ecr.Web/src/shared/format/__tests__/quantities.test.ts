@@ -1,28 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadCatalog, setLanguage, t } from '@/shared/i18n';
 
 /** One number format per language: a tester saw «26,845» beside «22725» on one Kazakh screen. */
 const strings = { count: '{count} entries', rows: 'Rows: {rows}', year: 'Year {year}', id: 'Entry {id}' };
 
-async function load(lang: string): Promise<void> {
+async function load(lang: string): Promise<(typeof import('@/shared/i18n'))['t']> {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ language: lang, revision: 1, strings }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+  // Every case has modules of its own (resetModules): the formats must be handed to the very texts that are asked.
+  await import('@/shared/format');
+  const { loadCatalog, setLanguage, t } = await import('@/shared/i18n');
   await loadCatalog(lang, 'public');
   setLanguage(lang);
+  return t;
 }
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.resetModules();
-  setLanguage('en');
 });
 
 const plain = (text: string): string => text.replace(/[\u00a0\u202f]/g, ' ');
 
 describe('quantities in the texts', () => {
   it.each([['en', '26,845'], ['ru', '26 845'], ['kz', '26 845']])('%s: a quantity is a number of the language, a year and an id are not', async (lang, expected) => {
-    await import('@/shared/format');
-    await load(lang);
+    const t = await load(lang);
 
     expect(plain(t('count', { count: 26845 }))).toBe(`${expected} entries`);
     expect(plain(t('rows', { rows: '26845' }))).toBe(`Rows: ${expected}`);

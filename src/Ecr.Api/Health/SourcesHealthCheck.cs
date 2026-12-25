@@ -29,6 +29,9 @@ public sealed class SourcesHealthCheck(
     IEndpointNetwork? network = null,
     HealthResultCache? cache = null) : IHealthCheck
 {
+    /// <summary>How many entities are named in <see cref="ProblemSourcesDto"/>; the total stands beside them.</summary>
+    private const int MaxNamed = 20;
+
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
@@ -82,6 +85,7 @@ public sealed class SourcesHealthCheck(
         // D5: рахуємо УНІКАЛЬНІ сутності (union): та, що має прогалину І ще не
         // запускалась, раніше рахувалась двічі.
         var gaps = active.Count(e => e.OldestGap is not null || e.LastRun is null);
+        var named = Problems(active);
 
         // Negotiate-джерело без PiWebApi:AllowedHosts: службові облікові дані
         // підуть на будь-який хост, не заборонений блок-листом (SSRF).
@@ -105,16 +109,18 @@ public sealed class SourcesHealthCheck(
                 "health.sources.failedCount", "Collection entities with a failed last run: {count}.",
                 Param("count", failed.ToString(CultureInfo.InvariantCulture)), cancellationToken)
                 .ConfigureAwait(false);
-            return HealthCheckResult.Unhealthy(failedText + negotiateSuffix, data: Data(active.Count, failed, gaps));
+            return HealthCheckResult.Unhealthy(failedText + negotiateSuffix, data: Data(active.Count, failed, gaps, named));
         }
 
         if (gaps > 0)
         {
             var gapsText = await Text(
-                "health.sources.gapsCount", "Collection entities with a coverage gap: {count}.",
+                "health.sources.gapsCount",
+                "Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss "
+                + "their values. Open the entity in Sources: the Reads tab shows what was read; check the schedule and press Collect.",
                 Param("count", gaps.ToString(CultureInfo.InvariantCulture)), cancellationToken)
                 .ConfigureAwait(false);
-            return HealthCheckResult.Degraded(gapsText + negotiateSuffix, data: Data(active.Count, 0, gaps));
+            return HealthCheckResult.Degraded(gapsText + negotiateSuffix, data: Data(active.Count, 0, gaps, named));
         }
 
         if (openNegotiate > 0)
@@ -168,11 +174,39 @@ public sealed class SourcesHealthCheck(
 
     private static Dictionary<string, string> Param(string name, string value) => new(1) { [name] = value };
 
-    private static Dictionary<string, object> Data(int active, int failed, int gaps)
-        => new(StringComparer.Ordinal)
+    /// <summary>The entities behind the numbers, from the same list; they are in the data only: the text goes to every reader.</summary>
+    private static ProblemSourcesDto Problems(List<SourceEntityStatus> active)
+    {
+        var problems = active
+            .Where(e => e.LastRun is null or { Status: "Failed" } || e.OldestGap is not null)
+            .OrderBy(e => e.LastRun?.Status is "Failed" ? 0 : 1)
+            .ThenBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.Id)
+            .ToList();
+        return new ProblemSourcesDto(problems.Count, problems.Take(MaxNamed).Select(Problem).ToList());
+    }
+
+    private static ProblemSourceDto Problem(SourceEntityStatus entity)
+        => new(
+            entity.Id,
+            string.IsNullOrWhiteSpace(entity.DisplayName) ? entity.Code : entity.DisplayName,
+            entity.DataSourceCode,
+            entity.LastRun switch { null => "NeverCollected", { Status: "Failed" } => "Failed", _ => "Gap" },
+            entity.OldestGap is { } gap ? DateTime.SpecifyKind(gap, DateTimeKind.Utc) : null);
+
+    private static Dictionary<string, object> Data(int active, int failed, int gaps, ProblemSourcesDto? named = null)
+    {
+        var data = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["activeSources"] = active,
             ["failedSources"] = failed,
             ["sourcesWithGaps"] = gaps,
         };
+        if (named is not null)
+        {
+            data[ProblemSourcesDto.DataKey] = named;
+        }
+
+        return data;
+    }
 }

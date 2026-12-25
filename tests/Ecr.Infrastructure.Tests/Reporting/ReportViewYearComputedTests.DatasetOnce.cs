@@ -222,14 +222,14 @@ public sealed partial class ReportViewYearComputedTests
     }
 
     /// <summary>The number the query gives and the pages it read, the second time: with its plan made and the metadata in memory.</summary>
-    private async Task<(int Rows, long Pages)> PagesAsync(string query)
+    private async Task<(int Rows, long Pages)> PagesAsync(string query, string? table = null)
     {
         await using var connection = new SqlConnection(_sql.ConnectionString);
         await connection.OpenAsync();
         var pages = 0L;
         connection.InfoMessage += (_, message) =>
         {
-            foreach (Match read in Regex.Matches(message.Message, "logical reads ([0-9]+)"))
+            foreach (Match read in Regex.Matches(message.Message, (table is null ? string.Empty : $"'{table}'[^\\n]*?") + "logical reads ([0-9]+)"))
             {
                 pages += long.Parse(read.Groups[1].Value, CultureInfo.InvariantCulture);
             }

@@ -179,12 +179,13 @@ public sealed class GetWorkflowHistoryHandlerTests
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
               .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, snapshot));
 
-        var documents = Substitute.For<IDocumentStore>();
-        documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
-                 .Returns(new DocumentSummary(
-                     DocumentId, AccessBuilder.ProjectId, "DOC-501", At, 1,
-                     new Dictionary<string, string>(StringComparer.Ordinal)));
+        // The decision of the real service about a document of this project that belongs to another person.
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+              .Returns(call => call.Arg<AccessProfile>().SeesDocument(AccessBuilder.ProjectId, ownerUserId: 1)
+                  ? EditDecision.Allow()
+                  : EditDecision.Deny(EditDenyReason.NoGrant));
+        access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
 
-        return new GetWorkflowHistoryHandler(new GetDocumentHandler(documents, access, user), workflow, access, user, router);
+        return new GetWorkflowHistoryHandler(workflow, access, user, router);
     }
 }
