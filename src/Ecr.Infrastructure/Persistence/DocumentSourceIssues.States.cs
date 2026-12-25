@@ -425,12 +425,16 @@ internal sealed partial class DocumentSourceIssues
     {
         var rows = await db.Database
             .SqlQueryRaw<FingerprintRow>(
-                SourceFingerprintSql, [.. await SourceParametersAsync(sources, ct).ConfigureAwait(false)])
+                SourceFingerprintSql + "\n" + MonthCopiesSql, [.. await SourceParametersAsync(sources, ct).ConfigureAwait(false)])
             .ToListAsync(ct).ConfigureAwait(false);
 
         return rows
             .GroupBy(r => r.Doc)
-            .ToDictionary(g => g.Key, g => g.ToDictionary(r => r.Period, r => r.Value));
+            .ToDictionary(
+                g => g.Key,
+                g => g.GroupBy(r => r.Period).ToDictionary(
+                    p => p.Key,
+                    p => string.Concat(p.Select(r => r.Value).OrderBy(v => v.StartsWith(MonthCopiesMarker, StringComparison.Ordinal)))));
     }
 
     /// <summary>
