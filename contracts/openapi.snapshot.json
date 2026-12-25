@@ -32969,6 +32969,48 @@
         ],
         "type": "object"
       },
+      "RegistryEntryNameDto": {
+        "description": "The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date.",
+        "properties": {
+          "code": {
+            "description": "Stable code.",
+            "type": "string"
+          },
+          "displayL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Name in all languages of the catalogue."
+          },
+          "id": {
+            "description": "Entry id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "validFrom": {
+            "description": "First day of validity; `null`: no limit.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validTo": {
+            "description": "Last day of validity; `null`: no limit.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "displayL10n",
+          "validFrom",
+          "validTo"
+        ],
+        "type": "object"
+      },
       "RegistryEntryReferenceDto": {
         "description": "One place where a registry entry is used (the \"where used\" panel of the NAE tree).",
         "properties": {
@@ -91573,6 +91615,97 @@
           }
         },
         "summary": "Імпорт записів довідника з CSV. Право `Registry.EditData` (`BE-24`).",
+        "tags": [
+          "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/entries/names": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Entries, at most 200. An entry that is not there is left out of the answer.",
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Document in which the names are shown: `Registry.View` also counts from a role on its project. A document that is not visible: 404.",
+            "in": "query",
+            "name": "accessDocumentId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegistryEntryNameDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegistryEntryNameDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegistryEntryNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Names of several registry entries, closed ones too, without field values. Permission `Registry.View`.",
         "tags": [
           "Registries"
         ]

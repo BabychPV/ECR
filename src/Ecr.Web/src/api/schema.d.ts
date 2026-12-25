@@ -27978,6 +27978,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/entries/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Names of several registry entries, closed ones too, without field values. Permission `Registry.View`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Entries, at most 200. An entry that is not there is left out of the answer. */
+                    ids?: number[];
+                    /** @description Document in which the names are shown: `Registry.View` also counts from a role on its project. A document that is not visible: 404. */
+                    accessDocumentId?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryEntryNameDto"][];
+                        "text/json": components["schemas"]["RegistryEntryNameDto"][];
+                        "text/plain": components["schemas"]["RegistryEntryNameDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/entries/{entryId}/usage": {
         parameters: {
             query?: never;
@@ -57889,6 +57946,28 @@ export interface components {
              *     (`dryRun`) правил не виконує: воно нічого не записує.
              */
             warnings?: components["schemas"]["RegistryRuleViolationDto"][];
+        };
+        /** @description The name of a registry entry and the dates it is valid between, for a cell whose entry is not in the list of the date. */
+        RegistryEntryNameDto: {
+            /** @description Stable code. */
+            code: string;
+            /** @description Name in all languages of the catalogue. */
+            displayL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int64
+             * @description Entry id.
+             */
+            id: number;
+            /**
+             * Format: date
+             * @description First day of validity; `null`: no limit.
+             */
+            validFrom: null | string;
+            /**
+             * Format: date
+             * @description Last day of validity; `null`: no limit.
+             */
+            validTo: null | string;
         };
         /** @description One place where a registry entry is used (the "where used" panel of the NAE tree). */
         RegistryEntryReferenceDto: {

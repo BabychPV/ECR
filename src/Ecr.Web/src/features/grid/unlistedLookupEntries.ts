@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -7,14 +7,13 @@ import type { RegistryEntryDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 
-export type RegistryEntryDetailDto = components['schemas']['RegistryEntryDetailDto'];
+type RegistryEntryNameDto = components['schemas']['RegistryEntryNameDto'];
 
 /**
  * PS-P2 (D-PS-6): a closed registry entry does not reach the as-of-date list
  * (`GET …/entries?asOf=` returns only the current ones), while the cell/header holds its id.
- * Previously the raw id was shown. Here the name is fetched separately — by the same
- * `GET …/entries/{id}` (the contract is unchanged) — and only for ids that are not in
- * the list. The list for SELECTION does not change: closed entries do not
+ * Previously the raw id was shown. Here the name is fetched separately — `GET …/entries/names?ids=` —
+ * and only for ids that are not in the list. The list for SELECTION does not change: closed entries do not
  * appear in it, so they are unavailable for a new choice.
  */
 
@@ -25,10 +24,57 @@ export interface UnlistedLookupRequest {
   readonly ids: readonly number[];
 }
 
-/** Names of a registry asked at a time: thousands of distinct ids must not cause a request storm. The next ones go when these are there. */
-const IdsAtATime = 200;
+/** The server gives at most this many names at a time (`GetRegistryEntryHandler.MaxNames`). */
+const NamesPerRequest = 200;
 
 const StaleTimeMs = 5 * 60_000;
+
+interface Waiting {
+  readonly id: number;
+  readonly resolve: (name: RegistryEntryNameDto | null) => void;
+  readonly reject: (reason: unknown) => void;
+}
+
+/** Names asked for in this moment, by registry and document. */
+const waiting = new Map<string, Waiting[]>();
+
+/**
+ * The name of one entry; `null` - the server does not give it. All that is asked for in one moment (the cells of the rows just read, the
+ * header) goes in one request, and each name is kept by itself: rows that come later ask only for what is new.
+ */
+function nameOf(code: string, id: number, accessDocumentId: number | null): Promise<RegistryEntryNameDto | null> {
+  const key = JSON.stringify([code, accessDocumentId]);
+
+  return new Promise((resolve, reject) => {
+    const together = waiting.get(key);
+    if (together !== undefined) {
+      together.push({ id, resolve, reject });
+
+      return;
+    }
+
+    waiting.set(key, [{ id, resolve, reject }]);
+    setTimeout(() => {
+      const asked = waiting.get(key) ?? [];
+      waiting.delete(key);
+      for (let from = 0; from < asked.length; from += NamesPerRequest) {
+        void readNames(code, asked.slice(from, from + NamesPerRequest), accessDocumentId);
+      }
+    }, 0);
+  });
+}
+
+async function readNames(code: string, asked: readonly Waiting[], accessDocumentId: number | null): Promise<void> {
+  const query = asked.map(({ id }) => `ids=${String(id)}`);
+  if (accessDocumentId !== null) query.push(`accessDocumentId=${String(accessDocumentId)}`);
+  try {
+    const names = await apiFetch<RegistryEntryNameDto[]>(`/api/v1/registries/${encodeURIComponent(code)}/entries/names?${query.join('&')}`);
+    const byId = new Map(names.map((name) => [name.id, name]));
+    for (const { id, resolve } of asked) resolve(byId.get(id) ?? null);
+  } catch (error) {
+    for (const { reject } of asked) reject(error);
+  }
+}
 
 /**
  * Which ids to fetch: `values` that are numbers but not `entries` records.
@@ -58,14 +104,14 @@ export function unlistedIdsOf(
 }
 
 /** Entry label: name + a "closed" mark if the entry has an end of validity. */
-export function unlistedEntryLabel(detail: RegistryEntryDetailDto): string {
+export function unlistedEntryLabel(detail: RegistryEntryNameDto): string {
   const name = localized(detail.displayL10n) || detail.code;
 
   return detail.validTo === null ? name : t('grid.lookupClosedEntry', { name });
 }
 
 /** The entries by registry and id, and which of the asked ones the server does not give. */
-export type UnlistedDetails = ReadonlyMap<number, ReadonlyMap<number, RegistryEntryDetailDto>> & {
+export type UnlistedDetails = ReadonlyMap<number, ReadonlyMap<number, RegistryEntryNameDto>> & {
   readonly refused: readonly { readonly registryId: number; readonly id: number }[];
 };
 
@@ -76,8 +122,8 @@ interface Flat {
 }
 
 /** `null` - the server does not give this entry (deleted, no right); `undefined` - on its way. */
-function combineLabels(results: UseQueryResult<RegistryEntryDetailDto>[]): (RegistryEntryDetailDto | null | undefined)[] {
-  return results.map((result) => result.data ?? (result.isError ? null : undefined));
+function combineLabels(results: UseQueryResult<RegistryEntryNameDto | null>[]): (RegistryEntryNameDto | null | undefined)[] {
+  return results.map((result) => (result.data === undefined && result.isError ? null : result.data));
 }
 
 /**
@@ -118,39 +164,26 @@ export function useUnlistedLookupDetails(
   requests: readonly UnlistedLookupRequest[],
   accessDocumentId: number | null = null,
 ): UnlistedDetails {
-  const [rounds, setRounds] = useState(1);
-  const upTo = rounds * IdsAtATime;
   const flat = useMemo<Flat[]>(
     () =>
       requests.flatMap((request) =>
-        request.ids.slice(0, upTo).map((id) => ({ registryId: request.registryId, id, code: request.code })),
+        request.ids.map((id) => ({ registryId: request.registryId, id, code: request.code })),
       ),
-    [requests, upTo],
+    [requests],
   );
 
   const details = useQueries({
     queries: flat.map(({ code, id }) => ({
       queryKey: [...queryKeys.registries.entries(code), 'unlisted', id, ...(accessDocumentId === null ? [] : [accessDocumentId])],
-      queryFn: () => {
-        const url = `/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}`;
-
-        return apiFetch<RegistryEntryDetailDto>(
-          accessDocumentId === null ? url : `${url}?accessDocumentId=${String(accessDocumentId)}`,
-        );
-      },
+      queryFn: () => nameOf(code, id, accessDocumentId),
       staleTime: StaleTimeMs,
       retry: false,
     })),
     combine: combineLabels,
   });
 
-  const goOn = requests.some((request) => request.ids.length > upTo) && !details.includes(undefined);
-  useEffect(() => {
-    if (goOn) setRounds((now) => now + 1);
-  }, [goOn, rounds]);
-
   return useMemo(() => {
-    const byRegistry = new Map<number, Map<number, RegistryEntryDetailDto>>();
+    const byRegistry = new Map<number, Map<number, RegistryEntryNameDto>>();
     const refused: { registryId: number; id: number }[] = [];
     flat.forEach(({ registryId, id }, index) => {
       const detail = details[index];

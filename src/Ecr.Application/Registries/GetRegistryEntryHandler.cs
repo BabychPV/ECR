@@ -39,6 +39,9 @@ public sealed class GetRegistryEntryHandler(
     /// <summary>Право на читання довідників (`02-contracts.md` §9).</summary>
     public const string Permission = "Registry.View";
 
+    /// <summary>Entries whose names one request may ask for.</summary>
+    public const int MaxNames = 200;
+
     /// <summary>Читає запис.</summary>
     /// <param name="registryCode">Код довідника.</param>
     /// <param name="entryId">Запис.</param>
@@ -54,54 +57,16 @@ public sealed class GetRegistryEntryHandler(
     public async Task<RegistryEntryDetailDto> HandleAsync(
         string registryCode, long entryId, CancellationToken ct, long? accessDocumentId = null)
     {
-        Security.AccessProfile? viaDocument = null;
-        int? viewProject = null;
-        try
-        {
-            await RegistryAccess
-                .RequireAsync(access, currentUser, Permission, GrantLevel.Read, new RegistryLookup(registries, registryCode), ct)
-                .ConfigureAwait(false);
-        }
-        catch (AccessDeniedException) when (accessDocumentId is not null)
-        {
-            (viaDocument, viewProject) = await GetRegistryEntriesHandler
-                .ScopedViewerAsync(access, currentUser, accessDocumentId.Value, ct).ConfigureAwait(false);
-            if (viaDocument is null)
-            {
-                throw;
-            }
-
-            await Documents.DocumentVisibility.RequireVisibleAsync(access, viaDocument, accessDocumentId.Value, ct).ConfigureAwait(false);
-        }
-
-        var definition = await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false)
-            ?? throw new NotFoundException(
-                "ECR-REG-0404",
-                $"Довідника «{registryCode}» не існує.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REG-0404.registry", ["registryCode"] = registryCode });
-
-        // Без View у проєкті документа чи під забороною - як неіснуючий довідник (те саме, що в піцкері).
-        if (viaDocument is not null && !Permits.Groups.LookupTargetMatcher.MayChoose(viaDocument, definition.Id, viewProject))
-        {
-            throw RegistryAccess.NotFound(registryCode);
-        }
-
+        var (definition, viaDocument, viewProject) = await OpenAsync(registryCode, accessDocumentId, ct).ConfigureAwait(false);
         var entry = await registries.FindEntryAsync(entryId, ct).ConfigureAwait(false);
 
         // PRMG: під кодом ГРУПИ типів дозволів запис віддається, коли його реєстр - у складі групи, а читач не має на цей
         // РЕАЛЬНИЙ реєстр заборони (S18). Усе інше - та сама «не знайдено», що й для чужого реєстру (без оракула існування).
         var entryDefinition = definition;
         if (entry is { IsDeleted: false } && entry.RegistryDefId != definition.Id
-            && groups is not null && Permits.Groups.PermitGroupRegistryGuard.IsGroupRegistry(definition.Code)
-            && currentUser.UserId is { } readerId)
+            && (await ReadableMembersAsync(definition, viewProject, ct).ConfigureAwait(false)).Contains(entry.RegistryDefId))
         {
-            await groups.EnsureFreshAsync(ct).ConfigureAwait(false);
-            var profile = await access.BuildProfileAsync(readerId, ct).ConfigureAwait(false);
-            if (groups.MemberRegistryIds(definition.Id).Contains(entry.RegistryDefId)
-                && !RegistryAccess.IsDeniedIn(profile, entry.RegistryDefId, viewProject))
-            {
-                entryDefinition = await registries.FindDefinitionByIdAsync(entry.RegistryDefId, ct).ConfigureAwait(false) ?? definition;
-            }
+            entryDefinition = await registries.FindDefinitionByIdAsync(entry.RegistryDefId, ct).ConfigureAwait(false) ?? definition;
         }
 
         // ⚠ Запис чужого довідника — «не знайдено», а не відповідь: адреса
@@ -151,6 +116,105 @@ public sealed class GetRegistryEntryHandler(
             entry.ValidTo,
             values,
             levelCode);
+    }
+
+    /// <summary>
+    /// The names of several entries, closed ones too, in one read: what a cell shows when its entry is not in the list of the date.
+    /// Same rights as <see cref="HandleAsync"/>. An entry that is not there, is deleted or belongs to a registry this reader may not
+    /// see is left out: the answer does not say which of these it is.
+    /// </summary>
+    /// <param name="registryCode">Code of the registry (or of a group of permit types).</param>
+    /// <param name="entryIds">Entries, at most <see cref="MaxNames"/>.</param>
+    /// <param name="accessDocumentId">Document in which the names are shown; see <see cref="HandleAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="BusinessRuleException">More entries than one request may ask for: <c>ECR-REQ-0422</c>.</exception>
+    public async Task<IReadOnlyList<RegistryEntryNameDto>> NamesAsync(
+        string registryCode, IReadOnlyCollection<long> entryIds, long? accessDocumentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entryIds);
+
+        var (definition, _, viewProject) = await OpenAsync(registryCode, accessDocumentId, ct).ConfigureAwait(false);
+        if (entryIds.Count > MaxNames)
+        {
+            var max = MaxNames.ToString(CultureInfo.InvariantCulture);
+            var count = entryIds.Count.ToString(CultureInfo.InvariantCulture);
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"{count} entries are asked for, at most {max} are allowed.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.registryRowsIdsTooMany",
+                    ["max"] = max,
+                    ["count"] = count,
+                });
+        }
+
+        var found = (await registries.FindEntriesByIdsAsync(entryIds, ct).ConfigureAwait(false)).Where(e => !e.IsDeleted).ToList();
+        var members = found.Exists(e => e.RegistryDefId != definition.Id)
+            ? await ReadableMembersAsync(definition, viewProject, ct).ConfigureAwait(false)
+            : new HashSet<int>();
+
+        return
+        [
+            .. found
+                .Where(e => e.RegistryDefId == definition.Id || members.Contains(e.RegistryDefId))
+                .OrderBy(e => e.Id)
+                .Select(e => new RegistryEntryNameDto(e.Id, e.Code, e.DisplayL10n, e.ValidFrom, e.ValidTo)),
+        ];
+    }
+
+    /// <summary>The registry, if this reader may see its names; otherwise the refusal of a registry that is not there.</summary>
+    private async Task<(RegistryDef Definition, Security.AccessProfile? ViaDocument, int? ViewProject)> OpenAsync(
+        string registryCode, long? accessDocumentId, CancellationToken ct)
+    {
+        Security.AccessProfile? viaDocument = null;
+        int? viewProject = null;
+        try
+        {
+            await RegistryAccess
+                .RequireAsync(access, currentUser, Permission, GrantLevel.Read, new RegistryLookup(registries, registryCode), ct)
+                .ConfigureAwait(false);
+        }
+        catch (AccessDeniedException) when (accessDocumentId is not null)
+        {
+            (viaDocument, viewProject) = await GetRegistryEntriesHandler
+                .ScopedViewerAsync(access, currentUser, accessDocumentId.Value, ct).ConfigureAwait(false);
+            if (viaDocument is null)
+            {
+                throw;
+            }
+
+            await Documents.DocumentVisibility.RequireVisibleAsync(access, viaDocument, accessDocumentId.Value, ct).ConfigureAwait(false);
+        }
+
+        var definition = await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-REG-0404",
+                $"Довідника «{registryCode}» не існує.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REG-0404.registry", ["registryCode"] = registryCode });
+
+        // Без View у проєкті документа чи під забороною - як неіснуючий довідник (те саме, що в піцкері).
+        if (viaDocument is not null && !Permits.Groups.LookupTargetMatcher.MayChoose(viaDocument, definition.Id, viewProject))
+        {
+            throw RegistryAccess.NotFound(registryCode);
+        }
+
+        return (definition, viaDocument, viewProject);
+    }
+
+    /// <summary>The registries of a group of permit types this reader may see; empty when the registry is not a group.</summary>
+    private async Task<IReadOnlySet<int>> ReadableMembersAsync(RegistryDef definition, int? viewProject, CancellationToken ct)
+    {
+        if (groups is null || !Permits.Groups.PermitGroupRegistryGuard.IsGroupRegistry(definition.Code)
+            || currentUser.UserId is not { } readerId)
+        {
+            return new HashSet<int>();
+        }
+
+        await groups.EnsureFreshAsync(ct).ConfigureAwait(false);
+        var profile = await access.BuildProfileAsync(readerId, ct).ConfigureAwait(false);
+
+        return groups.MemberRegistryIds(definition.Id).Where(id => !RegistryAccess.IsDeniedIn(profile, id, viewProject)).ToHashSet();
     }
 
     /// <summary>Значення поля текстом у форматі, який приймає запис.</summary>

@@ -181,6 +181,16 @@ describe('useUnlistedLookupLabels', () => {
     expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('more names than one request may ask for go in several requests, and all come', async () => {
+    answerNames();
+    const requests = [{ registryId: 7, code: 'COUNTRY', ids: idsUpTo(450) }];
+
+    const { result } = renderHook(() => useUnlistedLookupLabels(requests), { wrapper });
+
+    await waitFor(() => expect(result.current.get(7)?.size).toBe(450));
+    expect(apiFetch.mock.calls.map(([url]) => String(url).split('ids=').length - 1)).toEqual([200, 200, 50]);
+  });
+
   it('keeps the names: when more rows come, only the new ones are asked', async () => {
     answerNames();
     const { result, rerender } = renderHook(({ requests }) => useUnlistedLookupLabels(requests), {
