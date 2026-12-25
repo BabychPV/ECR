@@ -124,8 +124,10 @@ public sealed partial class DocumentStaleResultsStoreTests
                 Assert.True(cost.ResultRows <= SeekRows + 2, $"{hint}: {cost}");
                 Assert.True(cost.ResultReads <= 50, $"{hint}: {cost}");
 
-                // Nor per run in another table: a plan that starts from the runs of the month looks up the document for each of them.
-                Assert.True(cost.LookupReads <= 40, $"{hint}: {cost}\n{_operators}");
+                // Nor per run in another table: a plan that starts from the runs of the month looks up the document for each of them. The statement
+                // of several months seeks a run or the document 22 times for its two months, among them 8 for the registries that changed before a
+                // run of one sheet, each with up to 3 pages. The same 22 next to 60, 120 and 240 other documents.
+                Assert.True(cost.LookupReads <= 22 * 3, $"{hint}: {cost}\n{_operators}");
             }
         }
     }
