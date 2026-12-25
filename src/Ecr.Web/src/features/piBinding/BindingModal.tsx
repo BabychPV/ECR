@@ -193,6 +193,11 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
     <>
       <FormModal opened={opened} onClose={onClose} title={title} size="lg" guard={false}>
         <Stack gap="sm" data-testid="binding-modal">
+          {notSupported === null && (
+            <Alert color="statusInfo" role="note" data-testid="binding-scope">
+              {t('piBinding.scopeAllDocuments')}
+            </Alert>
+          )}
           {notSupported !== null ? (
             <Alert color="statusWarning" role="status" data-testid="binding-not-supported">
               {t('piBinding.routedTable', { table: notSupported.table })}

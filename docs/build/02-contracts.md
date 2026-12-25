@@ -5504,6 +5504,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-INT-0422.bindingTargetNotNumeric` | 422 | колонка не числова |
 | `err.ECR-INT-0422.bindingColumnsNotOneTable` | 422 | колонки запиту з різних таблиць |
 | `err.ECR-INT-0422.bindingRowNotFound` | 422 | фіксована таблиця: рядка `{rowKey}` немає в шаблоні |
+| `err.ECR-INT-0422.bindingDocumentRow` | 422 | a row added in one document cannot be bound: the binding acts in all documents of the template |
 | `err.ECR-REQ-0422.cellBindingRequestInvalid` | 422 | форма запиту прив'язки: ключ рядка, поле, згортка, 1..12 різних колонок |
 | `err.ECR-REQ-0422.cellWindowPreviewYear` | 422 | рік прев'ю вікна поза 2000..2100 |
 | `err.ECR-INT-0405.registryEntry` | 404 | запис довідника, на який вказує ціль мапінгу, не існує |

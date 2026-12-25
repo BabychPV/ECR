@@ -191,19 +191,27 @@ public sealed class CreateCellBindingsHandler(
         // Усі колонки — однієї таблиці, тож і проєкти в них ті самі: досить однієї перевірки.
         await ColumnProjectGrants.RequireManageAsync(sources, profile, ordered[0].Id, ct).ConfigureAwait(false);
 
-        // Фіксована таблиця: рядки — лише з шаблону, тож ключ без cfg.RowDef ніколи не матиме комірки. У динамічній і
-        // змішаній рядки додає документ (і синк), тож ключ, якого в шаблоні немає, — законний.
-        if (table.RowMode == TableRowMode.Fixed
-            && !await store.TemplateRowExistsAsync(tableDefId, rowKey, ct).ConfigureAwait(false))
+        // A binding is of the template and acts in all its documents. A key that is not in the template is, in a fixed table, no row at all;
+        // elsewhere it is a row a person added in one document, and the collection would create it in all the others.
+        if (!await store.TemplateRowExistsAsync(tableDefId, rowKey, ct).ConfigureAwait(false))
         {
-            throw new BusinessRuleException(
-                ErrorCodes.SourceUnitChanged,
-                $"Рядка «{rowKey}» немає в шаблоні таблиці.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-INT-0422.bindingRowNotFound",
-                    ["rowKey"] = rowKey,
-                });
+            throw table.RowMode == TableRowMode.Fixed
+                ? new BusinessRuleException(
+                    ErrorCodes.SourceUnitChanged,
+                    $"Рядка «{rowKey}» немає в шаблоні таблиці.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-INT-0422.bindingRowNotFound",
+                        ["rowKey"] = rowKey,
+                    })
+                : new BusinessRuleException(
+                    ErrorCodes.SourceUnitChanged,
+                    $"Row \"{rowKey}\" was added in one document and is not in the template: a binding would bring it to all documents.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-INT-0422.bindingDocumentRow",
+                        ["rowKey"] = rowKey,
+                    });
         }
 
         _ = await sources.FindSourceEntityAsync(command.SourceEntityId, ct).ConfigureAwait(false)
