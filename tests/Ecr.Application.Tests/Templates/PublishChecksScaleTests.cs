@@ -195,38 +195,6 @@ public sealed class PublishChecksScaleTests(ITestOutputHelper output)
         return builder.Version();
     }
 
-    /// <summary>The list of an entity that counts the elements read through the interface the entity gives out.</summary>
-    private sealed class CountedList<T>(IEnumerable<T> items) : List<T>(items), IReadOnlyList<T>
-    {
-        public long Reads { get; private set; }
-
-        T IReadOnlyList<T>.this[int index]
-        {
-            get
-            {
-                Reads++;
-                return this[index];
-            }
-        }
-
-        public static CountedList<T> Into(TableDef table, string field)
-        {
-            var place = typeof(TableDef).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var counted = new CountedList<T>((List<T>)place.GetValue(table)!);
-            place.SetValue(table, counted);
-            return counted;
-        }
-
-        IEnumerator<T> IEnumerable<T>.GetEnumerator()
-        {
-            for (var i = 0; i < Count; i++)
-            {
-                Reads++;
-                yield return this[i];
-            }
-        }
-    }
-
     /// <summary>The registry of the group column in <see cref="Chains"/>.</summary>
     private const int GroupRegistry = 77;
 

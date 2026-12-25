@@ -43,6 +43,11 @@ public static class FormulaTargetConflicts
     /// <param name="formulaEngine">Рушій — статичний тип результату формули рядка.</param>
     /// <returns>По одному зауваженню на кожну пару, що перетинається.</returns>
     public static IReadOnlyList<ExpressionDiagnostic> Check(TemplateVersion version, IFormulaEngine formulaEngine)
+        => Check(version, formulaEngine, compared: null);
+
+    /// <summary>The same with a report of each pair of formulas compared, for the test of the number of steps.</summary>
+    internal static IReadOnlyList<ExpressionDiagnostic> Check(
+        TemplateVersion version, IFormulaEngine formulaEngine, Action? compared)
     {
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(formulaEngine);
@@ -64,6 +69,7 @@ public static class FormulaTargetConflicts
             {
                 for (var j = i + 1; j < targets.Count; j++)
                 {
+                    compared?.Invoke();
                     if (Cell(targets[i], targets[j], columns) is { } cell)
                     {
                         diagnostics.Add(Diagnostic(table, targets[i], targets[j], cell));
