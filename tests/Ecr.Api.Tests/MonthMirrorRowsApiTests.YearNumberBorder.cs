@@ -90,9 +90,8 @@ public sealed partial class MonthMirrorRowsApiTests
     private static async Task EditOctoberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value, decimal ofYear)
     {
         var s = page.S;
-        var version = (await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false)).GetProperty("rowVersion").GetString();
-        var answer = await ExpectAsync(
-            app, HttpStatusCode.OK, page.PatchRowAsync(client, s.RowKey, version, ("M10", value))).ConfigureAwait(false);
+        var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
+        var answer = await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M10", value))).ConfigureAwait(false);
         await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, ofYear, answer).ConfigureAwait(false);
     }
 

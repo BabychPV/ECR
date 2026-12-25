@@ -11,8 +11,8 @@ namespace Ecr.Api.Tests;
 public sealed partial class YearResultInApprovedMonthTests
 {
     /// <summary>
-    /// January keeps the numbers of the year, so it is the month where the two rules meet. The held result is named with its column whichever
-    /// month holds it.
+    /// January keeps the numbers of the year, so it is the month where the two rules meet. A later month that holds the result is named with its
+    /// column. January is not: while all its sheets are approved it is not calculated (fx-approved-input-later-month).
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -36,6 +36,11 @@ public sealed partial class YearResultInApprovedMonthTests
         await RecalculateAsync(app, writer, w);
 
         Assert.Equal((20m, 31m), (await ShownAsync(writer, w, 1), await ResultAsync(writer, w, 1, "YFORM")));
+        if (approvedMonth == 1)
+        {
+            return;
+        }
+
         var held = Assert.Single(await HeldAsync(writer, w));
         Assert.Equal("ZRES", Assert.Single(held.GetProperty("columns").EnumerateArray()).GetProperty("code").GetString());
     }

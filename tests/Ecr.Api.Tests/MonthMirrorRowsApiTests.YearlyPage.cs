@@ -272,6 +272,32 @@ public sealed partial class MonthMirrorRowsApiTests
                     },
                 });
 
+        /// <summary>An edit of a row that is on the page, with the values the person sees: a cell of another month is saved only with them.</summary>
+        public Task<HttpResponseMessage> PatchSeenRowAsync(
+            HttpClient client, JsonElement row, params (string Alias, string Value)[] cells)
+            => client.PatchAsJsonAsync(
+                new Uri($"/api/v1/documents/{S.Doc.DocumentId}/cells", UriKind.Relative),
+                new
+                {
+                    tableInstanceId = TableInstanceId,
+                    periodKey = Jan,
+                    origin = "UserEdit",
+                    rows = new[]
+                    {
+                        new
+                        {
+                            rowKey = row.GetProperty("rowKey").GetString(),
+                            baseVersion = row.GetProperty("rowVersion").GetString(),
+                            cells = cells.Select(c => new
+                            {
+                                columnCode = S.ColumnCodes[c.Alias],
+                                value = c.Value,
+                                expected = SeenCell.Of(row, S.ColumnCodes[c.Alias]),
+                            }).ToArray(),
+                        },
+                    },
+                });
+
         public async Task<List<string>> KeysAsync(HttpClient client)
         {
             using var response = await client.GetAsync(new Uri(
