@@ -229,45 +229,29 @@ public sealed class CrossPeriodFanOut(
         var instances = await InstancesAsync(shared, documentId, source, ct).ConfigureAwait(false);
         router?.RememberUnrouted(instances);
         var readers = new SortedSet<int>();
-        var carried = new HashSet<(int TableDefId, int ColumnDefId)>();
-        var carriedInputs = new HashSet<(int TableDefId, int ColumnDefId, int? MonthNumber)>();
-        IReadOnlySet<int>? existing = null;
+        var sources = new ReaderSources(source, [.. instances.Select(t => t.TemplateVersionId).Distinct()], [.. changed], [.. inputChanged ?? []]);
+        var months = await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
 
-        foreach (var versionId in instances.Select(i => i.TemplateVersionId).Distinct())
+        // The months of a year may stand on several versions, and a formula over months may be in one of them only.
+        var others = metadata is null ? [] : months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList();
+        foreach (var versionId in sources.Versions.Concat(others))
         {
-            var dependencies = await DependenciesAsync(shared, versionId, ct).ConfigureAwait(false);
-
-            var relevant = CrossPeriodReaders.ReadAcrossPeriods(dependencies, changed);
-            var inputs = await RoutedInputsAsync(documentId, source, versionId, inputChanged, changed, ct).ConfigureAwait(false);
-            var routed = CrossPeriodReaders.ReadsRoutedInput(dependencies, inputs);
-            var summed = await SummedInputsAsync(documentId, source, versionId, inputs, ct).ConfigureAwait(false);
-            if (relevant.Count == 0 && routed.Count == 0 && summed.Count == 0)
+            var read = await OfVersionAsync(documentId, sources, versionId, shared, ct).ConfigureAwait(false);
+            if (read.Columns.Count == 0)
             {
                 continue;
             }
 
-            existing ??= await ExistingSequencesAsync(documentId, source.Year, ct).ConfigureAwait(false);
-
-            readers.UnionWith(CrossPeriodReaders.ReaderSequences(dependencies, relevant, routed, source.Sequence, existing));
-            carried.UnionWith(relevant);
-            carriedInputs.UnionWith(routed);
-            foreach (var (input, writer) in summed)
+            var existing = months
+                .Where(m => sources.Versions.Contains(versionId) || m.TemplateVersionId == versionId)
+                .Select(m => m.Sequence)
+                .ToHashSet();
+            readers.UnionWith(CrossPeriodReaders.ReaderSequences(read.Dependencies, read.Relevant, read.Routed, source.Sequence, existing));
+            foreach (var (_, writer) in read.Summed)
             {
-                carriedInputs.Add(input);
                 readers.UnionWith(existing.Where(month => month != source.Sequence && (writer is null || writer == month)));
             }
         }
-
-        var sources = new ReaderSources(
-            [.. instances.Select(t => t.TemplateVersionId).Distinct()],
-            [
-                .. carried
-                    .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
-                    .Select(c => new CrossPeriodSource(source.Sequence, c.TableDefId, c.ColumnDefId))
-                    .Concat(carriedInputs
-                        .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
-                        .Select(c => new CrossPeriodSource(source.Sequence, c.TableDefId, c.ColumnDefId, OwnerInput: true))),
-            ]);
 
         foreach (var reader in readers)
         {
@@ -341,7 +325,8 @@ public sealed class CrossPeriodFanOut(
     {
         if (metadata is null)
         {
-            return changed.Columns;
+            // Every month counts as one on the version of the change.
+            return [.. changed.OfVersions.Values.SelectMany(v => v.Columns).Distinct()];
         }
 
         var found = new List<CrossPeriodSource>();
@@ -350,9 +335,7 @@ public sealed class CrossPeriodFanOut(
         foreach (var group in instances.GroupBy(i => i.TemplateVersionId))
         {
             var snapshot = await metadata.GetAsync(group.Key, ct).ConfigureAwait(false);
-            var sources = changed.Versions.Contains(group.Key)
-                ? changed.Columns
-                : await OfVersionAsync(documentId, changed, snapshot, ct).ConfigureAwait(false);
+            var sources = (await OfVersionAsync(documentId, changed, group.Key, shared, ct).ConfigureAwait(false)).Columns;
             found.AddRange(sources.Except(found).ToList());
             if (hasWork || snapshot.HasActiveRollupOrCheck)
             {
@@ -374,42 +357,103 @@ public sealed class CrossPeriodFanOut(
         return hasWork && found.Count > 0 ? found : null;
     }
 
-    /// <summary>The changed columns by the ids of another template version; those it doesn't have are left out.</summary>
-    private async Task<IReadOnlyList<CrossPeriodSource>> OfVersionAsync(
-        long documentId, ReaderSources changed, TemplateVersionSnapshot version, CancellationToken ct)
+    /// <summary>What a version of the template reads of the change across months; worked out once, however many months stand on it.</summary>
+    private async Task<ReadByVersion> OfVersionAsync(
+        long documentId, ReaderSources sources, int versionId, RecalculationSharedLoad? shared, CancellationToken ct)
     {
-        if (changed.OfVersions.TryGetValue(version.TemplateVersionId, out var known))
+        if (sources.OfVersions.TryGetValue(versionId, out var known))
         {
             return known;
         }
 
-        var renames = await VersionCounterpart.RenamesAsync(columnRenames, documentId, ct).ConfigureAwait(false);
-        var result = new List<CrossPeriodSource>();
-        foreach (var from in changed.Versions)
+        var (changed, inputChanged) = sources.Versions.Contains(versionId)
+            ? (sources.Changed, sources.InputChanged)
+            : await ByIdsOfAsync(documentId, sources, versionId, ct).ConfigureAwait(false);
+        if (changed.Count == 0)
         {
-            var snapshot = await metadata!.GetAsync(from, ct).ConfigureAwait(false);
-            foreach (var table in changed.Columns.GroupBy(c => c.TableDefId))
+            return sources.OfVersions[versionId] = new ReadByVersion([], [], [], [], []);
+        }
+
+        var month = sources.Month;
+        var dependencies = await DependenciesAsync(shared, versionId, ct).ConfigureAwait(false);
+        var relevant = CrossPeriodReaders.ReadAcrossPeriods(dependencies, changed);
+        var inputs = await RoutedInputsAsync(documentId, month, versionId, inputChanged, changed, ct).ConfigureAwait(false);
+        var routed = CrossPeriodReaders.ReadsRoutedInput(dependencies, inputs);
+        var summed = await SummedInputsAsync(documentId, month, versionId, inputs, ct).ConfigureAwait(false);
+
+        return sources.OfVersions[versionId] = new ReadByVersion(
+            dependencies, relevant, routed, summed,
+            [
+                .. relevant
+                    .Distinct()
+                    .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
+                    .Select(c => new CrossPeriodSource(month.Sequence, c.TableDefId, c.ColumnDefId)),
+                .. routed.Concat(summed.Select(s => s.Input))
+                    .Distinct()
+                    .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
+                    .Select(c => new CrossPeriodSource(month.Sequence, c.TableDefId, c.ColumnDefId, OwnerInput: true)),
+            ]);
+    }
+
+    /// <summary>The changed columns by the ids of another template version; those it doesn't have are left out.</summary>
+    private async Task<(List<(int TableDefId, int ColumnDefId)> Changed, List<(int TableDefId, int ColumnDefId)> InputChanged)> ByIdsOfAsync(
+        long documentId, ReaderSources sources, int versionId, CancellationToken ct)
+    {
+        sources.Renames ??= await VersionCounterpart.RenamesAsync(columnRenames, documentId, ct).ConfigureAwait(false);
+        var renames = sources.Renames.Value;
+        var version = await metadata!.GetAsync(versionId, ct).ConfigureAwait(false);
+        var counterparts = new List<(int TableDefId, VersionCounterpart Of)>();
+        foreach (var from in sources.Versions)
+        {
+            var snapshot = await metadata.GetAsync(from, ct).ConfigureAwait(false);
+            foreach (var tableDefId in sources.Changed.Concat(sources.InputChanged).Select(c => c.TableDefId).Distinct())
             {
-                if (VersionCounterpart.Of(snapshot, table.Key, version, renames) is { } counterpart)
+                if (VersionCounterpart.Of(snapshot, tableDefId, version, renames) is { } counterpart)
                 {
-                    result.AddRange(table
-                        .Where(c => counterpart.Columns.ContainsKey(c.ColumnDefId))
-                        .Select(c => c with { TableDefId = counterpart.TableDefId, ColumnDefId = counterpart.Columns[c.ColumnDefId] }));
+                    counterparts.Add((tableDefId, counterpart));
                 }
             }
         }
 
-        return changed.OfVersions[version.TemplateVersionId] = result;
+        List<(int TableDefId, int ColumnDefId)> Translated(List<(int TableDefId, int ColumnDefId)> columns)
+            =>
+            [
+                .. columns.SelectMany(c => counterparts
+                    .Where(p => p.TableDefId == c.TableDefId && p.Of.Columns.ContainsKey(c.ColumnDefId))
+                    .Select(p => (p.Of.TableDefId, p.Of.Columns[c.ColumnDefId]))),
+            ];
+
+        return (Translated(sources.Changed), Translated(sources.InputChanged));
     }
 
     /// <summary>What changed in a month, for the months that read it.</summary>
-    /// <param name="Versions">Template versions of the month; <paramref name="Columns"/> has their ids.</param>
-    /// <param name="Columns">The changed columns that others read.</param>
-    private sealed record ReaderSources(IReadOnlyList<int> Versions, IReadOnlyList<CrossPeriodSource> Columns)
+    /// <param name="Month">The month.</param>
+    /// <param name="Versions">Its template versions; the columns have their ids.</param>
+    /// <param name="Changed">The changed columns.</param>
+    /// <param name="InputChanged">Those of them that were typed in.</param>
+    private sealed record ReaderSources(
+        PeriodKey Month, IReadOnlyList<int> Versions, List<(int TableDefId, int ColumnDefId)> Changed,
+        List<(int TableDefId, int ColumnDefId)> InputChanged)
     {
-        /// <summary>The same columns by the ids of other versions, worked out once for all months.</summary>
-        public Dictionary<int, IReadOnlyList<CrossPeriodSource>> OfVersions { get; } = [];
+        /// <summary>What each version reads of it.</summary>
+        public Dictionary<int, ReadByVersion> OfVersions { get; } = [];
+
+        /// <summary>The kept renames; read when the first month on another version comes.</summary>
+        public (IReadOnlyDictionary<int, int> Forward, IReadOnlyDictionary<int, int> Backward)? Renames { get; set; }
     }
+
+    /// <summary>What the formulas of one version read of a change across months, by the ids of that version.</summary>
+    /// <param name="Dependencies">What its formulas read.</param>
+    /// <param name="Relevant">Changed columns that a formula reads in another month.</param>
+    /// <param name="Routed">Changed columns that every month of the year reads.</param>
+    /// <param name="Summed">Changed columns of a relation, with the month that writes its number.</param>
+    /// <param name="Columns">All of them, for the job of the month.</param>
+    private sealed record ReadByVersion(
+        IReadOnlyList<Ecr.Domain.Entities.Configuration.FormulaDependency> Dependencies,
+        List<(int TableDefId, int ColumnDefId)> Relevant,
+        List<(int TableDefId, int ColumnDefId, int? MonthNumber)> Routed,
+        List<((int TableDefId, int ColumnDefId, int? MonthNumber) Input, int? Writer)> Summed,
+        IReadOnlyList<CrossPeriodSource> Columns);
 
     /// <summary>
     /// Q-17: з насіння правки — введені (не похідні) стовпці таблиць «місяці в колонках» місячного проєкту, чиї
@@ -539,20 +583,34 @@ public sealed class CrossPeriodFanOut(
         return result;
     }
 
-    /// <summary>Номери періодів року, у яких документ має екземпляри таблиць.</summary>
-    private async Task<IReadOnlySet<int>> ExistingSequencesAsync(long documentId, int year, CancellationToken ct)
+    /// <summary>
+    /// The months of the year with tables of the document, each with the versions it stands on: one command, kept for the pass.
+    /// </summary>
+    private async Task<IReadOnlyList<(int Sequence, int TemplateVersionId)>> MonthVersionsAsync(
+        RecalculationSharedLoad? shared, long documentId, int year, CancellationToken ct)
     {
+        if (shared?.MonthVersions.TryGetValue((documentId, year), out var known) == true)
+        {
+            return known;
+        }
+
         var from = year * 100;
         var to = from + 99;
-
-        var keys = await db.TableInstances
-            .AsNoTracking()
-            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue >= from && i.PeriodKeyValue <= to)
-            .Select(i => i.PeriodKeyValue)
+        var rows = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == documentId && i.PeriodKeyValue >= from && i.PeriodKeyValue <= to
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                select new { i.PeriodKeyValue, s.TemplateVersionId })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKeyValue - from, r.TemplateVersionId))];
+        if (shared is not null)
+        {
+            shared.MonthVersions[(documentId, year)] = months;
+        }
 
-        return keys.Select(k => k - from).ToHashSet();
+        return months;
     }
 }
