@@ -7,6 +7,7 @@ using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Tests.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +72,44 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal(744m, (await stand.SourceValuesAsync(chain.TableInstanceId))[binding].Value);
         Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
         Assert.Equal(1, await db.CellFormulaOverrides.CountAsync(o => o.BindingId == binding));
+    }
+
+    /// <summary>
+    /// The same after the document moved to another template version: the cell stands under the new column, its history under the column of the
+    /// version before, with the same code. The number is still that of a person.
+    /// </summary>
+    /// <remarks>Known red: 744. The search for the numbers of people compares the id of the column, not its code.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "remove-mapping-and-bind")]
+    public async Task A_number_typed_before_the_move_to_another_template_version_stays_when_the_cell_is_bound()
+    {
+        var before = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 1);
+        await using var cleanupBefore = before;
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var (db, chain, entity, column) = (stand.Db, stand.Chain, stand.EntityId, stand.Chain.ColumnDefIds[1]);
+        var former = before.Chain.ColumnDefIds[1];
+        Assert.Equal(
+            await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.Code).SingleAsync(),
+            await db.ColumnDefs.Where(c => c.Id == former).Select(c => c.Code).SingleAsync());
+        await EnterAsync(stand, column, 5m, journalColumn: former);
+        var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, chain, 0);
+        var person = await AdministratorAsync(stand);
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true));
+        await using var provider = await YearProviderAsync();
+
+        await AsPersonAsync(provider, person, services => services.GetRequiredService<CreateCellBindingsHandler>().HandleAsync(
+            new CreateCellBindingsCommand(
+                rowKey, [column], entity, stand.Field, AggregationKind.Sum, IsStep: false, Window: null, AllowManualOverride: true, DryRun: false),
+            CancellationToken.None));
+        await db.SourceEntities.Where(e => e.Id == entity).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false));
+
+        await stand.PointsAsync(Local2026.AddMonths(2), 31 * 24, _ => 1m);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
     }
 
     /// <summary>A person who may write into the project and manage its sources.</summary>

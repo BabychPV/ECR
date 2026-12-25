@@ -485,11 +485,14 @@ public sealed partial class MaterializeCellBindingTests
 
     /// <summary>
     /// What a change of the cell leaves behind in the month that keeps it: the number, a new version of the row and the journal.
-    /// <c>null</c> - the cell was cleared.
+    /// <c>null</c> - the cell was cleared. After a move to another template version the journal still names the column of the version before
+    /// (<paramref name="journalColumn"/>).
     /// </summary>
     private static async Task EnterAsync(
-        Stand stand, int column, decimal? number, string origin = CellChangeOrigins.UserEdit, int minutesAgo = 0, int month = 1)
+        Stand stand, int column, decimal? number, string origin = CellChangeOrigins.UserEdit, int minutesAgo = 0, int month = 1,
+        int? journalColumn = null)
     {
+        var journalled = journalColumn ?? column;
         await using var db = new TestDocumentBuilder(stand.Db.Database.GetConnectionString()!).CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var (document, period) = (stand.Chain.DocumentId, 202600 + month);
@@ -512,7 +515,7 @@ public sealed partial class MaterializeCellBindingTests
             UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {period} AND Id = {row};
             INSERT INTO aud.CellChange
                 (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
-            SELECT DATEADD(minute, -{minutesAgo}, SYSUTCDATETIME()), {period}, {document}, Id, RowKey, {column}, N'744', {text}, 1, {origin}, 0
+            SELECT DATEADD(minute, -{minutesAgo}, SYSUTCDATETIME()), {period}, {document}, Id, RowKey, {journalled}, N'744', {text}, 1, {origin}, 0
               FROM doc.TableRow WHERE PeriodKey = {period} AND Id = {row};
             """);
         await transaction.CommitAsync();
