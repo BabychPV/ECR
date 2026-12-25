@@ -322,22 +322,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
         {
             (_t, _s) = (t, s);
             _product = Provider(s.UserId, null);
-            _memory = Provider(null, services =>
-            {
-                services.AddScoped<ICellStore>(_ => new BenchCells(BenchYear.Ambient.Value));
-                services.AddScoped<RowStore>();
-                services.AddScoped<IRowStore>(sp => BenchPort<IRowStore>.Make(sp.GetRequiredService<RowStore>(), BenchPorts.Rows));
-                services.AddScoped<IUnitOfWork>(_ => BenchPort<IUnitOfWork>.Make(null, BenchPorts.UnitOfWork));
-                services.AddScoped<ISheetEditGate>(_ => BenchPort<ISheetEditGate>.Make(null, BenchPorts.Gate));
-                services.AddScoped<IAuditWriter>(_ => BenchPort<IAuditWriter>.Make(null, BenchPorts.Audit));
-                services.AddScoped<FormulaErrorStore>();
-                services.AddScoped<IFormulaErrorStore>(sp => BenchPort<IFormulaErrorStore>.Make(sp.GetRequiredService<FormulaErrorStore>(), BenchPorts.Errors));
-                services.AddScoped<PeriodStore>();
-                services.AddScoped<IPeriodStore>(sp => BenchPort<IPeriodStore>.Make(sp.GetRequiredService<PeriodStore>(), BenchPorts.Periods));
-                services.AddScoped<CalculationResultStore>();
-                services.AddScoped<ICalculationResultStore>(sp => BenchPort<ICalculationResultStore>.Make(sp.GetRequiredService<CalculationResultStore>(), BenchPorts.Results));
-                services.AddScoped<ICurrentResultFilterReader>(sp => BenchPort<ICurrentResultFilterReader>.Make(sp.GetRequiredService<CalculationResultStore>(), BenchPorts.Results));
-            });
+            _memory = Provider(null, BenchPorts.Register);
         }
 
         private static ServiceProvider Provider(int? user, Action<IServiceCollection> more)

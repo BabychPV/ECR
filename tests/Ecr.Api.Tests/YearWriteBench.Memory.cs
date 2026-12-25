@@ -6,7 +6,9 @@ using System.Reflection;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Ecr.Api.Tests;
 
@@ -34,6 +36,15 @@ internal sealed class BenchYear
     public List<(int P, long? T, string Row, string Code, decimal? Val, string Text, int? Unit)> Inputs = [];
     public List<(CellAddress A, CellValueData Old, CellValueData New, int Table, string Key)> Changed = [];
     public ConcurrentDictionary<string, int> Fell = new();
+
+    /// <summary>Error state of the formula cells left by the months calculated so far; the state stored before is not read.</summary>
+    public Dictionary<CellAddress, FormulaErrorRow> Errors = [];
+
+    /// <summary>Off only in a test that shows which number is wrong without the error state.</summary>
+    public bool KeepsErrors = true;
+
+    /// <summary>What a number goes through on its way into the memory; the storage keeps 16 digits.</summary>
+    public Func<decimal, decimal> Rounding = R16;
 
     /// <summary>The run id used during the calculation: only its month matters.</summary>
     public long RunOf(int period) => (Doc * 1_000_000) + period;
@@ -119,7 +130,7 @@ internal sealed class BenchYear
             for (var i = 0; i < list.Count; i++) { at[list[i].Address] = i; }
             foreach (var u in s.Upserts)
             {
-                var v = u.Value.ValueNumeric is { } n ? u.Value with { ValueNumeric = R16(n) } : u.Value;
+                var v = u.Value.ValueNumeric is { } n ? u.Value with { ValueNumeric = Rounding(n) } : u.Value;
                 Before.TryAdd(u.Address, ByAddress.GetValueOrDefault(u.Address));
                 if (at.TryGetValue(u.Address, out var ix)) { list[ix] = u with { Value = v }; }
                 else { at[u.Address] = list.Count; list.Add(u with { Value = v }); }
@@ -127,6 +138,20 @@ internal sealed class BenchYear
             }
 
             Cells[s.TableInstanceId] = list;
+        }
+    }
+
+    /// <summary>A cell with an error stays as it was, and so does each cell that reads it, in later months too: they ask for this state.</summary>
+    public void ApplyErrors(IReadOnlyCollection<FormulaErrorRow> upserts, IReadOnlyCollection<CellAddress> deletes)
+    {
+        if (!KeepsErrors || upserts.Count + deletes.Count == 0) { return; }
+        foreach (var a in deletes) { Errors.Remove(a); }
+        foreach (var e in upserts) { Errors[e.Address] = e; }
+        var wrong = Errors.Values.Select(e => e.TableInstanceId).ToHashSet();
+        foreach (var p in InstByPeriod.Keys.ToList())
+        {
+            InstByPeriod[p] = [.. InstByPeriod[p].Select(i => i with { HasFormulaErrors = wrong.Contains(i.TableInstanceId) })];
+            foreach (var i in InstByPeriod[p]) { Inst[i.TableInstanceId] = i; }
         }
     }
 
@@ -234,6 +259,24 @@ internal static class BenchPorts
 
     private static Task<T> TR<T>(T value) => Task.FromResult(value);
 
+    /// <summary>The stores of one document-year answer from <see cref="BenchYear.Ambient"/>; everything else stays the product's.</summary>
+    internal static void Register(IServiceCollection services)
+    {
+        services.AddScoped<ICellStore>(_ => new BenchCells(BenchYear.Ambient.Value));
+        services.AddScoped<RowStore>();
+        services.AddScoped<IRowStore>(sp => BenchPort<IRowStore>.Make(sp.GetRequiredService<RowStore>(), Rows));
+        services.AddScoped<IUnitOfWork>(_ => BenchPort<IUnitOfWork>.Make(null, UnitOfWork));
+        services.AddScoped<ISheetEditGate>(_ => BenchPort<ISheetEditGate>.Make(null, Gate));
+        services.AddScoped<IAuditWriter>(_ => BenchPort<IAuditWriter>.Make(null, Audit));
+        services.AddScoped<FormulaErrorStore>();
+        services.AddScoped<IFormulaErrorStore>(sp => BenchPort<IFormulaErrorStore>.Make(sp.GetRequiredService<FormulaErrorStore>(), Errors));
+        services.AddScoped<PeriodStore>();
+        services.AddScoped<IPeriodStore>(sp => BenchPort<IPeriodStore>.Make(sp.GetRequiredService<PeriodStore>(), Periods));
+        services.AddScoped<CalculationResultStore>();
+        services.AddScoped<ICalculationResultStore>(sp => BenchPort<ICalculationResultStore>.Make(sp.GetRequiredService<CalculationResultStore>(), Results));
+        services.AddScoped<ICurrentResultFilterReader>(sp => BenchPort<ICurrentResultFilterReader>.Make(sp.GetRequiredService<CalculationResultStore>(), Results));
+    }
+
     internal static object Rows(MethodInfo m, object[] a)
     {
         var y = BenchYear.Ambient.Value;
@@ -271,12 +314,20 @@ internal static class BenchPorts
 
     internal static object Audit(MethodInfo m, object[] a) => m.Name == "WriteCellChangesAsync" ? Task.CompletedTask : null;
 
-    internal static object Errors(MethodInfo m, object[] a) => m.Name switch
+    internal static object Errors(MethodInfo m, object[] a)
     {
-        "ApplyAsync" => Task.CompletedTask,
-        "ReadInstancesAsync" => TR<IReadOnlyList<FormulaErrorRow>>([]),
-        _ => null,
-    };
+        var y = BenchYear.Ambient.Value;
+        switch (m.Name)
+        {
+            case "ApplyAsync":
+                y.ApplyErrors((IReadOnlyCollection<FormulaErrorRow>)a[0], (IReadOnlyCollection<CellAddress>)a[1]);
+                return Task.CompletedTask;
+            case "ReadInstancesAsync":
+                var (instances, period) = ((IReadOnlyCollection<long>)a[0], ((PeriodKey)a[1]).Value);
+                return TR<IReadOnlyList<FormulaErrorRow>>([.. y.Errors.Values.Where(e => e.PeriodKey == period && instances.Contains(e.TableInstanceId))]);
+            default: return null;
+        }
+    }
 
     internal static object Periods(MethodInfo m, object[] a)
         => m.Name == "HoldForRecalculationAsync" ? TR(Ecr.Application.Calculations.RecalculationWriteDenial.None) : null;
@@ -294,7 +345,7 @@ internal static class BenchPorts
                 {
                     foreach (var o in (IReadOnlyList<CalculationOutput>)a[1])
                     {
-                        foreach (var v in o.Values) { l.Add(new(p, (long)a[0], v.MethodologyVersionId, o.TableInstanceId, o.SourceRowKey, v.OutputCode, BenchYear.R16(v.Value), v.UnitId, v.SubstanceEntryId, (byte)v.Kind)); }
+                        foreach (var v in o.Values) { l.Add(new(p, (long)a[0], v.MethodologyVersionId, o.TableInstanceId, o.SourceRowKey, v.OutputCode, y.Rounding(v.Value), v.UnitId, v.SubstanceEntryId, (byte)v.Kind)); }
                     }
                 }
 
@@ -319,9 +370,10 @@ internal static class BenchPorts
                 return Task.CompletedTask;
             }
 
-            case "ReadRunAsync": return TR(y.Read((int)a[2], (CurrentResultFilter)a[3]));
-            case "ReadCurrentMatchingAsync": return TR(y.Read((int)a[1], (CurrentResultFilter)a[2]));
-            case "ReadCurrentAsync": return TR(y.Read((int)a[1], null));
+            // Another document (a source document) keeps its stored results: the product's store answers.
+            case "ReadRunAsync" when (long)a[1] == y.Doc: return TR(y.Read((int)a[2], (CurrentResultFilter)a[3]));
+            case "ReadCurrentMatchingAsync" when (long)a[0] == y.Doc: return TR(y.Read((int)a[1], (CurrentResultFilter)a[2]));
+            case "ReadCurrentAsync" when (long)a[0] == y.Doc: return TR(y.Read((int)a[1], null));
             default: return null;
         }
     }
