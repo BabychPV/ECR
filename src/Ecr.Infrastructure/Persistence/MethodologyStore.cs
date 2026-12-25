@@ -1453,7 +1453,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var rows = await db.Database
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
-                       CASE WHEN m.RunId IS NOT NULL THEN m.InputsChangedAt END AS InputsChangedAt,
+                       m.InputsChangedAt AS InputsChangedAt,
                        CASE WHEN {2} = CAST(1 AS bit) OR m.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1474,9 +1474,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                              CASE WHEN has.One = 1 THEN r.Id END AS RunId, r.StartedAt AS StartedAt,
                              COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
                              CASE WHEN has.One = 1 THEN r.FinishedAt END AS CalculatedAt,
-                             (SELECT MAX(v.At) FROM (VALUES
+                             CASE WHEN has.One = 1 THEN (SELECT MAX(v.At) FROM (VALUES
                              {{LastInputChange("{1}", filterTables)}}
-                             ) AS v (At)) AS InputsChangedAt
+                             ) AS v (At)) END AS InputsChangedAt
                         FROM doc.Document AS d
                         JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
                           ON r.ProjectId = d.ProjectId
@@ -1564,7 +1564,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .SqlQuery<PeriodFreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT p.PeriodKey AS PeriodKey,
                        x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
-                       CASE WHEN x.RunId IS NOT NULL THEN x.InputsChangedAt END AS InputsChangedAt,
+                       x.InputsChangedAt AS InputsChangedAt,
                        CASE WHEN {2} = CAST(1 AS bit) OR x.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1585,9 +1585,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                               CASE WHEN has.One = 1 THEN r.Id END AS RunId, r.StartedAt AS StartedAt,
                               COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
                               CASE WHEN has.One = 1 THEN r.FinishedAt END AS CalculatedAt,
-                              (SELECT MAX(v.At) FROM (VALUES
+                              CASE WHEN has.One = 1 THEN (SELECT MAX(v.At) FROM (VALUES
                               {{LastInputChange("p.PeriodKey", filterTables)}}
-                              ) AS v (At)) AS InputsChangedAt
+                              ) AS v (At)) END AS InputsChangedAt
                          FROM doc.Document AS d
                          JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
                            ON r.ProjectId = d.ProjectId

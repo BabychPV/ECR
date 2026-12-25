@@ -99,11 +99,12 @@ internal static class StaleFormulaRegistries
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string RunlessJson(string document, string period) => $"""
-        (SELECT DISTINCT COALESCE(entry.CorrelationId, N'') AS Code, entry.ChangedAt AS ChangedAt
+        (SELECT COALESCE(entry.CorrelationId, N'') AS Code, MAX(entry.ChangedAt) AS ChangedAt
            FROM aud.RowChange AS entry
           WHERE entry.DocumentId = {document} AND entry.PeriodKey = {period}
             AND entry.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}'
             AND {NoRunSince("entry", $"(SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = {document})", document, period)}
+          GROUP BY entry.CorrelationId
             FOR JSON PATH)
         """;
 
