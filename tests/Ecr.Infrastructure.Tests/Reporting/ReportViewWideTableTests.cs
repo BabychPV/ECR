@@ -117,7 +117,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         var columns = Enumerable.Range(1, Groups).SelectMany(g => Enumerable.Range(1, 12)
             .Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
-        var first = await AddColumnsVersionAsync(templateId, older, columns);
+        // A view of a layout without months in columns holds 250 columns at most: the older version has fewer, as a sheet for one month does.
+        var first = await AddColumnsVersionAsync(templateId, older, columns.Take(200).ToList());
         var year = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns, number: "2");
         await SetLayoutAsync(year.VersionId, 1);
         var doc = await NewDocumentAsync(year.VersionId, PeriodKind.Monthly);

@@ -1688,8 +1688,10 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
                    @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.SourceRowKey',
                    @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
               FROM rpt.fn_ViewBlockLists(@vc, @size) AS b;
+            -- HASH: the numbers of an instance look their blocks up in one reading of the map; a seek for each number read the map 11 520 times
+            -- where there are 96 instances of 120 numbers (ReportViewLandShapeTests).
             SET @rvSlot = N'
-                  JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId';
+                  INNER HASH JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId';
         END
 
         -- Q-17.7: приєднання власників — по одному екземпляру/рядку на потрібний місяць і на якір.
@@ -3269,8 +3271,10 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
             SET @scopeD = N' AND m.Scope IN (0, sp.Sc)';
         END
         IF @blk = 1
+            -- HASH: the numbers of an instance look their blocks up in one reading of the map; a seek for each number read the map 11 520 times
+            -- where there are 96 instances of 120 numbers (ReportViewLandShapeTests).
             SET @rvSlot = N'
-                  JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId' + REPLACE(@scopeD, N' m.', N' vm.');
+                  INNER HASH JOIN rpt.ViewSlot AS vm ON vm.ViewName = ' + @vnLit + N' AND vm.ColumnDefId = q.ColumnDefId' + REPLACE(@scopeD, N' m.', N' vm.');
         IF @plainCnt > 0
             SET @joins = @joins + CASE WHEN @useSlots = 1 THEN N'
 OUTER APPLY (' + @pcHead + N'SELECT ' + STUFF(@plainAggS, 1, 2, N'') + N' FROM doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId)))' + @spJoin + N' INNER LOOP JOIN rpt.ViewSlot AS m ON m.ViewName = ' + @vnLit
