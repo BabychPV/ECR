@@ -228,11 +228,18 @@ public sealed partial class MonthMirrorRowsApiTests
         output.WriteLine("SHARED-PRICE " + seen);
 
         const int MorePages = 100;
+
+        // What the one command more may cost: SharedReadChangesReaderTests allows the same for a question with no records. Its six table variables
+        // alone take 1,360 pages of the catalogue of tempdb, whatever the document holds.
+        const int OneQuestion = 1_800;
+        const int EachMonth = 20;
         Assert.True(total.All(p => p.Commands <= total[0].Commands), $"A total asks more with approved months. {seen}");
         Assert.True(factor[0].Commands <= total[0].Commands + 1, $"Another kind of formula asks more than one command. {seen}");
         Assert.True(factor.All(p => p.Commands <= factor[0].Commands + 1), $"Approved months ask more than one command. {seen}");
         Assert.True(factor[2].Commands <= factor[1].Commands, $"Eleven months ask more than one. {seen}");
-        Assert.True(total.All(p => p.Pages <= total[0].Pages + MorePages) && factor.All(p => p.Pages <= factor[0].Pages + MorePages), seen);
+        Assert.True(total.All(p => p.Pages <= total[0].Pages + MorePages), $"A total reads more with approved months. {seen}");
+        Assert.True(factor[1].Pages <= factor[0].Pages + OneQuestion, $"The question of an approved month reads more than its limit. {seen}");
+        Assert.True(factor[2].Pages <= factor[1].Pages + (10 * EachMonth), $"The question is asked for each month again. {seen}");
 
         static string Text(List<(int Commands, long Pages)> price)
             => string.Create(
