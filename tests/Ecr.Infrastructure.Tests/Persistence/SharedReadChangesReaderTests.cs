@@ -28,6 +28,10 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Period = 202601;
+    private const string CellRecord =
+        " (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin) "
+        + "VALUES (@at, @period, @document, @row, @key, @column, @was, @now, 1, @origin)";
+
     // Between two milliseconds, as a clock gives it: the journal keeps the millisecond before it.
     private static readonly DateTime Approved = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc).AddTicks(4_567);
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
@@ -152,7 +156,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     public async Task A_deleted_row_changes_every_asked_column_of_its_table()
     {
         var doc = await _builder.BuildAsync(Period);
-        var other = await _builder.AddTableAsync(doc);
+        var other = await _builder.AddTableAsync(doc, TableLayoutKind.Static, monthColumns: 0);
         await RowAsync(doc, 2, RowChangeAction.Deleted, minutes: 1);
 
         var found = await FindAsync(doc, columns: [doc.ColumnDefIds[1], doc.ColumnDefIds[2], .. other.ColumnDefIds]);
@@ -473,7 +477,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     public async Task A_record_in_the_archive_since_the_approval_is_unknown(int minutes, bool unknown)
     {
         var doc = await _builder.BuildAsync(Period);
-        await CellAsync(doc, 0, 1, "5", "6", minutes, table: "arc.AuditCellChange");
+        await CellAsync(doc, 0, 1, "5", "6", minutes, archived: true);
 
         Assert.Equal(unknown, (await FindAsync(doc)).Unknown);
     }
@@ -536,12 +540,11 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
 
     private async Task CellAsync(
         TestDocument doc, int row, int cell, string? was, string? now, int minutes, string origin = CellChangeOrigins.UserEdit, int period = Period,
-        int? column = null, string table = "aud.CellChange")
+        int? column = null, bool archived = false)
     {
         await using var db = _builder.CreateContext();
         await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO " + table + " (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin) "
-            + "VALUES (@at, @period, @document, @row, @key, @column, @was, @now, 1, @origin)",
+            archived ? "INSERT INTO arc.AuditCellChange" + CellRecord : "INSERT INTO aud.CellChange" + CellRecord,
             new SqlParameter("@at", Approved.AddMinutes(minutes)), new SqlParameter("@period", period), new SqlParameter("@document", doc.DocumentId),
             new SqlParameter("@row", doc.RowIds[row]), new SqlParameter("@key", RowKeyOf(doc, row)),
             new SqlParameter("@column", column ?? doc.ColumnDefIds[cell]), new SqlParameter("@was", (object?)was ?? DBNull.Value),
@@ -606,7 +609,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
             {
                 var id = doc.ColumnDefIds[i];
                 var old = await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == id);
-                columns.Add(new ColumnDef(nextTable.Id, EcrCode.Create(old.Code), old.NameL10n, i + 1, old.DataType));
+                columns.Add(new ColumnDef(nextTable.Id, EcrCode.Create(old.Code), old.HeaderL10n, i + 1, old.DataType));
             }
         }
 

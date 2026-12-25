@@ -21,6 +21,7 @@ public sealed class VersionMigrationSharedColumnsTests
     private const int FormulaOfB = 1002, FormulaOfC = 2001;
     private const int Methodology = 7, NextMethodology = 8;
     private static readonly Func<int, bool> Everything = _ => true;
+    private static readonly int[] ApprovedMonths = [202601, 202611];
 
     [Fact]
     public void A_change_is_followed_through_formulas_to_another_sheet()
@@ -136,7 +137,7 @@ public sealed class VersionMigrationSharedColumnsTests
             states, Plan(sharedFormula: C), Graph([], layout: layout), [], yearTarget: true, bindingColumns: [], hidden: [], yearSource: true,
             [202601, 202611, 202612]);
 
-        Assert.Equal(changes ? new[] { 202601, 202611 } : [], result.Months.Select(m => m.PeriodKey).Order().ToArray());
+        Assert.Equal(changes ? ApprovedMonths : [], result.Months.Select(m => m.PeriodKey).Order().ToArray());
     }
 
     /// <summary>
