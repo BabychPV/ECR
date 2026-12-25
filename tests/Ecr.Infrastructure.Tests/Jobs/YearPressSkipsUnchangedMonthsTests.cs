@@ -198,6 +198,80 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         }
     }
 
+    /// <summary>
+    /// The present run of February calculated one sheet and carried nothing over, because the others have no results of methodologies. A change from before that
+    /// run is not in the numbers of the others, unless a run of the document stands between: the button of the document must not leave the month out, since a
+    /// refused submission sends the person there.
+    /// </summary>
+    /// <param name="wholeAgo">Hours before that run up to which the open sheets hold every change; <c>null</c> - it has not recorded it.</param>
+    /// <param name="fullAgo">Hours from the last full run to it; <c>null</c> - none is known.</param>
+    /// <param name="flagged">Whether February is calculated.</param>
+    [Theory]
+    [InlineData(24, 24, true)]
+    [InlineData(2, 24, false)]
+    [InlineData(null, 24, true)]
+    [InlineData(null, null, true)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_month_last_calculated_for_one_sheet_is_measured_from_the_last_run_of_the_document(int? wholeAgo, int? fullAgo, bool flagged)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var since = new Dictionary<string, string>();
+        if (wholeAgo is { } whole)
+        {
+            since["whole"] = HoursBefore(whole);
+        }
+
+        await FebruaryWasLastOfOneSheetAsync(document, document.SheetDefId, fullAgo, since);
+        await CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
+
+        var run = await PressAsync(builder, document, screen: 202605, Press);
+
+        Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
+    }
+
+    /// <summary>The same for the button of a sheet, when February was last calculated for another sheet: what counts is the last run of this sheet.</summary>
+    /// <param name="sheetAgo">Hours from the last run that calculated the sheet to the present one.</param>
+    /// <param name="flagged">Whether February is calculated.</param>
+    [Theory]
+    [InlineData(24, true)]
+    [InlineData(2, false)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_month_last_calculated_for_another_sheet_is_measured_from_the_last_run_of_this_one(int sheetAgo, bool flagged)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var since = new Dictionary<string, string>
+        {
+            ["whole"] = HoursBefore(24),
+            [document.SheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)] = HoursBefore(sheetAgo),
+        };
+        await FebruaryWasLastOfOneSheetAsync(document, document.SheetDefId + 1, fullAgo: 24, since);
+        await CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
+
+        var run = await PressAsync(builder, document, screen: 202605, Press, sheet: document.SheetDefId);
+
+        Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
+    }
+
+    private static string HoursBefore(int hours)
+        => Baseline.AddHours(-hours).ToString("yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The present run of February becomes one of one sheet that carried nothing over.</summary>
+    private async Task FebruaryWasLastOfOneSheetAsync(TestDocument document, int sheetDefId, int? fullAgo, Dictionary<string, string> since)
+    {
+        DateTime? fullAsOf = fullAgo is { } full ? Baseline.AddHours(-full) : null;
+        var profile = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["modules"] = Array.Empty<object>(),
+            ["inputsScope"] = ModuleProfile.SheetInputsScope(sheetDefId),
+            ["numbersSince"] = since,
+        });
+        await using var db = Sql.CreateContext();
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            UPDATE calc.CalculationRun SET InputsAsOfUtc = NULL, FullAsOfUtc = {fullAsOf}, ModulesProfileJson = {profile}
+            WHERE DocumentId = {document.DocumentId} AND PeriodKey = 202602 AND Status = N'Current';
+            """));
+    }
+
     [Fact]
     public async Task Повний_перерахунок_рахує_всі_відкриті_місяці()
     {
