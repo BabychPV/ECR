@@ -8,6 +8,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
 
@@ -56,8 +57,7 @@ public sealed partial class ReaderMonthMarksTests
         await LoseAsync(s, new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]));
         Assert.Equal([Jan], await OutOfDateAsync(s));
 
-        var (asked, _) = await EditAsync(s, row, asks: true);
-        Assert.Equal([Jan], asked);
+        Assert.Equal([Jan], await EditAsync(s, row));
         Assert.Equal([Jan], await OutOfDateAsync(s));
 
         await using (var db = s.Builder.CreateContext())
@@ -90,19 +90,39 @@ public sealed partial class ReaderMonthMarksTests
             .SingleAsync());
     }
 
+    /// <summary>
+    /// An administrator switched the recalculation after edits off, or the document has more rows than it is allowed for: nothing is asked for,
+    /// and the mark stays. Without the setting the same edit asks.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    [InlineData(null, null, true)]
+    [InlineData(EditAutoRecalculation.EnabledKey, "false", false)]
+    [InlineData(EditAutoRecalculation.MaxRowsKey, "1", false)]
+    public async Task The_settings_of_the_recalculation_after_edits_hold_for_a_lost_month_too(string? key, string? value, bool asks)
+    {
+        var s = await FormulasOnlyAsync(kind: 0, offset: null);
+        await LoseAsync(s, new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.Common)]));
+
+        Assert.Equal(asks ? [Jan] : None, await EditAsync(s, row: 1, key, value));
+        Assert.Equal([Jan], await OutOfDateAsync(s));
+    }
+
     /// <summary>An edit of a month without the mark asks for nothing, and pays one seek to know it.</summary>
     [Fact]
     [Trait("Requirement", "fx-missed-month-looks-current")]
     public async Task An_edit_without_a_mark_costs_one_command_more()
     {
         var s = await FormulasOnlyAsync(kind: 0, offset: null);
-        await EditAsync(s, row: 0, asks: true); // The first run fills what the process remembers.
-        var (_, without) = await EditAsync(s, row: 0, asks: false);
-        var (asked, with) = await EditAsync(s, row: 0, asks: true);
+        Assert.Equal(None, await EditAsync(s, row: 0));
 
-        output.WriteLine($"Commands of the job of an edit: {without} without the question, {with} with it.");
-        Assert.Equal(None, asked);
-        Assert.InRange(with - without, 0, 1);
+        var counter = new Counter();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        var asked = await new EditAutoRecalculation(db, Substitute.For<ICalculationTrigger>())
+            .OnLostFormulasAsync(s.Doc.DocumentId, new HashSet<int> { Jan, Feb, Mar }, CancellationToken.None);
+
+        Assert.Equal((0, 1), (asked, counter.Count));
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -139,23 +159,29 @@ public sealed partial class ReaderMonthMarksTests
         return months;
     }
 
-    /// <summary>The job of an edit succeeds.</summary>
-    /// <returns>The months it asked a recalculation for, and its commands.</returns>
-    private async Task<(List<int> Asked, int Commands)> EditAsync(Scenario s, int row, bool asks)
+    /// <summary>The job of an edit succeeds, under one setting of the recalculation after edits or none.</summary>
+    /// <returns>The months it asked a recalculation for.</returns>
+    private static async Task<List<int>> EditAsync(Scenario s, int row, string? key = null, string? value = null)
     {
         var asked = new List<int>();
         var trigger = Substitute.For<ICalculationTrigger>();
-        trigger.RequestAfterEditAsync(s.Doc.DocumentId, Arg.Do<PeriodKey>(p => asked.Add(p.Value)), Arg.Any<CancellationToken>())
+        trigger.RequestAfterEditAsync(Arg.Any<long>(), Arg.Do<PeriodKey>(p => asked.Add(p.Value)), Arg.Any<CancellationToken>())
             .Returns("job");
-        var counter = new Counter();
-        await using var db = new EcrDbContext(
-            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        var settings = new Dictionary<string, string?>();
+        if (key is not null)
+        {
+            settings[key] = value;
+        }
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        await using var db = s.Builder.CreateContext();
         await new FormulaRecalculationJob(
                 FormulaRecalculationDocumentLockTests.Formulas(db, s.Doc, beforeWrite: null), db,
-                readerMonths: Marks(db, s, DateTime.UtcNow, metadata: await MetadataAsync(s)), monthRecalculation: asks ? trigger : null)
+                editRecalculation: new EditAutoRecalculation(db, trigger, configuration),
+                readerMonths: Marks(db, s, DateTime.UtcNow, metadata: await MetadataAsync(s)))
             .ExecuteAsync(
                 new FormulaRecalculationRequest(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[row], s.Common)]),
                 Substitute.For<IJobProgress>(), CancellationToken.None);
-        return (asked, counter.Count);
+        return asked;
     }
 }

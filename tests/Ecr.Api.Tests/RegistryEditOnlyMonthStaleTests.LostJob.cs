@@ -27,7 +27,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     /// The lost edit was in row 0, the next one is in row 1. The month is marked in between; afterwards row 0 has the number of its lost edit
     /// and the mark is gone.
     /// </summary>
-    /// <remarks>Mutation: no <c>RecalculateLostMonthsAsync</c> in <c>FormulaRecalculationJob</c> - row 0 keeps 42, and the month its mark.</remarks>
+    /// <remarks>Mutation: no <c>OnLostFormulasAsync</c> in <c>FormulaRecalculationJob</c> - row 0 keeps 42, and the month its mark.</remarks>
     [Theory]
     [InlineData("Database")]
     [InlineData("Quartz")]

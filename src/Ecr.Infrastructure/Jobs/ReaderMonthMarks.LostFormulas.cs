@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// An edit works its formulas out without a run, so nothing said that they are old: the journal of the month counts only against a run, and a
 /// document with formulas only has none. The mark (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) needs no run and no methodology.
 /// It is taken away by a run that starts later, and only by a run: the job of the next edit works out the rows of its own edit, not those
-/// that were lost. That job asks for the run (<see cref="FormulaRecalculationJob"/>, <see cref="LostFormulaMonthsAsync"/>).
+/// that were lost. That job asks for the run (<see cref="EditAutoRecalculation.OnLostFormulasAsync"/>).
 /// </remarks>
 public sealed partial class ReaderMonthMarks
 {

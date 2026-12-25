@@ -42,9 +42,7 @@ public sealed partial class FormulaRecalculationJob(
     // ✎ D-577 (Q2): автоперерахунок методологій після правки; без нього (ручна збірка в тестах) — як доти.
     EditAutoRecalculation? editRecalculation = null,
     // fx-common-column-freshness: the months that read what the edit changed; without it they are not marked.
-    ReaderMonthMarks? readerMonths = null,
-    // fx-missed-month-looks-current: calculates the months whose formulas an earlier job lost; without it they stay marked.
-    ICalculationTrigger? monthRecalculation = null) : IFormulaRecalculationJob
+    ReaderMonthMarks? readerMonths = null) : IFormulaRecalculationJob
 {
     /// <summary>Ключ каталогу відмови спільного блокування аркуша (<c>SheetEditGate.Busy</c>).</summary>
     private const string SheetBeingSubmittedKey = "err.ECR-DOC-4091.sheetBeingSubmitted";
@@ -495,44 +493,11 @@ public sealed partial class FormulaRecalculationJob(
                 .ConfigureAwait(false);
         }
 
-        if (ofEdit)
+        // fx-missed-month-looks-current: only a job of an edit asks. Neither a recalculation that fails nor the jobs of formulas it starts ask
+        // for it again, so a formula that fails for good makes no loop.
+        if (editRecalculation is not null && ofEdit)
         {
-            await RecalculateLostMonthsAsync(documentId, passedPeriods, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// fx-missed-month-looks-current: an earlier job of formulas was lost, and this one worked out only the rows of its own edit. Its months that
-    /// still have the mark get ONE recalculation each, which joins the one that already waits (<see cref="ICalculationTrigger"/>). The numbers of
-    /// this edit are saved by now and don't wait for it.
-    /// </summary>
-    /// <remarks>
-    /// The mark goes with the run, in its transaction; a run that fails leaves it. ⛔ Only a job of an edit asks: a recalculation that fails
-    /// does not ask for itself again, and neither do the jobs of formulas it starts, so a formula that fails for good makes no loop.
-    /// A month without the mark costs one seek.
-    /// </remarks>
-    private async Task RecalculateLostMonthsAsync(long documentId, SortedSet<int> passed, CancellationToken ct)
-    {
-        if (monthRecalculation is null || documentId == 0 || passed.Count == 0)
-        {
-            return;
-        }
-
-        try
-        {
-            var lost = await ReaderMonthMarks.LostFormulaMonthsAsync(db, documentId, passed.Min, passed.Max, ct).ConfigureAwait(false);
-            foreach (var month in lost.Where(passed.Contains).Order())
-            {
-                await monthRecalculation.RequestAfterEditAsync(documentId, new PeriodKey(month), ct).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The edit is worked out, and the mark still says what is missing: the next edit asks again.
-            if (logger is not null)
-            {
-                LogLostMonthsNotAsked(logger, ex, documentId);
-            }
+            await editRecalculation.OnLostFormulasAsync(documentId, passedPeriods, ct).ConfigureAwait(false);
         }
     }
 
@@ -607,12 +572,6 @@ public sealed partial class FormulaRecalculationJob(
         Level = LogLevel.Warning,
         Message = "formula-recalc: не вдалося поставити в чергу читачів після збою проходу, документ {DocumentId}.")]
     private static partial void LogRequeueFailed(ILogger logger, Exception exception, long documentId);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Document {DocumentId}: the months whose formulas an earlier job lost could not be queued for a recalculation. They stay "
-            + "marked as out of date until the next edit or recalculation.")]
-    private static partial void LogLostMonthsNotAsked(ILogger logger, Exception exception, long documentId);
 
     /// <summary>Стеля проходів одного запуску: (ланки ланцюжка + 1) × періоди року + запас; страховка від циклу.</summary>
     internal const int MaxPasses = (CrossPeriodFanOut.MaxHops + 1) * 13;
