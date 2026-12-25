@@ -82,6 +82,15 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     /// </remarks>
     private const int MaxCommands = 24;
 
+    /// <summary>
+    /// With the queue in memory only: the recalculation is stored in the transaction of the edit, so that the month waits for it
+    /// (the project of the document, the row, its end after the job is queued). With the queue in the database the job itself is there.
+    /// </summary>
+    private const int MemoryQueueCommands = 3;
+
+    /// <summary>The mode of installations; the ceilings of this class hold for it.</summary>
+    private static readonly Dictionary<string, string> DatabaseQueue = new() { ["Jobs:Queue:Mode"] = "Database" };
+
     private const string Password = "Api-Patch-Ratchet-2026!";
 
     private const int Rows = 10;
@@ -161,19 +170,22 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     }
 
     /// <param name="yearTemplateExists">The database holds a year template of another document, so the router of month columns is on.</param>
+    /// <param name="databaseQueue">The queue is in the database, as in installations.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "WR-04")]
-    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень(bool yearTemplateExists)
+    public async Task PATCH_100_комірок_у_теплому_стані_не_перевищує_стелю_звернень(bool yearTemplateExists, bool databaseQueue)
     {
         var scenario = await ArrangeAsync().ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
             LayoutRegistry = yearTemplateExists ? OtherYearTemplateRegistry.Instance : EmptyLayoutRegistry.Instance, // B121
+            Settings = databaseQueue ? DatabaseQueue : new Dictionary<string, string>(),
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -247,9 +259,82 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
             $"Теплі заміри розходяться: {string.Join(", ", rounds.Select(r => r.Total))}.\n"
             + string.Join("\n", rounds.Select(r => r.Detail)));
 
-        Assert.True(worst.Total == MaxCommands,
-            $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {MaxCommands}. "
+        var expected = databaseQueue ? MaxCommands : MaxCommands + MemoryQueueCommands;
+        Assert.True(
+            worst.Total == expected,
+            $"PATCH {Rows * Columns} комірок: {worst.Total} звернень до БД, стеля {expected}. "
             + $"Заміри: {string.Join(", ", rounds.Select(r => r.Total))}.\n{worst.Detail}");
+    }
+
+    /// <summary>
+    /// What <see cref="MemoryQueueCommands"/> are: the project of the document and the stored recalculation, in the transaction of the
+    /// edit, and the end of that record after the job is queued. As many for one row as for fifty; with the queue in the database none.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-pending")]
+    public async Task Queue_in_memory_adds_the_same_three_commands_for_any_number_of_rows(int rows)
+    {
+        var database = await SaveCommandsAsync(rows, DatabaseQueue).ConfigureAwait(true);
+        var memory = await SaveCommandsAsync(rows, new Dictionary<string, string>()).ConfigureAwait(true);
+
+        static int Projects(List<string> commands) => commands.Count(c =>
+            c.Contains("[ProjectId]", StringComparison.Ordinal) && c.Contains("FROM [doc].[Document] AS [d]", StringComparison.Ordinal));
+        var detail = $"In memory:\n{string.Join("\n---\n", memory)}\n\nIn the database:\n{string.Join("\n---\n", database)}";
+        Assert.True(memory.Count == database.Count + MemoryQueueCommands, $"{memory.Count} and {database.Count}\n{detail}");
+        Assert.True(Projects(memory) == Projects(database) + 1, detail);
+        Assert.Single(memory, c => c.Contains("INSERT INTO itg.RecalcOutbox", StringComparison.Ordinal));
+        Assert.Single(memory, c => c.Contains("SET DispatchedAt = @now", StringComparison.Ordinal));
+        Assert.DoesNotContain(database, c => c.Contains("RecalcOutbox", StringComparison.Ordinal));
+    }
+
+    /// <summary>The commands of a warm save of all cells of a document with so many rows.</summary>
+    private async Task<List<string>> SaveCommandsAsync(int rows, IReadOnlyDictionary<string, string> settings)
+    {
+        var scenario = await ArrangeAsync(rows).ConfigureAwait(false);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            Settings = settings,
+        };
+        app.Server.PreserveExecutionContext = true;
+        using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(false);
+        var patchUri = new Uri($"/api/v1/documents/{scenario.DocumentId}/cells", UriKind.Relative);
+        var (columnCodes, versions) = await OpenSliceAsync(
+            client, new Uri($"/api/v1/documents/{scenario.DocumentId}/tables/{scenario.TableInstanceId}", UriKind.Relative), app)
+            .ConfigureAwait(false);
+        Assert.Equal(rows, versions.Count);
+        versions = await PatchAsync(client, patchUri, scenario, columnCodes, versions, round: 0, app).ConfigureAwait(false);
+        await SettleRecalculationAsync().ConfigureAwait(false);
+
+        var texts = new ConcurrentQueue<string>();
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (Measuring.Value is not { Value: true })
+            {
+                return false;
+            }
+
+            texts.Enqueue(command.CommandText ?? string.Empty);
+            return true;
+        });
+        var flag = new StrongBox<bool>(true);
+        Measuring.Value = flag;
+        try
+        {
+            _ = await PatchAsync(client, patchUri, scenario, columnCodes, versions, round: 1, app).ConfigureAwait(false);
+        }
+        finally
+        {
+            flag.Value = false;
+            Measuring.Value = null;
+        }
+
+        await SettleRecalculationAsync().ConfigureAwait(false);
+        return [.. texts];
     }
 
     /// <summary>
@@ -421,6 +506,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         {
             ExtraServices = services => services.AddSingleton<Ecr.Application.Permits.Groups.ILookupTargetResolver>(groups),
             LayoutRegistry = EmptyLayoutRegistry.Instance, // B121: річні версії інших тестів не вмикають роутер
+            Settings = DatabaseQueue,
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -562,6 +648,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance, // B121: річні версії інших тестів не вмикають роутер
+            Settings = DatabaseQueue,
         };
         app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, scenario.UserName).ConfigureAwait(true);
@@ -724,7 +811,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         HttpClient client,
         Uri patchUri,
         Scenario scenario,
-        IReadOnlyList<string> columnCodes,
+        List<string> columnCodes,
         IReadOnlyDictionary<string, string> versions,
         int round,
         EcrApiFactory app)
@@ -760,7 +847,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
 
         // ⛔ Запис справді стався — інакше «мало звернень» доводило б лише, що
         // батч нічого не записав.
-        Assert.Equal(Rows * Columns, root.GetProperty("appliedCells").GetInt32());
+        Assert.Equal(versions.Count * columnCodes.Count, root.GetProperty("appliedCells").GetInt32());
 
         var next = root.GetProperty("rowVersions").EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.GetString()!, StringComparer.Ordinal);
@@ -796,7 +883,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
     /// відкритий поточний період — та сама підготовка, що в
     /// <c>CellWriteRoundTripTests</c>.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync()
+    private async Task<Scenario> ArrangeAsync(int rowCount = Rows)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
 
@@ -805,7 +892,7 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         var periodKey = (siteToday.Year * 100) + siteToday.Month;
 
         var document = await builder
-            .BuildAsync(periodKey, columnCount: Columns, rowCount: Rows, rowMode: TableRowMode.Mixed)
+            .BuildAsync(periodKey, columnCount: Columns, rowCount: rowCount, rowMode: TableRowMode.Mixed)
             .ConfigureAwait(false);
 
         var userName = $"ratchet_{Guid.NewGuid():N}"[..20];
