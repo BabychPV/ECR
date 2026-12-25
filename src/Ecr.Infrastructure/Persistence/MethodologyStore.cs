@@ -1681,6 +1681,37 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     private static List<RegistryChangeRow> FormulaRegistries(string? json)
         => json is null ? [] : JsonSerializer.Deserialize<List<RegistryChangeRow>>(json) ?? [];
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, DateTime>> GetLastInputByTableAsync(
+        long documentId, int periodKey, DateTime since, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        var tablesJson = JsonSerializer.Serialize(tableDefIds);
+        var rows = await db.Database
+            .SqlQuery<TableInputRow>($"""
+                SELECT x.TableDefId AS TableDefId, MAX(x.At) AS At
+                  FROM (SELECT cd.TableDefId, c.ChangedAt AS At
+                          FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                          JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                         WHERE c.DocumentId = {documentId} AND c.PeriodKey = {periodKey} AND c.ChangedAt > {since}
+                           AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                        UNION ALL
+                        SELECT rc.TableDefId, rc.ChangedAt
+                          FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                         WHERE rc.DocumentId = {documentId} AND rc.PeriodKey = {periodKey} AND rc.ChangedAt > {since}
+                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS x
+                 WHERE x.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tablesJson}) AS j)
+                 GROUP BY x.TableDefId
+                """)
+            .OrderBy(r => r.TableDefId)
+            .Take(tableDefIds.Count)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return rows.ToDictionary(r => r.TableDefId, r => DateTime.SpecifyKind(r.At, DateTimeKind.Utc));
+    }
+
+    private sealed record TableInputRow(int TableDefId, DateTime At);
+
     /// <summary>
     /// The dates of the last cell and the last row changed after the run <c>r</c> began: two lines of a <c>VALUES</c>. Lines the
     /// recalculation itself wrote don't count.

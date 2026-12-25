@@ -148,6 +148,44 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
         return [.. tables.Distinct().Order()];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReadTableReader>> GetReadTablesOfEachAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        var found = await IdPortions.ReadAsync(
+                methodologyIds.Distinct().ToList(),
+                portion => (
+                        from r in db.MethodologyReadTables.AsNoTracking()
+                        join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
+                        where portion.Contains(v.MethodologyId)
+                              && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
+                        select new { r.TableCode, v.MethodologyId })
+                    .Distinct(),
+                ct)
+            .ConfigureAwait(false);
+
+        return [.. found.Select(r => new ReadTableReader(r.TableCode, r.MethodologyId))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MethodologyTable>> GetBoundTablesOfEachAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        var found = await IdPortions.ReadAsync(
+                methodologyIds.Distinct().ToList(),
+                portion => db.CalculationBindings
+                    .AsNoTracking()
+                    .Where(b => b.IsActive && portion.Contains(b.MethodologyId))
+                    .Select(b => new { b.MethodologyId, b.TableDefId })
+                    .Distinct(),
+                ct)
+            .ConfigureAwait(false);
+
+        return [.. found.Select(b => new MethodologyTable(b.MethodologyId, b.TableDefId))];
+    }
+
     /// <summary>The methodologies reached over the "reads the results of" edges, in one direction, with the given ones.</summary>
     /// <remarks>
     /// ⛔ The edges are read once and walked here. Asking the server step by step cost a command for every link of a chain, and
