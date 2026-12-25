@@ -113,6 +113,41 @@ public sealed class ListDocumentsSourceChangedTests
         Assert.Equal(new bool?[] { true, false, null, true }, result.Items.Select(d => d.IssuesAtLeast));
     }
 
+    /// <summary>
+    /// Documents with a sheet of their own, with both and with the month as a whole: the list marks those for which the panel has a row
+    /// (<c>GetCalculationIssuesSourceIssuesTests.Only_visible_approved_sheets_are_named</c>), with one question for all of them.
+    /// </summary>
+    /// <remarks>Red before the repair: every document is marked.</remarks>
+    [Fact]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task The_list_and_the_panel_give_the_same_answer()
+    {
+        var template = new TemplateBuilder();
+        var (first, second) = (template.Sheet("S0"), template.Sheet("S1"));
+        template.Table(first, "T1");
+        template.Table(second, "T2");
+        var profile = new AccessBuilder { UserId = UserId }
+            .Permission(ListDocumentsHandler.Permission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+            .Deny(ResourceKind.Sheet, second.Id)
+            .Build();
+        var scope = DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build());
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(profile);
+        _access.ReadScopeAsync(profile, Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(scope);
+        _access.ReadScopesAsync(profile, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(id => id, _ => scope));
+        Page(Doc(1, "Approved", "Approved"), Doc(2, "Approved", "Approved"), Doc(3, "Approved", "Approved"));
+        _reader.ListSourceChangedPeriodsAsync(Arg.Any<IReadOnlyDictionary<long, IReadOnlyList<int>>>(), Arg.Any<CancellationToken>())
+            .Returns(Changed((1, [second.Id]), (2, [first.Id, second.Id]), (3, null)));
+
+        var result = await Handler(_reader).HandleAsync(null, Period, null, mine: false, hasLateEdits: null, new CursorRequest(50), default);
+
+        Assert.Equal(["2: 202603", "3: 202603"], result.Items
+            .Where(d => d.SourceChangedPeriods is not null)
+            .Select(d => $"{d.Id}: {string.Join(", ", d.SourceChangedPeriods!)}"));
+        await _access.Received(1).ReadScopesAsync(profile, Arg.Is<IReadOnlyCollection<long>>(ids => ids.Count == 3), Arg.Any<CancellationToken>());
+    }
+
     private static Dictionary<long, IReadOnlyList<SourceChangedPeriod>> Changed(params (long DocumentId, IReadOnlyList<int>? Sheets)[] documents)
         => documents.ToDictionary(d => d.DocumentId, d => (IReadOnlyList<SourceChangedPeriod>)[new SourceChangedPeriod(Period, d.Sheets)]);
 

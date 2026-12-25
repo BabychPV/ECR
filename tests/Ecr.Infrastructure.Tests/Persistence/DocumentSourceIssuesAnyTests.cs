@@ -226,9 +226,9 @@ public sealed partial class DocumentSourceIssuesAnyTests(SqlServerFixture sql)
 
     private sealed record AnyWorld(SourceIssueWorld.World World, int BoundColumnId);
 
-    private async Task<AnyWorld> ArrangeAsync()
+    private async Task<AnyWorld> ArrangeAsync(Func<EcrDbContext, TestDocument, string, Task>? makeConsumer = null)
     {
-        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any, makeConsumer);
         await using var db = sql.CreateContext();
         var stream = await db.TableDefs.SingleAsync(t => t.SheetDefId == world.Source.SheetDefId && t.Code == "FG_Internal");
         var column = new ColumnDef(
