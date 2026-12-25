@@ -164,6 +164,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     public async Task A_reader_month_whose_pass_did_not_run_is_out_of_date_with_the_old_number()
     {
         var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
         await SetInputAsync(world, month: 2, 10m);
@@ -271,6 +272,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     public async Task An_approved_month_whose_methodology_reads_a_changed_month_is_marked()
     {
         var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
         await SetInputAsync(world, month: 2, 10m);
@@ -743,6 +745,19 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await using var db = world.Builder.CreateContext();
         var marked = await new DocumentCalcStatusStore(db, cache: cache).ApprovedReadsChangedAsync(world.Doc.DocumentId, default);
         return [.. marked.Select(m => m.PeriodKey).Order()];
+    }
+
+    /// <summary>
+    /// What a publication records of the two scripts: the source reads the IN and the reader the X of any month. Without it a script counts as
+    /// reading every column, its own result of the year too.
+    /// </summary>
+    private static async Task RecordReadsAsync(World world)
+    {
+        foreach (var (output, field) in new[] { ("M02", "IN"), ("Z", "X") })
+        {
+            await ReadsAsync(world, output, MethodologyReadField.RecordedMarker, otherMonths: false);
+            await ReadsAsync(world, output, field, otherMonths: true);
+        }
     }
 
     /// <summary>Records a field read of the methodology bound with <paramref name="output"/>, as publication does.</summary>
