@@ -73,6 +73,27 @@ SELECT ISNULL((SELECT MIN(o.PeriodKey)
               @PeriodKey) AS PeriodKey;
 GO
 
+-- F75: the tables of year sheets (cfg.TemplateVersion.Layout = 1). The one place of the rule for the table views, their month-row views and the
+-- data sets (17-rpt-datasets.sql). HasMonths - the table repeats its rows, with the values of all its months, in every month (so a sum over the
+-- year must take it once): "months in columns" (0), or "one per period" (3) with month columns. ReadAs - the kind it is read as: 0 - each value
+-- from the month that owns it, in every month (also a table with its months in rows); 3 - one set of values, shown in the first month.
+CREATE OR ALTER FUNCTION rpt.fn_YearTables ()
+RETURNS TABLE
+AS
+RETURN
+SELECT td.Id AS TableDefId, CAST(k.HasMonths AS bit) AS HasMonths,
+       CAST(CASE WHEN k.HasMonths = 1
+                      OR EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
+                 THEN 0 ELSE 3 END AS tinyint) AS ReadAs
+  FROM cfg.TableDef AS td
+  JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
+  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.Layout = 1
+ CROSS APPLY (SELECT CASE WHEN td.LayoutKind = 0
+                               OR EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0)
+                          THEN 1 ELSE 0 END AS HasMonths) AS k
+ WHERE td.LayoutKind IN (0, 3);
+GO
+
 -- R4, late rows (LateRowRule in C#): is the row later than the approval of its month? Only the first month of the year holds rows added
 -- after its approval, only in the original of the sheet and only rows that somebody added, not rows of the template. In a year layout the
 -- first month carries the values of the whole year, so there the row stays, as on the page. Without a mark nothing is late.
@@ -1506,12 +1527,7 @@ BEGIN
         DELETE FROM @acc;
         -- fx-month-rows-two-numbers: a year table with its months in rows is kept once, but shows its rows in every month, as before: like a table
         -- with months in columns (0) that has none, so each month reads the year's first one. F75: with month columns it is read like (0) too.
-        SET @layout = (SELECT CASE WHEN td.LayoutKind = 3 AND ltv.Layout = 1
-                                         AND (EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0)
-                                              OR EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0))
-                                   THEN 0 ELSE td.LayoutKind END
-                         FROM cfg.TableDef AS td JOIN cfg.SheetDef AS lsd ON lsd.Id = td.SheetDefId
-                         JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId WHERE td.Id = @id);
+        SET @layout = (SELECT COALESCE(yt.ReadAs, td.LayoutKind) FROM cfg.TableDef AS td LEFT JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id WHERE td.Id = @id);
         -- D-474: маршрутизація місяців ДЛЯ ЦІЄЇ ВЕРСІЇ - прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
         -- Прапор ON або Layout = 0 - текст вʼюхи рівно той самий, що до D-474.
         SET @mr = CASE WHEN @MonthRouting = 1
@@ -2144,8 +2160,7 @@ UNION ALL
         -- ✎ D-573: вʼюха «місяць - рядок» rpt.<вʼюха>_m поряд (rpt.usp_GenerateMonthView): місяці колонок версії. Широка без змін -
         -- спершу питання, чи _m потрібен DDL; інакше _m перебудовується в тій самій транзакції після широкої.
         SET @mCodes = (SELECT c.Code AS c, CASE WHEN c.IsMonthColumn = 1 AND c.MonthNumber BETWEEN 1 AND 12 THEN c.MonthNumber ELSE 0 END AS m,
-                              CAST(CASE WHEN @rc = 1 AND EXISTS (SELECT 1 FROM cfg.TableDef AS mk WHERE mk.Id = @id AND (mk.LayoutKind = 0
-                                                   OR EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = mk.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0))) THEN 1 ELSE 0 END AS tinyint) AS y,
+                              CAST(CASE WHEN EXISTS (SELECT 1 FROM rpt.fn_YearTables() AS yt WHERE yt.TableDefId = @id AND yt.HasMonths = 1) THEN 1 ELSE 0 END AS tinyint) AS y,
                               CASE WHEN @rc = 0 THEN N'' END AS s
                          FROM cfg.ColumnDef AS c WHERE c.TableDefId = @id AND c.IsDeleted = 0 FOR JSON PATH);
         SET @mNeed = 0;
@@ -2422,21 +2437,19 @@ BEGIN
     DECLARE @gt TABLE (
         TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, TemplateVersionId int NOT NULL, TemplateId int NOT NULL,
         TemplateCode nvarchar(64) NOT NULL, SheetCode nvarchar(64) NOT NULL, TableCode nvarchar(64) NOT NULL,
-        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, OwnLayoutKind tinyint NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
+        VersionText nvarchar(20) NOT NULL, LayoutKind tinyint NOT NULL, HasMonths bit NOT NULL, GroupId int NULL, Routed bit NOT NULL, Rc bit NOT NULL);
     -- D-474: Routed - маршрутизація місяців ВЕРСІЇ таблиці: прапор (усі версії) або розкладка версії YearWithMonthColumns (1).
     -- ✎ L5 (D-NEW): Rc - маршрутизація ОБЧИСЛЮВАНИХ колонок (Formula/Calculated) версії: лише Layout = 1, прапор її не дає.
-    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, OwnLayoutKind, Routed, Rc)
+    INSERT INTO @gt (TableDefId, SheetDefId, TemplateVersionId, TemplateId, TemplateCode, SheetCode, TableCode, VersionText, LayoutKind, HasMonths, Routed, Rc)
     SELECT td.Id, sd.Id, tv.Id, t.Id, t.Code, sd.Code, td.Code, tv.[Version],
-           CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1   -- months in rows or in columns: as in the _vN procedure
-                     AND (mcs.Has = 1 OR EXISTS (SELECT 1 FROM cfg.RowDef AS mr WHERE mr.TableDefId = td.Id AND mr.MonthNumber IS NOT NULL AND mr.IsDeleted = 0))
-                THEN 0 ELSE td.LayoutKind END, CASE WHEN td.LayoutKind = 3 AND tv.Layout = 1 AND mcs.Has = 1 THEN 0 ELSE td.LayoutKind END,
+           COALESCE(yt.ReadAs, td.LayoutKind), COALESCE(yt.HasMonths, 0),   -- as in the _vN procedure
            CASE WHEN @MonthRouting = 1 OR tv.Layout = 1 THEN 1 ELSE 0 END,
            CASE WHEN tv.Layout = 1 THEN 1 ELSE 0 END
       FROM cfg.TableDef AS td
       JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
       JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
       JOIN cfg.Template AS t ON t.Id = tv.TemplateId
-     CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0) THEN 1 ELSE 0 END AS Has) AS mcs
+      LEFT JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id
      WHERE tv.Status IN (1, 2) AND td.IsDeleted = 0 AND sd.IsDeleted = 0;
 
     DECLARE @groups TABLE (
@@ -3744,12 +3757,12 @@ UNION ALL
             SELECT f.Code, f.Name, f.MonthNumber, f.Born FROM rpt.fn_MonthNames(@groupIds) AS f WHERE f.RuleNo > 0;
         END
         -- The year versions whose rows show every month in every period: all versions of the table, or their list for the rows of the view.
-        -- OwnLayoutKind: a table with its months only in rows has no month columns, although it is read like one that has (LayoutKind).
+        -- HasMonths: a table with its months only in rows has no month columns, although it is read like one that has (LayoutKind).
         DECLARE @yearVersions nvarchar(max), @yearAll bit;
         SET @yearVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
-                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 1 AND g.OwnLayoutKind = 0
+                                    WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.HasMonths = 1
                                     ORDER BY g.TableDefId FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 2, N'');
-        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND NOT (g.Rc = 1 AND g.OwnLayoutKind = 0)) THEN 0 ELSE 1 END;
+        SET @yearAll = CASE WHEN EXISTS (SELECT 1 FROM @gt AS g WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.HasMonths = 0) THEN 0 ELSE 1 END;
         DECLARE @monthVersions nvarchar(max);
         SET @monthVersions = STUFF((SELECT N', N''' + REPLACE(g.VersionText, N'''', N'''''') + N'''' FROM @gt AS g
                                      WHERE g.TableDefId IN (SELECT TableDefId FROM @gx) AND g.Rc = 0

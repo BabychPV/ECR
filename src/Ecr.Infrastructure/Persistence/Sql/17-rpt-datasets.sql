@@ -137,8 +137,7 @@ RETURN
       JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
       JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
       JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-                              AND (td.LayoutKind = 0 OR td.LayoutKind = 3 AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc
-                                                                                       WHERE mc.TableDefId = td.Id AND mc.IsMonthColumn = 1 AND mc.IsDeleted = 0))
+      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.HasMonths = 1
      WHERE t.Code = @TemplateCode;
 GO
 
