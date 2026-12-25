@@ -27,6 +27,12 @@ public enum CellFillerKind
 /// <param name="Kind">What it is.</param>
 public sealed record CellFiller(int ColumnDefId, string Column, string? RowKey, CellFillerKind Kind);
 
+/// <summary>A cell that more than one machine fills.</summary>
+/// <param name="Column">Code of the column.</param>
+/// <param name="RowKey">Row; <c>null</c> - the rows that the events make.</param>
+/// <param name="Kinds">What fills it, each thing once: two mappings are named twice.</param>
+public sealed record SharedCell(string Column, string? RowKey, IReadOnlyList<CellFillerKind> Kinds);
+
 /// <summary>
 /// Below a person exactly one machine writes a cell. Who sets up a second one is refused; the pairs from before that stay as they are.
 /// </summary>
@@ -41,4 +47,12 @@ public interface ICellFillers
     /// </param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CellFiller>> FindAsync(IReadOnlyCollection<int> columnDefIds, string? rowKey, CancellationToken ct);
+
+    /// <summary>
+    /// Cells one source entity fills together with something else: pairs from before the check, and of two people in the same moment.
+    /// Paused mappings and windows are left out, they write nothing now. One command.
+    /// </summary>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<SharedCell>> SharedOfSourceAsync(int sourceEntityId, CancellationToken ct);
 }

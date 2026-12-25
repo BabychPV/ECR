@@ -4830,6 +4830,9 @@ event mapping), one command. Asked by `POST entity-field-maps` (with `targetRowK
 `POST cell-bindings` and by a new formula of a row or a cell. The second one is refused with `409 ECR-INT-0409` (`cellFilledBy*`,
 `columnFilledBy*`); pairs set up before go on. A total beside rows with time windows is no conflict.
 
+`SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
+run and writes one warning with the count and the first few cells.
+
 #### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
