@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useDocumentCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { CalcStatusActivePollMs, useDocumentCalcStatus } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { resetSavedCells } from '@/features/documents/issues/savedEdits';
 import { followImportJob } from '@/features/import/followImportJob';
 import { refreshAfterPermitChange } from '@/features/permits/history/usePermitChanges';
+import { JitterFraction } from '@/shared/polling/pollBackoff';
 import { useAddRow } from '../useAddRow';
 import { useDeleteRow } from '../useDeleteRow';
 
@@ -41,7 +42,8 @@ const DocumentId = 7;
 const TableInstanceId = 9;
 const PeriodKey = 202609;
 const ServerCacheMs = 4_000;
-const VisibleWithinMs = 5_000;
+/** What the product promises: the first question after the server's answer has changed, however the pause was drawn. */
+const VisibleWithinMs = ServerCacheMs + CalcStatusActivePollMs * (1 + JitterFraction);
 
 const card = ['document', DocumentId, PeriodKey] as const;
 let changedAt = Number.POSITIVE_INFINITY;
