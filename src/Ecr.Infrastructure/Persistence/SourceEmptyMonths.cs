@@ -294,8 +294,8 @@ public sealed class SourceEmptyMonths(
                 r = g.Select(w => w.RowKey).Distinct(),
             }));
         var cells = await db.Database.SqlQuery<CellRow>($"""
-                SELECT a.D AS DocumentId, i.PeriodKey, i.Id AS InstanceId, i.TableDefId, i.SheetCopyId, r.RowKey, c.ValueString, c.ValueRegistryEntryId,
-                       col.Code AS ColumnCode, CASE WHEN c.IsCalculated = 0 THEN c.ValueNumeric END AS Entered,
+                SELECT a.D AS DocumentId, i.PeriodKey, i.Id AS InstanceId, i.TableDefId, i.SheetCopyId, r.RowKey, c.ValueString,
+                       CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, col.Code AS ColumnCode, CASE WHEN c.IsCalculated = 0 THEN c.ValueNumeric END AS Entered,
                        CASE WHEN col.IsMonthColumn = 1 THEN col.MonthNumber END AS Month
                   FROM OPENJSON({rows}) WITH (D bigint '$.d', T int '$.t', Months nvarchar(max) '$.m' AS JSON, RowKeys nvarchar(max) '$.r' AS JSON) AS a
                  CROSS APPLY OPENJSON(a.Months) AS m
