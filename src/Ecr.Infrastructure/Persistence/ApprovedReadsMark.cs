@@ -126,7 +126,7 @@ internal static class ApprovedReadsMark
         """;
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
-    private const string ColumnsSql =
+    internal const string ColumnsSql =
         WindowSql + "SELECT ColumnDefId AS [Value] FROM @w WHERE Origin NOT IN " + CalcOrigins
         + " UNION SELECT 0 FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;";
 
@@ -136,7 +136,7 @@ internal static class ApprovedReadsMark
     /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
     /// named by the second part anyway.
     /// </summary>
-    private const string DiffersSql =
+    internal const string DiffersSql =
         WindowSql
         + """
         DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, SameMonth bit NOT NULL, PRIMARY KEY (N, ColumnDefId));
