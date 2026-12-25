@@ -248,6 +248,7 @@ public sealed class SubmitSheetHandler(
         var outdated = await SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
 
+        Recalculation.OldYearNumbers? oldNumbers = null;
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
@@ -276,11 +277,22 @@ public sealed class SubmitSheetHandler(
                 // бачить поданий аркуш. Доти у зріз ішла шапка, яку вже правили.
                 await sheetGate.EnterHeaderAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
                 await sheetGate.EnterSubmitOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);
-                await SubmitUnderLockAsync(
+                oldNumbers = await SubmitUnderLockAsync(
                         documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, innerCt)
                     .ConfigureAwait(false);
+
+                // The queue comes last in the transaction, as in a save.
+                if (oldNumbers is not null && jobs is { EnlistsInCallerTransaction: true })
+                {
+                    await oldNumbers.EnqueueAsync(jobs, documentId, innerCt).ConfigureAwait(false);
+                }
             },
             ct).ConfigureAwait(false);
+
+        if (oldNumbers is not null && jobs is { EnlistsInCallerTransaction: false })
+        {
+            await oldNumbers.EnqueueAsync(jobs, documentId, ct).ConfigureAwait(false);
+        }
 
         // ✎ D-451: подання вже закомічене. Лист — лише за ввімкненим правилом матриці, у чергу; збій листа
         // подання не відкочує й не перетворює `204` на помилку (`SheetWorkflowNotifier` не кидає).
@@ -298,7 +310,7 @@ public sealed class SubmitSheetHandler(
     /// Права, осиротілі рядки, валідація і зріз — під блокуванням, яке взяв
     /// <see cref="HandleAsync(long, int, int, bool, CancellationToken)"/>.
     /// </summary>
-    private async Task SubmitUnderLockAsync(
+    private async Task<Recalculation.OldYearNumbers?> SubmitUnderLockAsync(
         long documentId, int sheetDefId, int periodKey, PeriodKey key, int userId, AccessProfile profile,
         bool acknowledgeWarnings, long? sheetCopyId, bool outdated, CancellationToken ct)
     {
@@ -802,6 +814,12 @@ public sealed class SubmitSheetHandler(
                 documentId, sheetDefId, periodKey, key, userId, templateVersionId, instances, headerFieldCodes,
                 shownWarnings, sheetCopyId, innerCt),
             ct).ConfigureAwait(false);
+
+        // The number of the year is kept in the first month. The job of an edit of this month that failed or was lost leaves it old, and after
+        // the submission nobody would edit the month again: so the submission itself asks for it.
+        return sheetCopyId is null && jobs is not null
+            ? await recalculation.FindOldYearNumbersAsync(documentId, sheetDefId, key, templateVersionId, ct).ConfigureAwait(false)
+            : null;
     }
 
     /// <summary>Перелік повідомлень для тіла відмови.</summary>
