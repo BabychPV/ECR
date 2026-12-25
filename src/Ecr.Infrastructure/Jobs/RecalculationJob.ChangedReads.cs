@@ -142,9 +142,7 @@ public sealed partial class RecalculationJob
                 a.Run.FinishedAt ?? a.Run.StartedAt, a.Run.ModulesProfileJson, a.Run.FullAsOfUtc, a.HasOthers))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-
-        // The numbers of a document can lie in a run of the whole project beside its own: any of them counts.
-        return runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)! with { HasOthers = g.Any(r => r.HasOthers) });
+        return runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
     }
 
     /// <summary>The project of the step's document, as the step knows it from its request or its first read; without it one command more each time.</summary>
@@ -702,12 +700,14 @@ public sealed partial class RecalculationJob
         var previous = comparedWith is null
             ? null
             : (await CurrentMonthRunsAsync(documentId, [period], ct, othersThan: calculated).ConfigureAwait(false)).GetValueOrDefault(period);
+        previous = previous is { DocumentId: not null } ? previous : null;
+
+        // A run of the whole project beside the document's own shows no numbers of the document (CurrentRunSelection.Effective).
         if (calculated is not null && previous is { HasOthers: false })
         {
             gone[documentId] = [];
         }
 
-        previous = previous is { DocumentId: not null } ? previous : null;
         IReadOnlyCollection<int>? columns = null;
 
         // Another run became current while this one was calculated: the comparison may have been made with either of them.
