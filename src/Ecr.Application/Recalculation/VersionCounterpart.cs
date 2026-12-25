@@ -1,5 +1,6 @@
 // src/Ecr.Application/Recalculation/VersionCounterpart.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 
 namespace Ecr.Application.Recalculation;
 
