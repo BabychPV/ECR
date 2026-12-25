@@ -1461,6 +1461,10 @@ public sealed partial class QuartzJobScheduler(
     /// після <c>ShutdownTimeout</c>, і рядок лишався <c>Running</c>. Зі
     /// скасуванням задача встигає вийти через свою гілку
     /// <c>OperationCanceledException</c> і записати <c>Cancelled</c>.
+    /// <para>
+    /// The scheduler starts nothing any more after it. A job of <see cref="QuartzJobAdapter"/> that was on its way to its thread sees for itself that
+    /// the service stops.
+    /// </para>
     /// </remarks>
     public async Task<int> InterruptAllAsync(bool recalculationsStored, CancellationToken ct)
     {
@@ -1474,6 +1478,9 @@ public sealed partial class QuartzJobScheduler(
         {
             return 0;
         }
+
+        // Before the list is read: a job started after it would not be told. What waits stays waiting, for the next start.
+        await instance.Standby(ct).ConfigureAwait(false);
 
         var interrupted = 0;
 

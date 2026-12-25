@@ -149,9 +149,8 @@ public sealed partial class RecurringScheduleService(
     /// ⚠ Саме тут і саме ДО Quartz: hosted services зупиняються у ЗВОРОТНОМУ
     /// порядку реєстрації, а Quartz реєструється раніше (<c>AddEcrInfrastructure</c>
     /// у <c>Program.cs</c> іде перед цим сервісом). Тобто цей <c>StopAsync</c>
-    /// відпрацьовує раніше, ніж <c>QuartzHostedService</c> почне
-    /// <c>Shutdown(waitForJobsToComplete: true)</c>, і тому Quartz дочікується вже
-    /// задач, які зупиняються, а не тих, що рахують далі.
+    /// comes before <c>RunningJobsWait</c> begins to wait (for a limited time), so the stop waits for jobs that are ending, not for jobs that go on
+    /// calculating.
     /// </para>
     /// </remarks>
     public async Task StopAsync(CancellationToken cancellationToken)

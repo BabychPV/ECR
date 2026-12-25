@@ -4,6 +4,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Quartz;
 
@@ -55,6 +56,16 @@ public sealed partial class QuartzJobAdapter(
 
         var jobId = context.JobDetail.Key.Name;
         var typeName = context.JobDetail.JobDataMap.GetString(QuartzJobScheduler.JobCodeKey);
+
+        // ⛔ fx-stop-job-started-after-signal: the running jobs are told to stop once. One that starts now would not be told, and the stop would
+        // wait for it. Its row stays Queued: the recalculation is stored with the others (`LostRecalculations`), or the next start finds the row.
+        // Before anything else, so that the merged payload and the trace of a delayed job stay as they are.
+        if (services.GetService<IHostApplicationLifetime>() is { ApplicationStopping.IsCancellationRequested: true })
+        {
+            LogNotStartedAtStop(logger, jobId, typeName ?? "—");
+            return;
+        }
+
         // ⚠ O1: задача злиття (IFormulaRecalculationJob) несе актуальне тіло в
         // QuartzPayloadMerges — з масивами постановок, злитих, поки вона чекала.
         // Д-1: `freshCells` — з минулого прогону злито нові комірки, відлік стелі з триґера не діє.
@@ -967,6 +978,11 @@ public sealed partial class QuartzJobAdapter(
         Level = LogLevel.Information,
         Message = "Задача {JobId} ({TypeName}) не запущена: її скасовано, поки вона стояла в черзі.")]
     private static partial void LogJobSkippedCancelled(ILogger logger, string jobId, string typeName);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Job {JobId} ({TypeName}) is not started: the service is stopping. It is left to the next start.")]
+    private static partial void LogNotStartedAtStop(ILogger logger, string jobId, string typeName);
 
     [LoggerMessage(
         Level = LogLevel.Information,

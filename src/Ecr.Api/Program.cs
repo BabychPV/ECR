@@ -224,7 +224,7 @@ builder.Services.Configure<Ecr.Api.Options.DocumentPagingOptions>(
 // ⛔ U8: стандартні 30 с зупинки хоста обривали перерахунок, імпорт чи збір
 // посеред роботи. Тепер задачі отримують скасування на зупинці
 // (`RecurringScheduleService.StopAsync`, до Quartz), а хост чекає, поки вони запишуть `Cancelled`
-// і Quartz (`WaitForJobsToComplete`) їх відпустить. 120 с — судження: з
+// і `RunningJobsWait` їх дочекається (не довше 3/4 цього часу). 120 с — судження: з
 // запасом на пакет, що добігає до межі скасування.
 builder.Services.Configure<HostOptions>(options =>
     options.ShutdownTimeout = TimeSpan.FromSeconds(

@@ -553,11 +553,14 @@ public static class DependencyInjection
 
         services.AddQuartzHostedService(options =>
         {
-            // ⚠ Дочекатися завершення задач при зупинці. Убитий посеред
-            // пакета перерахунок лишив би половину результатів записаними, і
-            // жоден статус про це не сказав би.
-            options.WaitForJobsToComplete = true;
+            // ⛔ fx-stop-job-started-after-signal: Quartz's own wait has no limit and does not listen to the token of the host, so one job that
+            // does not end held the stop for ever. RunningJobsWait below waits instead.
+            options.WaitForJobsToComplete = false;
         });
+
+        // ⚠ The stop waits for the running jobs: a recalculation killed in the middle of a batch would leave half of its results written, and no
+        // status would say so. Services stop in the reverse order, so this one has to stand right after Quartz.
+        services.AddHostedService<Jobs.RunningJobsWait>();
 
         // ⚠ Місток Quartz → IBackgroundJob. Transient, бо Quartz створює
         // екземпляр на кожен запуск; свій scope задача відкриває сама.
