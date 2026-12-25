@@ -171,7 +171,7 @@ public sealed partial class ReaderMonthMarks
     }
 
     /// <summary>The months whose formulas read the month <paramref name="read"/> through the edge (the rule of <see cref="CrossPeriodReaders"/>).</summary>
-    private static IEnumerable<int> MonthsOf(Edge edge, int read, HashSet<int> months)
+    private static HashSet<int> MonthsOf(Edge edge, int read, HashSet<int> months)
         => edge switch
         {
             { Kind: FixedPeriod } => edge.PeriodOffset == read % 100 ? months : [],
