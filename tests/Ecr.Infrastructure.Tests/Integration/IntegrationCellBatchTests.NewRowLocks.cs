@@ -113,7 +113,7 @@ public sealed partial class IntegrationCellBatchTests
                     + $"{elapsed} ms, waited for locks {waited} ms, lock memory of the server {memory} KB";
                 Console.WriteLine(measured);
                 Assert.True(lockCommands <= (2 * Documents) + 10, measured);   // the structure and the sheets of each document
-                Assert.True(journalCommands is > 0 and <= Documents, measured);
+                Assert.True(journalCommands is > 0 and <= Documents + 1, measured);   // one for each document and one for the marks of the whole batch
                 await transaction.RollbackAsync();
             });
         }
