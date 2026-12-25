@@ -4362,9 +4362,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ColumnDefSearchResultDto"][];
-                        "text/json": components["schemas"]["ColumnDefSearchResultDto"][];
-                        "text/plain": components["schemas"]["ColumnDefSearchResultDto"][];
+                        "application/json": components["schemas"]["ColumnDefSearchResponse"];
+                        "text/json": components["schemas"]["ColumnDefSearchResponse"];
+                        "text/plain": components["schemas"]["ColumnDefSearchResponse"];
                     };
                 };
             };
@@ -8770,9 +8770,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TableDiscussionMentionCandidateDto"][];
-                        "text/json": components["schemas"]["TableDiscussionMentionCandidateDto"][];
-                        "text/plain": components["schemas"]["TableDiscussionMentionCandidateDto"][];
+                        "application/json": components["schemas"]["TableDiscussionMentionCandidatesDto"];
+                        "text/json": components["schemas"]["TableDiscussionMentionCandidatesDto"];
+                        "text/plain": components["schemas"]["TableDiscussionMentionCandidatesDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -29151,9 +29151,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RegistryHistoryEntryDto"][];
-                        "text/json": components["schemas"]["RegistryHistoryEntryDto"][];
-                        "text/plain": components["schemas"]["RegistryHistoryEntryDto"][];
+                        "application/json": components["schemas"]["RegistryHistoryDto"];
+                        "text/json": components["schemas"]["RegistryHistoryDto"];
+                        "text/plain": components["schemas"]["RegistryHistoryDto"];
                     };
                 };
                 /** @description Not Found */
@@ -44076,6 +44076,7 @@ export interface components {
              *     правило цю колонку не обмежує. Без повторів, за зростанням.
              */
             options: string[][];
+            optionsPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int64
              * @description Копія аркуша; `null` — оригінал.
@@ -45359,6 +45360,7 @@ export interface components {
             aggregation: null | string;
             /** @description Події покриття даних тега за період, новіші першими. */
             events: components["schemas"]["CellSourceEvent"][];
+            eventsPart?: null | components["schemas"]["ListPart"];
             fold: null | components["schemas"]["CellFoldView"];
             /** @description Мапінг діє. */
             isActive: boolean;
@@ -45436,6 +45438,7 @@ export interface components {
             binding?: null | components["schemas"]["CellBindingView"];
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
+            eventSourcesPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: date-time
              * @description Початок вікна згортки (UTC); `null` — колонка місяця поза періодом без власника.
@@ -45465,6 +45468,7 @@ export interface components {
             rangeToUtc?: null | string;
             /** @description Мапінги, що живлять комірку; порожньо — значення не з PI. */
             sources: components["schemas"]["CellSourceItem"][];
+            sourcesPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Місяць колонки місяця (1..12): вікно — лише цей місяць періоду (D-462); `null` — увесь період.
@@ -46197,6 +46201,12 @@ export interface components {
             unitId: null | number;
             /** Format: int32 */
             widthPx?: null | number;
+        };
+        /** @description Found columns. */
+        ColumnDefSearchResponse: {
+            /** @description The first of them. */
+            items: components["schemas"]["ColumnDefSearchResultDto"][];
+            part: null | components["schemas"]["ListPart"];
         };
         /** @description Одна знахідка пошуку колонки, у формі відповіді API. */
         ColumnDefSearchResultDto: {
@@ -48367,6 +48377,7 @@ export interface components {
              *     решту знаходить пошук `q` за іменем.
              */
             items: components["schemas"]["DocumentOwnerOption"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Стан «місяць відкрито для документа» для сторінки документа. */
         DocumentPeriodReopenState: {
@@ -51882,6 +51893,22 @@ export interface components {
             /** @description Table name. */
             tableNameL10n: components["schemas"]["LocalizedText"];
         };
+        /**
+         * @description Says that a list in an answer is a part of what there is: how many are shown and how many there are. `null` in its
+         *     place - the list is whole. One shape for every list that has a limit.
+         */
+        ListPart: {
+            /**
+             * Format: int32
+             * @description How many items the list has.
+             */
+            shown: number;
+            /**
+             * Format: int32
+             * @description How many there are; `null` - more than shown, not counted.
+             */
+            total: null | number;
+        };
         /** @description Запит локального входу. */
         LocalLoginRequest: {
             password: string;
@@ -51947,6 +51974,7 @@ export interface components {
             target: components["schemas"]["VersionMigrationLookupTarget"];
             /** @description Записи нового довідника з мапи, які не можна використати (до стелі). */
             targetNotUsable: components["schemas"]["LookupRemapNotUsable"][];
+            targetNotUsablePart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Скільки різних старих записів його не має.
@@ -52123,6 +52151,7 @@ export interface components {
             pointsSeen: number;
             /** @description Реальні рядки джерела з адресою призначення. */
             rows: components["schemas"]["MappingPreviewRow"][];
+            rowsPart?: null | components["schemas"]["ListPart"];
             /**
              * Format: int32
              * @description Сутність джерела.
@@ -53262,6 +53291,7 @@ export interface components {
             elementsRead: number;
             /** @description Findings, at most 200 (the rest is counted in Skipped). */
             issues: components["schemas"]["NaeAfIssueDto"][];
+            issuesPart?: null | components["schemas"]["ListPart"];
             /** @description Per level: created and existing nodes (levels with no nodes are present with zeros). */
             levels: components["schemas"]["NaeAfLevelCountDto"][];
             /** @description Target registry. */
@@ -56478,6 +56508,7 @@ export interface components {
         };
         /** @description Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом. */
         ProjectTasksDto: {
+            archivePart?: null | components["schemas"]["ListPart"];
             /** @description Завдання. */
             items: components["schemas"]["ProjectTaskItemDto"][];
             /** @description Непрозорий курсор наступної сторінки; `null` — кінець. */
@@ -58064,6 +58095,12 @@ export interface components {
             maxDepth: number;
             /** @description Registry code. */
             registryCode: string;
+        };
+        /** @description Changes of a registry description, the newest first. */
+        RegistryHistoryDto: {
+            /** @description The changes. */
+            items: components["schemas"]["RegistryHistoryEntryDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Запис історії довідника (`ФВ-8.12`). */
         RegistryHistoryEntryDto: {
@@ -63103,6 +63140,12 @@ export interface components {
              * @description Користувач.
              */
             userId: number;
+        };
+        /** @description People who can be mentioned. */
+        TableDiscussionMentionCandidatesDto: {
+            /** @description The first of them. */
+            items: components["schemas"]["TableDiscussionMentionCandidateDto"][];
+            part?: null | components["schemas"]["ListPart"];
         };
         /** @description Згадка в повідомленні: лише користувач, який сам бачить таблицю. */
         TableDiscussionMentionDto: {
