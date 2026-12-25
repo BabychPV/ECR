@@ -227,12 +227,13 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     /// <param name="services">Replaced services.</param>
     /// <param name="keepRuns">Replaced runs stay in the table, so that runs can be counted; otherwise they are removed at once.</param>
-    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool keepRuns = false)
+    /// <param name="revisionWindow">How long revisions are kept in memory; not given - the setting of the product.</param>
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool keepRuns = false, TimeSpan? revisionWindow = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql)
+            var app = new EcrApiFactory(sql, revisionWindow: revisionWindow)
             {
                 ExtraServices = services,
                 Settings = keepRuns

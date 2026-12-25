@@ -311,6 +311,7 @@ public static partial class EcrConfigurationValidation
         // MI-02 (F1c): «Databse» інакше мовчки лишав би Quartz.
         (Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey, Enum.GetNames<Infrastructure.Jobs.JobQueueMode>()),
         (Infrastructure.Jobs.JobLaneMap.ExecutorKey, Enum.GetNames<Infrastructure.Jobs.RecalculationExecutor>()),
+        (Infrastructure.Jobs.RecalculationJob.LaterMonthsKey, Enum.GetNames<Infrastructure.Jobs.RecalculationJob.UnreadChanges>()), // later months that read no changed number: Off - recalculate; Watch - recalculate and report what skipping would do; Skip - leave out
         (Ecr.Api.Observability.TelemetrySetup.ProtocolKey, Enum.GetNames<OpenTelemetry.Exporter.OtlpExportProtocol>()),
 
         // D-464: «Month» — помісячне читання вікна подій; «Mnth» інакше мовчки лишав би одне читання на рік.

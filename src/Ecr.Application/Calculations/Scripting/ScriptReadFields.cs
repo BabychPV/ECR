@@ -101,7 +101,7 @@ public static class ScriptReadFields
     }
 
     /// <summary>Друк усіх виразів дерева скрипта; <c>false</c> — обхід неповний (стеля глибини, невідомий тип).</summary>
-    private static (string Text, bool Complete) Print(CompiledScript script)
+    internal static (string Text, bool Complete) Print(CompiledScript script)
     {
         var printed = new System.Text.StringBuilder();
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
