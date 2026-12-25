@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
@@ -17,7 +18,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// fx-shared-number-of-approved-months: a formula of a column without a month stands once for the year, and every month shows it. An approved
-/// month never changes by itself (owner): only a total over the months may be another number there, and then the year says so. A number made of
+/// month never changes by itself (owner): only a total over the months may be another number there. A number that stays says so. A number made of
 /// shared values alone stays while a month that shows it is approved, whatever has changed: a collected value, a registry, a month returned to work.
 /// </summary>
 /// <remarks>The number is made and approved at the real time, like in the product: what is newer than the approval depends on it.</remarks>
@@ -152,9 +153,10 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="registry">The factor of the formula is 2 and one more for every entry of a registry.</param>
     /// <param name="change">What changes after the approval.</param>
     /// <param name="factor">The sum of the months is multiplied: by a shared value, or by one more than the entries of the registry.</param>
+    /// <param name="marks">Whether the number has the mark in the end; <c>null</c> - when an approved month keeps the 10.</param>
     private Task OnSharedNumberAsync(
         int[] approved, bool total, int expected, bool registry, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> change,
-        bool factor = false)
+        bool factor = false, bool? marks = null)
         => OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
@@ -192,10 +194,11 @@ public sealed partial class MonthMirrorRowsApiTests
                            + $"{byItself}, after a calculation {shown}; January is marked: {marked}, its issues: [{string.Join(", ", entries)}]. ";
                 output.WriteLine("SHARED-FACT " + seen);
                 Assert.True(shown == expected, $"{seen}Expected {expected}. {await StateAsync(s).ConfigureAwait(false)}");
-                if (approved.Length > 0 && (total || registry))
-                {
-                    Assert.True(marked || entries.Count > 0, $"{seen}Nothing says so in an approved month.");
-                }
+
+                // A number that stays says so in the Issues panel, any other one says nothing; the approved month is never "calculated again".
+                Assert.False(marked, seen);
+                Assert.True((marks ?? (approved.Length > 0 && expected == 10)) == (entries.Count > 0), seen);
+                Assert.All(entries, e => Assert.Equal(FormulaError.YearApprovedCode, e.Code));
             },
             beforeStart: async s =>
             {

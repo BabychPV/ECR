@@ -134,7 +134,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>
     /// The number is a total of the months: it may change (owner, 22.12), and the person reads that before the move, also when January is
-    /// one of the approved months. Afterwards an approved month says that the total is another one.
+    /// one of the approved months. The number that stays has a mark; this one does not stay, so it has none.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -144,7 +144,7 @@ public sealed partial class MonthMirrorRowsApiTests
     [InlineData(new[] { 1 })]
     [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
-    public async Task A_total_with_another_formula_is_named_before_the_move_and_noted_after_it(int[] approved)
+    public async Task A_total_with_another_formula_is_named_before_the_move_and_follows_it(int[] approved)
     {
         var (target, user) = (0, string.Empty);
         try
@@ -166,11 +166,10 @@ public sealed partial class MonthMirrorRowsApiTests
                     var (status, answer) = await MovedToAsync(app, client, page, user, target).ConfigureAwait(true);
                     var shown = await ShownInJanuaryAsync(client, page).ConfigureAwait(true);
                     Assert.True(status == HttpStatusCode.OK && shown == 15m, $"{(int)status}, {shown}: {answer} {app.ErrorsText}");
+                    Assert.Empty(await EntriesAsync(client, s, MovedColumn).ConfigureAwait(true));
                     if (approved.Contains(1))
                     {
-                        var marked = await MarkedAsync(client, s).ConfigureAwait(true);
-                        var entries = await EntriesAsync(client, s, MovedColumn).ConfigureAwait(true);
-                        Assert.True(marked || entries.Count > 0, "The total was 10 and is 15 now; nothing in the approved January says so.");
+                        Assert.False(await MarkedAsync(client, s).ConfigureAwait(true));
                     }
                 },
                 beforeStart: async s =>
