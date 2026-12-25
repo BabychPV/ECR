@@ -876,12 +876,16 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.ModulesProfileJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
                     previousRunIds[periodKey] = previous?.Id;
-                    previousRuns[periodKey] = previous is null ? null : new(previous.StartedAt, previous.ModulesProfileJson);
+                    previousRuns[periodKey] = previous is null
+                        ? null
+                        : new(
+                            previous.StartedAt, previous.ModulesProfileJson,
+                            Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson));
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                     if (LaterMonths != UnreadChanges.Off)
@@ -1492,6 +1496,8 @@ public sealed partial class RecalculationJob(
                     {
                         runProfile.RecordSheets(SheetMoments.AfterPartialRun(
                             previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty, run.StartedAt));
+                        runProfile.RecordNumbersSince(NumbersSinceAfter(
+                            request, previousRuns.GetValueOrDefault(period), run.StartedAt, formulaPeriods.Contains(period), leftOut.GetValueOrDefault(period) ?? []));
                     }
 
                     var watermark = EffectiveInputsWatermark(
@@ -5404,6 +5410,22 @@ public sealed partial class RecalculationJob(
             return DocumentSourceIssues.UnknownState;
         }
     }
+
+    /// <summary>What a run records of a month it calculated only in part (<see cref="NumbersSince"/>).</summary>
+    /// <param name="request">Payload.</param>
+    /// <param name="previous">Current run of the month before it.</param>
+    /// <param name="startedAt">Start of the run.</param>
+    /// <param name="formulas">It calculated the formulas of the month.</param>
+    /// <param name="leftOut">Approved sheets it left out in the month.</param>
+    private static NumbersSince NumbersSinceAfter(
+        RecalculationRequest request, SheetMoments.PreviousRun? previous, DateTime startedAt, bool formulas, HashSet<int> leftOut)
+        => request switch
+        {
+            // A pass over readers of another document's numbers calculates single tables; of an approved original only its copies are calculated.
+            _ when !formulas || request.ForeignOwnerPass => NumbersSince.AfterPart(previous),
+            { SheetDefId: { } sheet } => leftOut.Contains(sheet) ? NumbersSince.AfterPart(previous) : NumbersSince.AfterSheet(previous, startedAt, sheet),
+            _ => NumbersSince.AfterDocument(previous, startedAt, leftOut),
+        };
 
     /// <summary>The state a run records for a month it calculated only in part (<see cref="DocumentSourceIssues.WithSheets"/>).</summary>
     /// <param name="request">Payload.</param>

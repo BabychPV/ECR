@@ -716,6 +716,12 @@ public sealed record CalculationFreshness(
     /// <summary>The run was partial: since when the numbers of each sheet hold what was entered.</summary>
     public SheetMoments? Sheets { get; init; }
 
+    /// <summary>
+    /// The run was partial: since when the formulas of each sheet are calculated, also of one without methodologies. <c>null</c> - it was full, or from
+    /// before this was recorded.
+    /// </summary>
+    public NumbersSince? NumbersSince { get; init; }
+
     /// <summary>Approved sheets of the month: no run calculates them any more, so nothing asked of them could be cleared.</summary>
     public IReadOnlyCollection<int> ApprovedSheets { get; init; } = [];
 
