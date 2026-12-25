@@ -278,23 +278,26 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
         ELSE
             SELECT TOP (@answer + 1) a.Kind, a.RowKey, a.Id
               FROM (SELECT CAST({CellLine} AS tinyint) AS Kind, v.RowKey, v.ColumnDefId AS Id
-                      FROM (SELECT w.TableRowId, w.RowKey, m.IsNow AS ColumnDefId, w.IsNow,
+                      FROM (SELECT w.TableRowId, w.RowKey, m.IsNow AS ColumnDefId, m.DataType, w.IsNow,
                                    -- The value the number was approved with may stand between the first record and the last, so the ends say nothing.
-                                   MAX(IIF(w.ByCalculation = 1 AND c.Since < @from, 1, 0))
+                                   MAX(IIF(w.ByCalculation = 1 AND m.Since < @from, 1, 0))
                                        OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS IsBefore,
                                    FIRST_VALUE(w.Was) OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS Was,
                                    ROW_NUMBER() OVER (PARTITION BY w.TableRowId, m.IsNow ORDER BY w.ChangedAt DESC, w.Id DESC) AS N
-                              FROM @w AS w
-                              JOIN @m AS m ON m.Kind = 0 AND m.Was = w.ColumnDefId
-                              JOIN @c AS c ON c.Id = m.IsNow AND c.Calculated >= w.ByCalculation) AS v
-                      JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
-                      LEFT JOIN doc.TableRow AS tr ON tr.PeriodKey = @period AND tr.Id = v.TableRowId
-                      LEFT JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = tr.TableInstanceId
+                              -- HASH: by their keys the few columns would cost two pages each for every record, and the plan is made for no record.
+                              FROM (SELECT o.Was, o.IsNow, a.Calculated, a.Since, d.DataType
+                                      FROM @m AS o
+                                     INNER LOOP JOIN @c AS a ON a.Id = o.IsNow
+                                     INNER LOOP JOIN cfg.ColumnDef AS d ON d.Id = o.IsNow
+                                     WHERE o.Kind = 0) AS m
+                             INNER HASH JOIN @w AS w ON w.ColumnDefId = m.Was AND w.ByCalculation <= m.Calculated) AS v
+                      LEFT LOOP JOIN doc.TableRow AS tr ON tr.PeriodKey = @period AND tr.Id = v.TableRowId
+                      LEFT LOOP JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = tr.TableInstanceId
                      WHERE v.N = 1 AND ti.SheetCopyId IS NULL
                        AND (v.IsBefore = 1
                             OR (ISNULL(v.Was, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
                                 -- A text is compared letter by letter, elsewhere 0.5 is 0.50.
-                                AND NOT (d.DataType <> {(byte)CellDataType.String} AND TRY_CONVERT(decimal(38,12), v.Was) IS NOT NULL
+                                AND NOT (v.DataType <> {(byte)CellDataType.String} AND TRY_CONVERT(decimal(38,12), v.Was) IS NOT NULL
                                          AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL
                                          AND TRY_CONVERT(decimal(38,12), v.Was) = TRY_CONVERT(decimal(38,12), v.IsNow))))
                        AND NOT EXISTS (SELECT 1 FROM @r AS r WHERE r.TableRowId = v.TableRowId AND r.IsNew = 1 AND r.IsGone = 1)
@@ -302,21 +305,21 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                     SELECT CAST({CellLine} AS tinyint), r.RowKey, c.Id
                       FROM @r AS r
                       JOIN @m AS m ON m.Kind = 1 AND m.Was = r.TableDefId
-                      JOIN cfg.ColumnDef AS d ON d.TableDefId = m.IsNow
+                      INNER LOOP JOIN cfg.ColumnDef AS d ON d.TableDefId = m.IsNow
                       JOIN @c AS c ON c.Id = d.Id
-                      LEFT JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = r.TableInstanceId
+                      LEFT LOOP JOIN doc.TableInstance AS ti ON ti.PeriodKey = @period AND ti.Id = r.TableInstanceId
                      WHERE ti.SheetCopyId IS NULL AND NOT (r.IsNew = 1 AND r.IsGone = 1)
                     UNION ALL
                     -- Without a record of its registries nobody knows which one the text names.
                     SELECT CAST({FormulaLine} AS tinyint), NULL, f.Id
                       FROM (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON(@formulas) AS j) AS f
                      WHERE @known IS NULL
-                        OR NOT EXISTS (SELECT 1 FROM cfg.RegistryUse AS u WHERE u.SourceKind = {Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource} AND u.SourceId = f.Id)
+                        OR NOT EXISTS (SELECT 1 FROM cfg.RegistryUse AS u WITH (FORCESEEK (IX_RegistryUse_Source (SourceKind, SourceId))) WHERE u.SourceKind = {Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource} AND u.SourceId = f.Id)
                         OR EXISTS (SELECT 1
-                                     FROM cfg.RegistryUse AS u
-                                     JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt >= @known
+                                     FROM cfg.RegistryUse AS u WITH (FORCESEEK (IX_RegistryUse_Source (SourceKind, SourceId)))
+                                    INNER LOOP JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt >= @known
                                     WHERE u.SourceKind = {Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource} AND u.SourceId = f.Id)) AS a
-            OPTION (LOOP JOIN);
+            OPTION (LOOP JOIN, HASH JOIN);
         """;
 
     /// <inheritdoc />
