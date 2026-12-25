@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// порожній базі скан і пошук однакові, і замір нічого б не довів.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
+public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime, IDisposable
 {
     private const int ViewMonth = 10;
 
@@ -54,11 +54,9 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public Task DisposeAsync()
-    {
-        _memory.Dispose();
-        return SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, _large);
-    }
+    public Task DisposeAsync() => SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, _large);
+
+    public void Dispose() => _memory.Dispose();
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
