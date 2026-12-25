@@ -13,11 +13,11 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// without a word: a formula, a version or a reader that was cut changed the stored number or left it old.
 /// </summary>
 /// <remarks>One item more than the old limit, in one command. The rows carry a tag of their own and are rolled back (<see cref="RolledBackDatabase"/>).</remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "integ-silent-read-limits")]
-public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>, IAsyncLifetime
 {
     private const int OverTheLimit = 10_001;
 

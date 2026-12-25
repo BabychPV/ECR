@@ -14,6 +14,7 @@ export type EditAssignment = Schemas['EditAssignmentDto'];
 export type EditAssignmentsList = Schemas['EditAssignmentListDto'];
 export type AssignmentRecipient = Schemas['EditAssignmentRecipientDto'];
 export type Candidate = Schemas['EditAssignmentCandidateDto'];
+export type Candidates = Schemas['EditAssignmentCandidatesDto'];
 export type EditorSet = Schemas['EditorSetDto'];
 export type EditorSetMember = Schemas['EditorSetMemberDto'];
 export type UpsertAssignmentRequest = Schemas['UpsertEditAssignmentRequest'];

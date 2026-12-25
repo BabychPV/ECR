@@ -108,7 +108,10 @@ public sealed class SubmitSheetHandler(
     IMonthColumnRouter? monthRouter = null,
 
     // Text of the note about warnings outside the submitter's view; `null` - tests, the text is English.
-    IUiStringCatalog? uiStrings = null)
+    IUiStringCatalog? uiStrings = null,
+
+    // Follow-up of opening a month nobody opened (SheetNameRecalculation.OpenMonthAsync); `null` - tests.
+    IBackgroundJobScheduler? jobs = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -237,6 +240,10 @@ public sealed class SubmitSheetHandler(
         // зрізу: інакше правка між валідацією і зрізом дала б зріз, якого
         // валідація не бачила. Ціна — правки ЦЬОГО аркуша за ЦЕЙ період чекають
         // секунди подання; правки сусідніх аркушів і інших періодів — ні.
+        // fx-submit-unopened-month: without tables of its own the month had nothing to check and nothing to keep.
+        await Documents.SheetNameRecalculation
+            .OpenMonthAsync(rowStore, metadata, jobs, documentId, key, userId, ct).ConfigureAwait(false);
+
         // Asked once, before the locks; the refusal comes under them, after the person's rights.
         var outdated = await SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);

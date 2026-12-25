@@ -105,15 +105,8 @@ public sealed class GetDocumentTablesHandler(
         // нові екземпляри; задача сама перевіряє, чи в період можна писати.
         if (created > 0 && jobs is not null)
         {
-            var sheets = SheetNameRecalculation.SheetsUsing(snapshot)
-                .Where(s => s.Tables.Any(t => instances.Any(i => i.TableDefId == t.Id)))
-                .ToList();
-            if (sheets.Count > 0)
-            {
-                await SheetNameRecalculation
-                    .EnqueueAsync(jobs, documentId, key, sheets.Count == 1 ? sheets[0].Id : null, currentUser.UserId, ct)
-                    .ConfigureAwait(false);
-            }
+            await SheetNameRecalculation
+                .EnqueueForOpenedAsync(jobs, snapshot, instances, documentId, key, currentUser.UserId, ct).ConfigureAwait(false);
         }
 
         // ⛔ S6 (ФВ-6.6): таблиця під забороною (своєю чи аркуша) не з'являється

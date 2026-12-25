@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
@@ -47,7 +48,10 @@ public sealed partial class RecalcOutbox(
     EcrDbContext db,
     IServiceScopeFactory scopes,
     IClock clock,
-    ILogger<RecalcOutbox>? logger = null) : IRecalcOutbox
+    ILogger<RecalcOutbox>? logger = null,
+
+    // Knows which closed months an administrator has written into (AC-45). `null` - direct constructors in tests: none.
+    IUnitOfWork? uow = null) : IRecalcOutbox
 {
     /// <summary>Intents per dispatcher cycle.</summary>
     public const int BatchSize = 50;
@@ -248,6 +252,36 @@ public sealed partial class RecalcOutbox(
             .. stored.Where(s => s.TakenOver is null || held.Contains(new RecalcIntentTicket(s.Id, s.TakenOver)))
                 .Select(s => new RecalcIntentTicket(s.Id, s.PayloadJson)),
         ];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RecalcIntentTicket>> HoldForCallerAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        if (targets.Count == 0)
+        {
+            return [];
+        }
+
+        long[] ids = [.. targets.Select(t => t.DocumentId).Distinct()];
+        var projects = await db.Documents.AsNoTracking()
+            .Where(d => ids.Contains(d.Id))
+            .Select(d => new { d.Id, d.ProjectId })
+            .ToDictionaryAsync(d => d.Id, d => d.ProjectId, ct)
+            .ConfigureAwait(false);
+
+        // Whoever was allowed to change a closed month has its numbers calculated: the dispatcher would skip it as any closed month.
+        return await AddForCallerAsync(
+                RecalcIntents.DocumentPeriods,
+                [
+                    .. targets.Where(t => projects.ContainsKey(t.DocumentId))
+                        .GroupBy(t => (ProjectId: projects[t.DocumentId], Closed: uow?.BypassedClosedPeriod(t.PeriodKey.Value) == true))
+                        .OrderBy(g => g.Key.ProjectId).ThenBy(g => g.Key.Closed)
+                        .Select(g => RecalcIntents.ForDocumentPeriods(g.Key.ProjectId, g, g.Key.Closed)!),
+                ],
+                [], ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>A row the parts were written to; <c>TakenOver</c> is its payload before, when it was there already.</summary>

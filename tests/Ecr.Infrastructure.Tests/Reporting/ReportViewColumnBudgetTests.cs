@@ -267,7 +267,7 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
     /// <remarks>
     /// Мутація: у <c>rpt.usp_GenerateStableViews</c> повернути дописування в цикл (<c>SET @select = @select + …</c> замість рядка
     /// <c>@acc</c>) - 2200 колонок перевищують стелю команди або відношення &gt; 3 - червоний. Вимір - мінімум із трьох прогонів
-    /// (перший компілює план; решта гасять шум сусідніх сесій).
+    /// (перший компілює план; решта гасять шум сусідніх сесій). Версійна - через GenerateAsync: крок задачі другий раз нічого не робив би.
     /// </remarks>
     [Fact]
     public async Task Generation_time_grows_linearly_with_the_column_count()
@@ -279,8 +279,8 @@ public sealed class ReportViewColumnBudgetTests(SqlServerFixture sql, ITestOutpu
 
         var s1 = await MinTimeAsync(g => ExpectBudgetFailureAsync(g.GenerateStableViewsAsync(stable1.TemplateId, stable1.Doc.TemplateVersionId, CancellationToken.None)));
         var s2 = await MinTimeAsync(g => ExpectBudgetFailureAsync(g.GenerateStableViewsAsync(stable2.TemplateId, stable2.Doc.TemplateVersionId, CancellationToken.None)));
-        var v1 = await MinTimeAsync(g => g.GenerateVersionViewsAsync(version1.Doc.TemplateVersionId, CancellationToken.None));
-        var v2 = await MinTimeAsync(g => g.GenerateVersionViewsAsync(version2.Doc.TemplateVersionId, CancellationToken.None));
+        var v1 = await MinTimeAsync(g => g.GenerateAsync(version1.Doc.TemplateVersionId, CancellationToken.None));
+        var v2 = await MinTimeAsync(g => g.GenerateAsync(version2.Doc.TemplateVersionId, CancellationToken.None));
 
         output.WriteLine($"stable 1100: {s1.TotalMilliseconds:F0} ms, 2200: {s2.TotalMilliseconds:F0} ms; version 400: {v1.TotalMilliseconds:F0} ms, 800: {v2.TotalMilliseconds:F0} ms");
         Assert.True(s2 < 3 * s1, $"стабільна: 2200 колонок {s2.TotalMilliseconds:F0} мс проти 1100 - {s1.TotalMilliseconds:F0} мс (> 3x)");

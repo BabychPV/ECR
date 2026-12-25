@@ -39,6 +39,12 @@ public sealed class MessageNamesTests
         Assert.Equal("C1", MessageNames.ForSentence(UiStringResolver.Parameters(details))["columnCode"]);
     }
 
+    [Fact]
+    public void The_name_of_the_target_column_stands_in_the_sentence_instead_of_its_code()
+        => Assert.Equal(
+            "Volume (VOL)",
+            MessageNames.ForSentence(new Dictionary<string, string> { ["targetColumn"] = "VOL", ["targetColumnName"] = "Volume (VOL)" })["targetColumn"]);
+
     /// <summary>The reason of a job is stored once and read by people with different languages.</summary>
     [Theory]
     [InlineData("en", "Pumps")]

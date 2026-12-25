@@ -36,7 +36,7 @@ namespace Ecr.Infrastructure.Jobs;
 ///   залежність, що вже спрацювала, доводять дані;</item>
 ///   <item>документні входи D-562 (екземпляри, довідники, публікації, журнал структури, стани періодів і винятки місяця,
 ///   повернення затвердженого аркуша, документи-джерела, дотик документа) — тим самим запитом
-///   (<see cref="NightlyInputChangeQuery.FirstChangeAsync(Persistence.EcrDbContext, NightlyInputProbe, bool, CancellationToken)"/>
+///   (<see cref="NightlyInputChangeQuery.FirstChangeAsync(Persistence.EcrDbContext, NightlyInputProbe, bool, CancellationToken, NightlyDependenceMemory)"/>
 ///   без гілки комірок);</item>
 ///   <item>читач результатів іншого місяця (колонка <c>Calculated</c> з чужим власником, L2b/MS), чий власник має новіший
 ///   актуальний прогін, — прохід читача загубився (скасовано до старту).</item>

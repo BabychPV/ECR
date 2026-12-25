@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Collapse, Group, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
-import { calcErrorCause, isApprovedNumber } from '@/features/grid/calcError';
+import { calcErrorCause, isMark } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { formatCount } from '@/shared/format/plural';
@@ -107,6 +107,8 @@ function causeTitle(cause: IssueCause): string {
       return t('document.calcIssues.formula.title', { cause: calcErrorCause(cause.errorCode ?? '') });
     case 'approvedNumber':
       return t('document.calcIssues.approvedNumber.title');
+    case 'notCalculated':
+      return t('document.calcIssues.notCalculated.title');
     case 'blocked':
       return t('document.calcIssues.blocked.title');
     case 'missingInputs':
@@ -118,7 +120,11 @@ function causeTitle(cause: IssueCause): string {
     case 'stepError':
       return t('document.calcIssues.stepError.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
     case 'yearHeld':
+    case 'yearHeldMethodology':
+    case 'yearOutdated':
       return t('inspector.issues.calc.yearHeld.problem', { columns: namesOf(cause.indicators, 4) });
+    case 'yearMissing':
+      return t('inspector.issues.calc.yearMissing.problem', { columns: namesOf(cause.indicators, 4) });
     case 'inactive':
       return t('document.calcIssues.inactive.title', { rows: plural('document.unmatchedRows.rows', cause.count) });
   }
@@ -128,7 +134,12 @@ function causeTitle(cause: IssueCause): string {
 function causeDetail(cause: IssueCause): string {
   // ✎ B80 N4: months are already in the heading; the subrow has only the source document (an unavailable one — a separate note in the row).
   if (cause.source !== undefined) return cause.source.label ?? '';
-  if (cause.kind === 'yearHeld') {
+  if (cause.kind === 'yearMissing') return t('inspector.issues.calc.yearMissing.why', { months: cause.subjects.join(', ') });
+  if (cause.kind === 'yearOutdated') return t('inspector.issues.calc.yearOutdated.why', { months: cause.subjects.join(', ') });
+  if (cause.kind === 'yearHeldMethodology' && cause.subjects.length > 0) {
+    return t('inspector.issues.calc.yearHeld.whyMethodology', { months: cause.subjects.join(', ') });
+  }
+  if (cause.kind === 'yearHeld' || cause.kind === 'yearHeldMethodology') {
     return cause.subjects.length > 0
       ? t('inspector.issues.calc.yearHeld.why', { months: cause.subjects.join(', ') })
       : t('inspector.issues.calc.yearHeld.whyReleased');
@@ -189,7 +200,7 @@ export function CalculationIssuesPanel({
 
   // ✎ B80 N4: an unapproved source month also blocks submission and approval (`sourceMonthNotApproved`).
   const blocking =
-    rows.formulaErrors.some((error) => !isApprovedNumber(error)) ||
+    rows.formulaErrors.some((error) => !isMark(error)) ||
     causes.some((cause) => cause.kind === 'sourceNotApproved' || cause.kind === 'sourceProjectMissing');
   const truncated = formulaErrorsTruncated(rows);
   const period = formatPeriodKey(periodKey);
@@ -265,7 +276,9 @@ export function CalculationIssuesPanel({
               <Badge
                 variant="light"
                 color={
-                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' ? 'brand' : 'statusError'
+                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' || cause.kind === 'notCalculated'
+                    ? 'brand'
+                    : 'statusError'
                 }
                 miw={88}
                 style={{ flexShrink: 0 }}

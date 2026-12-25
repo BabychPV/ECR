@@ -285,6 +285,24 @@ public static class SourceEventSyncPlanner
     public static DateTime RoundToMillisecond(DateTime value)
         => new((value.Ticks + (TimeSpan.TicksPerMillisecond / 2)) / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
 
+    /// <summary>Identifiers of the events a mapping writes: root events that pass its filter, as <see cref="Plan"/> selects them.</summary>
+    /// <param name="events">Events read.</param>
+    /// <param name="filterAttribute">Attribute of the filter; <c>null</c>: no filter.</param>
+    /// <param name="filterScope">Where the attribute lies.</param>
+    /// <param name="filterValue">Value of the filter.</param>
+    /// <returns>Identifiers, compared without case.</returns>
+    public static IReadOnlySet<string> AcceptedIds(
+        IReadOnlyList<SourceEvent> events, string? filterAttribute, SourceEventAttributeScope? filterScope, string? filterValue)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+
+        return events
+            .Where(e => string.IsNullOrWhiteSpace(e.ParentId)
+                        && PassesFilter(e, filterAttribute, filterScope, filterValue) == FilterOutcome.Pass)
+            .Select(e => e.EventId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
     private static (List<SourceEvent> Roots, int NonRoot, int Filtered, HashSet<string> Undecided) Select(
         SourceEventSyncInput input)
     {

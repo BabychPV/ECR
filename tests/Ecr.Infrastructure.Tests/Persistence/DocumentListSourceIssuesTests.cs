@@ -21,7 +21,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "doc-list-source-issue-kinds")]
-public sealed class DocumentListSourceIssuesTests(SqlServerFixture sql)
+public sealed partial class DocumentListSourceIssuesTests(SqlServerFixture sql)
 {
     private const int March = SourceIssueWorld.March;
     private static readonly DateTime T0 = new(2026, 11, 18, 8, 0, 0, DateTimeKind.Utc);

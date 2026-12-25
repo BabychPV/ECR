@@ -237,6 +237,33 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(within(rows).getByTestId('extcalc-rows-datasets').getAttribute('href')).toBe(`/admin/report-datasets?calcSubject=${Subject.code}`);
   });
 
+  it('Approve asks for confirmation: nothing is sent before it or on Cancel, one POST after it', async () => {
+    const fetchMock = serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.periods']! }));
+    const approvePosts = () =>
+      fetchMock.mock.calls.filter(
+        ([u, i]) => String(u).endsWith('/calc-subjects/7/periods/209703/approve') && (i as RequestInit | undefined)?.method === 'POST',
+      ).length;
+
+    // The click only opens the dialog: nothing is sent.
+    fireEvent.click(await screen.findByTestId('flaring-approve-209703'));
+    const dialog = await screen.findByRole('dialog', { name: /approve/i });
+    expect(approvePosts()).toBe(0);
+
+    // Cancel closes it and still sends nothing.
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /approve/i })).toBeNull());
+    expect(approvePosts()).toBe(0);
+
+    // Open again and confirm: exactly one POST for this period.
+    fireEvent.click(screen.getByTestId('flaring-approve-209703'));
+    const again = await screen.findByRole('dialog', { name: /approve/i });
+    fireEvent.click(within(again).getByRole('button', { name: /approve/i }));
+    await waitFor(() => expect(approvePosts()).toBe(1));
+  });
+
   it('редактор: людський опис cron, збереження шле PUT з новим розкладом', async () => {
     const fetchMock = serve();
     await loadCatalog('en', 'private');

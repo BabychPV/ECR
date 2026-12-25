@@ -213,6 +213,8 @@ public static class DependencyInjection
             ReadInt(configuration, "Database:RecalcCommandTimeoutSeconds", 180)));
         services.AddScoped<IRecalcCommandTimeout, Jobs.RecalcCommandTimeout>();
         services.AddScoped<IAuditWriter, AuditWriter>();
+        services.AddScoped<Jobs.FailedFormulaJobMarks>(); // the same for a job that ended without its result
+        services.AddScoped<Jobs.ReaderMonthMarks>(); // fx-common-column-freshness: months that read a value of another month
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
         services.AddScoped<IApprovedContentStore, ApprovedContentStore>();
@@ -221,7 +223,11 @@ public static class DependencyInjection
         services.AddScoped<ISheetEditGate, SheetEditGate>();
         services.AddSingleton(new SheetEditGatePolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Database:SheetLockTimeoutSeconds", SheetEditGatePolicy.DefaultLockTimeoutSeconds),
-            1, 300))));
+            1, 300)))
+        {
+            OtherMonthsTimeout = TimeSpan.FromSeconds(Math.Clamp(
+                ReadInt(configuration, "Database:SheetOtherMonthsTimeoutSeconds", SheetEditGatePolicy.DefaultOtherMonthsTimeoutSeconds), 0, 300)),
+        });
         services.AddScoped<IDocumentVersionStore, DocumentVersionStore>();
         services.AddScoped<IDocumentVersionMigrationStore, DocumentVersionMigrationStore>();
         services.AddScoped<IPeriodStore, PeriodStore>();
@@ -281,6 +287,7 @@ public static class DependencyInjection
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.NaeReferenceResolver>();
         services.AddScoped<Application.RegistryImport.IReferenceResolver, Application.Permits.AirLimits.SubstanceReferenceResolver>();
         services.AddScoped<IRegistryUseStore, RegistryUseStore>(); // RT-23b
+        services.AddScoped<IRegistryFieldReaderStore, RegistryFieldReaderStore>(); // registry-retire-field
         services.AddScoped<IMethodologySourceReadStore, MethodologySourceReadStore>(); // no-hardcode PR3
         services.AddScoped<IRegistryImpactStore, RegistryImpactStore>(); // RT-25
         services.AddScoped<IMethodologyRegistryEdges, DocumentDependencies.MethodologyRegistryEdges>(); // B179 L1: єдиний читач методологій графа
@@ -472,6 +479,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Ports.ICellPatcher, Integration.IntegrationCellPatcher>();
         services.AddScoped<Application.Ports.ICoverageJournal, Integration.CoverageJournal>();
         services.AddScoped<Application.Ports.IMaterializeCollectedDataJob, Jobs.MaterializeCollectedDataJob>();
+        services.AddSingleton<Jobs.SourceFoldMarks>();
 
         // HSE301:A4 — автоперерахунок після запису без людини (V-5 → D-174).
         // Без цього рядка `MaterializeCollectedDataJob` отримав би `null` у
@@ -576,12 +584,15 @@ public static class DependencyInjection
         services.AddScoped<Jobs.RecalcOutbox>();
         services.AddScoped<IRecalcOutbox>(sp => sp.GetRequiredService<Jobs.RecalcOutbox>());
         services.AddHostedService<Jobs.RecalcOutboxService>();
+        services.AddScoped<Jobs.LostRecalculations>();
         services.AddScoped<IRecalcIntentHandler, Jobs.MigrationRecalcIntentHandler>(); // A1
         services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
         services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3
         services.AddScoped<IRecalcIntentHandler, Jobs.MethodologyDocumentIntentHandler>(); // A3: one document and year
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
+        services.AddScoped<IRecalcIntentHandler, Jobs.SourceStateIntentHandler>(); // another state of a source
         services.AddScoped<IRecalcIntentHandler, Jobs.DocumentPeriodsIntentHandler>(); // A1: rows changed without formulas; unlocked months
+        services.AddScoped<IRecalcIntentHandler, Jobs.RegistryMonthMarkIntentHandler>(); // fx-registry-change-month-without-run
 
         // MI-02 (F1c): черга в базі. Порти реєструються завжди (fencing читає оренду
         // й у режимі Quartz — там вона null); виконавець і адаптер — лише за

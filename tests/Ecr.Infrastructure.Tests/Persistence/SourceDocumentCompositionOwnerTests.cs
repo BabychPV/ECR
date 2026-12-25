@@ -158,7 +158,8 @@ public sealed class SourceDocumentCompositionOwnerTests(SqlServerFixture sql)
     }
 
     /// <summary>Заміряно на базі 4980a1837 тим самим сценарієм (без кешу, без формул).</summary>
-    private const int ExpectedCommands = 6;
+    /// <remarks>Plus one: the months of the source that lie in the archive. One command however many documents and months there are.</remarks>
+    private const int ExpectedCommands = 6 + 1;
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 

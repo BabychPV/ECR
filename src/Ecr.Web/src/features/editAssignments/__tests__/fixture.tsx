@@ -77,6 +77,8 @@ export interface ServerOptions {
   readonly putStatus?: number;
   readonly grant?: string;
   readonly simulation?: boolean;
+  /** More people fit the search than the server gives. */
+  readonly morePeople?: boolean;
 }
 
 export function jsonResponse(body: unknown, status = 200): Response {
@@ -115,10 +117,13 @@ export function mockServer(sent: Sent[], options: ServerOptions = {}): void {
       }
 
       if (url.includes('/edit-assignments/candidates')) {
-        return jsonResponse([
-          { userId: 11, displayName: 'Koval' },
-          { userId: 12, displayName: 'Kovalenko' },
-        ]);
+        return jsonResponse({
+          items: [
+            { userId: 11, displayName: 'Koval' },
+            { userId: 12, displayName: 'Kovalenko' },
+          ],
+          part: options.morePeople === true ? { shown: 2, total: null } : null,
+        });
       }
 
       if (url.includes('/edit-assignments')) {

@@ -105,7 +105,9 @@ export function RegistryDataPage(): JSX.Element {
   // the route although the drawer is lazy (the same technique as "Edit access" on `DocumentPage`). The key is the same — `panel`.
   const [panel, setPanel] = useUrlState('panel');
 
-  const fields = useMemo<readonly RegistryField[]>(() => definition.data?.fields ?? [], [definition.data]);
+  const allFields = useMemo<readonly RegistryField[]>(() => definition.data?.fields ?? [], [definition.data]);
+  // A retired field is not a column: nothing new is written into it. Its stored values are shown in the entry drawer.
+  const fields = useMemo(() => allFields.filter((field) => field.isRetired !== true), [allFields]);
   const keys = useMemo(() => definition.data?.keys ?? [], [definition.data]);
   const loaded = useMemo<readonly RegistryRow[]>(() => rows.data?.pages.flatMap((p) => p.items) ?? [], [rows.data]);
   const byKey = useMemo(() => new Map(loaded.map((row) => [existingRowKey(row.id), row])), [loaded]);
@@ -513,7 +515,7 @@ export function RegistryDataPage(): JSX.Element {
 
       {openRow !== undefined && registry !== undefined && (
         <Suspense fallback={null}>
-          <EntryDrawer registry={registry} row={openRow} fields={fields} asOf={asOf} readOnly={readOnly} />
+          <EntryDrawer registry={registry} row={openRow} fields={allFields} asOf={asOf} readOnly={readOnly} />
         </Suspense>
       )}
     </Stack>

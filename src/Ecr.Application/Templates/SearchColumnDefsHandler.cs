@@ -26,16 +26,16 @@ public sealed class SearchColumnDefsHandler(
     /// <param name="query"><c>null</c> або порожній — без фільтра.</param>
     /// <param name="limit">Стеля кількості результатів; <c>&lt;= 0</c> — типове значення.</param>
     /// <param name="ct">Токен скасування.</param>
-    public async Task<IReadOnlyList<ColumnDefSearchResultDto>> HandleAsync(
+    public async Task<ColumnDefSearchResponse> HandleAsync(
         string? query, int limit, CancellationToken ct)
     {
         await Security.PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
         var found = await store.SearchAsync(query, limit, ct).ConfigureAwait(false);
 
-        return [.. found.Select(r => new ColumnDefSearchResultDto(
+        return new ColumnDefSearchResponse([.. found.Items.Select(r => new ColumnDefSearchResultDto(
             r.Id, r.Code, r.HeaderL10n, r.TableDefId, r.TableCode, r.SheetDefId, r.SheetCode,
-            r.TemplateVersionId))];
+            r.TemplateVersionId))], found.Part);
     }
 }
 
@@ -57,3 +57,8 @@ public sealed record ColumnDefSearchResultDto(
     int SheetDefId,
     string SheetCode,
     int TemplateVersionId);
+
+/// <summary>Found columns.</summary>
+/// <param name="Items">The first of them.</param>
+/// <param name="Part">They are a part, a longer text narrows them; <c>null</c> - whole.</param>
+public sealed record ColumnDefSearchResponse(IReadOnlyList<ColumnDefSearchResultDto> Items, Common.ListPart? Part);

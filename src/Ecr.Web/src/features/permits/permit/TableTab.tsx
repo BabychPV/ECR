@@ -42,6 +42,8 @@ export function TableTab({ permit, table, type, units, caps }: TableTabProps): J
   const [drawerSerial, setDrawerSerial] = useState(0);
   const name = localName(table.nameL10n) || table.code;
   const columns = useMemo(() => fields.map((field) => field.column), [fields]);
+  // A paste adds rows, and a new row does not get a retired field.
+  const pasteFields = useMemo(() => fields.filter((field) => field.source.isRetired !== true), [fields]);
 
   const [panelTable, panelRow] = (panel ?? '').split(':');
   const drawerHere = panelTable === table.code && panelRow !== undefined && panelRow !== '';
@@ -142,7 +144,7 @@ export function TableTab({ permit, table, type, units, caps }: TableTabProps): J
             permit={permit}
             registryCode={table.registryCode}
             tableName={name}
-            fields={fields}
+            fields={pasteFields}
             fromFile={paste === 'file'}
             onClose={() => setPaste(null)}
           />

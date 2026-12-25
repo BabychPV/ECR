@@ -24,6 +24,7 @@ import { calcStatusKey } from '../useDocumentCalcStatus';
 vi.mock('@revolist/react-datagrid', () => ({ RevoGrid: () => <div data-testid="revogrid-stub" /> }));
 
 const March = 202603;
+const Failure = { jobId: 'j1', failedAt: '2026-12-01T10:00:00Z', errorCode: 'ECR-SYS-0500', correlationId: 'c', kind: 'manual', own: true } as const;
 
 function dto(jobs: CalcActiveJob[], over: Partial<DocumentCalcStatus> = {}): DocumentCalcStatus {
   return {
@@ -268,19 +269,56 @@ describe('previous results shown: until the rows on the screen are read again', 
   });
 
   it('a failed or cancelled run does not leave the words for ever', async () => {
-    const failure = { jobId: 'j1', failedAt: '2026-12-01T10:00:00Z', errorCode: 'ECR-SYS-0500', correlationId: 'c', kind: 'manual', own: true } as const;
     const page = await open(dto([at(March)]));
     await waitFor(() => expect(words()).toBe(true));
 
     const reading = gate();
     page.server.gate = reading.wait;
-    await page.say(dto([], { resultsStale: true, lastFailure: failure }));
+    await page.say(dto([], { resultsStale: true, lastFailure: Failure }));
     await waitFor(() => expect(page.reads()).toBe(1));
     expect(screen.getByTestId('calc-status').getAttribute('data-calc-status')).toBe('failed');
     expect(words()).toBe(true);
+    expect(description(), 'the run failed: no new results are being read').toContain('calcStatus.previousAfterFailure');
+    expect(description()).not.toContain('calcStatus.previousReading');
 
     await reading.open();
     await waitFor(() => expect(words()).toBe(false));
+  });
+
+  it('a failed run whose rows wait for the open cell editor does not say that the month is recalculated', async () => {
+    const page = await open(dto([at(March)]));
+    await waitFor(() => expect(words()).toBe(true));
+    const editor = document.createElement('div');
+    editor.className = 'edit-input-wrapper';
+    screen.getByTestId('revogrid-stub').append(editor);
+
+    await page.say(dto([], { resultsStale: true, lastFailure: Failure }));
+    await waitFor(() => expect(page.reads()).toBe(1));
+    await pause();
+    expect(words()).toBe(true);
+    expect(description()).toContain('calcStatus.previousAfterFailure');
+    expect(description()).not.toContain('grid.recalculatedHeld');
+  });
+
+  it('a run that passed the month and failed later: the new results of the month are being read; so after a cancelled run with an older failure', async () => {
+    const page = await open(dto([at(March)]));
+    await waitFor(() => expect(words()).toBe(true));
+    await page.say(dto([at(202604)]));
+    const reading = gate();
+    page.server.gate = reading.wait;
+    await page.say(dto([], { resultsStale: true, lastFailure: Failure }));
+    expect(description()).toContain('calcStatus.previousReading');
+    expect(description()).not.toContain('calcStatus.previousAfterFailure');
+    await reading.open();
+    await waitFor(() => expect(words()).toBe(false));
+
+    await page.say(dto([at(March, { jobId: 'j2' })]));
+    await waitFor(() => expect(words()).toBe(true));
+    const again = gate();
+    page.server.gate = again.wait;
+    await page.say(dto([], { resultsStale: true, lastFailure: Failure }));
+    expect(description(), 'the failure is of another run').not.toContain('calcStatus.previousAfterFailure');
+    await again.open();
   });
 
   it('a page opened when the run has already passed the month has the new rows: no words', async () => {

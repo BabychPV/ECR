@@ -125,7 +125,7 @@ function mockServer(fail: { registries: boolean; history: boolean }): void {
       if (path.endsWith('/history')) {
         return fail.history
           ? json(refusal('журнал змін прочитати не вдалося', 'ECR-SYS-0500', 'cid-hist-1'), 500)
-          : json(History);
+          : json({ items: History });
       }
 
       if (path.endsWith('/api/v1/registries')) {

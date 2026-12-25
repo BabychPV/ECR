@@ -28,6 +28,7 @@ import { InfiniteListFooter } from '@/features/common/infiniteList/InfiniteListF
 import { mergePages } from '@/features/common/infiniteList/mergePages';
 import { FilterHints, FilterInline, FilterRow, readerOnlyDescription } from '@/shared/ui/FilterBar';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { keepPartOption } from '@/shared/ui/listPart';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { useFieldDraft } from '@/shared/ui/useFieldDraft';
@@ -348,6 +349,7 @@ export function AuditPage(): JSX.Element {
           styles={readerOnlyDescription}
           nothingFoundMessage={t('audit.filterNothing')}
           data={documentOptions}
+          filter={keepPartOption}
           searchValue={documentSearch}
           onSearchChange={setDocumentSearch}
           value={documentId === null ? null : String(documentId)}

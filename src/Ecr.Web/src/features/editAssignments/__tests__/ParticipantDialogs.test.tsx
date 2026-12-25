@@ -76,6 +76,16 @@ describe('EditAssignmentsDrawer — учасники документа (D-443)'
     });
   });
 
+  it('says that more people fit the name than are given', async () => {
+    show({ morePeople: true });
+    fireEvent.click(await screen.findByTestId('add-participant'));
+    const modal = await screen.findByTestId('participant-modal');
+    fireEvent.change(within(modal).getByLabelText('⟦editAssign.participant.who⟧'), { target: { value: 'Ko' } });
+    await within(modal).findByRole('button', { name: 'Koval' });
+
+    expect(within(modal).getByRole('note').textContent).toBe('⟦common.shownSoFar (shown=2)⟧ ⟦common.listPartNarrow⟧');
+  });
+
   it('відмову сервера показує в діалозі, діалог лишається', async () => {
     show({ putStatus: 422 });
     fireEvent.click(await screen.findByTestId('add-participant'));

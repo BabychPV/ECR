@@ -53,7 +53,12 @@ export function fieldsForLevel(fields: readonly RegistryField[], levelCode: stri
  * ⚠ Exception: `RegionCode` is written on a REGION node, `AreaCode` - on an AREA node (this is their code); on other levels both
  * are derived from ancestors and stay read-only, whatever the field flag says.
  */
-export function isServerField(field: Pick<RegistryField, 'isReadOnly'> & { readonly code?: string }, levelCode: string | null = null): boolean {
+export function isServerField(
+  field: Pick<RegistryField, 'isReadOnly' | 'isRetired'> & { readonly code?: string },
+  levelCode: string | null = null,
+): boolean {
+  // A retired field takes no input on any level.
+  if (field.isRetired === true) return true;
   if (field.code === NaeRegionField) return levelCode !== 'REGION';
   if (field.code === NaeAreaField) return levelCode !== 'AREA';
 

@@ -77,6 +77,21 @@ public sealed class PiWebApiCatalogTests
         Assert.Equal(2, pi.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(PiWebApiDataSource.MaxItemsPerLevel - 1, false)]
+    [InlineData(PiWebApiDataSource.MaxItemsPerLevel, true)]
+    public async Task A_level_at_the_limit_ends_with_the_mark_that_it_goes_on(int elements, bool marked)
+    {
+        var items = string.Join(',', Enumerable.Range(0, elements).Select(i => $"{{\"Name\":\"E{i:D5}\"}}"));
+        var pi = new RoutingHandler()
+            .On("/piwebapi/assetdatabases/D0DB/elements?searchFullHierarchy=false", $"{{\"Items\":[{items}],\"Links\":{{}}}}");
+
+        var root = await Reader(pi).BrowseAsync(1, null, CancellationToken.None);
+
+        Assert.Equal(marked, root[^1].Kind == SourceCatalogKinds.Truncated);
+        Assert.True(root.Count(i => i.Kind == SourceCatalogKinds.Truncated) == (marked ? 1 : 0));
+    }
+
     private static string Json(string text) => text.Replace(@"\", @"\\", StringComparison.Ordinal);
 
     private static PiAfCatalogReader Reader(RoutingHandler pi)

@@ -273,6 +273,10 @@ public sealed partial class YearLayoutTailSqlTests(SqlServerFixture sql)
             .Returns(new PeriodBounds(new DateOnly(Year, 1, 1), new DateOnly(Year, 1, 31)));
         periods.FindPeriodStateAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(c => Task.FromResult<PeriodState?>(states.GetValueOrDefault(c.ArgAt<int>(1), PeriodState.Open)));
+        // The run asks for the months of the year in one question; a substitute does not run the default body of the interface.
+        periods.FindPeriodStatesAsync(world.Doc.DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(c => Task.FromResult<IReadOnlyDictionary<int, PeriodState?>>(
+                c.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => (PeriodState?)states.GetValueOrDefault(m, PeriodState.Open))));
 
         // ✎ recalc-window: вікно проєкту відкрите (типове підміни), якщо тест не каже інакше.
         periods.FindRecalculationWindowAsync(world.Doc.DocumentId, Arg.Any<CancellationToken>())

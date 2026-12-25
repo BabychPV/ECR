@@ -90,6 +90,14 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // P6: the template of a document that has none written down yet, as in the list above.
         ["src/Ecr.Infrastructure/Persistence/RowMonthFillDoubts.cs"] = 1,
         ["src/Ecr.Infrastructure/Jobs/MonthRowsCheck.cs"] = 1,
+
+        // Which PROJECTS have a version of the asked tables: the main one, the current one of a pair and every line of the timeline together.
+        // It narrows the documents that are looked up; which month stands on which version is answered by the instances of its tables.
+        ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = 1,
+
+        // P6: which TEMPLATE a document without one of its own has, not which version of a month. Goes with such documents.
+        ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] = 1,
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = 2,
     };
 
     [Fact]

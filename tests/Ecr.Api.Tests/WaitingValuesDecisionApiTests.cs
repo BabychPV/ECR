@@ -28,7 +28,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-held-back-values")]
-public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
+public sealed partial class WaitingValuesDecisionApiTests(SqlServerFixture sql)
 {
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
     private const int First = 209901;
@@ -542,13 +542,13 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         return (name, password);
     }
 
-    private EcrApiFactory CreateApp(bool routing)
+    private EcrApiFactory CreateApp(bool routing, TimeSpan? templateWindow = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, routing ? "true" : "false");
         try
         {
             // The host reads the variable when it starts: here, not at the first request.
-            var app = new EcrApiFactory(sql);
+            var app = new EcrApiFactory(sql, revisionWindow: templateWindow);
             using var warm = app.CreateClient();
             return app;
         }

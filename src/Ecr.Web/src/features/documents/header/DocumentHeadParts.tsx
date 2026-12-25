@@ -101,6 +101,7 @@ export function MonthStrip({
   next = null,
   reasons,
   sourceValues,
+  changedLater,
 }: {
   readonly months: readonly StripMonth[];
   readonly selected: number | null;
@@ -117,6 +118,8 @@ export function MonthStrip({
   readonly reasons?: ReadonlyMap<number, string>;
   /** How many values of sources wait for an approved month. */
   readonly sourceValues?: ReadonlyMap<number, number>;
+  /** Approved months whose calculations may use data that was changed after the approval: the numbers stay, the month says so. */
+  readonly changedLater?: ReadonlySet<number>;
 }): JSX.Element | null {
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
@@ -134,7 +137,9 @@ export function MonthStrip({
         const named = reason === '' ? base : `${base}: «${reason}»`;
         const asked = wait === undefined ? named : `${named} · ${t(wait === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit')}`;
         const values = sourceValues?.get(month.periodKey) ?? 0;
-        const label = values === 0 ? asked : `${asked} · ${t('issues.waiting.badge', { count: values })}`;
+        const counted = values === 0 ? asked : `${asked} · ${t('issues.waiting.badge', { count: values })}`;
+        const changed = changedLater?.has(month.periodKey) === true;
+        const label = changed ? `${counted} · ${t('document.head.strip.changedLater')}` : counted;
         const glyph = stripGlyphOf(cell);
         return (
           <UnstyledButton
@@ -159,6 +164,11 @@ export function MonthStrip({
             {values > 0 && (
               <span className="ecr-month-strip-values" aria-hidden="true" data-month-source-values={values}>
                 {values > 99 ? '99+' : values}
+              </span>
+            )}
+            {changed && (
+              <span className="ecr-month-strip-changed" aria-hidden="true" data-month-changed-later={month.periodKey}>
+                ⚠
               </span>
             )}
             {wait !== undefined && <span className="ecr-month-strip-wait" aria-hidden="true" />}

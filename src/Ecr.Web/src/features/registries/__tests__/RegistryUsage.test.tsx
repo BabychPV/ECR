@@ -94,7 +94,7 @@ function mockServer(usage: Usage, permissions: string[]): ReturnType<typeof vi.f
     }
 
     if (path.endsWith('/history')) {
-      return json([]);
+      return json({ items: [] });
     }
 
     if (path.endsWith('/api/v1/registries')) {

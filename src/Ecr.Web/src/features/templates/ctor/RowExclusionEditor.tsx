@@ -10,6 +10,7 @@ import { saveTableRowExclusion } from '@/features/templates/tableApi';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { templateColumnTitles, titleText } from '../templateColumnTitles';
 import type { TemplateTable } from './ctorModel';
 
 /**
@@ -34,6 +35,11 @@ export function RowExclusionEditor({
   const lookups = useMemo(
     () => table.columns.filter((c) => c.dataType === 'Lookup' && c.lookupRegistryDefId != null),
     [table.columns],
+  );
+
+  const titles = useMemo(
+    () => templateColumnTitles(table.columns.map((c) => ({ ...c, header: localized(c.headerL10n) || c.code })), table.headerGroups),
+    [table.columns, table.headerGroups],
   );
 
   const [column, setColumn] = useState<string | null>(rule?.statusColumnCode ?? null);
@@ -94,7 +100,7 @@ export function RowExclusionEditor({
           <>
             <Select
               label={t('rowExclusion.statusColumn')}
-              data={lookups.map((c) => ({ value: c.code, label: localized(c.headerL10n) || c.code }))}
+              data={lookups.map((c) => ({ value: c.code, label: titleText(titles.get(c.code)) }))}
               value={column}
               onChange={(value) => {
                 setColumn(value);

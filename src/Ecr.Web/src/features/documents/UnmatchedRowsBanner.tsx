@@ -5,6 +5,7 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { language, t } from '@/shared/i18n';
 import type { UnmatchedRows } from './useUnmatchedRows';
 import { StepTraceModal, type StepTraceTarget } from './StepTraceModal';
+import { listPartText } from '@/shared/ui/listPart';
 import {
   groupRowCount,
   groupUnmatchedRows,
@@ -163,7 +164,7 @@ export function UnmatchedRowsBanner({
             <div role="listitem" key={group.key} data-testid="document-unmatched-rows-group">
               <Text size="sm" span fw={500}>
                 {group.held.length > 0
-                  ? `${table} · ${t('inspector.issues.calc.yearHeld.problem', { columns: group.held.map((column) => column.name).join(', ') })}`
+                  ? `${table} · ${t(group.missingYear ? 'inspector.issues.calc.yearMissing.problem' : 'inspector.issues.calc.yearHeld.problem', { columns: group.held.map((column) => column.name).join(', ') })}`
                   : groupTitle(group.inactive, group.stepError, group.missingInputs, group.rejected, table, groupRowCount(group))}
               </Text>
               {group.hint === null && group.methodologyCode !== null && (
@@ -456,6 +457,7 @@ function AllowedValues({ hint }: { readonly hint: UnmatchedTableHint }): JSX.Ele
           </Anchor>
         </>
       )}
+      {hint.optionsPart !== null && ` · ${listPartText(hint.optionsPart) ?? ''}`}
       {methodology.length > 0 && ` · ${t('document.unmatchedRows.methodology', { name: methodology })}`}
     </Text>
   );

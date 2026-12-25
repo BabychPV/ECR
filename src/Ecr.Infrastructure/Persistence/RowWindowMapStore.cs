@@ -19,6 +19,10 @@ public sealed class RowWindowMapStore(EcrDbContext db) : IRowWindowMapStore
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public Task<TableDef?> FindTableAsync(int id, CancellationToken ct)
+        => db.TableDefs.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id && !t.IsDeleted, ct);
+
+    /// <inheritdoc />
     public Task<RowWindowMap?> FindMapAsync(int id, CancellationToken ct)
         => db.RowWindowMaps.Include(m => m.Sources).FirstOrDefaultAsync(m => m.Id == id, ct);
 

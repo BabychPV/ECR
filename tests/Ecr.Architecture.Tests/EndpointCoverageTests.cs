@@ -419,6 +419,14 @@ public sealed partial class EndpointCoverageTests
         new("features/templates/templateImportModel.ts", "reason.messageKey", 1, null, [],
             "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
 
+        // Why a registry field cannot be retired: messageKey from the server (RegistryFieldRetirementHandler).
+        new("features/registries/retirement/RegistryFieldPanel.tsx", "refusal.messageKey", 1, null,
+            [
+                "err.ECR-REG-0422.retireMapped", "err.ECR-REG-0422.retireRole", "err.ECR-REG-0422.retireKey",
+                "err.ECR-REG-0422.retireComposition", "err.ECR-REG-0422.retireRead", "err.ECR-REG-0422.retireCannotTell",
+            ],
+            "A refusal of retiring a registry field."),
+
         new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
             ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
@@ -515,7 +523,7 @@ public sealed partial class EndpointCoverageTests
         // ⚠ Запасний варіант — сам ідентифікатор (`hasText(key) ? t(key) : name`),
         // тож перевірка без рядка в сіді не дає `⟦…⟧`; але п'ять відомих — названі тут.
         new("pages/admin/HealthPage.tsx", "key", 1, "pages/admin/HealthPage.tsx",
-            ["health.check.db", "health.check.jobs", "health.check.sources", "health.check.worker", "health.check.tzdata", "health.check.transport", "health.check.reportviews"],
+            ["health.check.db", "health.check.jobs", "health.check.sources", "health.check.worker", "health.check.tzdata", "health.check.transport", "health.check.reportviews", "health.check.airtypes"],
             "Назва картки перевірки стану (checkLabel, U-14): ім'я з AddCheck<…> у Program.cs."),
 
         // ⚠ Ключі — увесь каталог sec.Permission із 09-seed.sql станом на 2026-09-23.
