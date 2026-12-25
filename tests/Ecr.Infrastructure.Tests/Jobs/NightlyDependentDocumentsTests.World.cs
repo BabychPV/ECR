@@ -57,7 +57,7 @@ public sealed partial class NightlyDependentDocumentsTests
                 document.ProjectId, document.DocumentId, Since, [document.TemplateVersionId], _withSource ? [source.DocumentId] : []);
             return cellBranch
                 ? Assert.Single(await NightlyPassChanges.FirstChangesAsync(db, [probe], CancellationToken.None))
-                : await NightlyInputChangeQuery.FirstChangeAsync(db, probe, cellBranch: false, CancellationToken.None);
+                : await NightlyInputChangeQuery.FirstChangeAsync(db, probe, CancellationToken.None);
         }
 
         public async Task<RegistryDef> RegistryAsync(string code)

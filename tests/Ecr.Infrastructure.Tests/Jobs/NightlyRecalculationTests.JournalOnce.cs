@@ -59,6 +59,27 @@ public sealed partial class NightlyRecalculationTests
         Assert.Equal("cellEdits", Assert.Single(Reasons(next.Details)).Key);
     }
 
+    /// <summary>
+    /// The question for all documents fails: each is asked alone, so one deadlock does not recalculate the project. A document whose own
+    /// question fails too is recalculated.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(int.MaxValue, 3)]
+    public async Task Failed_question_is_asked_for_each_document_alone(int failures, int queued)
+    {
+        var arranged = await ArrangeAsync();
+        var baseline = QuietSlot.AddDays(340);
+        await CurrentRunsAsync(arranged, baseline);
+        await AddDocumentsAsync(arranged, 2);
+        var failing = new FailingQuestion(failures);
+
+        var children = await NightWithAsync(arranged, baseline.AddDays(1), failing);
+
+        Assert.Equal(4, failing.Asked);
+        Assert.Equal(queued, children.Count);
+    }
+
     /// <summary>Current runs of the whole project for both months: every document of it has something to compare with.</summary>
     private static async Task CurrentRunsAsync(Arranged arranged, DateTime at)
     {
@@ -118,6 +139,23 @@ public sealed partial class NightlyRecalculationTests
             }
 
             return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>The question about the documents fails the first times.</summary>
+    private sealed class FailingQuestion(int failures) : DbCommandInterceptor
+    {
+        public int Asked { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("ecr:nightly-changed-documents", StringComparison.Ordinal) && ++Asked <= failures)
+            {
+                throw new InvalidOperationException("The question fails.");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 }

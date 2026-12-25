@@ -99,15 +99,37 @@ public sealed partial class NightlyDependentDocumentsTests
         Assert.Equal([null], await w.ReasonsSinceAsync(later));
     }
 
+    /// <summary>More documents than one statement asks about: the next ones are asked again, none is left out and none gets another's answer.</summary>
+    [Fact]
+    public async Task Documents_above_one_portion_are_all_answered()
+    {
+        await using var w = await WorldAsync();
+        var registry = await w.RegistryAsync("OWN");
+        await w.UseAsync(await w.BoundAsync(), registry, "F1");
+        await w.OthersReadAsync([], registry);
+        await w.ChangeAsync(registry, "data");
+        var later = Changed.AddHours(1);
+
+        var reasons = await w.ReasonsInPortionsAsync(3, later, later, Since, later, Since, Since, later);
+
+        Assert.Equal(
+            [null, null, NightlyReason.Registry, null, NightlyReason.Registry, NightlyReason.Registry, null],
+            reasons);
+    }
+
     private sealed partial class World
     {
         /// <summary>The document of the world asked several times in one night, each time from another moment.</summary>
         public Task<IReadOnlyList<NightlyReason?>> ReasonsSinceAsync(params DateTime[] moments)
+            => ReasonsInPortionsAsync(NightlyPassChanges.DocumentsAtOnce, moments);
+
+        public Task<IReadOnlyList<NightlyReason?>> ReasonsInPortionsAsync(int documentsAtOnce, params DateTime[] moments)
             => NightlyPassChanges.FirstChangesAsync(
                 db,
                 [.. moments.Select(
                     since => new NightlyInputProbe(document.ProjectId, document.DocumentId, since, [document.TemplateVersionId], []))],
-                CancellationToken.None);
+                CancellationToken.None,
+                documentsAtOnce);
 
         /// <summary>A formula of a template version changed: of the document, or of another one.</summary>
         public Task<int> StructureOfVersionAsync(bool own)

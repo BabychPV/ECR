@@ -218,6 +218,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
         ["src/Ecr.Infrastructure/Jobs/NightlyChangeDependence.cs"] =
             "fx-nightly-dependent-docs: template versions of the source documents - instances of any view (a copy is of the same version)",
+        ["src/Ecr.Infrastructure/Jobs/NightlyPassChanges.cs"] =
+            "F27: the branches of NightlyInputChangeQuery for all documents of a night, rule unchanged: any copy wakes the document",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =
             "читачі за (таблиця, колонка); вид розрізняє прогін періоду-читача; Distinct за періодами",
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
