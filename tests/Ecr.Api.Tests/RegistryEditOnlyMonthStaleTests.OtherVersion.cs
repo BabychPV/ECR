@@ -35,7 +35,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         Environment.SetEnvironmentVariable(variable, "true");
         try
         {
-            var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"], month: read).ConfigureAwait(true);
+            var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"], month: read, level: GrantLevel.Manage).ConfigureAwait(true);
             var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
             var (other, otherB) = await AddReaderMonthAsync(s, b, readFrom).ConfigureAwait(true);
             using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
@@ -66,7 +66,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
     }
 
-    /// <summary>The months from this one on go to a copy of the version, published by the screen as the first one was.</summary>
+    /// <summary>The months from this one on go to a copy of the version, published by the screen as the first one was; the move asks for Manage on the project.</summary>
     private static async Task MoveAsync(EcrApiFactory app, HttpClient author, Scenario s, int from)
     {
         int next;
@@ -74,9 +74,6 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         {
             next = await new TemplateVersionStore(db).CloneAsync(
                 s.Document.TemplateVersionId, $"7.{Guid.NewGuid().GetHashCode() & 0xFFF}.0.1", 1, DateTime.UtcNow, CancellationToken.None).ConfigureAwait(false);
-            Assert.Equal(1, await db.ResourceGrants
-                .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId && g.Level == GrantLevel.Write)
-                .ExecuteUpdateAsync(u => u.SetProperty(g => g.Level, GrantLevel.Manage)).ConfigureAwait(false));
         }
 
         _ = await ExpectAsync(
@@ -89,6 +86,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                     new Uri($"/api/v1/documents/{s.Document.DocumentId}/migrate-version", UriKind.Relative),
                     new { targetVersionId = next, mode = "Safe", dryRun = false, range = "FromMonth", fromPeriodKey = from }))
             .ConfigureAwait(false);
+
+        // The application reads which projects are being moved every 2 seconds; until then it may refuse a submission for that reason alone.
+        await Task.Delay(TimeSpan.FromSeconds(2.5)).ConfigureAwait(false);
     }
 
     /// <summary>The month with the version, the sheets and the rows it stands on now; both sheets keep their codes.</summary>

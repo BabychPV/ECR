@@ -369,8 +369,10 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
     /// A table of <paramref name="rowCount"/> rows: C1, C2 input, FX - a formula column (its formula is saved and published by the test),
     /// FY when <paramref name="indirect"/>, and a registry; the month is open, the project active; the user may view, write and author
     /// the template, and has the permissions <paramref name="extra"/>. The month is the present one, or <paramref name="month"/> with a project of its year.
+    /// The grant on the project is <paramref name="level"/>; it is given here, as the running application keeps the rights of a user who has signed in.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(int rowCount = 2, bool indirect = false, IReadOnlyList<string>? extra = null, int? month = null)
+    private async Task<Scenario> ArrangeAsync(int rowCount = 2, bool indirect = false, IReadOnlyList<string>? extra = null, int? month = null,
+        GrantLevel level = GrantLevel.Write)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var siteToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, SiteZone));
@@ -411,7 +413,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
         }
 
         db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
-        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Write));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, level));
 
         var project = await db.Projects.FirstAsync(p => p.Id == document.ProjectId).ConfigureAwait(false);
         project.Activate(now);
