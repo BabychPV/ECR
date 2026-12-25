@@ -299,6 +299,31 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Empty(await BeforeSheetRunAsync(arranged));
     }
 
+    /// <summary>
+    /// The registry changes, and the month is calculated by the pass that follows the calculation of another month it reads. That pass calculates every formula
+    /// of the month, so it has seen the change, and a run of one sheet after it brings no question about it back.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_pass_over_the_readers_of_another_month_calculates_every_formula_of_the_month()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+
+        await RunJobAsync(
+            arranged, SheetRequest(arranged, sheetDefId: null) with { ForeignOwnerPass = true }, label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Empty(await FormulaRegistriesAsync(arranged));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 3_000m, at: Now.AddMinutes(3));
+        Assert.Empty(await FormulaRegistriesAsync(arranged));
+        Assert.Empty(await BeforeSheetRunAsync(arranged));
+    }
+
     /// <summary>What the present run of the document calculated.</summary>
     private static async Task<string?> ScopeOfRunAsync(Arranged arranged)
     {
