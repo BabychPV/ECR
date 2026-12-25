@@ -36,6 +36,23 @@ public sealed class WaitingValuePlanTests
         Assert.Equal(("13", T0.AddDays(2)), (value.Value, value.Since));
     }
 
+    /// <summary>A decision belongs to the value it was made about: seen again it stays, a newer value of the source has none.</summary>
+    [Fact]
+    public void A_newer_value_ends_the_decision_about_the_older_one()
+    {
+        var value = Assert.Single(WaitingValuePlan.Of([], Run([Cell("R1", 11, "12.5")]), T0).Added);
+        void Set(string property, object to) => typeof(WaitingCellValue).GetProperty(property)!.SetValue(value, to);
+        Set(nameof(WaitingCellValue.LeftAt), T0);
+        Set(nameof(WaitingCellValue.LeftByUserId), 9);
+        Set(nameof(WaitingCellValue.LeftApproved), "3");
+
+        Assert.Equal((0, 1, 0), Count(WaitingValuePlan.Of([value], Run([Cell("R1", 11, "12.5")]), T0.AddDays(1))));
+        Assert.Equal(((DateTime?)T0, (int?)9, (string?)"3"), (value.LeftAt, value.LeftByUserId, value.LeftApproved));
+
+        Assert.Equal((0, 1, 0), Count(WaitingValuePlan.Of([value], Run([Cell("R1", 11, "13")]), T0.AddDays(2))));
+        Assert.Equal(((DateTime?)null, (int?)null, (string?)null), (value.LeftAt, value.LeftByUserId, value.LeftApproved));
+    }
+
     [Fact]
     public void Only_settled_cells_stop_waiting()
     {
