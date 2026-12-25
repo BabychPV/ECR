@@ -159,12 +159,14 @@ public sealed partial class YearLayoutYearModesApiTests
 
         await using var context = s.Builder.CreateContext();
         context.Database.SetCommandTimeout(300);
+#pragma warning disable EF1003 // The parts are numbers and constants of the test, not the input of a user.
         await context.Database.ExecuteSqlRawAsync(string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @doc bigint = {s.Doc.DocumentId}, @project int = {s.Doc.ProjectId}, @version int = {s.Doc.TemplateVersionId}, @first int = {Jan},
                     @run datetime2 = '{Now:yyyy-MM-dd'T'HH:mm:ss}', @tag nvarchar(20) = N'{Tag(s)}';
             DECLARE @changed datetime2 = {(state == RegistriesChanged ? "DATEADD(hour, 1, @run)" : "DATEADD(day, -10, @run)")};
             DECLARE @edited int = {(state == Edited ? 1 : 0)};
             """) + Arrangement.Replace("/*tables*/", string.Join(',', tables), StringComparison.Ordinal)).ConfigureAwait(false);
+#pragma warning restore EF1003
     }
 
     private const string Arrangement = """
