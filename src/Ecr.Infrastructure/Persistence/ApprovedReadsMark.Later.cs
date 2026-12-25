@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Scripting;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,12 +73,17 @@ internal static partial class ApprovedReadsMark
         var sheetTables = version.Tables.Where(t => t.SheetDefId == sheetDefId).Select(t => t.Id).ToHashSet();
         return version.Bound
             .Where(b => sheetTables.Contains(b.TableDefId))
-            .Any(b => reach.Columns.Exists(c => c.IsMonthColumn && c.MonthNumber > month
+            .Any(b => WorksIn(version, b, month)
+                      && reach.Columns.Exists(c => c.IsMonthColumn && c.MonthNumber > month
                                                 && (reach.Readers.Contains(b.MethodologyId)
                                                     || (c.TableDefId == b.TableDefId && version.Fields.TryGetValue(b.MethodologyId, out var fields)
                                                         && fields.ReadsForeign(c, version.Names[c.Id])))
                                                 && MayRead(version, b.MethodologyId, c, month)));
     }
+
+    /// <summary>A methodology that fills a column of one month is calculated in that month only.</summary>
+    private static bool WorksIn(VersionReads version, RecalculationJob.OwnerReaderBinding binding, int month)
+        => version.FilledBy(binding) is not { } filled || MonthColumnReads.MonthOf(filled) is not { } works || works == month;
 
     private static bool MayRead(VersionReads version, int methodologyId, ColumnDef column, int month)
     {
@@ -86,7 +92,9 @@ internal static partial class ApprovedReadsMark
             return false; // Not a script: it takes the values of its own month.
         }
 
+        // By its code a column is the same number in every month.
         return indexes is null
+               || indexes.ContainsKey(column.Code)
                || version.Names[column.Id].Any(n => indexes.TryGetValue(n, out var read) && read.MayRead(column.MonthNumber!.Value, month));
     }
 
@@ -122,6 +130,8 @@ internal static partial class ApprovedReadsMark
         return scripts.GroupBy(s => s.MethodologyId).ToDictionary(g => g.Key, g => Together(g));
     }
 
+    private static readonly MonthIndexes OwnMonth = new(new HashSet<int>(), new HashSet<int> { 0 }, Unknown: false);
+
     private static Dictionary<string, MonthIndexes>? Together(IEnumerable<ScriptOf> scripts)
     {
         var all = new Dictionary<string, MonthIndexes>(StringComparer.OrdinalIgnoreCase);
@@ -133,6 +143,12 @@ internal static partial class ApprovedReadsMark
             if (script.Depth >= MaxImportDepth || compiled is null || ScriptMonthIndexes.Of(compiled) is not { } indexes)
             {
                 return null;
+            }
+
+            // A column named without a month: by the name of a month column it is the one of the month itself.
+            foreach (var plain in compiled.RowFields.Concat(compiled.TableColumns.Values.SelectMany(c => c)).Where(f => !f.IsMonthly))
+            {
+                all.TryAdd(plain.Name, OwnMonth);
             }
 
             foreach (var (column, read) in indexes)

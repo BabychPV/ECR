@@ -276,7 +276,13 @@ internal static partial class ApprovedReadsMark
                                           OR EXISTS (SELECT 1
                                                        FROM doc.TableInstance AS i
                                                        JOIN doc.TableRow AS h ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
-                                                      WHERE i.PeriodKey = t.PeriodKey AND i.DocumentId = @document AND i.TableDefId = d.TableDefId
+                                                      -- The month's own copy, or the row itself: the first month of the year holds it.
+                                                      WHERE i.PeriodKey IN (t.PeriodKey,
+                                                                (SELECT MIN(p.PeriodKey)
+                                                                   FROM doc.Document AS e
+                                                                   JOIN doc.Period AS p ON p.ProjectId = e.ProjectId
+                                                                  WHERE e.Id = @document AND p.PeriodKey / 100 = t.PeriodKey / 100))
+                                                        AND i.DocumentId = @document AND i.TableDefId = d.TableDefId
                                                         AND i.SheetCopyId IS NULL AND h.RowKey = r.RowKey AND h.IsDeleted = 0
                                                         AND h.Id <= k.RowMark))))
                   AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
@@ -366,6 +372,10 @@ internal static partial class ApprovedReadsMark
                     && db.MethodologyVersions.Any(v => v.MethodologyId == b.MethodologyId && v.Engine == Domain.Enums.MethodologyEngine.Script
                         && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
                             || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id && (f.OtherMonths || f.FieldCode == "*"))
+                            // By the code of the column of a later month: the record of the read does not say that it is one.
+                            || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id && db.ColumnDefs.Any(c =>
+                                c.TableDefId == b.TableDefId && c.Code == f.FieldCode && c.IsMonthColumn && !c.IsDeleted
+                                && c.MonthNumber > a.Approval.PeriodKey % 100))
                             || db.MethodologyReadTables.Any(r => r.MethodologyVersionId == v.Id)
                             || db.MethodologyImports.Any(i => i.MethodologyVersionId == v.Id))))))
             .ToListAsync(ct)
@@ -626,6 +636,12 @@ internal static partial class ApprovedReadsMark
         /// <summary>The tables of <see cref="RowMonths"/>.</summary>
         public HashSet<int> TablesWithRowMonths { get; init; } = [];
 
+        private readonly Dictionary<int, ColumnDef> _columnsById = Columns.ToDictionary(c => c.Id);
+
+        /// <summary>The column a binding fills; <c>null</c> - the version has none.</summary>
+        /// <param name="binding">Binding.</param>
+        public ColumnDef? FilledBy(RecalculationJob.OwnerReaderBinding binding) => _columnsById.GetValueOrDefault(binding.ColumnDefId);
+
         /// <summary>Methodologies that read a table by name, per set of tables.</summary>
         public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
 
@@ -691,7 +707,9 @@ internal static partial class ApprovedReadsMark
                && onSheet.Any(b => reach.Readers.Contains(b.MethodologyId) || reach.Consumers.Contains(b.MethodologyId)
                                    || reach.Columns.Exists(c => c.TableDefId == b.TableDefId
                                                                 && (version.Fields.TryGetValue(b.MethodologyId, out var reads)
-                                                                    ? reads.ReadsForeign(c, version.Names[c.Id])
+                                                                    ? version.FilledBy(b) is { } filled
+                                                                        ? reads.ReadsForeign(c, version.Names[c.Id], filled)
+                                                                        : reads.ReadsForeign(c, version.Names[c.Id])
                                                                     : !c.IsMonthColumn)));
     }
 
@@ -711,12 +729,10 @@ internal static partial class ApprovedReadsMark
             return null;
         }
 
-        bool ReadsAnyMonth(int methodologyId, ColumnDef column)
-            => !version.Fields.TryGetValue(methodologyId, out var reads)
-               || reads.All
-               || (column.IsMonthColumn
-                   ? version.Names[column.Id].Any(reads.Fields.ContainsKey)
-                   : reads.Fields.ContainsKey(column.Code));
+        bool IsMadeOf(RecalculationJob.OwnerReaderBinding binding, ColumnDef column)
+            => !version.Fields.TryGetValue(binding.MethodologyId, out var reads)
+               || version.FilledBy(binding) is not { } filled
+               || reads.Reads(column, version.Names[column.Id], filled);
 
         while (true)
         {
@@ -737,7 +753,7 @@ internal static partial class ApprovedReadsMark
             var next = version.Bound
                 .Where(b => !affected.Contains(b.ColumnDefId)
                             && (readers.Contains(b.MethodologyId) || consumers.Contains(b.MethodologyId)
-                                || current.Exists(c => c.TableDefId == b.TableDefId && ReadsAnyMonth(b.MethodologyId, c))))
+                                || current.Exists(c => c.TableDefId == b.TableDefId && IsMadeOf(b, c))))
                 .Select(b => b.ColumnDefId)
                 .ToList();
             if (next.Count == 0)
