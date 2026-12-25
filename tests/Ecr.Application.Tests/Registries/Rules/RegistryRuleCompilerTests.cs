@@ -229,6 +229,75 @@ public sealed class RegistryRuleCompilerTests
         Assert.Equal("ROW.T_C > 0", Assert.Single(_added).Expression);
     }
 
+    private const string SumParameters =
+        """{"template":"childSum","child":"GAS_COMPOSITION","field":"MOL_PCT","target":100,"tolerance":0.5}""";
+
+    /// <summary>An old tab or a draft from before the parameters were sent back: <c>null</c> is "I don't know them", not "remove them".</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-8.18")]
+    public async Task A_sum_rule_sent_without_its_parameters_keeps_them(bool isActive)
+    {
+        var stored = StoredSum();
+
+        await Saves().HandleAsync("STREAM_CASE", Request(Sent(stored.Expression, null, isActive)), default, "\"1\"");
+
+        Assert.Equal(SumParameters, stored.ParametersJson);
+        Assert.Contains("<= 0.5 OR", stored.Expression, StringComparison.Ordinal);
+        Assert.Equal(isActive, stored.IsActive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-8.18")]
+    public async Task Another_condition_of_a_sum_rule_without_its_parameters_is_refused_by_name(bool isActive)
+    {
+        var stored = StoredSum();
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Saves().HandleAsync("STREAM_CASE", Request(Sent("ROW.T_C > 0", null, isActive)), default, "\"1\""));
+
+        Assert.Equal("err.ECR-REG-0422.sumRuleParametersMissing", error.Details!["messageKey"]);
+        Assert.Equal("SUM_100", error.Details["ruleCode"]);
+        Assert.Equal(SumParameters, stored.ParametersJson);
+    }
+
+    /// <summary>The screen shows the condition beside the tolerance; both say the same number after the save.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-8.18")]
+    public async Task The_condition_of_a_sum_rule_that_is_off_follows_its_tolerance_too()
+    {
+        var stored = StoredSum();
+
+        await Saves().HandleAsync(
+            "STREAM_CASE",
+            Request(Sent(stored.Expression, SumParameters.Replace("0.5", "0.75", StringComparison.Ordinal), isActive: false)),
+            default,
+            "\"1\"");
+
+        Assert.Contains("<= 0.75 OR", stored.Expression, StringComparison.Ordinal);
+        Assert.False(stored.IsActive);
+    }
+
+    private RegistryRuleDef StoredSum()
+    {
+        var stored = new RegistryRuleDef(
+            CaseId, EcrCode.Create("SUM_100"), RegistryRuleKind.Expression,
+            RegistryRuleTemplates.ChildSumExpression("GAS_COMPOSITION", "CASE", "MOL_PCT", 100m, 0.5m),
+            ValidationSeverity.Warning, Text("sum"), SumParameters);
+        SetId(stored, 502);
+        _stored.Add(stored);
+        return stored;
+    }
+
+    private static RegistryRuleSaveDto Sent(string expression, string? parameters, bool isActive)
+        => new(502, "SUM_100", "Expression", expression, "Warning", Text("sum"), parameters, isActive);
+
     private SaveRegistryDefinitionHandler Saves()
         => new(
             _registries, _uow, _audit, _access, _user, _clock, _units, _keys,
