@@ -41,8 +41,11 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         """;
 
     /// <summary>The condition that leaves those rows out.</summary>
-    private static string NotOfAnotherMonth(SubmittedSheetScope scope, string row) => scope.OtherMonths is { Count: > 0 }
-        ? $" AND NOT EXISTS (SELECT 1 FROM @other AS om WHERE om.PeriodKey = {row}.PeriodKey AND om.TableRowId = {row}.TableRowId)"
+    /// <param name="scope">What is read.</param>
+    /// <param name="row">Alias that knows the row.</param>
+    /// <param name="month">Alias that knows the month; <c>null</c> — the same one.</param>
+    private static string NotOfAnotherMonth(SubmittedSheetScope scope, string row, string? month = null) => scope.OtherMonths is { Count: > 0 }
+        ? $" AND NOT EXISTS (SELECT 1 FROM @other AS om WHERE om.PeriodKey = {month ?? row}.PeriodKey AND om.TableRowId = {row}.TableRowId)"
         : string.Empty;
 
     private static string Prelude(SubmittedSheetScope scope)
@@ -272,14 +275,18 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
             TablesOfTheSheet);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The two indexes know everything the count needs, so no record of the journal is looked up, however many there are. Only the mark of a
+    /// submission's own recalculation (<c>CorrelationId</c>) is not in them: such records count here, though the list leaves them out. The number
+    /// is only compared with itself, so one that was there already changes nothing, and one that comes later makes the approval ask to look again.
+    /// </remarks>
     public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
         => ScalarAsync(
             scope,
             $"""
             SELECT COUNT_BIG(*)
               FROM {RecordsOfTheColumns(string.Empty)}
-             INNER LOOP JOIN aud.CellChange AS c WITH (FORCESEEK (PK_CellChange (ChangedAt, Id))) ON c.ChangedAt = i.ChangedAt AND c.Id = i.Id
-             WHERE {OfTheSheet("c")}{NotOfAnotherMonth(scope, "c")}
+             WHERE i.DocumentId = @documentId{NotOfAnotherMonth(scope, row: "k", month: "i")}
             OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
             """,
             ct);

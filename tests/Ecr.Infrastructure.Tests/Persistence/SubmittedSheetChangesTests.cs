@@ -47,7 +47,10 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Equal(["->7", "10->12"], cells.Select(c => $"{c.OldValue}->{c.NewValue}"));
         Assert.Equal("SRC-A", cells[1].Reason);
         Assert.Equal((2, null), (read.Count, read.ReadUpTo));
-        Assert.Equal(5, await store.CountRecordsAsync(scope, CancellationToken.None));
+
+        // The five records of the list and that of the submission's own recalculation: the indexes don't tell it apart, and the count is only
+        // compared with itself. The one before the submission and the error of a formula don't count.
+        Assert.Equal(6, await store.CountRecordsAsync(scope, CancellationToken.None));
 
         // Page by page: nothing lost, nothing twice.
         var first = Assert.Single((await store.ReadCellsAsync(scope, 1, 100, null, CancellationToken.None)).Cells);
@@ -55,11 +58,12 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         Assert.Equal("7,12", $"{first.NewValue},{second.NewValue}");
         Assert.Empty((await store.ReadCellsAsync(scope, 1, 100, new JournalPosition(second.ChangedAt, second.Id), CancellationToken.None)).Cells);
 
-        // A column the reader doesn't see gives neither an entry nor a count.
+        // A column the reader doesn't see gives neither an entry nor a count. The one record counted here belongs to the column that is seen:
+        // it is the submission's own recalculation, which the list leaves out.
         var hidden = scope with { ColumnDefIds = [doc.ColumnDefIds[0]] };
         Assert.Empty((await store.ReadCellsAsync(hidden, 50, 100, null, CancellationToken.None)).Cells);
         Assert.Equal(0, (await store.ReadCellsAsync(hidden, 50, 100, null, CancellationToken.None)).Count);
-        Assert.Equal(0, await store.CountRecordsAsync(hidden, CancellationToken.None));
+        Assert.Equal(1, await store.CountRecordsAsync(hidden, CancellationToken.None));
 
         // Nor does the original of the sheet show in the list of its copy.
         Assert.Empty((await store.ReadCellsAsync(scope with { SheetCopyId = 1 }, 50, 100, null, CancellationToken.None)).Cells);
@@ -493,10 +497,10 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
 
             Assert.Equal((own, own, own, null), (records, read.Count, read.Cells.Count, read.ReadUpTo));
 
-            // Each own record once for the count; for the list once in the window and once with its names, with room for a read ahead.
+            // The count needs no record at all; the list each own one once in the window and once with its names, with room for a read ahead.
             Assert.Multiple(
                 () => Assert.Equal((0L, 0L), (count.Scans, list.Scans)),
-                () => Assert.InRange(count.Lookups, own, 2 * own),
+                () => Assert.Equal(0, count.Lookups),
                 () => Assert.InRange(list.Lookups, own, 4 * own),
                 () => Assert.InRange(count.Seeks, 0, count.Months),
                 () => Assert.InRange(list.Seeks, 0, list.Months));
@@ -505,6 +509,56 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         {
             await ExecuteAsync("DBCC UPDATEUSAGE (0, 'aud.CellChange') WITH NO_INFOMSGS; UPDATE STATISTICS aud.CellChange;");
         }
+    }
+
+    /// <summary>
+    /// What the first page reads (the mark, the count of its token, the newest cells), after ten changes and after ten thousand: three commands,
+    /// and the records looked up in the journal are those of the window, not all since the submission. A list that is cut says so
+    /// (<see cref="SubmittedSheetCells.ReadUpTo"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(10, 10, 202510)]
+    [InlineData(10_000, 100, 202511)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-changes-since-first-page")]
+    public async Task The_first_page_looks_up_the_records_of_its_window_and_not_all_since_the_submission(int changes, int cells, int period)
+    {
+        const int rows = 100;
+        const int take = 51;
+        const int window = Ecr.Application.Audit.SheetChangesSinceSubmission.RecordsPerPage;
+        var (doc, db) = await ArrangeAsync(rows, period);
+        await using var _ = db;
+        await ExecuteAsync($"""
+            INSERT INTO aud.CellChange
+                (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+            SELECT DATEADD(second, 1 + n.N, '{Submitted:yyyy-MM-ddTHH:mm:ss}'), {period}, {doc.DocumentId}, CAST(r.[value] AS bigint),
+                   CONCAT(N'R', r.[key]), {doc.ColumnDefIds[1]}, CONCAT(N'', n.N / {rows}), CONCAT(N'', 1 + n.N / {rows}), 1, N'Integration'
+              FROM (SELECT TOP ({changes}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) - 1 AS N
+                      FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+              JOIN OPENJSON(N'[{string.Join(',', doc.RowIds)}]') AS r ON CAST(r.[key] AS int) = n.N % {rows};
+            """);
+        var store = new AuditReader(db);
+        var own = $"{doc.DocumentId}";
+
+        var before = await JournalAccessAsync();
+        using var counter = new SqlClientCommandCounter(
+            new CommandTally(),
+            command => command.Parameters.Contains("@documentId")
+                       && Convert.ToString(command.Parameters["@documentId"].Value, System.Globalization.CultureInfo.InvariantCulture) == own);
+        var mark = await store.ReadMarkAsync(Scope(doc), 0, CancellationToken.None);
+        var records = await store.CountRecordsAsync(Scope(doc), CancellationToken.None);
+        var page = await store.ReadCellsAsync(Scope(doc), take, window, null, CancellationToken.None);
+        var commands = counter.Tally.Snapshot().Total;
+        var read = await JournalAccessAsync() - before;
+
+        Assert.Equal(((long)changes, (long)changes, cells), (mark.DocumentRecords, records, page.Count));
+        Assert.Equal((Math.Min(cells, take), changes > window), (page.Cells.Count, page.ReadUpTo is not null));
+        Assert.Equal(3, commands);
+
+        // Each record of the window once, then the submitted value of its cells and the names of those shown, with room for a read ahead.
+        var most = window + (10 * (cells + take));
+        Assert.True(read.Lookups <= most, $"{read.Lookups} records of the journal were looked up for one page after {changes} changes; {most} at most.");
     }
 
     /// <summary>
