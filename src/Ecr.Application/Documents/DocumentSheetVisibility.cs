@@ -421,6 +421,20 @@ public static class DocumentSheetVisibility
         return sheetCodes is { Count: > 0 } ? sheetCodes.Any(month.CanReadSheetCode) : month.SeesAnySheet();
     }
 
+    /// <summary>
+    /// Whether an issue of a month that is about some of its sheets is for the reader: he sees at least one table of the document in the
+    /// month and at least one of the sheets. One rule for the panel of a document and for the document list.
+    /// </summary>
+    /// <param name="scope">Read limits of the document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="sheetDefIds">Sheets the issue is about; <c>null</c> - the month as a whole.</param>
+    public static bool SeesIssueOfMonth(DocumentReadScope scope, int periodKey, IEnumerable<int>? sheetDefIds)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var month = scope.InPeriod(new PeriodKey(periodKey));
+        return month.TableIds().Any(month.CanReadTable) && (sheetDefIds is null || sheetDefIds.Any(month.CanReadSheet));
+    }
+
     /// <summary>The question of <see cref="SeesMonth"/> for one document: a refusal that names months asks it for each of them.</summary>
     /// <param name="access">Access decisions.</param>
     /// <param name="profile">Rights of the reader.</param>

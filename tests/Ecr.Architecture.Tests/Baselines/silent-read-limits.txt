@@ -88,6 +88,7 @@ told|src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs|Take(20
 told|src/Ecr.Application/Permits/Import/PermitImportWorkbookHandler.cs|ReadAsync(MaxRows)|1|a longer file is refused
 told|src/Ecr.Application/Permits/Lists/PermitListCatalog.cs|ListTopActiveEntriesAsync(PreviewSize)|1|the first values beside the number of all of them
 told|src/Ecr.Application/Permits/PermitTypeErrors.cs|Take(shown)|1|examples in a message; the count is named and the list ends with an ellipsis
+told|src/Ecr.Application/Localization/MessageNames.cs|Take(MaxListed)|1|the number of the rest is named
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessMailNotifier.cs|Take(ProjectArchiving.MaxListedSheets)|1|the number of the rest is named
@@ -147,7 +148,7 @@ told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|ReadTableAsync(Flert
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count stands beside the examples
 told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Take(DocumentsNotWrittenException.Named)|1|only the names in the text of the failure; the count is of all
-told|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|1|the mail says that there were more
+told|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|every kind of failure has its places, the rest is counted in the digest
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
@@ -227,6 +228,7 @@ bounded|src/Ecr.Infrastructure/Persistence/AuditReader.SubmittedSheet.cs|TOP(922
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs|loop<12|1|months of one year
+bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceStore.cs|TOP(9223372036854775807)|2|the largest number there is: it cuts nothing, it only keeps the order of the documents, newest first
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument * documentIds.Count)|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument)|3|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take(EditAssignment.MaxRecipients)|1|the same limit is enforced when an assignment is saved

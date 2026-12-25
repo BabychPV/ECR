@@ -19,6 +19,11 @@ const Strings: Record<string, string> = {
   'err.ECR-SUB-4221.sourceMonthNotApproved': 'Month {sourcePeriodKey} of {sourceProjectCode} is not approved.',
   'periods.monthOf': '{month} {year}',
   'periods.month.1': 'January',
+  'periods.month.3': 'March',
+  'periods.quarterOf': 'Q{quarter} {year}',
+  'err.ECR-PRD-0409.openPeriods': 'Project {projectCode}: periods not locked ({count}): {periods}.',
+  'err.ECR-ROW-0409.rowKeysExist': 'The table already has at least one of the rows ({rowKeys}).',
+  'row.addedByUser': '(added by a user)',
   'err.ECR-USR-0409.windowsSidTaken': 'SID {sid} is already linked to the account "{userName}".',
 };
 
@@ -94,6 +99,34 @@ describe('problemText: сервер без каталогу — текст із 
 
     // ⛔ Mutation: remove `formatPeriodKey` in catalogDetailOf — «Month 202601 …».
     expect(shown.detail).toBe('Month January 2026 of HSE400_2026M is not approved.');
+  });
+
+  function detailOf(extensions2: Record<string, unknown>): string | null {
+    const errorCode = String(extensions2['messageKey']).split('.')[1]!;
+    return problemText(new EcrApiError({ title: errorCode, status: 409, errorCode, correlationId: 'cid-5', extensions2 })).detail;
+  }
+
+  // Red before the fix: '202601, 202603 … (+2)' and '{periods}' as the server never sends them to a person.
+  it.each([
+    ['Monthly', 'January 2026, March 2026 … (+2)'],
+    ['Quarterly', 'Q1 2026, Q3 2026 … (+2)'],
+    // The kind is not known: the numbers stay, as on the server.
+    [undefined, '202601, 202603 … (+2)'],
+  ])('a list of periods is named by the kind of the project: %s', (periodKind, periods) => {
+    const messageKey = 'err.ECR-PRD-0409.openPeriods';
+    expect(detailOf({ messageKey, projectCode: 'KPO', count: '4', periods: '202601, 202603 … (+2)', ...(periodKind ? { periodKind } : {}) }))
+      .toBe(`Project KPO: periods not locked (4): ${periods}.`);
+  });
+
+  // Red before the fix: the list is no text, so the sentence kept '{rowKeys}'.
+  it('row keys sent as a list are named; of the keys nobody can read one is named and the others are counted', () => {
+    const messageKey = 'err.ECR-ROW-0409.rowKeysExist';
+    const opaque = (digit: string) => digit.repeat(32);
+    expect(detailOf({ messageKey, rowKeys: ['LTD-A02', 'F_B12'] })).toBe('The table already has at least one of the rows (LTD-A02, F_B12).');
+    expect(detailOf({ messageKey, rowKeys: ['LTD-A02', opaque('a'), opaque('b'), opaque('c')] })).toBe(
+      'The table already has at least one of the rows (LTD-A02, (added by a user) … (+2)).',
+    );
+    expect(detailOf({ messageKey, rowKeys: Array.from({ length: 23 }, (_, i) => `R${String(i + 1)}`) })).toContain('R19, R20 … (+3)');
   });
 
   it('ключа немає й у клієнта — лишається код і жодного `⟦…⟧`', () => {

@@ -152,6 +152,9 @@ public sealed class CreateDocumentHandler(
                 {
                     ["messageKey"] = "err.ECR-DOC-0422.unknownSheets",
                     ["sheetDefIds"] = unknown,
+
+                    // The number only: a sheet that is not in this version has no name the person may be told.
+                    ["count"] = unknown.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
 

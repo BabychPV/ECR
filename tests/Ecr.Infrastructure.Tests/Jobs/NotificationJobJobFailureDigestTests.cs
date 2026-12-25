@@ -162,7 +162,7 @@ public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql)
 
             var body = (await db.NotificationOutbox
                 .Where(n => n.EventCode == "maintenance.failures" && n.Body.Contains(tag)).SingleAsync()).Body;
-            Assert.Equal(cut, body.Contains("Only the first 100 are listed here, there were more.", StringComparison.Ordinal));
+            Assert.Equal(cut, body.Contains("and 1 more of this kind.", StringComparison.Ordinal));
         }
         finally
         {

@@ -1326,8 +1326,9 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         // проєкту не читаємо — сторож B74). Межа MaxDuplicateDocuments: відмові досить перших, кількість — окремо.
         var rows = await db.Database
             .SqlQuery<DuplicateRow>($"""
-                SELECT d.ProjectId, d.Id AS DocumentId
+                SELECT d.ProjectId, d.Id AS DocumentId, p.Code AS ProjectCode, d.BusinessKey AS DocumentName
                 FROM   doc.Document d WITH (READCOMMITTEDLOCK)
+                JOIN   doc.Project p ON p.Id = d.ProjectId
                 WHERE  d.TemplateId = {templateId}
                   AND  d.ProjectId IN (SELECT x.ProjectId
                                        FROM   doc.Document x WITH (READCOMMITTEDLOCK)
@@ -1341,7 +1342,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(r => new TemplateDuplicateDocument(r.ProjectId, r.DocumentId))];
+        return [.. rows.Select(r => new TemplateDuplicateDocument(r.ProjectId, r.DocumentId, r.ProjectCode, r.DocumentName))];
     }
 
     /// <inheritdoc />
@@ -1388,7 +1389,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
     internal const int MaxDuplicateDocuments = 500;
 
     /// <summary>Рядок запиту дублікатів (B151).</summary>
-    internal sealed record DuplicateRow(int ProjectId, long DocumentId);
+    internal sealed record DuplicateRow(int ProjectId, long DocumentId, string ProjectCode, string DocumentName);
 
     /// <inheritdoc />
     public async Task<Template?> FindTemplateAsync(int templateId, CancellationToken ct)

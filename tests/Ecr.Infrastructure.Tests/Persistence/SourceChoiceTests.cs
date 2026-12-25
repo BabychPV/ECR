@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/SourceChoiceTests.cs
+using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
@@ -50,6 +51,7 @@ public sealed class SourceChoiceTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET ExcludeFromSources = 1 WHERE Id = {excluded.ProjectId}");
         await AddAsync(db, source, excluded.ProjectId, (Year * 100) + 2);
         await AssertSameAsync(db, tables, second, null, source.ProjectId);
+        Assert.Null(await ChosenAsync(db, tables, Year, excluded.ProjectId));
 
         // Another project: the answer without a project differs from the one of the consumer's project.
         var elsewhere = await builder.BuildAsync(periodKey: (Year * 100) + 3);
@@ -62,6 +64,90 @@ public sealed class SourceChoiceTests(SqlServerFixture sql)
         await AssertSameAsync(db, tables, odd, source.ProjectId);
 
         Assert.Null(await ChosenAsync(db, tables, Year + 5, null));
+    }
+
+    /// <summary>
+    /// The choice of a known project costs no page for a document of another project, nor for one of its own project with another template:
+    /// both are left out by the entries of the indexes, without a look-up of the document.
+    /// </summary>
+    /// <param name="elsewhere">
+    /// <c>true</c> - a thousand other projects, each with its main document (no template named); <c>false</c> - a thousand documents of
+    /// another template in the project itself.
+    /// </param>
+    /// <remarks>
+    /// All of them are newer than the source. MUTATION: the project as a condition on <c>doc.Document</c> read by its key - the other
+    /// projects are red (2,000 pages more).
+    /// </remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Others_cost_the_choice_of_a_known_project_almost_no_pages(bool elsewhere)
+    {
+        // The entries of a thousand documents in one index: 4 and 11 pages measured. A look-up of each document is 2,000.
+        const long Allowed = 50;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var source = await builder.BuildAsync(periodKey: (Year * 100) + 1, monthColumns: 1);
+        var other = await builder.BuildAsync(periodKey: (Year * 100) + 1);
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        var tables = await SourceLinks.TableIdsAsync(db, source.TemplateId, CancellationToken.None);
+
+        // Rolled back: the database is shared by the collection.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var alone = await PagesAsync();
+        if (elsewhere)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TemplateVersionId, PeriodKind, PeriodPolicyId, TimeZoneId,
+                                    CurrentPeriodMode, Status, IsArchiving, DocumentAccessMode, StreamEnforcement, ExcludeFromSources)
+                SELECT CONCAT(N'BESIDE', n.i, N'_', p.Id), p.NameL10n, p.PeriodStart, p.PeriodEnd, p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId,
+                       p.TimeZoneId, p.CurrentPeriodMode, p.Status, p.IsArchiving, p.DocumentAccessMode, p.StreamEnforcement, p.ExcludeFromSources
+                  FROM doc.Project AS p
+                 CROSS JOIN (SELECT TOP (1000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 WHERE p.Id = {other.ProjectId};
+
+                INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                SELECT p.Id, N'MAIN', d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, NULL
+                  FROM doc.Project AS p
+                 CROSS JOIN doc.Document AS d
+                 WHERE d.Id = {other.DocumentId} AND p.Code LIKE CONCAT(N'BESIDE%[_]', {other.ProjectId});
+                """);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                SELECT d.ProjectId, CONCAT(N'BESIDE', n.i), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, {other.TemplateId}
+                  FROM doc.Document AS d
+                 CROSS JOIN (SELECT TOP (1000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 WHERE d.Id = {source.DocumentId};
+                """);
+        }
+
+        Assert.True(await db.Documents.CountAsync(d => d.Id > other.DocumentId) >= 1000);
+        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.Document; UPDATE STATISTICS doc.Project;");
+        var among = await PagesAsync();
+        await transaction.RollbackAsync();
+
+        Assert.True(
+            among - alone <= Allowed,
+            string.Create(CultureInfo.InvariantCulture, $"pages of the choice: alone {alone}, with 1000 others {among}"));
+
+        // The first call compiles the plan, the second one is the price.
+        async Task<long> PagesAsync()
+        {
+            Assert.Equal(source.DocumentId, (await ChosenAsync(db, tables, Year, source.ProjectId))!.DocumentId);
+            var before = await SoFarAsync();
+            await ChosenAsync(db, tables, Year, source.ProjectId);
+            return await SoFarAsync() - before;
+        }
+
+        async Task<long> SoFarAsync()
+            => (await db.Database
+                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
+                .ToListAsync()).Single();
     }
 
     /// <summary>Within one read-only request tables and document are read once; the next request reads them again.</summary>

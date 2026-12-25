@@ -135,7 +135,7 @@ internal sealed partial class DocumentSourceIssues
     private sealed record StateSource(long DocumentId, List<int> TableIds, IReadOnlyCollection<int> Periods);
 
     /// <summary>
-    /// Chosen source documents for the keys (source template, year, choice project) - one table query and one instance query
+    /// Chosen source documents for the keys (source template, year, choice project) - one table query and one document query
     /// for all keys (the same rule as <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>: the largest document Id
     /// with an original of the source table in the year, excluding projects excluded from sources). A year only in the archive - a store rule (rare).
     /// </summary>
@@ -149,29 +149,16 @@ internal sealed partial class DocumentSourceIssues
         }
 
         var tables = await SourceLinks.TableIdsByTemplateAsync(db, [.. keys.Select(k => k.Template)], ct).ConfigureAwait(false);
-        var all = tables.Values.SelectMany(t => t).Distinct().ToList();
-        var (fromKey, toKey) = (keys.Min(k => k.Year) * 100, (keys.Max(k => k.Year) + 1) * 100);
-        var rows = all.Count == 0
-            ? []
-            : await (
-                    from i in db.TableInstances.AsNoTracking()
-                    where all.Contains(i.TableDefId) && i.SheetCopyId == null && i.PeriodKeyValue >= fromKey && i.PeriodKeyValue < toKey
-                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    where !p.ExcludeFromSources
-                    group i.DocumentId by new { i.TableDefId, i.PeriodKeyValue, d.ProjectId, p.PeriodKind } into g
-                    select new { g.Key.TableDefId, Period = g.Key.PeriodKeyValue, g.Key.ProjectId, g.Key.PeriodKind, Document = g.Max() })
-                .ToListAsync(ct).ConfigureAwait(false);
+        List<(int Template, int Year, int? Project)> asked = [.. keys.Distinct().Where(k => tables.GetValueOrDefault(k.Template) is { Count: > 0 })];
+        var rows = asked.Count == 0 ? [] : await ChosenDocumentsAsync(asked, tables, ct).ConfigureAwait(false);
+        var chosen = rows.ToDictionary(r => asked[r.N]);
 
         foreach (var key in keys.Distinct())
         {
             var own = tables.GetValueOrDefault(key.Template) ?? [];
-            var best = rows
-                .Where(r => own.Contains(r.TableDefId) && r.Period / 100 == key.Year && (key.Project is null || r.ProjectId == key.Project))
-                .MaxBy(r => r.Document);
-            if (best is not null)
+            if (chosen.TryGetValue(key, out var best))
             {
-                result[key] = (best.Document, best.PeriodKind, own);
+                result[key] = (best.DocumentId, (PeriodKind)best.PeriodKind, own);
             }
             else if (own.Count > 0
                      && await new DocumentSourceStore(db, graph).ChosenSourceDocumentAsync(own, key.Year, ct, key.Project).ConfigureAwait(false) is { } archived)
@@ -182,6 +169,49 @@ internal sealed partial class DocumentSourceIssues
 
         return result;
     }
+
+    /// <summary>
+    /// The source document of each asked key. Not from the instances of the year (they are those of every project), but from the documents
+    /// of the template from the largest Id down, with a seek per month for each (<c>UQ_TableInstance</c>), as
+    /// <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/> does for one key; the second branch finds a period key of the year
+    /// that is not month 1-12 (normally none).
+    /// </summary>
+    private async Task<List<ChosenDocumentRow>> ChosenDocumentsAsync(
+        List<(int Template, int Year, int? Project)> asked, Dictionary<int, List<int>> tables, CancellationToken ct)
+    {
+        var keys = System.Text.Json.JsonSerializer.Serialize(asked.Select((k, n) => new[] { n, k.Template, k.Year, k.Project }));
+        var own = System.Text.Json.JsonSerializer.Serialize(
+            asked.Select(k => k.Template).Distinct().SelectMany(t => tables[t].Select(id => new[] { t, id })));
+        return await db.Database.SqlQuery<ChosenDocumentRow>($"""
+            WITH k AS (SELECT j.N, j.T, j.Y, j.P
+                         FROM OPENJSON({keys}) WITH (N int '$[0]', T int '$[1]', Y int '$[2]', P int '$[3]') AS j),
+                 own AS (SELECT j.T, j.Id FROM OPENJSON({own}) WITH (T int '$[0]', Id int '$[1]') AS j)
+            SELECT k.N, chosen.DocumentId, chosen.PeriodKind
+              FROM k
+             CROSS APPLY (SELECT TOP (1) d.Id AS DocumentId, p.PeriodKind
+                            FROM doc.Document AS d
+                            JOIN doc.Project AS p ON p.Id = d.ProjectId
+                           CROSS APPLY (SELECT TOP (1) x.TableDefId
+                                          FROM (SELECT i.TableDefId
+                                                  FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m (M)
+                                                 INNER LOOP JOIN doc.[TableInstance] AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                                       ON i.PeriodKey = k.Y * 100 + m.M AND i.DocumentId = d.Id
+                                                 WHERE i.SheetCopyId IS NULL
+                                                UNION ALL
+                                                SELECT i.TableDefId
+                                                  FROM (VALUES (0, 0), (13, 99)) AS g (Lo, Hi)
+                                                 INNER LOOP JOIN doc.[TableInstance] AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
+                                                       ON i.PeriodKey >= k.Y * 100 + g.Lo AND i.PeriodKey <= k.Y * 100 + g.Hi AND i.DocumentId = d.Id
+                                                 WHERE i.SheetCopyId IS NULL) AS x
+                                          JOIN own ON own.Id = x.TableDefId AND own.T = k.T) AS has
+                           WHERE (d.TemplateId IS NULL OR d.TemplateId = k.T)
+                             AND (k.P IS NULL OR d.ProjectId = k.P) AND p.[ExcludeFromSources] = 0
+                           ORDER BY d.Id DESC) AS chosen
+            """).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The source document of the asked key number <paramref name="N"/>.</summary>
+    private sealed record ChosenDocumentRow(int N, long DocumentId, byte PeriodKind);
 
     /// <summary>
     /// "Now" fingerprints of each source document by its periods: validity tokens in one query for all sources; fingerprints
@@ -315,6 +345,8 @@ internal sealed partial class DocumentSourceIssues
     /// are read as one range of the primary key instead of a look-up per row (19,445 -> 1,493 pages for a source with 6,000 rows). An
     /// instance whose rows are scattered (the range is eight times their number or more) is read row by row, so a row added
     /// later never makes the statement read the month of other documents. The text is the one of the plain statement; a test compares the two.
+    /// The current runs are two seeks per month, the document's own and the one of the whole project, by the whole key of their index:
+    /// asked with OR, the runs of all documents of the project are walked (82 pages more beside 1,000 documents).
     /// </remarks>
     internal const string SourceTokenSql =
         SourcesCte + "\n" +
@@ -348,9 +380,15 @@ internal sealed partial class DocumentSourceIssues
         UNION ALL
         SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
           FROM s
-          JOIN doc.Document AS d ON d.Id = s.D
-          JOIN calc.CalculationRun AS cr ON cr.Status = N'Current' AND cr.PeriodKey = s.P
-               AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
+         INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = s.D
+         CROSS APPLY (SELECT own.PeriodKey, own.Id
+                        FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                       WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = s.P AND own.DocumentId = s.D
+                      UNION ALL
+                      SELECT whole.PeriodKey, whole.Id
+                        FROM calc.CalculationRun AS whole WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                       WHERE whole.Status = N'Current' AND whole.ProjectId = d.ProjectId AND whole.PeriodKey = s.P
+                         AND whole.DocumentId IS NULL) AS cr
         """;
 
     /// <summary>Statement of <see cref="FingerprintsAsync"/>; the same parameters.</summary>

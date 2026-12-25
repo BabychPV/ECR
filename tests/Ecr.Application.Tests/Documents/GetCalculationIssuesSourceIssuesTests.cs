@@ -117,6 +117,104 @@ public sealed class GetCalculationIssuesSourceIssuesTests
         Assert.Equal(sourceVisible ? Source : null, issue.SourceDocumentId);
     }
 
+    /// <summary>
+    /// A row about approved sheets names those the reader sees; when all of them are hidden from him, there is no row. A row about the whole
+    /// month stays as it is.
+    /// </summary>
+    /// <remarks>Could not be red before the repair: a row had no sheets.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task Only_visible_approved_sheets_are_named()
+    {
+        var template = new TemplateBuilder();
+        var (seen, hidden) = (template.Sheet("SEEN"), template.Sheet("HIDDEN"));
+        template.Table(seen, "T1");
+        template.Table(hidden, "T2");
+        var profile = new AccessBuilder { UserId = 9 }
+            .Permission(GetCalculationIssuesHandler.Permission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+            .Deny(ResourceKind.Sheet, hidden.Id)
+            .Build();
+        SourceIssueSheet Named(Ecr.Domain.Entities.Configuration.SheetDef sheet, string name)
+            => new(sheet.Id, new Ecr.Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = name }));
+        var handler = Arrange(
+            [
+                Changed with { ApprovedSheets = [Named(seen, "Seen"), Named(hidden, "Hidden")] },
+                Changed with { MonthNumber = 4, ApprovedSheets = [Named(hidden, "Hidden")] },
+                Changed with { MonthNumber = 5 },
+            ],
+            sourceVisible: true, out _, out var access);
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+              .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build()));
+
+        var issues = (await handler.HandleAsync(Document, Period, null, CancellationToken.None)).SourceIssues!;
+
+        Assert.Equal(
+            ["3: Seen", "5: the month"],
+            issues.Select(i => $"{i.MonthNumber}: {(i.ApprovedSheets is null ? "the month" : string.Join(", ", i.ApprovedSheets.Select(s => s.Values["en"])))}"));
+    }
+
+    /// <summary>
+    /// One month, one kind, two sources. A change after the approval: a row for each source the reader may open and one, without a name, for
+    /// all the others. Any other kind stays one row, because the document list counts such months once; it names a source he may open.
+    /// </summary>
+    /// <remarks>Red before the repair: one row about the first source, without a name when he may open only the second one.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-B-1")]
+    [InlineData(ISourceIssueReader.SourceChangedAfterApproval, "77,78,79", "77 78 79")]
+    [InlineData(ISourceIssueReader.SourceChangedAfterApproval, "78", "78 -")]
+    [InlineData(ISourceIssueReader.SourceChangedAfterApproval, "", "-")]
+    [InlineData(ISourceIssueReader.SourceMonthNotApproved, "77,78,79", "77")]
+    [InlineData(ISourceIssueReader.SourceMonthNotApproved, "78", "78")]
+    [InlineData(ISourceIssueReader.SourceMonthNotApproved, "", "-")]
+    public async Task Sources_of_one_month_are_named_as_far_as_the_reader_may_open_them(string kind, string open, string expected)
+    {
+        var month = SourceIssueRow.Join([.. new[] { Source, 78, 79 }.Select(id => Changed with { Kind = kind, SourceDocumentId = id })]);
+        var handler = Arrange([month], sourceVisible: true, out _, out var access);
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+              .Returns(open.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                  .ToDictionary(id => long.Parse(id, System.Globalization.CultureInfo.InvariantCulture), _ => EditDecision.Allow()));
+
+        var issues = (await handler.HandleAsync(Document, Period, null, CancellationToken.None)).SourceIssues!;
+
+        Assert.Equal(expected, string.Join(' ', issues.Select(i => i.SourceDocumentId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-")));
+        Assert.All(issues, i => Assert.Equal(kind, i.Kind));
+        await access.Received(1).CanReadDocumentsAsync(
+            Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>In a closed month nothing can be recalculated; a reader who does not see every sheet is told so too.</summary>
+    /// <remarks>Red before the repair: joined again from the sources, the row said that the month can be recalculated.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-B-1")]
+    public async Task Two_sources_of_a_closed_month_stay_about_a_closed_month()
+    {
+        var template = new TemplateBuilder();
+        var (seen, hidden) = (template.Sheet("SEEN"), template.Sheet("HIDDEN"));
+        template.Table(seen, "T1");
+        template.Table(hidden, "T2");
+        var profile = new AccessBuilder { UserId = 9 }
+            .Permission(GetCalculationIssuesHandler.Permission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read)
+            .Deny(ResourceKind.Sheet, hidden.Id)
+            .Build();
+        var outdated = Changed with { Kind = ISourceIssueReader.SourceChangedAfterCalculation, ApprovedAt = null };
+        var month = SourceIssueRow.Join([outdated, outdated with { SourceDocumentId = 78 }]) with { Kind = ISourceIssueReader.SourceChangedInClosedMonth };
+        var handler = Arrange([], sourceVisible: true, out var reader, out var access);
+        reader.ListOutdatedMonthsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([month]);
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+              .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, template.Build()));
+
+        var issue = Assert.Single((await handler.HandleAsync(Document, Period, null, CancellationToken.None)).SourceIssues!);
+
+        Assert.Equal((ISourceIssueReader.SourceChangedInClosedMonth, (long?)Source), (issue.Kind, issue.SourceDocumentId));
+    }
+
     /// <summary>Several source documents, one of them closed to the reader: each issue by its own document, one command for all.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
