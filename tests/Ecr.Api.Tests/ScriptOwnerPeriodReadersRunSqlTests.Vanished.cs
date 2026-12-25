@@ -132,6 +132,75 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.DoesNotContain(Period(1), await OutOfDateMonthsAsync(world));
     }
 
+    /// <summary>What the condition of the binding does to the only row.</summary>
+    public enum ConditionChange
+    {
+        /// <summary>The row doesn't meet it: the cell is empty.</summary>
+        Empties,
+
+        /// <summary>The row meets it: the cell keeps its number.</summary>
+        Keeps,
+
+        /// <summary>Emptied and changed back before the next calculation.</summary>
+        Returns,
+    }
+
+    /// <summary>
+    /// F92: the condition of the binding is another one, so the cell that the approved month read is empty, although the results are the same; also if
+    /// the methodology fills no other column. A condition that leaves the cell as it was, or was changed back, marks nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(false, ConditionChange.Empties)]
+    [InlineData(true, ConditionChange.Empties)]
+    [InlineData(false, ConditionChange.Keeps)]
+    [InlineData(false, ConditionChange.Returns)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task An_approved_month_that_read_a_column_with_another_condition_is_out_of_date_when_the_cell_changed(
+        bool secondColumn, ConditionChange change)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        if (secondColumn)
+        {
+            await BindSecondColumnAsync(world);
+        }
+
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 3);
+        int input;
+        await using (var db = world.Builder.CreateContext())
+        {
+            var code = Code("IN", 2);
+            input = await db.ColumnDefs.Where(c => c.TableDefId == world.Doc.TableDefId && c.Code == code).Select(c => c.Id).SingleAsync();
+        }
+
+        // The text of a number has the sixteen decimals of the store.
+        string OfNumber(int number) => $$"""{"{{input}}":"{{number}}.0000000000000000"}""";
+        await SwitchSourceAsync(world, isActive: true, Now.AddMinutes(5), OfNumber(change == ConditionChange.Keeps ? 10 : 11));
+        if (change == ConditionChange.Returns)
+        {
+            await SwitchSourceAsync(world, isActive: true, Now.AddMinutes(6), "{}");
+        }
+
+        for (var minutes = 10; minutes <= 20; minutes += 10)
+        {
+            await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(minutes), running: true);
+            await press.RefreshRegistryAsync();
+            await press.RunAsync(world, periodKey: Period(2));
+            await press.RunPassesAsync(world);
+        }
+
+        int[] expected = change == ConditionChange.Empties ? [Period(3)] : [];
+        var marked = await MarkedAsync(world);
+        var recorded = await NumbersRecordedAsync(world);
+        Assert.True(
+            marked.SequenceEqual(expected) && recorded == expected.Length,
+            $"{change}: March is approved with {await ReaderValueAsync(world, 3)} made from the column of February; called out of date: "
+            + $"{(marked.Length == 0 ? "none" : string.Join(", ", marked))}, expected {(expected.Length == 0 ? "none" : expected[0])}; "
+            + $"written down {recorded} times, expected {expected.Length}");
+    }
+
     /// <summary>
     /// February has an approved sheet, so no run of it ever counts as full. The switch is told once: a pass for readers and a further
     /// calculation find nothing new, and March, approved after the switch, stays as it was approved.
@@ -238,21 +307,21 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>What the settings save: the binding and the record of its change.</summary>
-    private static async Task SwitchSourceAsync(World world, bool isActive, DateTime at)
+    private static async Task SwitchSourceAsync(World world, bool isActive, DateTime at, string? condition = null)
     {
         await using var db = world.Builder.CreateContext();
         var binding = await db.CalculationBindings
             .Where(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02")
             .OrderBy(b => b.Id)
             .FirstAsync();
-        var before = binding.IsActive;
-        binding.Update(binding.MatchJson, isActive);
+        var before = new { matchJson = binding.MatchJson, isActive = binding.IsActive };
+        binding.Update(condition ?? binding.MatchJson, isActive);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
             $"""
             INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangedByUserId)
             VALUES ({at}, 0, {CalculationBindingChange.BindingEntityType}, {binding.Id}, 1, N'Update',
-                    {JsonSerializer.Serialize(new { isActive = before })}, {JsonSerializer.Serialize(new { isActive })}, 1)
+                    {JsonSerializer.Serialize(before)}, {JsonSerializer.Serialize(new { matchJson = binding.MatchJson, isActive })}, 1)
             """);
     }
 

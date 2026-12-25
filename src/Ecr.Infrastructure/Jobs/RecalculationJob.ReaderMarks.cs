@@ -97,6 +97,7 @@ public sealed partial class RecalculationJob
     /// <param name="runId">The run.</param>
     /// <param name="guards">What the run calculated.</param>
     /// <param name="changedResults">The changed results of the document of the request; a run of several documents compares each on its own.</param>
+    /// <param name="switchedColumns">The columns of that document whose binding was changed.</param>
     /// <param name="gone">The results that go with the switch, by document, as far as they are read.</param>
     /// <param name="written">Columns of the document that are written down already (<see cref="MarkReaderMonthsAsync"/>).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -106,8 +107,8 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task RecordForApprovedSheetsAsync(
         RecalculationRequest request, int period, long runId, IReadOnlyList<SheetGuard> guards,
-        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, Dictionary<long, List<GoneResult>> gone, HashSet<int> written,
-        CancellationToken ct)
+        Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, Func<Task<IReadOnlyList<MonthNumbers.ResultColumn>>> switchedColumns,
+        Dictionary<long, List<GoneResult>> gone, HashSet<int> written, CancellationToken ct)
     {
         // Also a document without a calculated methodology: its numbers may be gone.
         var documents = guards.Select(g => g.DocumentId).Where(d => d > 0).Distinct().ToList();
@@ -130,7 +131,9 @@ public sealed partial class RecalculationJob
             var results = ofDocument.Key == request.DocumentId
                 ? await changedResults().ConfigureAwait(false)
                 : await StepResultChangesAsync(runId, period, own, gone, ct).ConfigureAwait(false);
-            var switched = await SwitchedColumnsAsync(ofDocument.Key, period, own, ct).ConfigureAwait(false);
+            var switched = ofDocument.Key == request.DocumentId
+                ? await switchedColumns().ConfigureAwait(false)
+                : await SwitchedColumnsAsync(ofDocument.Key, period, own, ct).ConfigureAwait(false);
             var read = new List<MonthNumbers.ResultColumn>();
             foreach (var column in await ColumnsOfAsync(period, own, results, switched, ct).ConfigureAwait(false))
             {
@@ -200,7 +203,7 @@ public sealed partial class RecalculationJob
                 .Join(
                     db.CalculationBindings.Where(b => b.IsActive && methodologies.Contains(b.MethodologyId)),
                     i => i.TableDefId, b => b.TableDefId,
-                    (i, b) => new { i.Id, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode })
+                    (i, b) => new { i.Id, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToLookup(b => (b.Id, b.MethodologyId));
@@ -218,20 +221,21 @@ public sealed partial class RecalculationJob
             .. asked
                 .SelectMany(a => columns[(a.Instance, a.MethodologyId)]
                     .Where(b => a.OutputCode is null || string.Equals(b.OutputCode, a.OutputCode, StringComparison.OrdinalIgnoreCase)))
-                .Select(b => new MonthNumbers.ResultColumn(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode))
+                .Select(b => new MonthNumbers.ResultColumn(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, Condition: b.MatchJson))
                 .Distinct(),
         ];
     }
 
     /// <summary>
-    /// The columns whose binding was switched on or off since the present run of the month. The results may be the same, because the methodology fills
-    /// another column too, so no comparison of results finds them.
+    /// The columns whose binding was switched on or off or has another condition since the present run of the month. The results may be the same,
+    /// because the methodology fills another column too, and with another condition they always are: no comparison of results finds these columns.
     /// </summary>
     /// <remarks>
     /// One command. The changes of bindings are few and found by the index of the journal; what an approval holds is still shown.
     /// The state before the first change is compared with the one of now: switched off and on again is no change, and a record of it would keep
     /// an approved month out of date for ever. For the same reason a switch is told once: a run that calculates only a part of a sheet does not
     /// move the moment of the sheet on, so what <see cref="MonthNumbers"/> has written down since the switch is asked too.
+    /// Whether a condition alters a row is seen when the numbers are written down. One of more than 4,000 characters is not compared.
     /// </remarks>
     private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsAsync(
         long documentId, int period, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
@@ -246,9 +250,11 @@ public sealed partial class RecalculationJob
         var columns = await db.Database
             .SqlQuery<SwitchedColumn>(FormattableStringFactory.Create(
                 $$"""
-                SELECT f.Instance, f.TableDefId, f.ColumnDefId, f.MethodologyId, f.OutputCode, f.IsActive
+                SELECT f.Instance, f.TableDefId, f.ColumnDefId, f.MethodologyId, f.OutputCode, f.IsActive, f.WasActive, f.MatchJson, f.MatchBefore
                   FROM (
-                SELECT i.Id AS Instance, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive, sc.OldJson,
+                SELECT i.Id AS Instance, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive, b.MatchJson,
+                       CAST(CASE WHEN JSON_VALUE(sc.OldJson, '$.isActive') = 'true' THEN 1 ELSE 0 END AS bit) AS WasActive,
+                       JSON_VALUE(sc.OldJson, '$.matchJson') AS MatchBefore,
                        ROW_NUMBER() OVER (PARTITION BY i.Id, b.Id ORDER BY sc.ChangedAt, sc.Id) AS N,
                        MAX(sc.ChangedAt) OVER (PARTITION BY i.Id, b.Id) AS LastAt
                   FROM aud.StructureChange AS sc
@@ -264,11 +270,12 @@ public sealed partial class RecalculationJob
                                       {{FullCalculation.SinceOrAssumed("r")}}))
                    AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)) AS f
                  WHERE f.N = 1
-                   AND ISNULL(JSON_VALUE(f.OldJson, '$.isActive'), 'false') <> CASE WHEN f.IsActive = 1 THEN 'true' ELSE 'false' END
+                   AND (f.WasActive <> f.IsActive
+                        OR (f.IsActive = 1 AND f.MatchBefore COLLATE Latin1_General_BIN2 <> f.MatchJson COLLATE Latin1_General_BIN2))
                    AND NOT EXISTS (SELECT 1 FROM aud.StructureChange AS told
                                     WHERE told.EntityType = {4} AND told.Operation = {5}
                                       AND told.CorrelationId = CONCAT({6}, {0}, N':', f.ColumnDefId) AND told.ChangedAt >= f.LastAt
-                                      AND CASE WHEN told.NewJson IS NULL THEN 0 ELSE 1 END = f.IsActive)
+                                      AND (f.WasActive = f.IsActive OR CASE WHEN told.NewJson IS NULL THEN 0 ELSE 1 END = f.IsActive))
                 OPTION (RECOMPILE)
                 """,
                 period, documentId, CalculationBindingChange.BindingEntityType, runsNow, RecalculationSkips.AuditEntityType,
@@ -279,13 +286,18 @@ public sealed partial class RecalculationJob
         return
         [
             .. columns
+                .Where(c => c.WasActive != c.IsActive || !BindingPredicate.AreEquivalent(c.MatchBefore ?? c.MatchJson, c.MatchJson))
                 .Where(c => !plans.Exists(p => p.CarriesOver(period, c.Instance, c.MethodologyId)))
-                .Select(c => new MonthNumbers.ResultColumn(c.TableDefId, c.ColumnDefId, c.MethodologyId, c.OutputCode, c.IsActive))
+                .Select(c => new MonthNumbers.ResultColumn(
+                    c.TableDefId, c.ColumnDefId, c.MethodologyId, c.OutputCode, c.WasActive == c.IsActive ? null : c.IsActive, c.MatchJson,
+                    c.MatchBefore))
                 .Distinct(),
         ];
     }
 
-    private sealed record SwitchedColumn(long Instance, int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool IsActive);
+    private sealed record SwitchedColumn(
+        long Instance, int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool IsActive, bool WasActive, string MatchJson,
+        string? MatchBefore);
 
     /// <summary>The columns that showed results nothing works out any more (<see cref="ColumnsOfGone"/>).</summary>
     private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> ColumnsOfGoneAsync(

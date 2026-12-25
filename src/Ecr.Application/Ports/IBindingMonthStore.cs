@@ -38,12 +38,15 @@ public interface IBindingMonthStore
     public Task MarkAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyList<CalculatedTableMonth> months, CancellationToken ct);
 
     /// <summary>
-    /// The binding was switched on or off while the methodology fills another column of the table: its results stay the same, so no calculation
-    /// finds a change, but a cell of a submitted sheet is empty now or has a number. Writes the row of the history that counts them, in the
+    /// The binding was switched on or off while the methodology fills another column of the table, or it has another condition: the results stay the
+    /// same, so no calculation finds a change, but a cell of a submitted sheet is empty now or has a number. Writes the row of the history that counts them, in the
     /// caller's transaction, after the binding is saved.
     /// </summary>
-    /// <remarks>Without another column the calculation finds the change itself, and nothing is returned here.</remarks>
-    /// <param name="change">The switched binding.</param>
+    /// <remarks>
+    /// Switched without another column: the calculation finds the change itself, and nothing is returned here. Of a changed condition only the rows
+    /// count that met one of the two.
+    /// </remarks>
+    /// <param name="change">The changed binding.</param>
     /// <param name="now">Moment of the change (UTC).</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The submitted sheets and months with such cells, for the entries of the journal behind their mark.</returns>
@@ -77,8 +80,14 @@ public sealed record CalculatedTableMonth(long DocumentId, int PeriodKey, DateOn
 /// <param name="MethodologyId">Methodology.</param>
 /// <param name="OutputCode">Output of the methodology.</param>
 /// <param name="SwitchesOn">The binding starts to take part in the calculation: it is new or was switched off.</param>
+/// <param name="Conditions">The binding stays active and has another condition: the old one and the new one.</param>
 public sealed record BindingNumbersQuestion(
-    int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool SwitchesOn);
+    int TableDefId, int ColumnDefId, int MethodologyId, string OutputCode, bool SwitchesOn, ChangedCondition? Conditions = null);
+
+/// <summary>A changed condition of a binding.</summary>
+/// <param name="Before">Until now.</param>
+/// <param name="After">From now on.</param>
+public sealed record ChangedCondition(string Before, string After);
 
 /// <summary>An approved sheet in a month.</summary>
 /// <param name="DocumentId">Document.</param>

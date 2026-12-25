@@ -1673,7 +1673,7 @@ public sealed partial class RecalculationJob(
                                     if (carryOvers.ContainsKey(period))
                                     {
                                         await RecordForApprovedSheetsAsync(
-                                                request, period, run.Id, guards, StepResultsAsync, goneResults, recorded, token)
+                                                request, period, run.Id, guards, StepResultsAsync, SwitchedColumnsOnceAsync, goneResults, recorded, token)
                                             .ConfigureAwait(false);
                                     }
 

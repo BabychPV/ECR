@@ -59,6 +59,65 @@ public sealed partial class YearResultInApprovedMonthTests
                 await JournalAsync(w, unaffected, RecalculationSkips.AuditRecalculatedAfterSubmission)));
     }
 
+    /// <summary>
+    /// F92: the condition of the binding changes, so the column shows its number in other rows; the results stay the same, whatever else the methodology
+    /// fills, and only the settings know. A condition that leaves the cell as it was marks nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("X_M05", 5, 30, true)]
+    [InlineData("X_M05", 5, 30, false)]
+    [InlineData("ZRES", 3, 20, true)]
+    [InlineData("ZRES", 3, 20, false)]
+    [Trait("Requirement", "fx-vanished-number-readers")]
+    public async Task A_submitted_month_is_marked_once_when_the_condition_of_a_column_empties_its_cell(string column, int month, int number, bool empties)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        int columnId;
+        int key;
+        string output;
+        string methodologist;
+        int methodologyId;
+        await using (var db = w.Builder.CreateContext())
+        {
+            columnId = await db.ColumnDefs.Where(c => c.TableDefId == w.Doc.TableDefId && c.Code == column).Select(c => c.Id).SingleAsync();
+            key = await db.ColumnDefs.Where(c => c.TableDefId == w.Doc.TableDefId && c.Code == "IN_M05").Select(c => c.Id).SingleAsync();
+            var binding = await db.CalculationBindings.SingleAsync(b => b.ColumnDefId == columnId);
+            (methodologyId, output) = (binding.MethodologyId, binding.OutputCode);
+            methodologist = await AddUserAsync(db, w.Doc.ProjectId, GrantLevel.Read, "Calculation.EditRule");
+        }
+
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var settings = await SignInAsync(app, methodologist);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(
+            app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(month), acknowledgeWarnings = true });
+        await RecalculateAsync(app, writer, w);
+        Assert.Equal(
+            ((decimal?)number, 0),
+            (await ResultAsync(writer, w, month, column), await JournalAsync(w, month, RecalculationSkips.AuditRecalculatedAfterSubmission)));
+
+        // The text of a number has the sixteen decimals of the store.
+        var condition = $$"""{"{{key}}":"{{(empties ? 20 : 10)}}.0000000000000000"}""";
+        using (var saved = await settings.PutAsJsonAsync(
+                   new Uri($"/api/v1/methodologies/{methodologyId}/bindings/{columnId}/{output}", UriKind.Relative),
+                   new { matchJson = condition, isActive = true }))
+        {
+            Assert.True(saved.IsSuccessStatusCode, $"{saved.StatusCode}: {await saved.Content.ReadAsStringAsync()}");
+        }
+
+        await RecalculateAsync(app, writer, w);
+        await RecalculateAsync(app, writer, w);
+
+        var shown = await ResultAsync(writer, w, month, column);
+        var marks = await JournalAsync(w, month, RecalculationSkips.AuditRecalculatedAfterSubmission);
+        Assert.True(
+            shown == (empties ? null : (decimal?)number) && marks == (empties ? 1 : 0),
+            $"month {month} was submitted with {number} in {column}; now the cell shows {shown?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "nothing"}, "
+            + $"and the approver is told {marks} times, expected {(empties ? 1 : 0)}");
+    }
+
     /// <summary>The other way round: the binding of the second column is switched on after the submission, so an empty cell has a number.</summary>
     [Fact]
     [Trait("Requirement", "fx-vanished-number-readers")]
