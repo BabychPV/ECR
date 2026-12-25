@@ -158,16 +158,34 @@ public sealed class RawDataPointReadersScanTests(SqlServerFixture sql) : IAsyncL
 
         var before = await RunAsync();
         Assert.Equal(1, before.Kept);
+        var oldFormBefore = await ReadsAsync(OldFormAsync);
 
         // Чужі рядки ТІЄЇ Ж сутності: старий EXISTS без шляху читав їх усі.
         await InsertForeignRowsAsync(entityId, runId, "Foreign_" + _tag);
 
         await RunAsync(); // розігрів: оновлення статистики після масової вставки
+        await ReadsAsync(OldFormAsync);
         var after = await RunAsync();
         Assert.Equal(1, after.Kept);
+
+        // What reading the foreign rows costs is measured here, on the same rows: hundreds of pages. The limit is a tenth of it. The session
+        // also counts the other questions of the scheduler, over tables all classes share, and an index that has grown a level: a few
+        // pages more are no read of the foreign rows.
+        var foreignPages = await ReadsAsync(OldFormAsync) - oldFormBefore;
+        Assert.True(foreignPages >= 100, $"The old form reads only {foreignPages} pages more after {ForeignRows} foreign rows: the check proves nothing.");
         Assert.True(
-            after.Reads <= before.Reads + Slack,
-            $"Фільтр: читань RawDataPoint {before.Reads} -> {after.Reads} після {ForeignRows} рядків чужого шляху.");
+            after.Reads - before.Reads <= foreignPages / 10,
+            $"Filter: {before.Reads} -> {after.Reads} pages after {ForeignRows} rows of a foreign path; reading these rows costs {foreignPages}.");
+
+        // The filter as it was before R2a: the entity and the time without the path. The hint names the only index that knows the entity.
+        Task OldFormAsync(EcrDbContext db)
+            => db.Database.SqlQuery<int>(
+                $"""
+                 SELECT CASE WHEN EXISTS (SELECT 1
+                                            FROM ext.RawDataPoint AS r WITH (INDEX (UQ_RawDataPoint), FORCESEEK)
+                                           WHERE r.SourceEntityId = {entityId} AND r.[Timestamp] >= {at.AddDays(-1)} AND r.[Timestamp] < {at.AddDays(1)})
+                             THEN 1 ELSE 0 END AS Value
+                 """).ToListAsync();
     }
 
     private async Task<(int EntityId, long RunId, int Used, int Unused)> ArrangeUnitsAsync()
