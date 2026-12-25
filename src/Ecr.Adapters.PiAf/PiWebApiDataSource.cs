@@ -95,7 +95,7 @@ public sealed partial class PiWebApiDataSource(
         int dataSourceId, string? parentPath, CancellationToken ct)
     {
         var (source, collection) = await ChildrenCollectionAsync(dataSourceId, parentPath, ct).ConfigureAwait(false);
-        return await ItemsAsync(source, collection, Descriptor, ct).ConfigureAwait(false);
+        return Marked(await ItemsAsync(source, collection, Descriptor, ct).ConfigureAwait(false));
     }
 
     /// <summary>Source and collection of the node's direct children (<c>null</c> — the database root).</summary>
@@ -166,7 +166,7 @@ public sealed partial class PiWebApiDataSource(
 
         var source = await SourceAsync(dataSourceId, ct).ConfigureAwait(false);
         var (webId, elementId) = await ElementAsync(source, elementPath, ct).ConfigureAwait(false);
-        return await ItemsAsync(
+        return Marked(await ItemsAsync(
             source,
             $"elements/{Uri.EscapeDataString(webId)}/attributes?searchFullHierarchy=false",
             item =>
@@ -183,7 +183,7 @@ public sealed partial class PiWebApiDataSource(
                     // the element's own GUID (FEATURE-REGISTRY-SYNC §2.1).
                     elementId);
             },
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false));
     }
 
     private async Task<string> ElementWebIdAsync(
@@ -210,6 +210,17 @@ public sealed partial class PiWebApiDataSource(
                        ["code"] = source.Code.ToString(),
                        ["path"] = path,
                    }), id);
+    }
+
+    /// <summary>A full level gets the mark that it goes on: the source was not asked further.</summary>
+    private static List<SourceEntityDescriptor> Marked(List<SourceEntityDescriptor> level)
+    {
+        if (level.Count >= MaxItemsPerLevel)
+        {
+            level.Add(PiAfCatalogReader.TruncatedMarker(level.Count));
+        }
+
+        return level;
     }
 
     /// <summary><c>Items</c> of a collection following <c>Links.Next</c> up to the ceiling.</summary>

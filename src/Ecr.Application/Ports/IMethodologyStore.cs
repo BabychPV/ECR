@@ -486,8 +486,8 @@ public interface IMethodologyStore
     /// <summary>Журнал публікацій версій методології, найновіші першими (F-16).</summary>
     /// <param name="methodologyId">Методологія.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Записи журналу.</returns>
-    public Task<IReadOnlyList<MethodologyPublicationEntry>> ListPublicationsAsync(
+    /// <returns>Записи журналу, не більше сталої межі, і скільки їх усього.</returns>
+    public Task<MethodologyPublicationsDto> ListPublicationsAsync(
         int methodologyId, CancellationToken ct);
 
     /// <summary>
@@ -758,6 +758,11 @@ public sealed record CalculationFreshness(
 /// <param name="MethodologyNameL10n">Назва методології мовами каталогу; <c>null</c> — не прочитана (UAT 08.11 b3: людині — назва, не код).</param>
 public sealed record MethodologyVersionLabel(
     int MethodologyVersionId, string MethodologyCode, string Version, Ecr.Domain.ValueObjects.LocalizedText? MethodologyNameL10n = null);
+
+/// <summary>The publications of the versions of a methodology, the newest first.</summary>
+/// <param name="Items">The publications.</param>
+/// <param name="Part">Only the newest are here, of how many; <c>null</c> - all.</param>
+public sealed record MethodologyPublicationsDto(IReadOnlyList<MethodologyPublicationEntry> Items, Common.ListPart? Part = null);
 
 /// <summary>Одна публікація версії методології з журналу <c>aud.PublicationEvent</c> (F-16).</summary>
 /// <param name="Id">Запис журналу.</param>

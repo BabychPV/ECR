@@ -238,23 +238,11 @@ public static partial class UiStringResolver
         Dictionary<string, string>? result = null;
         foreach (var name in PeriodKeyParameters)
         {
-            if (!parameters.TryGetValue(name, out var raw)
-                || !int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var key)
-                || key / 100 < 1 || key % 100 is < 1 or > 12
-                || !catalog.Strings.TryGetValue("periods.monthOf", out var pattern)
-                || string.IsNullOrWhiteSpace(pattern)
-                || !catalog.Strings.TryGetValue($"periods.month.{key % 100}", out var month)
-                || string.IsNullOrWhiteSpace(month))
+            if (parameters.TryGetValue(name, out var raw) && MonthName(catalog, raw) is { } month)
             {
-                continue;
+                result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
+                result[name] = month;
             }
-
-            result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
-            result[name] = Format(pattern, new Dictionary<string, string>
-            {
-                ["month"] = month,
-                ["year"] = (key / 100).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            });
         }
 
         // The number of a period is a month, a quarter or a period of the project's own: a list is named only when its kind is known.
@@ -308,6 +296,32 @@ public static partial class UiStringResolver
                 ["quarter"] = sequence,
                 ["sequence"] = sequence,
             });
+    }
+
+    /// <summary>Name of a month (<c>202601</c> or <c>2026-01</c>) in the language of the catalog; <c>null</c>: not a month, or no text for it.</summary>
+    /// <param name="catalog">Catalog of the reader's language.</param>
+    /// <param name="raw">Raw value.</param>
+    public static string? MonthName(UiStringCatalog catalog, string raw)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(raw);
+
+        var digits = raw.Length == 7 && raw[4] == '-' ? raw.Remove(4, 1) : raw;
+        if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var key)
+            || key / 100 < 1 || key % 100 is < 1 or > 12
+            || !catalog.Strings.TryGetValue("periods.monthOf", out var pattern)
+            || string.IsNullOrWhiteSpace(pattern)
+            || !catalog.Strings.TryGetValue($"periods.month.{key % 100}", out var month)
+            || string.IsNullOrWhiteSpace(month))
+        {
+            return null;
+        }
+
+        return Format(pattern, new Dictionary<string, string>
+        {
+            ["month"] = month,
+            ["year"] = (key / 100).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
     }
 
     /// <summary>

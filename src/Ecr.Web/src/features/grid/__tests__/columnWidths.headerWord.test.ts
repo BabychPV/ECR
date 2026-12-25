@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, headerWordMinWidth } from '../columnWidths';
+import type { ColumnDto } from '@/api/types';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, headerWordMinWidth, wholeNumberMinWidth } from '../columnWidths';
 
 describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
   it('a month name fits a template width of 80 px: the column grows to the longest word', () => {
@@ -15,6 +16,21 @@ describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
 
   it('a very long word is capped', () => {
     expect(headerWordMinWidth('x'.repeat(80))).toBe(160);
+  });
+});
+
+describe('a column of whole numbers has room for the number of rows of the table', () => {
+  const column = (dataType: string, scale: number | null = null): ColumnDto => ({ code: 'NO', header: 'No', dataType, scale }) as unknown as ColumnDto;
+
+  it('grows with the rows, for a whole number of either type', () => {
+    expect(wholeNumberMinWidth(column('Int'), 99)).toBeLessThan(wholeNumberMinWidth(column('Int'), 12_345));
+    expect(wholeNumberMinWidth(column('Decimal', 0), 1_200)).toBeGreaterThan(46);
+    expect(columnWidth(undefined, 46, 'No', wholeNumberMinWidth(column('Int'), 12_345))).toBeGreaterThan(46);
+  });
+
+  it('nothing for a fraction, a text or an empty table; the width the user chose wins', () => {
+    expect([wholeNumberMinWidth(column('Decimal', 2), 9_999), wholeNumberMinWidth(column('String'), 9_999), wholeNumberMinWidth(column('Int'), 0)]).toEqual([0, 0, 0]);
+    expect(columnWidth(50, 46, 'No', 90)).toBe(50);
   });
 });
 

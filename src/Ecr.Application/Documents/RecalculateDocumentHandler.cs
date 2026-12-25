@@ -31,7 +31,9 @@ public sealed class RecalculateDocumentHandler(
     IProjectVersionTimeline? timeline = null,
     // ✎ AC-45: слід перерахунку закритого періоду ПОЗА вікном проєкту адміністратором; без нього (тести) такий період
     // відмовляє й адміністратору.
-    Security.AdminBypassRecorder? bypass = null)
+    Security.AdminBypassRecorder? bypass = null,
+    // Without it (tests that build the handler by hand) an approved first month has nothing to calculate.
+    IRowMonthAnchors? rowMonths = null)
 {
     /// <summary>Право на перерахунок СВОГО документа: лише читання (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -311,7 +313,12 @@ public sealed class RecalculateDocumentHandler(
                 throw Calculations.RecalculationWritePolicy.Reject(denial, periodKey.Value, documentId);
             }
 
-            nothing = submitted;
+            // An approved first month still keeps the numbers of the year, and the pages of a yearly document send the first month.
+            nothing = submitted
+                      && (rowMonths is null
+                          || (await rowMonths
+                              .WithOpenRowsAsync([new CalculationTarget(documentId, periodKey)], sheetDefId, ct)
+                              .ConfigureAwait(false)).Count == 0);
         }
 
         if (nothing)

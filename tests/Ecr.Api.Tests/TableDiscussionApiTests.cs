@@ -341,6 +341,15 @@ public sealed partial class TableDiscussionApiTests(SqlServerFixture sql)
         // «Мої задачі»: у Боба згадка є; у Denied — немає.
         var bobTasks = JsonDocument.Parse(await bob.GetStringAsync(new Uri("/api/v1/me/table-discussion-mentions", UriKind.Relative)).ConfigureAwait(true)).RootElement;
         Assert.Single(bobTasks.GetProperty("items").EnumerateArray());
+        Assert.False(bobTasks.TryGetProperty("part", out var whole) && whole.ValueKind == JsonValueKind.Object);
+
+        // One more than asked for: the answer says that there are others.
+        (await alice.PostAsJsonAsync(
+            MessagesUri(s, s.Table2, string.Empty),
+            new { body = "And this @Bob", periodKey = s.Period, mentionUserIds = new[] { s.Bob.Id } }).ConfigureAwait(true)).EnsureSuccessStatusCode();
+        var first = JsonDocument.Parse(await bob.GetStringAsync(new Uri("/api/v1/me/table-discussion-mentions?limit=1", UriKind.Relative)).ConfigureAwait(true)).RootElement;
+        Assert.Single(first.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, first.GetProperty("part").GetProperty("shown").GetInt32());
         var deniedTasks = JsonDocument.Parse(await denied.GetStringAsync(new Uri("/api/v1/me/table-discussion-mentions", UriKind.Relative)).ConfigureAwait(true)).RootElement;
         Assert.Empty(deniedTasks.GetProperty("items").EnumerateArray());
         Assert.True((await SummaryAsync(bob, s).ConfigureAwait(true)).GetProperty(s.Table2).GetProperty("mentionedMe").GetBoolean());

@@ -118,6 +118,23 @@ public sealed class CreateEntityFieldMapTests
         await _sources.Received(1).AddFieldMapAsync(Arg.Any<EntityFieldMap>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A new mapping may not write a retired registry field; the answer is read under the registry row lock.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task A_mapping_onto_a_retired_registry_field_is_refused()
+    {
+        EntityBoundTo(BoundRegistryId);
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 9 }.Permission("Integration.Manage").Permission("Registry.EditData").Build());
+        _sources.LockRegistryFieldIsRetiredAsync(OwnFieldId, Arg.Any<CancellationToken>()).Returns(true);
+
+        var ex = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().HandleAsync(SourceEntityId, RegistryCommand(), CancellationToken.None));
+
+        Assert.Equal("err.ECR-REG-0422.retiredFieldMapping", ex.Details!["messageKey"]);
+        await _audit.DidNotReceiveWithAnyArgs().WriteStructureChangeAsync(default!, default);
+    }
+
     /// <summary>Сутність джерела, прив'язана до <paramref name="registryDefId"/>.</summary>
     private void EntityBoundTo(int? registryDefId)
     {

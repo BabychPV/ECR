@@ -50,6 +50,7 @@ public sealed partial class DependentMonthsApiTests
             using var writer = await SignInAsync(settled, s.Writer).ConfigureAwait(true);
             _ = await ExpectAsync(settled, HttpStatusCode.OK, PatchAsync(writer, s, (Fuel, 50m))).ConfigureAwait(true);
             await DocumentRecalculationWait.UntilSettledAsync(settled, s.Doc.DocumentId, March).ConfigureAwait(true);
+            await UntilNothingIsOpenAsync(s).ConfigureAwait(true);
             await KeepSubmittedAsync(settled, s, sheet).ConfigureAwait(true);
         }
 
@@ -95,6 +96,34 @@ public sealed partial class DependentMonthsApiTests
             CancellationToken.None).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Waits for the jobs of the whole document, not of March only: a process that stops stores the recalculation of any month it leaves, and
+    /// that row would be taken for one of the change that is lost later.
+    /// </summary>
+    private static async Task UntilNothingIsOpenAsync(Scenario s)
+    {
+        var named = $"\"documentId\":{s.Doc.DocumentId},";
+        var deadline = DateTime.UtcNow.AddMinutes(3);
+        while (true)
+        {
+            await using var db = s.Builder.CreateContext();
+            var jobs = await db.JobProgresses.AsNoTracking()
+                .Where(j => j.DocumentId == s.Doc.DocumentId && (j.State == "Queued" || j.State == "Running"))
+                .Select(j => j.JobId).ToListAsync().ConfigureAwait(false);
+            var rows = await db.RecalcOutbox.AsNoTracking()
+                .Where(o => o.DispatchedAt == null && o.PayloadJson.Contains(named))
+                .Select(o => o.DedupKey).ToListAsync().ConfigureAwait(false);
+            if (jobs.Count == 0 && rows.Count == 0)
+            {
+                return;
+            }
+
+            Assert.True(
+                DateTime.UtcNow < deadline, $"Still open after 3 minutes. Jobs: {string.Join("; ", jobs)}. Waiting: {string.Join("; ", rows)}");
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>A process saves 77 and queues the recalculation; the process ends before the job does.</summary>
     private async Task LoseTheJobAsync(Scenario s, ProcessEnd end)
     {
@@ -125,9 +154,15 @@ public sealed partial class DependentMonthsApiTests
                 .Select(j => j.JobId).ToListAsync().ConfigureAwait(false);
             Assert.NotEmpty(jobs);
             var named = $"\"documentId\":{s.Doc.DocumentId},";
-            Assert.False(
-                await db.RecalcOutbox.AnyAsync(o => o.DispatchedAt == null && o.PayloadJson.Contains(named)).ConfigureAwait(false),
-                "The job is queued, so nothing else may wait: the process ends too early.");
+            var waiting = await db.RecalcOutbox.AsNoTracking()
+                .Where(o => o.DispatchedAt == null && o.PayloadJson.Contains(named)).ToListAsync().ConfigureAwait(false);
+            var all = await db.JobProgresses.AsNoTracking()
+                .Where(j => j.State == "Queued" || j.State == "Running").ToListAsync().ConfigureAwait(false);
+            Assert.True(
+                waiting.Count == 0,
+                "The job is queued, so nothing else may wait: the process ends too early. Waiting: "
+                + string.Join("; ", waiting.Select(o => $"{o.Kind} {o.DedupKey} created {o.CreatedAt:HH:mm:ss.fff} available {o.AvailableAt:HH:mm:ss.fff} attempts {o.Attempts}"))
+                + ". Open jobs: " + string.Join("; ", all.Select(j => $"{j.JobId} {j.State} {j.CreatedAt:HH:mm:ss.fff} {j.InstanceId}")));
         }
 
         await using (var db = s.Builder.CreateContext())

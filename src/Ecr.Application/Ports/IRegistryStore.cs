@@ -607,7 +607,7 @@ public static class RegistryEntryHardReferences
     /// <summary>Без FK: id у <c>calc.SubmissionSnapshot.PayloadJson</c> (<c>"value":"id","type":"ref"</c>), D-67.</summary>
     public const string Snapshots = "snapshots";
 
-    /// <summary>Без FK: <c>arc.CellValue.ValueRegistryEntryId</c> (архів року, холодна файлова група).</summary>
+    /// <summary>Без FK: <c>arc.CellValue.ValueRegistryEntryId</c>, <c>arc.CellPermitPart.RegistryEntryId</c> (архів року, холодна файлова група).</summary>
     public const string ArchivedCells = "archivedCells";
 
     /// <summary>Без FK: id як текст у <c>MatchJson</c> правил методології, прив'язок розрахунку й зв'язків таблиць.</summary>

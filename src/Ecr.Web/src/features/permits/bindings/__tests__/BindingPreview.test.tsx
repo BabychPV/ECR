@@ -124,6 +124,31 @@ describe('BindingPreview', () => {
     await waitFor(() => expect(bindingsApi.previewPermitBinding).toHaveBeenLastCalledWith(7, 'PB41_Emissions', { permitEntryId: 9 }));
   });
 
+  it('a type with more permits than one page: the list says so, and a permit behind the page is found by typing', async () => {
+    const user = userEvent.setup();
+    vi.mocked(bindingsApi.previewPermitBinding).mockResolvedValue(preview());
+    vi.mocked(permitsApi.listPermits).mockImplementation((params) =>
+      Promise.resolve(
+        params?.q === undefined
+          ? { items: [{ id: 9, number: 'KZ-001', location: null }], nextCursor: 'next' }
+          : { items: [{ id: 77, number: 'KZ-900', location: null }], nextCursor: null },
+      ) as never,
+    );
+    renderWithQuery(<BindingPreview templateVersionId={7} binding={binding({ selectionRule: 'FromHeaderLookup', headerFieldDefId: 3 })} />);
+    await screen.findByTestId('binding-preview-permit');
+
+    const field = screen.getByRole('textbox', { name: k('preview.permit') });
+    await user.click(field);
+    expect(await screen.findByRole('option', { name: /common\.shownSoFar/ })).toBeDefined();
+
+    await user.type(field, 'KZ-9');
+    await user.click(await screen.findByRole('option', { name: 'KZ-900' }));
+    expect(permitsApi.listPermits).toHaveBeenCalledWith({ type: 'AirPermit', q: 'KZ-9' });
+    await user.click(screen.getByRole('button', { name: k('preview.update') }));
+
+    await waitFor(() => expect(bindingsApi.previewPermitBinding).toHaveBeenLastCalledWith(7, 'PB41_Emissions', { permitEntryId: 77 }));
+  });
+
   it('довгий перелік обрізається лічильником «показано N із M»', async () => {
     const rows = Array.from({ length: PreviewRowLimit + 3 }, (_, index) => ({
       rowKey: `P${String(index)}`,

@@ -98,9 +98,6 @@ export function listDocuments(params: DocumentListParams): Promise<DocumentListP
   return apiFetch<DocumentListPage>(`/api/v1/documents?${query.toString()}`);
 }
 
-/** ✎ D-450: owner of documents in the "Owner" filter choice; type — from the generated schema. */
-export type DocumentOwnerOption = components['schemas']['DocumentOwnerOption'];
-
 /**
  * ✎ D-450: owners of documents I can see (the same visibility boundary as the list) — up to 50 people; the rest is found by
  * `q` (name substring).
@@ -112,15 +109,13 @@ export function listDocumentOwners(params: {
   readonly projectId: number | null;
   readonly periodKey: number | null;
   readonly q: string;
-}): Promise<readonly DocumentOwnerOption[]> {
+}): Promise<components['schemas']['DocumentOwnersResponse']> {
   const query = new URLSearchParams();
   if (params.projectId !== null) query.set('projectId', String(params.projectId));
   if (params.periodKey !== null) query.set('periodKey', String(params.periodKey));
   if (params.q !== '') query.set('q', params.q);
 
-  return apiFetch<components['schemas']['DocumentOwnersResponse']>(`/api/v1/documents/owners?${query.toString()}`).then(
-    (response) => response.items,
-  );
+  return apiFetch<components['schemas']['DocumentOwnersResponse']>(`/api/v1/documents/owners?${query.toString()}`);
 }
 
 /** Options of the "Version" filter: all versions of visible documents in natural order and the number of documents without a version. */

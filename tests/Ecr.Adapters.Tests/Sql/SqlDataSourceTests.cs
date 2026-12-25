@@ -185,6 +185,22 @@ public sealed class SqlDataSourceTests(SqlServerFixture sql)
         Assert.Equal("m3", stream.SourceUnitSymbol);
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-11.8")]
+    [InlineData(SqlDataSource.MaxCatalogRows, false)]
+    [InlineData(SqlDataSource.MaxCatalogRows + 1, true)]
+    public async Task A_catalogue_beyond_the_limit_ends_with_the_mark_that_it_goes_on(int rows, bool marked)
+    {
+        var adapter = Adapter(ValueQuery, $"SELECT TOP ({rows}) CONVERT(nvarchar(20), ROW_NUMBER() OVER (ORDER BY a.object_id)) AS Code FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b");
+
+        var catalog = await adapter.DiscoverAsync(dataSourceId: 1, CancellationToken.None);
+
+        Assert.Equal(SqlDataSource.MaxCatalogRows, catalog.Count(d => d.Kind != SourceCatalogKinds.Truncated));
+        Assert.Equal(marked, catalog[^1].Kind == SourceCatalogKinds.Truncated);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "ФВ-11.8")]

@@ -78,7 +78,7 @@ function mockApi(): { puts: { columnDefId: number; outputCode: string; body: unk
       }
 
       if (url.includes('/api/v1/column-defs/search') && method === 'GET') {
-        return json(searchResults);
+        return json({ items: searchResults, part: null });
       }
 
       const put = /\/methodologies\/1\/bindings\/(\d+)\/([^/]+)$/.exec(url);

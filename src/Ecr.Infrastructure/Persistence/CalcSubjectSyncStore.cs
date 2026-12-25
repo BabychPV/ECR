@@ -494,7 +494,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .Where(s => s.Id == write.SubjectId).Select(s => s.MethodologyId).FirstAsync(ct).ConfigureAwait(false);
 
         var withoutRun = 0;
-        foreach (var conflict in conflicts.Take(ICalcSubjectStore.MaxIssues))
+        var recorded = 0;
+        foreach (var conflict in conflicts)
         {
             if (!runs.TryGetValue(conflict.PeriodKey, out var runId))
             {
@@ -506,8 +507,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             var issue = CalculationIssue.ForSubject(
                 write.SubjectId, conflict.PeriodKey, conflict.RowKey, 0, methodologyId, runId, write.UtcNow,
                 CalculationIssue.SourceChangedAfterApprovalKind, conflict.Reason);
-            if (known.Add((runId, issue.RowKey!)))
+            // Those recorded before do not take the place of new ones: the next synchronisation goes on where this one stopped.
+            if (recorded < ICalcSubjectStore.MaxIssues && known.Add((runId, issue.RowKey!)))
             {
+                recorded++;
                 db.CalculationIssues.Add(issue);
             }
         }
@@ -522,7 +525,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     /// </summary>
     private async Task AddStreamIssuesAsync(CalcSubjectSyncWrite write, List<CalcSubjectSyncConflict> conflicts, CancellationToken ct)
     {
-        var mine = conflicts.Where(c => c.StreamIssueKind is not null).Take(ICalcSubjectStore.MaxIssues).ToList();
+        var mine = conflicts.Where(c => c.StreamIssueKind is not null).ToList();
         if (mine.Count == 0)
         {
             return;
@@ -534,10 +537,13 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .Select(i => new { i.PeriodKey, i.RowKey, i.Kind })
             .ToListAsync(ct)
             .ConfigureAwait(false)).Select(i => (i.PeriodKey, i.RowKey, i.Kind)).ToHashSet();
+        var recorded = 0;
         foreach (var conflict in mine)
         {
-            if (known.Add((conflict.PeriodKey, conflict.RowKey, conflict.StreamIssueKind!)))
+            if (recorded < ICalcSubjectStore.MaxIssues
+                && known.Add((conflict.PeriodKey, conflict.RowKey, conflict.StreamIssueKind!)))
             {
+                recorded++;
                 db.CalcSubjectIssues.Add(new CalcSubjectIssue(
                     write.SubjectId, conflict.PeriodKey, conflict.RowKey, conflict.StreamIssueKind!, write.UtcNow,
                     System.Text.Json.JsonSerializer.Serialize(new { reason = conflict.Reason })));

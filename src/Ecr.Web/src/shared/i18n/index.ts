@@ -690,9 +690,27 @@ export function t(key: string, params?: Record<string, string | number>): string
 
   if (params === undefined) return template;
 
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  );
+  // A list cut short ("January, February, March…") closes the sentence itself: no second ending after it.
+  return template.replace(/\{(\w+)\}(\.(?!\.))?/g, (match, name: string, end: string = '') => {
+    if (!(name in params)) return match;
+    const given = params[name];
+    const value = Counts.test(name) && /^\d{4,}$/.test(String(given)) ? countText(Number(given)) : String(given);
+
+    return value.endsWith('…') ? value : value + end;
+  });
+}
+
+/**
+ * Parameters that say how many: they are written as numbers of the language (`26 845`). A year, a version or an id
+ * is not a quantity and keeps its digits as they are.
+ */
+const Counts = /^(count|total|rows|columns|cells|shown|documents)$|Count$/;
+
+let countText: (value: number) => string = String;
+
+/** `shared/format` hands in its number format: the texts know nothing of the formats, an import would be a cycle. */
+export function setCountText(format: (value: number) => string): void {
+  countText = format;
 }
 
 /**

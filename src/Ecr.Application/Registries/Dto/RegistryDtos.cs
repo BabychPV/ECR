@@ -126,6 +126,7 @@ public enum RegistryDefKind
 /// завантаження з AF); введене в запиті ігнорується. <c>null</c> — відповідь, що ознаки не рахує (не опис довідника); опис дає її завжди.
 /// </param>
 /// <param name="SystemRole">Role of the field for the application; <c>null</c> - an ordinary field (or an answer that gives no roles).</param>
+/// <param name="IsRetired">The field is retired: not offered for new values, its stored values stay.</param>
 public sealed record RegistryFieldDto(
     int Id,
     string Code,
@@ -138,7 +139,8 @@ public sealed record RegistryFieldDto(
     int? LevelId = null,
     string? LevelCode = null,
     bool? IsReadOnly = null,
-    string? SystemRole = null);
+    string? SystemRole = null,
+    bool? IsRetired = null);
 
 /// <summary>
 /// Заведення довідника з нуля — **без жодного поля**.

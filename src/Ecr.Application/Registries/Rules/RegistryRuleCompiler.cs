@@ -1,5 +1,6 @@
 // src/Ecr.Application/Registries/Rules/RegistryRuleCompiler.cs
 using System.Globalization;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Errors;
 using Ecr.Application.Localization;
 using Ecr.Application.Ports;
@@ -124,6 +125,28 @@ public sealed class RegistryRuleCompiler(Parser parser)
             : null;
 
         return new CompiledRegistryRule(rule, root, field, target, measure, reads);
+    }
+
+    /// <summary>
+    /// What a rule whose <c>REGFIELD</c> computes the field name may read: any field of its own registry and of every registry it
+    /// names. Empty - every field name is a literal (those are in <see cref="UsesOf"/>).
+    /// </summary>
+    /// <param name="rule">Rule.</param>
+    /// <param name="ownerCode">Registry of the rule.</param>
+    internal IReadOnlyList<RegistryFieldRead> ComputedReadsOf(RegistryRuleDef rule, string ownerCode)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        if (Compile(rule).Condition is not { } root
+            || !Functions(root).Any(f => string.Equals(f.Name, RegistryForms.Field, StringComparison.OrdinalIgnoreCase)
+                                         && (f.Arguments.Count < 2
+                                             || f.Arguments[1] is not LiteralNode { Type: ExpressionValueType.Text })))
+        {
+            return [];
+        }
+
+        var reads = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ownerCode };
+        CollectReads(root, reads);
+        return [.. reads.Select(code => new RegistryFieldRead(code, Path: null))];
     }
 
     /// <summary>

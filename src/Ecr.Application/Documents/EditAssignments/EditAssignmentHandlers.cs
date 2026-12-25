@@ -1277,7 +1277,7 @@ public sealed class ListEditAssignmentCandidatesHandler(
     private const int MaxPages = 10;
 
     /// <summary>Повертає кандидатів.</summary>
-    public async Task<IReadOnlyList<EditAssignmentCandidateDto>> HandleAsync(
+    public async Task<EditAssignmentCandidatesDto> HandleAsync(
         long documentId, string? query, CancellationToken ct)
     {
         var userId = EditAssignmentAccess.RequireUser(currentUser);
@@ -1305,6 +1305,8 @@ public sealed class ListEditAssignmentCandidatesHandler(
 
         // Сторінки по MaxResults*3 доти, доки не набрано MaxResults або кандидати не скінчились (межа сторінок —
         // захист від скану всіх облікових записів): хто має Read, не витісняється тими, хто його не має.
+        // One more than is given tells that the answer is a part; so does the last page when others follow it.
+        var pagesOver = true;
         for (var page = 0; page < MaxPages; page++)
         {
             var batch = await store
@@ -1313,20 +1315,23 @@ public sealed class ListEditAssignmentCandidatesHandler(
             {
                 if (u.IsActive)
                 {
-                    result.Add(new EditAssignmentCandidateDto(u.Id, u.DisplayName));
                     if (result.Count == MaxResults)
                     {
-                        return result;
+                        return new EditAssignmentCandidatesDto(result, Common.ListPart.Open(MaxResults, more: true));
                     }
+
+                    result.Add(new EditAssignmentCandidateDto(u.Id, u.DisplayName));
                 }
             }
 
             if (batch.Count < PageSize)
             {
+                pagesOver = false;
                 break;
             }
         }
-        return result;
+
+        return new EditAssignmentCandidatesDto(result, Common.ListPart.Open(result.Count, pagesOver));
     }
 }
 

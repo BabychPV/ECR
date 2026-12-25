@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/WaitingValuesDecisionApiTests.Left.cs
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -47,7 +48,7 @@ public sealed partial class WaitingValuesDecisionApiTests
             var brought = Enumerable.Range(1, values - 1).Select(n => (Row: $"NEW-{n:D4}", Number: n.ToString(CultureInfo.InvariantCulture))).ToList();
             await ObserveRowsAsync(builder, doc, [(rowKey, "7.5")], doc.ColumnDefIds[0], blocker);
 
-            using var app = CreateApp(routing: false);
+            using var app = CreateApp(routing: false, RequestCommands.TemplateWindow);
             // Else the commands run outside the flow that says whose they are.
             app.Server.PreserveExecutionContext = true;
             using var ofOne = await SignInAsync(app, one);
@@ -66,10 +67,22 @@ public sealed partial class WaitingValuesDecisionApiTests
                 Assert.True(done.StatusCode == HttpStatusCode.NoContent, $"{done.StatusCode}: {app.ErrorsText}");
             }
 
-            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
-            async Task<(JsonElement Page, int Commands)> PageAsync(JsonElement of, int skip)
+            var sent = new ConcurrentQueue<string>();
+            using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
             {
-                counter.Tally.Reset();
+                // The settings of the application (a maintenance window and the like) are kept for seconds and read again by whatever request
+                // comes next: a page of values does not ask for them.
+                if (Measuring.Value is not { Value: true } || command.CommandText.Contains("SystemSetting", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                sent.Enqueue(command.CommandText);
+                return true;
+            });
+            async Task<(JsonElement Page, string[] Commands)> PageAsync(JsonElement of, int skip)
+            {
+                sent.Clear();
                 var flag = new StrongBox<bool>(true);
                 Measuring.Value = flag;
                 try
@@ -78,7 +91,7 @@ public sealed partial class WaitingValuesDecisionApiTests
                         app, ofOne,
                         $"/api/v1/documents/{doc.DocumentId}/waiting-values?periodKey={month}&stamp={of.GetProperty("stamp").GetString()}"
                         + $"&left={(of.GetProperty("left").GetBoolean() ? "true" : "false")}&skip={skip}");
-                    return (page, counter.Tally.Snapshot().Total);
+                    return (page, [.. sent]);
                 }
                 finally
                 {
@@ -90,7 +103,7 @@ public sealed partial class WaitingValuesDecisionApiTests
             var alone = await IssueAsync(left: false);
             await PageAsync(alone, 0);
             var ofOneValue = (await PageAsync(alone, 0)).Commands;
-            Assert.True(ofOneValue > 0, "The commands of the page are not counted.");
+            Assert.True(ofOneValue.Length > 0, "The commands of the page are not counted.");
             await ObserveRowsAsync(builder, doc, [(rowKey, "7.5"), .. brought], doc.ColumnDefIds[0], blocker);
 
             // The first leaves all of them; the source has another number for one cell, and the second leaves that one.
@@ -101,7 +114,7 @@ public sealed partial class WaitingValuesDecisionApiTests
             var issue = await IssueAsync(left: true);
             Assert.Equal(values, issue.GetProperty("count").GetInt32());
             var found = new List<JsonElement>();
-            var commands = new List<int>();
+            var commands = new List<string[]>();
             while (found.Count < values)
             {
                 var (page, used) = await PageAsync(issue, found.Count);
@@ -112,7 +125,10 @@ public sealed partial class WaitingValuesDecisionApiTests
                 found.AddRange(items);
             }
 
-            Assert.All(commands, used => Assert.Equal(ofOneValue, used));
+            // The message names what one page asked and the page of one value did not.
+            Assert.All(commands, used => Assert.True(
+                ofOneValue.Length == used.Length,
+                $"{used.Length} commands, {ofOneValue.Length} for one value; more: {string.Join("\n", used.Except(ofOneValue))}"));
             Assert.Equal(values, found.Select(v => v.GetProperty("rowKey").GetString()).Distinct().Count());
             // The issue itself carries the first page, value for value.
             Assert.Equal(
