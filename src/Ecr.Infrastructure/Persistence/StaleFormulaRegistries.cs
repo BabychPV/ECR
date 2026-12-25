@@ -94,7 +94,8 @@ internal static class StaleFormulaRegistries
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
-        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId
+        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId,
+                (SELECT td.SheetDefId FROM cfg.TableDef AS td WHERE td.Id = reads.TableDefId) AS SheetDefId
            FROM {ChangedOf(One(document), period)}
           ORDER BY rd.Code, reads.TableDefId, reads.SheetCopyId
             FOR JSON PATH)

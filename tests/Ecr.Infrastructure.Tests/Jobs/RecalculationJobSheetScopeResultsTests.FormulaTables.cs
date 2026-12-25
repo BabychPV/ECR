@@ -32,7 +32,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
         var both = await FormulaRegistriesAsync(arranged);
         Assert.Equal(
-            new[] { arranged.Document.TableDefId, left }.Order().Select(t => new ChangedFormulaRegistry(registry, t)),
+            new[] { FirstSheet(arranged, registry), SecondSheet(arranged, registry, left) }.OrderBy(r => r.TableDefId),
             both.OrderBy(r => r.TableDefId));
 
         if (second == SecondRun.SecondSheetApproved)
@@ -43,8 +43,14 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         var request = SheetRequest(arranged, second == SecondRun.FirstSheetOnly ? arranged.Document.SheetDefId : null);
         await RunJobAsync(arranged, request, label: 2_000m, at: Now.AddMinutes(2));
 
-        Assert.Equal([new ChangedFormulaRegistry(registry, left)], await FormulaRegistriesAsync(arranged));
+        Assert.Equal([SecondSheet(arranged, registry, left)], await FormulaRegistriesAsync(arranged));
     }
+
+    private static ChangedFormulaRegistry FirstSheet(Arranged arranged, string registry)
+        => new(registry, arranged.Document.TableDefId, SheetDefId: arranged.Document.SheetDefId);
+
+    private static ChangedFormulaRegistry SecondSheet(Arranged arranged, string registry, int table)
+        => new(registry, table, SheetDefId: arranged.SecondSheetId);
 
     /// <summary>The first sheet gets a formula that reads the registry too. Returns the table of the second one.</summary>
     private static async Task<int> AddFormulaOfFirstSheetAsync(Arranged arranged, string registry)

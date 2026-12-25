@@ -234,7 +234,7 @@ public sealed class OldNumbersRead(
             }
 
             // Only the tables that have not been calculated since: the month stays marked for an approved sheet whatever is calculated.
-            var changed = known[month].FormulaRegistries.Select(r => (r.TableDefId, r.SheetCopyId)).ToHashSet();
+            var changed = TablesBehind(known[month], sheetOfTable);
             foreach (var formula in _formulasByTable!.SelectMany(t => t))
             {
                 var bit = 1L << _months.IndexOf(month);
@@ -287,8 +287,33 @@ public sealed class OldNumbersRead(
     }
 
     /// <summary>
+    /// The tables of the month that have not been calculated since a registry changed; (<c>null</c>, <c>null</c>) - it may be any. A month before
+    /// "move from month" names tables of its own template version, and nothing here says which formula of this version stands for them. One of an
+    /// approved sheet is passed over: it keeps its number, and no recalculation would ever take it off the list.
+    /// </summary>
+    private HashSet<(int? TableDefId, long? SheetCopyId)> TablesBehind(CalculationFreshness month, Dictionary<int, int> sheetOfTable)
+    {
+        var tables = new HashSet<(int? TableDefId, long? SheetCopyId)>();
+        foreach (var left in month.FormulaRegistries)
+        {
+            if (left.TableDefId is { } table && sheetOfTable.ContainsKey(table))
+            {
+                tables.Add((table, left.SheetCopyId));
+            }
+            else if (left.SheetCopyId is { } copy
+                ? copy == readerCopy?.SheetCopyId
+                : left.SheetDefId is not { } sheet || !month.ApprovedSheets.Contains(sheet))
+            {
+                tables.Add((null, null));
+            }
+        }
+
+        return tables;
+    }
+
+    /// <summary>
     /// Whether the numbers of the formula that are read are among those not calculated since a registry changed. The original is read, and of the
-    /// copy that is asked about its own sheet. A month without a run names no table: then every formula that reads the registry counts.
+    /// copy that is asked about its own sheet. Where no table is known every formula that reads the registry counts.
     /// </summary>
     private bool NotCalculatedSince(HashSet<(int? TableDefId, long? SheetCopyId)> changed, Node formula)
         => changed.Contains((null, null))
