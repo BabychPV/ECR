@@ -130,14 +130,16 @@ internal static partial class ApprovedReadsMark
     /// <remarks>
     /// One seek per month and partition. A plain "newest of the month" is not one: the journal is partitioned by the moment, so the
     /// server scans it backwards until it meets a record of the month, and for a month without records it reads all of it
-    /// (339,713 pages on a copy with 175,938 records of one document, 110 this way).
+    /// (339,713 pages on a copy with 175,938 records of one document, 110 this way). Partitions that end before the first approval hold nothing an
+    /// answer is made of: each cost two pages for each of the 12 months, 312 pages with 13 months of journal, 24 for the one that is left.
     /// </remarks>
     internal const string NewestSql = """
         IF EXISTS (SELECT 1 FROM sys.partitions WHERE object_id = OBJECT_ID(N'aud.CellChange') AND index_id = 1)
         SELECT CONCAT(m.v, N'=', CONVERT(nvarchar(33), MAX(n.ChangedAt), 126)) AS [Value]
           FROM (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS m (v)
          CROSS JOIN (SELECT s.partition_number AS P FROM sys.partitions AS s
-                      WHERE s.object_id = OBJECT_ID(N'aud.CellChange') AND s.index_id = 1) AS p
+                      WHERE s.object_id = OBJECT_ID(N'aud.CellChange') AND s.index_id = 1
+                        AND s.partition_number >= $PARTITION.pf_AuditByMonth(@since)) AS p
          CROSS APPLY (SELECT TOP (1) c.ChangedAt
                         FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey)))
                        WHERE m.v <= @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v
@@ -437,7 +439,8 @@ internal static partial class ApprovedReadsMark
                     NewestSql,
                     new SqlParameter("@document", documentId),
                     new SqlParameter("@year", year.Key),
-                    new SqlParameter("@last", otherMonths ? 12 : lastMonth))
+                    new SqlParameter("@last", otherMonths ? 12 : lastMonth),
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             foreach (var month in newest)
