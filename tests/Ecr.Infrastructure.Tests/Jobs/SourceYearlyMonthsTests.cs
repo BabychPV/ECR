@@ -196,6 +196,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
     [InlineData("none", true)]
     [InlineData("module-own-month-script", true)]
     [InlineData("module-other-month-script", false)]
+    [InlineData("module-month-by-code-script", false)] // the number of March in every month
     [InlineData("configuration-level", false)]
     [InlineData("formula-other-month", false)]
     [InlineData("formula-same-month", true)]
@@ -307,7 +308,7 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
     {
         await using var db = Sql.CreateContext();
         var tag = Guid.NewGuid().ToString("N")[..8];
-        if (arrangement is "module-own-month-script" or "module-other-month-script" or "configuration-level")
+        if (arrangement is "module-own-month-script" or "module-other-month-script" or "module-month-by-code-script" or "configuration-level")
         {
             var methodology = new Methodology(
                 EcrCode.Create($"P6B_{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
@@ -319,11 +320,14 @@ public sealed class SourceYearlyMonthsTests(SqlServerFixture sql) : DbJobQueueTe
                 : new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Module, 1, Now, MethodologyEngine.Script);
             if (arrangement != "configuration-level")
             {
-                version.SetScript(
-                    arrangement == "module-own-month-script"
-                        ? "rows from T1; var a = row.Hours[period.Month]; output O1 : t = a;"
-                        : "rows from T1; var a = row.Hours[3]; output O1 : t = a;",
-                    [1]);
+                var march = source.MonthColumnDefIds[2];
+                var read = arrangement switch
+                {
+                    "module-own-month-script" => "Hours[period.Month]",
+                    "module-month-by-code-script" => await db.ColumnDefs.Where(c => c.Id == march).Select(c => c.Code).SingleAsync(),
+                    _ => "Hours[3]",
+                };
+                version.SetScript($"rows from T1; var a = row.{read}; output O1 : t = a;", [1]);
             }
 
             db.MethodologyVersions.Add(version);

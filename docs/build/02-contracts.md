@@ -9041,3 +9041,19 @@ reopened, or a person leaves the approved one.
 - A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
   asked: such a formula is `Unknown` for the caller.
 - No new database objects, no migration.
+
+## Since when an approved sheet holds its numbers (batch 21, F121, F120)
+
+- At the last step of an approval the start of the calculation of the approved numbers is written to `aud.StructureChange`: `EntityType = SheetRecalc`,
+  `Operation = ApprovedNumbers`, `EntityId = SheetDefId`, correlation `sheet-approval:{ApprovalState.Id}`, `ChangedAt` = moment of the approval,
+  `NewJson = {"since":"yyyy-MM-ddTHH:mm:ss.fff"}` (UTC). Nothing is written if that start isn't known or isn't earlier than the approval.
+- The mark of an approved month counts what people changed since that start, and what a calculation wrote since the approval: the approval has judged
+  the calculations before it. An approval without the record (given before the update) counts both since the approval. One confirmed with old numbers
+  keeps its own record.
+- Archiving a year and giving it back leaves the record alone: it moves neither `wf.ApprovalState` nor `aud.StructureChange`. The records of changes are
+  kept 120 months at least (`Retention.AuditMonths`).
+- `IRowStore.AddMissingRowsOfYearAsync` takes the row mark of the approval that ended (`approvedRowMark`). The return of the first month of the year
+  records in `aud.RowChange` (`Added`) the rows it left out while it was approved; an approved month that read the sheet is marked.
+- A script that reads a table of another sheet leaves out the rows added after the approval of that sheet and month (`LateRowRule`), as that sheet does.
+  A run asks once per document and month, and only if a script reads another sheet.
+- No new database objects, no migration.

@@ -193,7 +193,7 @@ public sealed class LateRowReaderTests(SqlServerFixture sql, ITestOutputHelper o
     }
 
     private static Task<int> AddAsync(RowStore store, World w)
-        => store.AddMissingRowsOfYearAsync(w.First.DocumentId, w.First.SheetDefId, new PeriodKey(Nov), 1, Now, null, default);
+        => store.AddMissingRowsOfYearAsync(w.First.DocumentId, w.First.SheetDefId, new PeriodKey(Nov), null, 1, Now, null, default);
 
     /// <summary>January with rows before the approval, rows after it, and a later row of the template that is no late row.</summary>
     private async Task<World> ArrangeAsync(int tables, int rows, int late, DocumentStatus status, bool markIsKnown, bool november = false)

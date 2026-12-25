@@ -7,7 +7,8 @@ namespace Ecr.Application.Ports;
 /// <summary>The two ends of a submission. What changed in between is not in its numbers, though the submission is later.</summary>
 /// <param name="ReadAt">Before the sheet was calculated: a later change may be missing in its numbers.</param>
 /// <param name="SubmittedAt">When its numbers were there for others to read: who calculated before may hold the old ones.</param>
-public readonly record struct SubmissionMoments(DateTime ReadAt, DateTime SubmittedAt);
+/// <param name="Approved">The sheet is approved: no recalculation writes these numbers any more.</param>
+public readonly record struct SubmissionMoments(DateTime ReadAt, DateTime SubmittedAt, bool Approved = false);
 
 /// <summary>
 /// <see cref="SubmissionMoments.ReadAt"/> as a fact of the submission snapshot, in its JSON about how the numbers were calculated. The shown

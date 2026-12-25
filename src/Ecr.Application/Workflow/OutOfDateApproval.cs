@@ -89,7 +89,15 @@ public sealed class OutOfDateApproval(
     /// <param name="Month">The state of the month.</param>
     /// <param name="Facts"><c>null</c> - the numbers hold their inputs.</param>
     /// <param name="ReadsOldNumbers">The sheet reads old numbers of other sheets or months, whatever the state of this month says.</param>
-    public sealed record Ahead(CalculationFreshness Month, OutOfDateFacts? Facts, bool ReadsOldNumbers = false);
+    /// <param name="TemplateVersionId">Template version of the month.</param>
+    public sealed record Ahead(CalculationFreshness Month, OutOfDateFacts? Facts, bool ReadsOldNumbers = false, int TemplateVersionId = 0);
+
+    /// <summary>What the approval stands for, found under the lock.</summary>
+    /// <param name="KnownOutOfDate">The reason to keep with the approval; <c>null</c> - the sheet is up to date.</param>
+    /// <param name="Since">
+    /// Start of the calculation of its numbers; <c>null</c> - never calculated, or the reason says it.
+    /// </param>
+    public sealed record Judged(string? KnownOutOfDate, DateTime? Since);
 
     /// <summary>The facts for the person; <c>null</c> - the numbers hold their inputs, or no methodology writes to the sheet.</summary>
     /// <param name="profile">Rights of the person.</param>
@@ -118,7 +126,8 @@ public sealed class OutOfDateApproval(
             month.MayHaveSheetBehind || readsOld
                 ? await FactsAsync(profile, month, read, versionId, snapshot, documentId, sheetDefId, key, ct).ConfigureAwait(false)
                 : null,
-            readsOld);
+            readsOld,
+            versionId);
     }
 
     /// <summary>
@@ -128,19 +137,19 @@ public sealed class OutOfDateApproval(
     /// <param name="ahead">What was found before the lock.</param>
     /// <param name="confirmed">Mark of the facts the person saw.</param>
     /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
     /// <param name="key">Month.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The reason to keep with the approval; <c>null</c> - the sheet is up to date.</returns>
     /// <exception cref="ConcurrencyConflictException">Not confirmed, or the facts are different by now.</exception>
-    public async Task<string?> EnsureConfirmedAsync(
-        Ahead ahead, string? confirmed, long documentId, PeriodKey key, CancellationToken ct)
+    public async Task<Judged> EnsureConfirmedAsync(
+        Ahead ahead, string? confirmed, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ahead);
         var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
         var same = SameState(ahead.Month, month);
         if (same ? ahead.Facts is null : !month.MayHaveSheetBehind && !ahead.ReadsOldNumbers && month.LostFormulaTables.Count == 0)
         {
-            return null;
+            return new Judged(null, CalculatedFrom(month, sheetDefId));
         }
 
         if (!same || ahead.Facts is not { } facts)
@@ -153,7 +162,7 @@ public sealed class OutOfDateApproval(
 
         if (string.Equals(confirmed?.Trim(), facts.Hash, StringComparison.Ordinal))
         {
-            return OutOfDateRecord.Write(facts);
+            return new Judged(OutOfDateRecord.Write(facts), null);
         }
 
         var first = string.IsNullOrWhiteSpace(confirmed);
@@ -179,6 +188,10 @@ public sealed class OutOfDateApproval(
     /// </summary>
     private static DateTime? HoldsSince(CalculationFreshness own, int sheetDefId)
         => own.CalculatedAt is null ? null : own.Sheets?.Of(sheetDefId).At ?? own.RunStartedAt;
+
+    /// <summary>As <see cref="HoldsSince"/>, and nothing for a sheet that no run is known to have calculated.</summary>
+    private static DateTime? CalculatedFrom(CalculationFreshness month, int sheetDefId)
+        => month.Sheets is { } sheets && !sheets.Of(sheetDefId).Calculated ? null : HoldsSince(month, sheetDefId);
 
     private static bool SameState(CalculationFreshness a, CalculationFreshness b)
         => a.RunStartedAt == b.RunStartedAt && a.CalculatedAt == b.CalculatedAt && a.InputsChangedAt == b.InputsChangedAt

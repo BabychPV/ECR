@@ -293,6 +293,7 @@ public sealed class ReopenDocumentHandler(
             }
 
             var approvedAt = fromStatus == DocumentStatus.Approved ? state.ApprovedAt : null;
+            var approvedRowMark = state.ApprovedRowMark;
             state.Reopen(userId, reason, now);
 
             // ✎ B80 (T-B): лише вихід із Approved і лише оригінал; Reopen поданого джерело залежних не міняв.
@@ -312,7 +313,7 @@ public sealed class ReopenDocumentHandler(
                 if (takesRowsOfYear)
                 {
                     await rows!
-                        .AddMissingRowsOfYearAsync(documentId, sheetDefId, key, userId, now, currentUser.CorrelationId, innerCt)
+                        .AddMissingRowsOfYearAsync(documentId, sheetDefId, key, approvedRowMark, userId, now, currentUser.CorrelationId, innerCt)
                         .ConfigureAwait(false);
                 }
             }

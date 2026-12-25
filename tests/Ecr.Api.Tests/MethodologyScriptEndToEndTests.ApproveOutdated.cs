@@ -445,8 +445,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         async Task FindAsync()
             => found = await check.FindAsync(profile, s.Document.DocumentId, s.Document.SheetDefId, key, CancellationToken.None).ConfigureAwait(false);
 
-        Task<string?> EnsureAsync(OutOfDateApproval.Ahead before)
-            => check.EnsureConfirmedAsync(before, found!.Facts!.Hash, s.Document.DocumentId, key, CancellationToken.None);
+        Task<OutOfDateApproval.Judged> EnsureAsync(OutOfDateApproval.Ahead before)
+            => check.EnsureConfirmedAsync(before, found!.Facts!.Hash, s.Document.DocumentId, s.Document.SheetDefId, key, CancellationToken.None);
 
         async Task<(int, long)> ReadsAsync(Func<Task> act)
         {

@@ -26,6 +26,7 @@ public sealed partial class ReaderMonthMarksTests
     /// </summary>
     [Theory]
     [InlineData(Reads.MonthColumn, false, true)]
+    [InlineData(Reads.MonthColumnByCode, false, true)]
     [InlineData(Reads.Column, true, true)]
     [InlineData(Reads.Column, false, false)]
     [InlineData(Reads.OtherColumn, true, false)]
@@ -41,7 +42,11 @@ public sealed partial class ReaderMonthMarksTests
         await Assert.ThrowsAsync<JobExecutionException>(
             () => new QuartzJobAdapter(host, NullLogger<QuartzJobAdapter>.Instance).Execute(LastAttempt(s, CancellationToken.None)));
 
-        Assert.Equal(marked ? LaterMonths : None, await MarkedAsync(s));
+        var months = await MarkedAsync(s);
+        Assert.True(
+            months.SequenceEqual(marked ? LaterMonths : None),
+            $"January is edited, its calculation never succeeds, the script of every month reads {reads}; out of date: "
+            + (months.Count == 0 ? "none" : string.Join(", ", months)));
         Assert.Equal(marked, await StaleAsync(s, Mar));
     }
 

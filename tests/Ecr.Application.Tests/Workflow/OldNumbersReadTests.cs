@@ -666,6 +666,36 @@ public sealed class OldNumbersReadTests
         await _workflow.Received(1).GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>(), 7);
     }
 
+    /// <summary>
+    /// The copy reads its own number of the month before. Nobody can make an approved number new, so it holds nobody; the approval of the original says
+    /// nothing about the copy. The other way round, the approved copy does not speak for the original.
+    /// </summary>
+    /// <param name="copyApproved">The copy is approved in the month before.</param>
+    /// <param name="originalApproved">The original is.</param>
+    /// <param name="named">The month names the table of the copy; otherwise only the copy, and any formula that reads the registry may be old.</param>
+    /// <param name="held">Whether the later month of the copy is held.</param>
+    [Theory]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public async Task Approval_of_the_copy_itself_decides_whether_its_old_number_holds_its_later_month(
+        bool copyApproved, bool originalApproved, bool named, bool held)
+    {
+        const int before = 202602;
+        Reads(_a, _a, CrossPeriod, -1);
+        _months[before] = Since(named ? new ChangedFormulaRegistry("R1", _a.Table, SheetCopyId: 7) : new ChangedFormulaRegistry("R1", TableDefId: null, SheetCopyId: 7, _a.Sheet))
+            with { ApprovedSheets = originalApproved ? [_a.Sheet] : [] };
+        _submitted[(_a.Sheet, before)] = At(Found.AddMinutes(-1)) with { Approved = copyApproved };
+
+        int[] expected = held ? [before] : [];
+        Assert.Equal(expected, await new OldNumbersRead(
+                _methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow, readerCopy: (_a.Sheet, 7))
+            .MonthsBehindAsync(_a.Sheet, CancellationToken.None));
+    }
+
     [Fact]
     public async Task Job_lost_after_the_submission_of_the_sheet_itself_is_a_cause_for_the_approval_only()
     {

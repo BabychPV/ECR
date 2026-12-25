@@ -1124,6 +1124,28 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                 CancellationToken.None);
         }
 
+        /// <summary>What the return of an approved sheet does with the rows of its month (<c>ReopenDocumentHandler</c>).</summary>
+        public async Task ReturnAsync(World world, int sheetDefId, int month, DateTime at)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var db = services.GetRequiredService<EcrDbContext>();
+            var period = Period(month);
+            await services.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(
+                async ct =>
+                {
+                    var state = await db.ApprovalStates.SingleAsync(
+                        a => a.DocumentId == world.Doc.DocumentId && a.SheetDefId == sheetDefId && a.PeriodKey == period, ct);
+                    var mark = state.ApprovedRowMark;
+                    state.Reopen(6, "correction", at);
+                    await db.SaveChangesAsync(ct);
+                    await services.GetRequiredService<IWorkflowStore>().ShowHiddenRowsAsync(state, ct);
+                    await services.GetRequiredService<IRowStore>()
+                        .AddMissingRowsOfYearAsync(world.Doc.DocumentId, sheetDefId, Key(month), mark, 6, at, null, ct);
+                },
+                CancellationToken.None);
+        }
+
         /// <summary>What the job of an edit does for the months that read a month column which was typed.</summary>
         public async Task MarkReadersOfEditAsync(World world, int month)
         {

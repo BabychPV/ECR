@@ -308,7 +308,18 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
     public Task An_edit_wakes_the_months_that_read_the_linked_name(string code, string link, int expected)
         => EditOfMonthColumnAsync(code, link, otherMonths: true, expected);
 
-    private async Task EditOfMonthColumnAsync(string code, string? link, bool otherMonths, int expected)
+    /// <summary>
+    /// The script names the column of January by its code: every month it is calculated in takes that number, so an edit of January calculates the
+    /// open months again. The record of the read does not say "another month".
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "fx-approved-month-later-input")]
+    [InlineData("QTY_M01", 3)]
+    [InlineData("QTY_M02", 1)]
+    public Task An_edit_of_a_month_column_wakes_the_months_that_read_it_by_its_code(string field, int expected)
+        => EditOfMonthColumnAsync("QTY_M01", link: null, otherMonths: false, expected, field);
+
+    private async Task EditOfMonthColumnAsync(string code, string? link, bool otherMonths, int expected, string field = "QTY")
     {
         var builder = new TestDocumentBuilder(Sql.ConnectionString);
         var doc = await builder.BuildAsync(periodKey: 202601);
@@ -320,7 +331,7 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
         await using (var db = builder.CreateContext())
         {
             db.MethodologyReadFields.Add(new MethodologyReadField(version, MethodologyReadField.RecordedMarker, otherMonths: false));
-            db.MethodologyReadFields.Add(new MethodologyReadField(version, "QTY", otherMonths));
+            db.MethodologyReadFields.Add(new MethodologyReadField(version, field, otherMonths));
             await db.SaveChangesAsync();
         }
 
@@ -351,7 +362,9 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             var enqueued = await new EditAutoRecalculation(db, trigger, metadata: metadata, layouts: layouts).OnEditedAsync(
                 doc.DocumentId, [202601], new HashSet<int> { doc.TemplateVersionId },
                 new Dictionary<int, IReadOnlySet<int>> { [202601] = new HashSet<int> { monthColumn } }, CancellationToken.None);
-            Assert.Equal(expected, enqueued);
+            Assert.True(
+                expected == enqueued,
+                $"The column {code} of January is edited, the scripts read {field}; months calculated again: {enqueued}, expected {expected}");
         }
     }
 

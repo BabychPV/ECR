@@ -1,10 +1,14 @@
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -29,6 +33,100 @@ public sealed partial class ReaderMonthMarksTests
         Assert.True(many.First.Commands <= 10, numbers);
         // 190 more methodologies: a few pages each, not a scan each.
         Assert.True(many.First.Pages - ten.First.Pages <= 190 * 20, numbers);
+    }
+
+    /// <summary>
+    /// The run of January changed its month column, and a script reads it by the code of the column: the other months have its old number. A
+    /// number that is shown in a column of January is of no other month, unless another methodology takes it in every month or a column of another
+    /// month has the code of an output.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "nobody", true)]
+    [InlineData(true, "nobody", false)]
+    [InlineData(true, "methodology", true)]
+    [InlineData(true, "column", true)]
+    public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(bool fillsJanuary, string others, bool marked)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var code = await db.ColumnDefs.Where(c => c.Id == s.MonthColumn).Select(c => c.Code).SingleAsync();
+            Assert.Equal(1, await db.MethodologyReadFields
+                .Where(f => f.MethodologyVersionId == s.MethodologyVersionId && f.FieldCode == "SomethingElse")
+                .ExecuteUpdateAsync(x => x.SetProperty(f => f.FieldCode, code)));
+            if (fillsJanuary)
+            {
+                var filled = new ColumnDef(
+                    s.Doc.TableDefId, EcrCode.Create("RES_M01"), new LocalizedText(new Dictionary<string, string> { ["en"] = "r" }), 41, CellDataType.Calculated);
+                filled.SetMonth(true, 1);
+                db.ColumnDefs.Add(filled);
+                await db.SaveChangesAsync();
+                await db.CalculationBindings.Where(b => b.TableDefId == s.Doc.TableDefId)
+                    .ExecuteUpdateAsync(x => x.SetProperty(b => b.ColumnDefId, filled.Id));
+                var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+                db.MethodologyOutputs.Add(new MethodologyOutput(s.MethodologyVersionId, EcrCode.Create("OUT"), unit));
+                if (others == "methodology")
+                {
+                    var first = await db.MethodologyVersions.Where(v => v.Id == s.MethodologyVersionId).Select(v => v.MethodologyId).SingleAsync();
+                    var second = await AddMethodologyAsync(db);
+                    db.AddRange(
+                        new MethodologyReadField(second.Id, MethodologyReadField.RecordedMarker, otherMonths: false),
+                        new MethodologyDependency(second.MethodologyId, first),
+                        new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[2], second.MethodologyId, "OF_YEAR", "{}"));
+                }
+
+                if (others == "column")
+                {
+                    var shown = new ColumnDef(
+                        s.Doc.TableDefId, EcrCode.Create("RES_M02"), new LocalizedText(new Dictionary<string, string> { ["en"] = "r" }), 42,
+                        CellDataType.Calculated);
+                    shown.SetMonth(true, 2);
+                    db.AddRange(shown, new MethodologyOutput(s.MethodologyVersionId, EcrCode.Create("RES_M02"), unit, 1));
+                }
+
+                await db.SaveChangesAsync();
+            }
+        }
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            await Marks(db, s, metadata: await MetadataAsync(s)).OnRunChangedAsync(
+                s.Doc.DocumentId, Jan, [s.MonthColumn], jobId: null, year: null, CancellationToken.None);
+        }
+
+        var months = await MarkedAsync(s);
+        Assert.True(
+            months.SequenceEqual(marked ? LaterMonths : None),
+            $"January has a new number in its column, a script reads it by the code, its number is taken in other months by {others}; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
+    }
+
+    /// <summary>
+    /// The numbers of February are older than an edit of January. Who approves them is told what was changed and by whom, also when the script
+    /// names the column of January by its code.
+    /// </summary>
+    [Theory]
+    [InlineData(Reads.MonthColumn)]
+    [InlineData(Reads.MonthColumnByCode)]
+    public async Task The_edit_of_a_month_column_is_named_to_the_month_that_reads_it(Reads reads)
+    {
+        var s = await ArrangeAsync(reads: reads);
+        await EditAsync(s, s.MonthColumn);
+        await using var db = s.Builder.CreateContext();
+        await OutOfDateMarks.MarkAsync(
+            db, new TestClock(EditAt.AddMinutes(1)), s.Doc.ProjectId, [new OutOfDateMarks.SheetMonth(s.Doc.DocumentId, Feb, s.Doc.SheetDefId)],
+            CellChangeOrigins.ReadByOtherMonth, CancellationToken.None);
+        await db.SaveChangesAsync();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var snapshot = await new MetadataCache(memory, db).GetAsync(s.Doc.TemplateVersionId, CancellationToken.None);
+        var methodologyId = await db.MethodologyVersions.Where(v => v.Id == s.MethodologyVersionId).Select(v => v.MethodologyId).SingleAsync();
+
+        var changed = await new ChangedInputStore(db)
+            .LastBySheetAsync(s.Doc.DocumentId, Feb, RunAt, tableDefIds: null, [methodologyId], snapshot, CancellationToken.None);
+
+        Assert.True(
+            changed.Count == 1 && changed[0].PeriodKey == Jan && changed[0].ByUserId == 1,
+            $"January was edited by person 1 and February reads it ({reads}); told: "
+            + string.Join(", ", changed.Select(c => $"month {c.PeriodKey?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, person {c.ByUserId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}")));
     }
 
     /// <summary>

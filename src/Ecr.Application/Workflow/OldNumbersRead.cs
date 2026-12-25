@@ -33,8 +33,8 @@ namespace Ecr.Application.Workflow;
 /// has calculated them (<see cref="NumbersSince.OfYear"/>), and what is left then is kept.
 /// </para>
 /// <para>
-/// ⛔ Only numbers of formulas are followed. A result of a methodology that is out of date in the sheet that is read is not a cause here: it is looked for
-/// (<see cref="SubmitBlockChecks"/>) only when a methodology of the reader reads it, not when a formula does (own card, batch 21).
+/// ⛔ Only numbers of formulas are followed. A formula does not get the result of a methodology: it is not stored in the cell. A methodology that reads one
+/// is asked by <see cref="SubmitBlockChecks"/>.
 /// </para>
 /// </remarks>
 /// <param name="methodologies">Freshness of the months.</param>
@@ -113,7 +113,7 @@ public sealed class OldNumbersRead(
         }
 
         var old = _old ??= await OldAsync(ct).ConfigureAwait(false);
-        if (LeftOut(_here, sheetDefId))
+        if (LeftOut(_here, periodKey, sheetDefId))
         {
             return [];
         }
@@ -331,7 +331,7 @@ public sealed class OldNumbersRead(
             }
 
             // Only the tables that have not been calculated since: the month stays marked for an approved sheet whatever is calculated.
-            var changed = TablesBehind(states[month], sheetOfTable);
+            var changed = TablesBehind(states[month], month, sheetOfTable);
             foreach (var formula in _formulasByTable!.SelectMany(t => t).Where(n => KeptIn(n.ColumnDefId, month) == month))
             {
                 var bit = 1L << _months.IndexOf(month);
@@ -400,8 +400,8 @@ public sealed class OldNumbersRead(
             }
 
             // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
-            if (!followsOpenMonths && LeftOut(states.GetValueOrDefault(month), formula.SheetDefId)
-                && (renewedAt is null || !states[month].ApprovedSheets.Contains(formula.SheetDefId)))
+            if (!followsOpenMonths && LeftOut(states.GetValueOrDefault(month), month, formula.SheetDefId)
+                && (renewedAt is null || !IsApproved(states[month], month, formula.SheetDefId)))
             {
                 return;
             }
@@ -433,7 +433,7 @@ public sealed class OldNumbersRead(
     /// approved sheet is passed over: it keeps its number, and no recalculation would ever take it off the list. After a run of one sheet it may be
     /// any too, whatever is approved: another sheet may hold what it read before that run.
     /// </summary>
-    private HashSet<(int? TableDefId, long? SheetCopyId)> TablesBehind(CalculationFreshness month, Dictionary<int, int> sheetOfTable)
+    private HashSet<(int? TableDefId, long? SheetCopyId)> TablesBehind(CalculationFreshness month, int monthKey, Dictionary<int, int> sheetOfTable)
     {
         var tables = new HashSet<(int? TableDefId, long? SheetCopyId)>();
         if (month.RegistriesBeforeSheetRun.Count > 0)
@@ -448,7 +448,7 @@ public sealed class OldNumbersRead(
                 tables.Add((table, left.SheetCopyId));
             }
             else if (left.SheetCopyId is { } copy
-                ? copy == readerCopy?.SheetCopyId
+                ? readerCopy is { } asks && copy == asks.SheetCopyId && !IsApproved(month, monthKey, asks.SheetDefId)
                 : left.SheetDefId is not { } sheet || !month.ApprovedSheets.Contains(sheet))
             {
                 tables.Add((null, null));
@@ -504,15 +504,26 @@ public sealed class OldNumbersRead(
     }
 
     /// <summary>An approved sheet keeps its numbers, and one the document does not have holds none.</summary>
-    private bool LeftOut(CalculationFreshness? month, int sheetDefId)
-        => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || month.IncludedSheets?.Contains(sheetDefId) == false);
+    private bool LeftOut(CalculationFreshness? month, int monthKey, int sheetDefId)
+        => month is not null
+           && (IsApproved(month, monthKey, sheetDefId) || (sheetDefId != readerCopy?.SheetDefId && month.IncludedSheets?.Contains(sheetDefId) == false));
+
+    /// <summary>
+    /// Whether no recalculation writes the numbers of the sheet in the month. For its own sheet the copy that asks is meant: the original says nothing
+    /// about it, and its state comes with its submissions.
+    /// </summary>
+    private bool IsApproved(CalculationFreshness month, int monthKey, int sheetDefId)
+        => sheetDefId == readerCopy?.SheetDefId
+            ? _submitted.TryGetValue((sheetDefId, monthKey), out var ofCopy) && ofCopy.Approved
+            : month.ApprovedSheets.Contains(sheetDefId);
 
     /// <summary>
     /// A number an approved first month keeps for the whole year, and a recalculation writes all the same: it is made of months, and one of them is open
-    /// for its sheet. The kinds of a version are worked out once and stay beside its dependencies.
+    /// for its sheet. The kinds of a version are worked out once and stay beside its dependencies. Not of the copy that asks: it keeps every number in its
+    /// own month, and the approval of the original says nothing about it.
     /// </summary>
     private bool FollowsOpenMonths(Node formula, int month)
-        => _yearMonths.Count > 0 && month == _yearMonths[0]
+        => _yearMonths.Count > 0 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
            && _known.GetValueOrDefault(month) is { } first
            && first.ApprovedSheets.Contains(formula.SheetDefId)
            && first.IncludedSheets?.Contains(formula.SheetDefId) != false

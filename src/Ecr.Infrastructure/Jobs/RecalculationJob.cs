@@ -2713,6 +2713,9 @@ public sealed partial class RecalculationJob(
     /// <param name="Fields">Поле → «місячне читається за інший місяць».</param>
     internal sealed record ScriptFieldReads(bool All, IReadOnlyDictionary<string, bool> Fields)
     {
+        /// <summary>Codes of the outputs of its versions; none - not known.</summary>
+        public IReadOnlySet<string> Outputs { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Чи читає скрипт місяця-читача число колонки <paramref name="column"/>, чий власник — інший період.</summary>
         /// <param name="column">Колонка з чужим власником.</param>
         /// <param name="monthNames">Імена, які тримає місячна колонка (<see cref="Domain.Services.MonthColumnNames"/>).</param>
@@ -2729,8 +2732,36 @@ public sealed partial class RecalculationJob(
                 return Fields.ContainsKey(column.Code);
             }
 
-            // Місячна: лише читання її імені за ІНШИЙ місяць — свій місяць колонки читача не чужий.
-            return monthNames.Any(n => Fields.TryGetValue(n, out var otherMonths) && otherMonths);
+            // A month column: by its code (row.X_M10) it is the same number in every month; by its name it counts only for ANOTHER month.
+            return Fields.ContainsKey(column.Code) || monthNames.Any(n => Fields.TryGetValue(n, out var otherMonths) && otherMonths);
+        }
+
+        /// <summary>The same for a script whose number counts in one month: a column of that month is not of another one.</summary>
+        /// <param name="column">Column that may be read.</param>
+        /// <param name="monthNames">Names the month column holds.</param>
+        /// <param name="works">That month (<see cref="MonthColumnReads.OnlyMonthOf"/>); <c>null</c> - every month.</param>
+        public bool ReadsForeign(Domain.Entities.Configuration.ColumnDef column, IReadOnlyList<string> monthNames, byte? works)
+            => !(MonthColumnReads.MonthOf(column) is { } month && !MonthColumnReads.TakesInOtherMonth(month, works))
+               && ReadsForeign(column, monthNames);
+
+        /// <summary>Whether what the script works out may be made of <paramref name="column"/>, of its own month or of another.</summary>
+        /// <param name="column">Column that may be read.</param>
+        /// <param name="monthNames">Names the month column holds.</param>
+        /// <param name="works">The only month in which its number counts; <c>null</c> - every month.</param>
+        public bool Reads(Domain.Entities.Configuration.ColumnDef column, IReadOnlyList<string> monthNames, byte? works)
+        {
+            if (All || Fields.ContainsKey(column.Code))
+            {
+                return true;
+            }
+
+            if (MonthColumnReads.MonthOf(column) is not { } month)
+            {
+                return false;
+            }
+
+            // By the name for its own month only: a number of a single month takes the number of that month.
+            return monthNames.Any(n => Fields.TryGetValue(n, out var otherMonths) && (otherMonths || works is null || works == month));
         }
     }
 
@@ -2837,15 +2868,21 @@ public sealed partial class RecalculationJob(
             return result;
         }
 
-        var rows = await db.MethodologyReadFields
-            .AsNoTracking()
-            .Where(f => allVersionIds.Contains(f.MethodologyVersionId))
-            .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.OtherMonths })
-            .OrderBy(f => f.MethodologyVersionId)
-            .ThenBy(f => f.FieldCode)
+        // The outputs in the same command.
+        var rows = await db.Database
+            .SqlQuery<FieldOrOutput>($"""
+                SELECT f.MethodologyVersionId, f.FieldCode, f.OtherMonths, CAST(0 AS bit) AS IsOutput
+                  FROM calc.MethodologyReadField AS f
+                 WHERE f.MethodologyVersionId IN (SELECT CAST(j.value AS int) FROM OPENJSON({JsonSerializer.Serialize(allVersionIds)}) AS j)
+                UNION ALL
+                SELECT o.MethodologyVersionId, o.Code, CAST(0 AS bit), CAST(1 AS bit)
+                  FROM calc.MethodologyOutput AS o
+                 WHERE o.MethodologyVersionId IN (SELECT CAST(j.value AS int) FROM OPENJSON({JsonSerializer.Serialize(allVersionIds)}) AS j)
+                """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var byVersion = rows.GroupBy(r => r.MethodologyVersionId).ToDictionary(g => g.Key, g => g.ToList());
+        var byVersion = rows.Where(r => !r.IsOutput).GroupBy(r => r.MethodologyVersionId).ToDictionary(g => g.Key, g => g.ToList());
+        var outputs = rows.Where(r => r.IsOutput).ToLookup(r => r.MethodologyVersionId, r => r.FieldCode);
 
         foreach (var methodologyId in methodologyIds.Distinct())
         {
@@ -2898,11 +2935,17 @@ public sealed partial class RecalculationJob(
                 }
             }
 
-            result[methodologyId] = new ScriptFieldReads(all, fields);
+            result[methodologyId] = new ScriptFieldReads(all, fields)
+            {
+                Outputs = versionsOf[methodologyId].SelectMany(id => outputs[id]).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            };
         }
 
         return result;
     }
+
+    /// <summary>A field a version reads, or (<see cref="IsOutput"/>) the code of one of its outputs.</summary>
+    private sealed record FieldOrOutput(int MethodologyVersionId, string FieldCode, bool OtherMonths, bool IsOutput);
 
     /// <summary>
     /// Колонка, число якої період-читач бере в періоду-власника і яку переписує прогін власника: <c>Calculated</c> (результат
@@ -2999,9 +3042,11 @@ public sealed partial class RecalculationJob(
         // траплялась сотні разів), «чи читає скрипт чуже поле» — раз на (методологію, колонку) за виклик: відповідь не залежить
         // від періоду. На копії live (doc 96) ця перевірка в циклі періоди × таблиці × прив'язки × колонки була ~3,5 с CPU
         // з ~6,7 с натискання.
-        var methodologiesOfTable = bound
+        var readersOfTable = bound
             .GroupBy(b => b.TableDefId)
-            .ToDictionary(g => g.Key, g => g.Select(b => b.MethodologyId).Distinct().ToArray());
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(b => (b.MethodologyId, b.OnlyMonth)).Distinct().ToArray());
         var readsForeign = new Dictionary<(int Methodology, int Column), bool>();
         bool ReadsForeignOf(int methodologyId, ScriptFieldReads reads, ForeignColumn f)
         {
@@ -3017,6 +3062,7 @@ public sealed partial class RecalculationJob(
         var result = new List<int>();
         foreach (var inPeriod in instances.GroupBy(i => i.PeriodKeyValue))
         {
+            var month = new PeriodKey(inPeriod.Key).Sequence;
             var tableDefIds = inPeriod.Select(i => i.TableDefId).ToHashSet();
             var periodReaders = bound.Where(b => tableDefIds.Contains(b.TableDefId)).Select(b => b.MethodologyId).ToHashSet();
             var readCodes = readers
@@ -3049,10 +3095,12 @@ public sealed partial class RecalculationJob(
                     .Where(b => b.TableDefId == table.Id && foreign.Contains(b.ColumnDefId))
                     .Select(b => b.MethodologyId)
                     .ToHashSet();
-                var ownReader = methodologiesOfTable.GetValueOrDefault(table.Id, [])
-                    .Any(m => edges.Any(e => e.FromMethodologyId == m && sources.Contains(e.ToMethodologyId))
-                              || (fieldReads.TryGetValue(m, out var reads)
-                                  && owned.Exists(f => ReadsForeignOf(m, reads, f))));
+                var consumers = edges.Where(e => sources.Contains(e.ToMethodologyId)).Select(e => e.FromMethodologyId).ToHashSet();
+                // A number that counts in one month only is not worth a pass in another (MonthColumnReads.OnlyMonthOf).
+                var ownReader = readersOfTable.GetValueOrDefault(table.Id, [])
+                    .Any(r => consumers.Contains(r.MethodologyId)
+                              || ((r.OnlyMonth is null || r.OnlyMonth == month) && fieldReads.TryGetValue(r.MethodologyId, out var reads)
+                                  && owned.Exists(f => ReadsForeignOf(r.MethodologyId, reads, f))));
                 if (ownReader || readCodes.Contains(table.Code))
                 {
                     result.Add(inPeriod.Key);
@@ -3065,7 +3113,11 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
-    internal sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+    internal sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId)
+    {
+        /// <summary>The only month in which its number counts (<see cref="MonthColumnReads.OnlyMonthOf"/>); <c>null</c> - every month.</summary>
+        public byte? OnlyMonth { get; init; }
+    }
 
     /// <summary>
     /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра
@@ -3228,7 +3280,13 @@ public sealed partial class RecalculationJob(
         var bound = await db.CalculationBindings
             .AsNoTracking()
             .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
+            .Select(b => new
+            {
+                b.TableDefId,
+                b.ColumnDefId,
+                b.MethodologyId,
+                YearLayout = db.TemplateVersions.Any(v => v.Id == templateVersionId && v.Layout == Domain.Enums.TemplateLayout.YearWithMonthColumns),
+            })
             .Distinct()
             .OrderBy(b => b.TableDefId)
             .ThenBy(b => b.ColumnDefId)
@@ -3265,7 +3323,9 @@ public sealed partial class RecalculationJob(
             id => id, id => new Domain.Services.MonthColumnNames(links?[id] ?? [], monthCodes ?? Domain.Services.MonthColumnCodes.Default));
 
         return new OwnerReaderMetadata(
-            tables, readers, edges, [.. bound.Select(b => new OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))],
+            tables, readers, edges,
+            MonthColumnReads.Bound(
+                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId)), tables, fieldReads, edges, bound.Exists(b => b.YearLayout)),
             fieldReads, monthNames);
     }
 
@@ -3977,6 +4037,7 @@ public sealed partial class RecalculationJob(
     /// <c>RowStore.TableInstancesByIdQuery</c> — дає по seek'у на період. Замір на
     /// <c>EcrPerfI2</c> (док 326, фактичний план): скоуп періодів 1 984 читання / 70 мс ЦП →
     /// 66 / 0 мс (24 партиції з seek'ом замість скану 25).
+    /// Only the months of the document's own project: those of the others hold nothing of it, and each costs a seek (F150).
     /// <para>⚠ Екземпляр, чийого періоду немає в <c>doc.Period</c>, цей запит не знайде
     /// (FK на <c>doc.Period</c> немає) — тому викликачі мають запасний шлях без ключа.</para>
     /// </remarks>
@@ -3987,9 +4048,45 @@ public sealed partial class RecalculationJob(
 
         return db.TableInstances
             .AsNoTracking()
-            .Where(i => db.Periods.Select(p => p.PeriodKeyValue).Contains(i.PeriodKeyValue)
+            .Where(i => db.Periods
+                            .Where(p => p.ProjectId == db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstOrDefault())
+                            .Select(p => p.PeriodKeyValue)
+                            .Contains(i.PeriodKeyValue)
                         && i.DocumentId == documentId);
     }
+
+    /// <summary>A table a document has in some month.</summary>
+    /// <param name="TableDefId">Table.</param>
+    /// <param name="TemplateVersionId">Template version of the table.</param>
+    /// <param name="TemplateId">Its template.</param>
+    internal sealed record DocumentTable(int TableDefId, int TemplateVersionId, int TemplateId);
+
+    /// <summary>The tables of a document in all its months, each once, with the template versions they are of.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The order is fixed: the document, the months of its project, its tables there, and only then their versions. A plan the server makes while the
+    /// database is nearly empty begins with the versions and asks every month of the installation for every table: 145 thousand pages with forty
+    /// projects, and it is kept when the database fills up. A table in a month that is not a period of the project is not found here; no way to
+    /// make one is known.
+    /// </remarks>
+    internal static Task<List<DocumentTable>> DocumentTablesAsync(EcrDbContext db, long documentId, CancellationToken ct)
+        => db.Database
+            .SqlQuery<DocumentTable>($"""
+                SELECT i.TableDefId, s.TemplateVersionId, v.TemplateId
+                  FROM (SELECT DISTINCT x.TableDefId
+                          FROM doc.Document AS d
+                          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+                          JOIN doc.TableInstance AS x WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                            ON x.PeriodKey = p.PeriodKey AND x.DocumentId = d.Id
+                         WHERE d.Id = {documentId}) AS i
+                  JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                OPTION (FORCE ORDER, LOOP JOIN)
+                """)
+            .ToListAsync(ct);
 
     /// <summary>Прив'язки методологій до таблиць документа, РОЗКЛАДЕНІ ЗА ПЕРІОДАМИ.</summary>
     /// <param name="request">Завдання перерахунку.</param>

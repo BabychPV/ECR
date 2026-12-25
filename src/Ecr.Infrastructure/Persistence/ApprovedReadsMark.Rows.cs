@@ -142,12 +142,12 @@ internal static partial class ApprovedReadsMark
     }
 
     /// <summary>
-    /// The row mark that a value of a common column is held against: the value came with a row that the approved month does not have. <c>null</c>
-    /// - every value counts, and so does one of a month column: somebody typed it for that month.
+    /// The row mark that a value is held against: it may be in a row that the approved month does not have, whichever month it is typed for.
+    /// <c>null</c> - every value counts.
     /// </summary>
     private static long? RowMarkOf(
         VersionReads version, int columnDefId, int periodKey, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals)
-        => version.Columns.Find(c => c.Id == columnDefId) is { IsMonthColumn: false } column
+        => version.Columns.Find(c => c.Id == columnDefId) is { } column
            && version.Tables.Find(t => t.Id == column.TableDefId) is { } table
             ? approvals.GetValueOrDefault((table.SheetDefId, periodKey))?.RowMark
             : null;
@@ -174,7 +174,7 @@ internal static partial class ApprovedReadsMark
     private static async Task<DateTime?> RowsReadAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target,
         List<RowsChanged> rows, Dictionary<(int SheetDefId, int PeriodKey), SheetMonthApproval> approvals,
-        Dictionary<(int Version, int Sheet, int Table), bool> known, CancellationToken ct)
+        Dictionary<(int Version, int Sheet, int Month, int Table), bool> known, CancellationToken ct)
     {
         DateTime? first = null;
         var year = target.PeriodKey / 100;
@@ -188,11 +188,12 @@ internal static partial class ApprovedReadsMark
                 continue;
             }
 
-            var key = (target.TemplateVersionId, target.SheetDefId, table.Id);
+            var month = version.MonthThatCounts(target.SheetDefId, target.PeriodKey);
+            var key = (target.TemplateVersionId, target.SheetDefId, month, table.Id);
             if (!known.TryGetValue(key, out var reads))
             {
                 known[key] = reads = await ReadsChangedAsync(
-                        runtime, edges, version, target.SheetDefId, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
+                        runtime, edges, version, target.SheetDefId, month, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
                     .ConfigureAwait(false);
             }
 

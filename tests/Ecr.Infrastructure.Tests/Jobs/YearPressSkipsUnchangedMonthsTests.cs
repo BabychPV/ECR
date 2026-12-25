@@ -394,6 +394,72 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         Assert.Equal(yearWide ? Months : [202602, 202605], run.Steps);
     }
 
+    /// <summary>
+    /// A script that names the column of February by its code reads February in every month it is calculated in, so an edit of February wakes
+    /// them all. The number of one that fills the column of February is shown in February only, and nothing else is woken, unless
+    /// another methodology takes it in every month or a column of another month has the code of an output.
+    /// </summary>
+    /// <param name="fills">The month whose column the script fills; 0 - a column of the year.</param>
+    /// <param name="others">Who else has its number in other months.</param>
+    /// <param name="yearWide">Whether every month is calculated again.</param>
+    [Theory]
+    [InlineData(0, "nobody", true)]
+    [InlineData(3, "nobody", true)]
+    [InlineData(2, "nobody", false)]
+    [InlineData(2, "methodology", true)]
+    [InlineData(2, "column", true)]
+    public async Task A_script_that_reads_a_month_column_by_its_code_wakes_the_months(int fills, string others, bool yearWide)
+    {
+        var (builder, document) = await ArrangeAsync();
+        await using (var db = builder.CreateContext())
+        {
+            var february = MonthColumn(document, 2);
+            var code = await db.ColumnDefs.Where(c => c.Id == february).Select(c => c.Code).SingleAsync();
+            var methodology = new Methodology(
+                EcrCode.Create($"P01C_{Guid.NewGuid().ToString("N")[..8]}"),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "c" }));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(
+                document.TableDefId, fills == 0 ? document.ColumnDefIds[2] : MonthColumn(document, fills), methodology.Id, "O1", "{}"));
+            var version = new MethodologyVersion(
+                methodology.Id, "1.0", CalculationLevel.Configuration, 1, Baseline, MethodologyEngine.Script);
+            version.SetScript($"rows from T1; var a = row.{code}; output O1 : t = a;", [1]);
+            db.MethodologyVersions.Add(version);
+            await db.SaveChangesAsync();
+            var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            db.MethodologyOutputs.Add(new MethodologyOutput(version.Id, EcrCode.Create("O1"), unit));
+            if (others == "methodology")
+            {
+                var second = new Methodology(
+                    EcrCode.Create($"P01D_{Guid.NewGuid().ToString("N")[..8]}"),
+                    new LocalizedText(new Dictionary<string, string> { ["en"] = "d" }));
+                db.Methodologies.Add(second);
+                await db.SaveChangesAsync();
+                db.MethodologyDependencies.Add(new MethodologyDependency(second.Id, methodology.Id));
+            }
+
+            if (others == "column")
+            {
+                var march = MonthColumn(document, 3);
+                var shown = await db.ColumnDefs.Where(c => c.Id == march).Select(c => c.Code).SingleAsync();
+                db.MethodologyOutputs.Add(new MethodologyOutput(version.Id, EcrCode.Create(shown), unit, 1));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        await CellChangeAsync(document, 202602, MonthColumn(document, 2), CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+        var run = await PressAsync(builder, document, screen: 202605, Press);
+
+        int[] expected = yearWide ? [.. Months] : [202602, 202605];
+        Assert.True(
+            run.Steps.SequenceEqual(expected),
+            $"February is edited, a script reads it by the code of its column and fills {(fills == 0 ? "a column of the year" : $"the column of month {fills}")}, "
+            + $"taken in other months by {others}; "
+            + $"calculated: {string.Join(", ", run.Steps)}, expected {string.Join(", ", expected)}");
+    }
+
     /// <summary>Місяць без актуального прогону чи з новішим проваленим прогоном документа — рахується завжди.</summary>
     [Fact]
     public async Task Місяць_без_актуального_чи_з_проваленим_прогоном_рахується()

@@ -574,8 +574,64 @@ public sealed partial class RecalculationJob
         return result;
     }
 
+    /// <summary>What a script reads of other months.</summary>
+    /// <param name="Others">A month column by the number of another month, or it could not be told.</param>
+    /// <param name="Plain">The columns it names without a month: one of them may be the code of a month column.</param>
+    private readonly record struct MonthReads(bool Others, string[] Plain);
+
     /// <summary>Кеш «скрипт читає місячні колонки» за версією методології і її текстом (процес).</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int VersionId, int TextHash), bool> MonthReadCache = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int VersionId, int TextHash), MonthReads> MonthReadCache = new();
+
+    /// <summary>Script texts remembered at most; then the cache starts anew, and a text is compiled once more.</summary>
+    private const int MaxMonthReadCache = 2_000;
+
+    private static string[] PlainColumns(Ecr.Scripting.CompiledScript script)
+        =>
+        [
+            .. script.RowFields.Concat(script.TableColumns.Values.SelectMany(c => c))
+                .Where(f => !f.IsMonthly)
+                .Select(f => f.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase),
+        ];
+
+    /// <summary>
+    /// Whether a script names a month column of the tables by its code and may take it in another month
+    /// (<see cref="MonthColumnReads.TakesInOtherMonth"/>).
+    /// </summary>
+    /// <param name="plain">Columns by methodology; methodology 0 - a library, whoever imports it.</param>
+    /// <param name="tableDefIds">Tables of the document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>One command, and a second one only if such a column is named.</remarks>
+    private async Task<bool> ReadsMonthColumnByCodeAsync(
+        List<(int MethodologyId, string Column)> plain, List<int> tableDefIds, CancellationToken ct)
+    {
+        if (plain.Count == 0)
+        {
+            return false;
+        }
+
+        var names = plain.Select(p => p.Column).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var months = (await db.ColumnDefs
+                .AsNoTracking()
+                .Where(c => tableDefIds.Contains(c.TableDefId) && c.IsMonthColumn && c.MonthNumber != null && !c.IsDeleted && names.Contains(c.Code))
+                .Select(c => new { c.Code, c.MonthNumber })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(c => c.Code, c => c.MonthNumber!.Value, StringComparer.OrdinalIgnoreCase);
+        var named = plain.Where(p => months.Contains(p.Column)).ToList();
+        if (named.Count == 0 || named.Exists(p => p.MethodologyId == 0))
+        {
+            return named.Count > 0;
+        }
+
+        var methodologyIds = named.Select(p => p.MethodologyId).Distinct().ToList();
+        var filled = (await MonthColumnReads.OnlyMonthsQuery(db, tableDefIds, methodologyIds)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(b => b.MethodologyId, b => b.Month);
+        return named.Exists(p => filled[p.MethodologyId].Any(works => months[p.Column].Any(m => MonthColumnReads.TakesInOtherMonth(m, works))));
+    }
 
     /// <summary>
     /// ✎ PERF-01: чи хоч одна методологія-скрипт, прив'язана до таблиць документа (і бібліотеки, які вона імпортує), читає
@@ -602,6 +658,7 @@ public sealed partial class RecalculationJob
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var plain = new List<(int MethodologyId, string Column)>();
         var seen = new HashSet<int>();
         var pending = methodologyIds.ToList();
         for (var depth = 0; pending.Count > 0; depth++)
@@ -622,22 +679,29 @@ public sealed partial class RecalculationJob
             var versions = await db.MethodologyVersions
                 .AsNoTracking()
                 .Where(v => batch.Contains(v.MethodologyId) && v.Engine == Domain.Enums.MethodologyEngine.Script)
-                .Select(v => new { v.Id, v.ScriptText, v.NumericMode, Library = db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == Domain.Enums.MethodologyKind.Library) })
+                .Select(v => new { v.Id, v.MethodologyId, v.ScriptText, v.NumericMode, Library = db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == Domain.Enums.MethodologyKind.Library) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             foreach (var version in versions)
             {
                 var text = version.ScriptText ?? string.Empty;
+                if (MonthReadCache.Count >= MaxMonthReadCache)
+                {
+                    MonthReadCache.Clear();
+                }
+
                 var reads = MonthReadCache.GetOrAdd((version.Id, string.GetHashCode(text, StringComparison.Ordinal)), _ =>
                 {
                     var compiled = Ecr.Scripting.ScriptCompiler.Compile(
                         text, new Ecr.Scripting.ScriptCompileOptions(version.NumericMode, version.Library)).Script;
-                    return compiled is null || ReadsOtherMonths(compiled);
+                    return compiled is null ? new MonthReads(true, []) : new MonthReads(ReadsOtherMonths(compiled), PlainColumns(compiled));
                 });
-                if (reads)
+                if (reads.Others)
                 {
                     return true;
                 }
+
+                plain.AddRange(reads.Plain.Select(c => (version.Library ? 0 : version.MethodologyId, c)));
             }
 
             var versionIds = versions.Select(v => v.Id).ToList();
@@ -650,7 +714,7 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false));
         }
 
-        return false;
+        return await ReadsMonthColumnByCodeAsync(plain, tableDefIds, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -663,26 +727,18 @@ public sealed partial class RecalculationJob
     /// аргументи — комірки СВОГО місяця, D-545); інший рівень читає що завгодно;</item>
     /// <item>скрипт (і кожна бібліотека, яку він імпортує, до 8 рівнів) компілюється, не читає місячної колонки ІНШОГО місяця
     /// (<see cref="ReadsOtherMonths"/> — та сама перевірка, що D-564a п. 7 і D-568) і не читає інших таблиць
-    /// (<c>ReadTables</c>);</item>
+    /// (<c>ReadTables</c>), nor takes a month column by its code (<see cref="ReadsMonthColumnByCodeAsync"/>);</item>
     /// <item>жодна формула версій документа не переносить місяць: зсув періоду, залежність на таблицю/діапазон без колонки,
     /// формула без колонки-цілі (рядкова), місячна колонка іншого місяця у формулі місячної, не-місячна ОБЧИСЛЮВАНА колонка у
     /// формулі місячної (річний підсумок у не-місячній колонці споживачі не читають — вони беруть лише місячні колонки й F_).
     /// Залежність формули від введеного іншого місяця, яку бачить прохід формул, однаково дала б не-місячну/іншу колонку в
     /// змінених — тут перевіряється те, що порахує лише сам прогін (результати методологій, відкладені крос-аркушні).</item>
     /// </list>
-    /// Звернень: 3–4 (лише для <c>-auto</c> річного/квартального джерела з місяцями).
+    /// Звернень: 4–6 (лише для <c>-auto</c> річного/квартального джерела з місяцями).
     /// </remarks>
     private async Task<bool> SourceKeepsMonthsAsync(long documentId, CancellationToken ct)
     {
-        var instances = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                where i.DocumentId == documentId
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
-                select new { i.TableDefId, sh.TemplateVersionId })
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var instances = await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false);
         var tableDefIds = instances.Select(i => i.TableDefId).Distinct().ToList();
         var versionIds = instances.Select(i => i.TemplateVersionId).Distinct().ToList();
 
@@ -694,6 +750,7 @@ public sealed partial class RecalculationJob
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var plain = new List<(int MethodologyId, string Column)>();
         var seen = new HashSet<int>();
         var pending = methodologyIds.ToList();
         for (var depth = 0; pending.Count > 0; depth++)
@@ -713,7 +770,7 @@ public sealed partial class RecalculationJob
             var versions = await db.MethodologyVersions
                 .AsNoTracking()
                 .Where(v => batch.Contains(v.MethodologyId))
-                .Select(v => new { v.Id, v.Engine, v.Level, v.ScriptText, v.NumericMode,
+                .Select(v => new { v.Id, v.MethodologyId, v.Engine, v.Level, v.ScriptText, v.NumericMode,
                                    Library = db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == Domain.Enums.MethodologyKind.Library) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
@@ -737,6 +794,8 @@ public sealed partial class RecalculationJob
                 {
                     return false;
                 }
+
+                plain.AddRange(PlainColumns(compiled).Select(c => (version.Library ? 0 : version.MethodologyId, c)));
             }
 
             var scriptVersionIds = versions.Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script).Select(v => v.Id).ToList();
@@ -747,6 +806,11 @@ public sealed partial class RecalculationJob
                 .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
+        }
+
+        if (await ReadsMonthColumnByCodeAsync(plain, tableDefIds, ct).ConfigureAwait(false))
+        {
+            return false;
         }
 
         const Domain.Enums.CellDataType formula = Domain.Enums.CellDataType.Formula;
@@ -885,17 +949,11 @@ public sealed partial class RecalculationJob
             Func<IReadOnlyList<(int Month, DateTime Since)>, Task<HashSet<int>>>? SourceMonths)>
         DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct, MonthProbe? probe = null)
     {
-        var versions = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                select new { s.TemplateVersionId, v.TemplateId })
+        var versions = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
+            .Select(t => new { t.TemplateVersionId, t.TemplateId })
             .Distinct()
             .OrderBy(x => x.TemplateVersionId)
-            .Take(MaxNightlyTemplateVersions + 1)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .ToList();
         if (versions.Count > MaxNightlyTemplateVersions)
         {
             return (_ => Task.FromResult(true), null);
@@ -1182,16 +1240,11 @@ public sealed partial class RecalculationJob
 
     private async Task<Func<int, int, bool>> CrossReadsCoreAsync(long documentId, CancellationToken ct)
     {
-        var versionIds = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
-                select sh.TemplateVersionId)
+        var versionIds = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
+            .Select(t => t.TemplateVersionId)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(CrossReadVersionLimit + 1)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Order()
+            .ToList();
 
         // ✎ Повторний огляд M-b: версій понад стелю — перелік залежностей неповний: кожен пізніший місяць читає кожен раніший.
         if (versionIds.Count > CrossReadVersionLimit)
