@@ -1,0 +1,22 @@
+-- COLL:formulas-not-worked-out ── ru/kz: the job that works out the formulas of an edit was lost; en - below ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'audit.originLabel.FormulasNotWorkedOut', N'ru', N'Формулы не рассчитаны'),
+    (N'audit.originLabel.FormulasNotWorkedOut', N'kz', N'Формулалар есептелмеді'),
+    (N'inspector.resultsOutOfDateFormulasHint', N'ru', N'Расчёт формул после правки потерян (прерван или завершился ошибкой), поэтому числа листа за этот месяц могли остаться прежними. Нажмите «Пересчитать». Если месяц утверждён, утверждённое число не изменилось: оно будет рассчитано заново и сверено, когда месяц вернут в работу.'),
+    (N'inspector.resultsOutOfDateFormulasHint', N'kz', N'Түзетуден кейінгі формулалар есебі жоғалды (тоқтатылды немесе қатемен аяқталды), сондықтан парақтың осы айдағы сандары бұрынғыдай қалуы мүмкін. «Қайта есептеу» батырмасын басыңыз. Ай бекітілген болса, бекітілген сан өзгерген жоқ: ай жұмысқа қайтарылғанда ол қайта есептеліп, салыстырылады.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- COLL:formulas-not-worked-out ── кінець секції ──
+-- COLL:formulas-not-worked-out ── en; ru/kz - above ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'audit.originLabel.FormulasNotWorkedOut', N'en', N'Formulas not calculated', 1),
+    (N'inspector.resultsOutOfDateFormulasHint', N'en', N'The calculation of the formulas after an edit was lost (it was stopped or it failed), so the numbers of this sheet for this month may still be the old ones. Press Recalculate. If the month is approved, the approved number has not changed: it is calculated again and compared when the month is returned to work.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- COLL:formulas-not-worked-out ── кінець секції ──

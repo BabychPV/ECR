@@ -1,7 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.EndedJobs.cs
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
@@ -77,18 +79,7 @@ public sealed partial class ReaderMonthMarksTests
                     await LoseTheWorkerAsync(id);
                 }
 
-                using var worker = new JobWorker(
-                    host.GetRequiredService<IServiceScopeFactory>(),
-                    new JobWorkerOptions
-                    {
-                        Lanes = JobLanes.All,
-                        Role = JobProgressStore.CurrentRole,
-                        PollInterval = TimeSpan.FromMilliseconds(50),
-                        RenewInterval = TimeSpan.FromMilliseconds(100),
-                        RetryDelay = _ => TimeSpan.FromMilliseconds(50),
-                        SettleRetryDelay = _ => TimeSpan.FromMilliseconds(50),
-                    },
-                    host.GetRequiredService<JobQueueSignal>(), NullLogger<JobWorker>.Instance);
+                using var worker = WorkerOf(host);
                 await worker.StartAsync(CancellationToken.None);
                 if (ending == Ending.CancelledRunning)
                 {
@@ -104,6 +95,61 @@ public sealed partial class ReaderMonthMarksTests
             Assert.Equal(state, await StateAsync(id));
             Assert.Equal(LaterMonths, await MarkedAsync(s)); // One mark, not one per attempt.
             Assert.True(await StaleAsync(s, Mar));
+        }
+        finally
+        {
+            await PurgeQueueAsync();
+        }
+    }
+
+    /// <summary>
+    /// The marks are there before the queue closes the job: a process that dies between the two leaves a job that is taken over, not one that is
+    /// over and says nothing.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    [InlineData(Ending.CancelledRunning, nameof(IJobQueue.AcknowledgeCancelAsync))]
+    [InlineData(Ending.WorkerLost, nameof(IJobQueue.ExpireEndedAsync))]
+    [InlineData(Ending.Failed, nameof(IJobQueue.FailAsync))]
+    public async Task The_marks_are_written_before_the_job_is_closed(Ending ending, string closing)
+    {
+        var s = await ArrangeAsync(reads: Reads.MonthColumn);
+        await PurgeQueueAsync();
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var marked = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = await HostAsync(
+            s, ending, running,
+            queue => WatchedQueue.Around(queue, closing, () =>
+            {
+                using var db = s.Builder.CreateContext();
+                marked.TrySetResult(db.Database.SqlQuery<int>(
+                        $"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {s.Doc.DocumentId} AND Origin = {CellChangeOrigins.ReadByOtherMonth}")
+                    .Single());
+            }));
+        try
+        {
+            string id;
+            await using (var scope = host.CreateAsyncScope())
+            {
+                id = await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+                    $"ends-{s.Doc.DocumentId}", EditOf(s), CancellationToken.None);
+            }
+
+            if (ending == Ending.WorkerLost)
+            {
+                await LoseTheWorkerAsync(id);
+            }
+
+            using var worker = WorkerOf(host);
+            await worker.StartAsync(CancellationToken.None);
+            if (ending == Ending.CancelledRunning)
+            {
+                await running.Task.WaitAsync(Patience);
+                await CancelAsync(host, id);
+            }
+
+            Assert.Equal(LaterMonths.Length, await marked.Task.WaitAsync(Patience));
+            await worker.StopAsync(CancellationToken.None);
         }
         finally
         {
@@ -200,13 +246,63 @@ public sealed partial class ReaderMonthMarksTests
     private static FormulaRecalculationRequest EditOf(Scenario s)
         => new(s.Doc.TableInstanceId, Jan, [new DirtyCell(s.Doc.RowIds[0], s.MonthColumn)]);
 
-    private async Task<ServiceProvider> HostAsync(Scenario s, Ending ending, TaskCompletionSource running)
+    private static JobWorker WorkerOf(ServiceProvider host)
+        => new(
+            host.GetRequiredService<IServiceScopeFactory>(),
+            new JobWorkerOptions
+            {
+                Lanes = JobLanes.All,
+                Role = JobProgressStore.CurrentRole,
+                PollInterval = TimeSpan.FromMilliseconds(50),
+                RenewInterval = TimeSpan.FromMilliseconds(100),
+                RetryDelay = _ => TimeSpan.FromMilliseconds(50),
+                SettleRetryDelay = _ => TimeSpan.FromMilliseconds(50),
+            },
+            host.GetRequiredService<JobQueueSignal>(), NullLogger<JobWorker>.Instance);
+
+    /// <summary>The real queue; it says when a method is about to be called.</summary>
+    public class WatchedQueue : DispatchProxy
+    {
+        private IJobQueue _queue = null!;
+        private string _method = string.Empty;
+        private Action _before = null!;
+
+        /// <summary>Wraps the queue.</summary>
+        /// <param name="queue">The queue.</param>
+        /// <param name="method">Method.</param>
+        /// <param name="before">Called before it.</param>
+        public static IJobQueue Around(IJobQueue queue, string method, Action before)
+        {
+            var proxy = Create<IJobQueue, WatchedQueue>();
+            var watched = (WatchedQueue)(object)proxy;
+            (watched._queue, watched._method, watched._before) = (queue, method, before);
+            return proxy;
+        }
+
+        /// <inheritdoc />
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == _method)
+            {
+                _before();
+            }
+
+            return targetMethod.Invoke(_queue, args);
+        }
+    }
+
+    private async Task<ServiceProvider> HostAsync(
+        Scenario s, Ending ending, TaskCompletionSource running, Func<IJobQueue, IJobQueue>? watch = null)
     {
         var metadata = await MetadataAsync(s);
         var services = new ServiceCollection();
         services.AddScoped(_ => sql.CreateContext());
         services.AddSingleton<IClock, SystemClock>();
-        services.AddScoped<IJobQueue>(p => new DbJobQueue(p.GetRequiredService<EcrDbContext>(), p.GetRequiredService<IClock>()));
+        services.AddScoped<IJobQueue>(p =>
+        {
+            var queue = new DbJobQueue(p.GetRequiredService<EcrDbContext>(), p.GetRequiredService<IClock>());
+            return watch is null ? queue : watch(queue);
+        });
         services.AddScoped<JobLeaseContext>();
         services.AddScoped<IJobLeaseContext>(p => p.GetRequiredService<JobLeaseContext>());
         services.AddSingleton<JobQueueSignal>();

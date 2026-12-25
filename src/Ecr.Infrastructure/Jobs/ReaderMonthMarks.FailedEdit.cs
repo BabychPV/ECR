@@ -6,7 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
-/// <summary>The formulas of an edit were not worked out: which months would have read them.</summary>
+/// <summary>
+/// The formulas of an edit were not worked out: which months would have read them. The months of the formulas themselves are in
+/// <c>ReaderMonthMarks.LostFormulas.cs</c>.
+/// </summary>
 public sealed partial class ReaderMonthMarks
 {
     private const byte SameCell = 0;
@@ -74,13 +77,15 @@ public sealed partial class ReaderMonthMarks
 
         foreach (var year in edited.Select(e => e.PeriodKey / 100).Union(sources.Select(s => s.PeriodKey / 100)).Order().ToList())
         {
+            var ofEdit = edited.Where(e => e.PeriodKey / 100 == year).Distinct().ToList();
+            await MarkFormulasAsync(documentId, year, ofEdit, [.. sources.Where(s => s.PeriodKey / 100 == year).Distinct()], ct)
+                .ConfigureAwait(false);
             var readers = await ReadersAsync(documentId, year, ct).ConfigureAwait(false);
             if (readers.IsEmpty)
             {
                 continue;
             }
 
-            var ofEdit = edited.Where(e => e.PeriodKey / 100 == year).Distinct().ToList();
             var pass = new EditPass([.. ofEdit.Select(e => e.PeriodKey)]);
             var spoiled = new Spoiled();
             if (ofEdit.Count > 0)

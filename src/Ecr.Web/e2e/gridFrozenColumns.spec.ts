@@ -395,3 +395,44 @@ test.describe('Grid scrollable rows are keyboard reachable', () => {
     await expect.poll(() => inner('rgCol').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   });
 });
+
+/** «View», the choice of frozen columns, the menu closed by the same button - the focus stays on it, outside the table. */
+async function freezeAndCloseView(page: Page, choice: string): Promise<void> {
+  await (await freeze(page)).selectOption(choice);
+  await page.locator('[data-grid-view-menu]').first().click();
+  await expect(freezeSelect(page)).toBeHidden();
+}
+
+async function copied(page: Page): Promise<string> {
+  await page.evaluate(() => navigator.clipboard.writeText('untouched'));
+  await page.keyboard.press('Control+c');
+  // The copy is made within the key press; the pause only lets the clipboard of the system take it.
+  await page.waitForTimeout(500);
+
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
+// fx-copy-after-freeze (stand, 25.12): the whole table went to the clipboard after the frozen columns were changed.
+for (const table of [
+  { kind: 'a wide table, its first columns frozen by default', numeric: 10, at: { row: 1, col: 2 }, column: 'M3', value: '3', choice: '4' },
+  { kind: 'a narrow table, nothing frozen by default', numeric: 3, at: { row: 1, col: 2 }, column: 'NAME', value: '102', choice: '2' },
+]) {
+  test(`frozen columns changed in «View»: the chosen cell stays chosen and Ctrl+C gives it (${table.kind})`, async ({ page }) => {
+    await open(page, 'light', table.numeric);
+    await scrolledCell(page, table.at.row, table.at.col).click();
+    await expect(formulaBar(page)).toContainText(table.column);
+
+    await freezeAndCloseView(page, table.choice);
+
+    await expect(formulaBar(page)).toContainText(table.column);
+    expect((await copied(page)).trim()).toBe(table.value);
+  });
+
+  test(`frozen columns changed with no cell chosen: Ctrl+C leaves the clipboard as it was (${table.kind})`, async ({ page }) => {
+    await open(page, 'light', table.numeric);
+
+    await freezeAndCloseView(page, table.choice);
+
+    expect(await copied(page)).toBe('untouched');
+  });
+}

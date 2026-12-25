@@ -893,11 +893,8 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // (`Lane IS NOT NULL`) закриває ЛИШЕ прострочена оренда (`DbJobQueue`) —
         // його биття пише власник оренди, і «застигле» биття тут не означає
         // «покинута»: оренду ще можуть перехопити й довиконати.
-        var candidates = await db.JobProgresses
+        var candidates = await Stale(db, utcNow)
             .AsNoTracking()
-            .Where(p => (p.State == "Running" || p.State == "Queued")
-                        && p.Lane == null
-                        && (p.HeartbeatAt == null || p.HeartbeatAt < threshold))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -941,10 +938,42 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         return failed;
     }
 
+    /// <summary>What <see cref="FailStaleAsync"/> closes: live jobs of the queue in memory without a heartbeat.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="utcNow">Now, UTC.</param>
+    internal static IQueryable<JobProgress> Stale(EcrDbContext db, DateTime utcNow)
+    {
+        var threshold = utcNow - IJobProgressStore.StaleAfter;
+        return db.JobProgresses
+            .Where(p => (p.State == "Running" || p.State == "Queued")
+                        && p.Lane == null
+                        && (p.HeartbeatAt == null || p.HeartbeatAt < threshold));
+    }
+
     /// <inheritdoc />
     public async Task<int> FailPreviousInstanceAsync(
         string machineName, string role, string currentInstanceId, string reason, DateTime utcNow,
         CancellationToken ct)
+        // ⚠ Поля — ті самі, що пише `JobProgress.Finish("Failed", reason)`
+        // (Percent не чіпає), і умова «досі активний» — у самому UPDATE: задачу
+        // могли перезапустити в цьому процесі між рядком і записом.
+        => await OfPreviousProcesses(db, machineName, role, currentInstanceId)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(p => p.State, "Failed")
+                    .SetProperty(p => p.Error, reason)
+                    .SetProperty(p => p.ErrorCode, (string?)null)
+                    .SetProperty(p => p.UpdatedAt, utcNow),
+                ct)
+            .ConfigureAwait(false);
+
+    /// <summary>What <see cref="FailPreviousInstanceAsync"/> closes: live jobs of earlier processes of this machine and role.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="machineName">Full name of the host.</param>
+    /// <param name="role">Role of the process.</param>
+    /// <param name="currentInstanceId">The process that starts.</param>
+    internal static IQueryable<JobProgress> OfPreviousProcesses(
+        EcrDbContext db, string machineName, string role, string currentInstanceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(machineName);
         ArgumentException.ThrowIfNullOrWhiteSpace(currentInstanceId);
@@ -1004,17 +1033,6 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             query = query.Where(p => p.InstanceId!.StartsWith(prefix));
         }
 
-        // ⚠ Поля — ті самі, що пише `JobProgress.Finish("Failed", reason)`
-        // (Percent не чіпає), і умова «досі активний» — у самому UPDATE: задачу
-        // могли перезапустити в цьому процесі між рядком і записом.
-        return await query
-            .ExecuteUpdateAsync(
-                s => s
-                    .SetProperty(p => p.State, "Failed")
-                    .SetProperty(p => p.Error, reason)
-                    .SetProperty(p => p.ErrorCode, (string?)null)
-                    .SetProperty(p => p.UpdatedAt, utcNow),
-                ct)
-            .ConfigureAwait(false);
+        return query;
     }
 }
