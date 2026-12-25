@@ -286,7 +286,8 @@ public sealed class OldNumbersRead(
             {
                 foreach (var month in _months.Where(m => MonthOf(reader.Read, m) == read.Month))
                 {
-                    Add(reader.Formula, month, months, read.RenewedAt);
+                    // The submission of a sheet calculates all its formulas at once: one that reads another of them is as new as that one.
+                    Add(reader.Formula, month, months, read.RenewedAt, reader.Formula.SheetDefId == read.Formula.SheetDefId && month == read.Month);
                 }
             }
         }
@@ -294,14 +295,17 @@ public sealed class OldNumbersRead(
         return old;
 
         // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
-        void Add(Node formula, int month, long months, DateTime? since)
+        // `ofOwnSheet`: what it reads is a number of the same sheet and month.
+        void Add(Node formula, int month, long months, DateTime? since, bool ofOwnSheet = false)
         {
             if (frozen.Contains(month) || LeftOut(known.GetValueOrDefault(month), formula.SheetDefId))
             {
                 return;
             }
 
-            DateTime? renewedAt = since is { } at && SubmittedSince((formula.SheetDefId, month), at) ? _submitted[(formula.SheetDefId, month)].SubmittedAt : null;
+            DateTime? renewedAt = since is { } at && (ofOwnSheet || SubmittedSince((formula.SheetDefId, month), at))
+                ? _submitted[(formula.SheetDefId, month)].SubmittedAt
+                : null;
             var found = renewedAt is null ? old : _renewed;
             var before = found.GetValueOrDefault((formula.FormulaId, month));
             if ((before | months) != before)
