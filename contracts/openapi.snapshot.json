@@ -5994,7 +5994,7 @@
             "type": "boolean"
           },
           "reasonKey": {
-            "description": "Explanation key when it is not (`piBinding.routedTable`); `null` when it is.",
+            "description": "Explanation key when it is not; `null` when it is.",
             "type": [
               "null",
               "string"
@@ -6003,12 +6003,17 @@
           "table": {
             "description": "Table code — the `{table}` placeholder of the explanation.",
             "type": "string"
+          },
+          "yearCells": {
+            "description": "The table is kept once a year: a cell without a month column can be bound too. Its number is that of the month of the row; a row without a month takes the newest month with data.",
+            "type": "boolean"
           }
         },
         "required": [
           "bindable",
           "reasonKey",
-          "table"
+          "table",
+          "yearCells"
         ],
         "type": "object"
       },
@@ -57030,7 +57035,7 @@
     },
     "/api/v1/cell-bindings": {
       "post": {
-        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
+        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
         "requestBody": {
           "content": {
             "application/*+json": {

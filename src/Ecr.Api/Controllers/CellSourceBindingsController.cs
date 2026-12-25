@@ -56,7 +56,7 @@ public sealed class CellSourceBindingsController(
     /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// <c>201</c> (пробний запуск — <c>200</c>); <c>409 ECR-INT-0409</c> (<c>bindingTargetIsFormula</c>,
-    /// <c>bindingTargetHasLegacyMap</c>, <c>bindingRoutedTable</c>, <c>bindingCellTaken</c>); <c>422 ECR-INT-0422</c>
+    /// <c>bindingTargetHasLegacyMap</c>, <c>bindingCellTaken</c>); <c>422 ECR-INT-0422</c>
     /// (<c>bindingNotMonthColumn</c>, <c>bindingTargetNotNumeric</c>, <c>bindingColumnsNotOneTable</c>, <c>cellWindow.*</c>).
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]

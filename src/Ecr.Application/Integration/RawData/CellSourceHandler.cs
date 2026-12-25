@@ -396,6 +396,25 @@ public sealed class CellSourceHandler(
         }
     }
 
+    /// <summary>The window of a binding for a month of a project by months.</summary>
+    private static Domain.Entities.Documents.Period.UtcRange? WindowIn(
+        int year, int month, Domain.ValueObjects.CellWindowSpec spec, TimeZoneInfo zone)
+        => Domain.Services.CellWindowRule.Resolve(new DateOnly(year, 1, 1), new DateOnly(year, 12, 31), month, spec, zone);
+
+    /// <summary>The month that gave a number of the whole year, by the window it was read for; <c>null</c> - nothing was read yet.</summary>
+    private static int? MonthOf(CellSourceValueState? value, int year, Domain.ValueObjects.CellWindowSpec spec, TimeZoneInfo zone)
+    {
+        for (var month = 12; value is not null && month > 0; month--)
+        {
+            if (WindowIn(year, month, spec, zone) is { } range && range.StartUtc == value.WindowStartUtc)
+            {
+                return month;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>✎ D-603: блок прив'язки у відповіді — вікно в поясі проєкту й UTC, значення PI, позначка ручного значення.</summary>
     private static CellBindingView BindingView(
         CellBindingState binding,
@@ -495,27 +514,51 @@ public sealed class CellSourceHandler(
         var window = Domain.Entities.Documents.Period.FoldBounds(
             own.PeriodStart, own.PeriodEnd, month, SiteTimeZone.Create(own.TimeZoneId).ToTimeZoneInfo());
 
-        if (window is null && owner is { } ownerPeriod
-            && await store.PeriodAsync(documentId, ownerPeriod.Value, ct).ConfigureAwait(false) is { } other)
+        var other = owner is { } ownerPeriod
+            ? await store.PeriodAsync(documentId, ownerPeriod.Value, ct).ConfigureAwait(false)
+            : null;
+        if (window is null && owner is { } foldedIn && other is not null)
         {
-            windowPeriod = ownerPeriod.Value;
+            windowPeriod = foldedIn.Value;
             window = Domain.Entities.Documents.Period.FoldBounds(
                 other.PeriodStart, other.PeriodEnd, month, SiteTimeZone.Create(other.TimeZoneId).ToTimeZoneInfo());
         }
 
         // 7a. ✎ D-603: прив'язка комірки до PI — вікно ПРИВ'ЯЗКИ (те саме `CellWindowRule.Resolve`, що в синку), а мапінг-якір —
         //     джерело комірки зі згорткою прив'язки. Як у синку: лише оригінал (копія аркуша прив'язок не має), лише місячна
-        //     колонка, таблиці Q-17 не прив'язуються. Один запит на прив'язку, значення PI й позначку (без N+1).
+        //     колонка. Один запит на прив'язку, значення PI й позначку (без N+1). A cell of another month: all of it lies in that
+        //     month, so its instance is asked for first (one more command; no instance yet - no value and no mark).
+        //     pi-binding-year: a year table also has bound cells without a month column; their month is that of the row, or the one that
+        //     gave the number of the year.
         CellBindingView? bindingView = null;
-        if (instance.SheetCopyId is null && owner is null && month is not null
+        var keptIn = other ?? own;
+        var keptKey = other is null ? instance.PeriodKey : owner!.Value.Value;
+        var ofYear = !column.IsMonthColumn && !column.IsComputed && monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table);
+        if (instance.SheetCopyId is null && (month is not null || ofYear)
             && await store
-                .BindingAsync(tableInstanceId, instance.PeriodKey, instance.TableDefId, columnDefId, rowKey, ct)
+                .BindingAsync(
+                    other is null
+                        ? tableInstanceId
+                        : await store.OwnerInstanceAsync(documentId, instance.TableDefId, keptKey, ct).ConfigureAwait(false) ?? 0,
+                    keptKey, instance.TableDefId, columnDefId, rowKey, ct)
                 .ConfigureAwait(false) is { } binding)
         {
-            var zone = SiteTimeZone.Create(own.TimeZoneId);
+            var zone = SiteTimeZone.Create(keptIn.TimeZoneId);
             var spec = SpecOf(binding);
-            windowPeriod = instance.PeriodKey;
-            window = Domain.Services.CellWindowRule.Resolve(own.PeriodStart, own.PeriodEnd, month, spec, zone.ToTimeZoneInfo());
+            windowPeriod = keptKey;
+            var tz = zone.ToTimeZoneInfo();
+            month ??= ofYear ? Domain.Entities.Configuration.RowMonths.Of(snapshot, table.Id, rowKey) : null;
+            if (ofYear && await monthRouter!.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is not null)
+            {
+                month ??= MonthOf(binding.Value, period.Year, spec, tz);
+                windowPeriod = month is { } read ? (period.Year * 100) + read : windowPeriod;
+                window = month is null ? window : WindowIn(period.Year, month.Value, spec, tz);
+            }
+            else
+            {
+                window = Domain.Services.CellWindowRule.Resolve(keptIn.PeriodStart, keptIn.PeriodEnd, month, spec, tz);
+            }
+
             if (maps.All(map => map.MapId != binding.Map.MapId))
             {
                 maps = [.. maps, binding.Map];

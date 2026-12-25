@@ -554,10 +554,15 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
 
         public int Month(int month) => chain.MonthColumnDefIds[month - 1];
 
-        public async Task<CellSourceBinding> BindAsync(int month, AggregationKind kind, CellWindowSpec window)
+        public string Field => field;
+
+        public Task<CellSourceBinding> BindAsync(int month, AggregationKind kind, CellWindowSpec window)
+            => BindColumnAsync(Month(month), kind, window);
+
+        public async Task<CellSourceBinding> BindColumnAsync(int columnDefId, AggregationKind kind, CellWindowSpec window)
         {
             var binding = CellSourceBinding.Create(
-                mapId, chain.TableDefId, Month(month), rowKey, kind, isStep: false, window, allowManualOverride: true,
+                mapId, chain.TableDefId, columnDefId, rowKey, kind, isStep: false, window, allowManualOverride: true,
                 await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll);
             db.CellSourceBindings.Add(binding);
             await db.SaveChangesAsync();

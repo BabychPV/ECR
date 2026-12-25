@@ -62,6 +62,9 @@ public sealed partial class PatchCellsHandler
         /// </summary>
         public Dictionary<(string RowKey, int ColumnDefId), int> SourceRestores { get; } = [];
 
+        /// <summary>Bindings of <see cref="SourceRestores"/> and the period that keeps their cell: their value of PI lies there too.</summary>
+        public Dictionary<int, int> RestorePeriods { get; } = [];
+
         public bool IsEmpty => Reasons.Count == 0 && Restores.Count == 0;
     }
 
@@ -112,7 +115,7 @@ public sealed partial class PatchCellsHandler
             }
 
             var column = context.Snapshot.ColumnsById[upsert.Address.ColumnDefId];
-            RefuseRoutedInput(routedTable, column);
+            RefuseRoutedInput(routedTable, column, sources.ContainsKey(cell));
 
             if (upsert.Value.IsEmpty)
             {
@@ -157,7 +160,7 @@ public sealed partial class PatchCellsHandler
             var key = KeyOf(planned, delete);
             if (key is { } cell && context.OverrideCells.Contains(cell))
             {
-                RefuseRoutedInput(routedTable, context.Snapshot.ColumnsById[delete.ColumnDefId]);
+                RefuseRoutedInput(routedTable, context.Snapshot.ColumnsById[delete.ColumnDefId], sources.ContainsKey(cell));
                 restoreCandidates.Add((delete, cell));
                 continue;
             }
@@ -185,6 +188,7 @@ public sealed partial class PatchCellsHandler
                     {
                         // ✎ D-603: повернення до PI — значення PI, а не перерахунок (нижче).
                         plan.SourceRestores[cell] = bindingId;
+                        plan.RestorePeriods[bindingId] = at.PeriodKey.Value;
                         (piRestores ??= []).Add((address, bindingId));
                         continue;
                     }
@@ -197,7 +201,7 @@ public sealed partial class PatchCellsHandler
 
             if (piRestores is not null)
             {
-                await PlanSourceRestoresAsync(context, piRestores, upserts, deletes, ct).ConfigureAwait(false);
+                await PlanSourceRestoresAsync(context, plan, piRestores, upserts, deletes, ct).ConfigureAwait(false);
             }
         }
 
@@ -253,6 +257,7 @@ public sealed partial class PatchCellsHandler
     /// </summary>
     private async Task PlanSourceRestoresAsync(
         RequestContext context,
+        FormulaOverridePlan plan,
         List<(CellAddress Address, int BindingId)> restores,
         List<CellRecord> upserts,
         List<CellAddress> deletes,
@@ -260,9 +265,13 @@ public sealed partial class PatchCellsHandler
     {
         var values = cellSources is null
             ? new Dictionary<int, CellSourceValueFact>()
-            : await cellSources
-                .ReadValuesAsync(context.Instance.TableInstanceId, context.PeriodKey.Value, ct)
-                .ConfigureAwait(false);
+            : OfAnotherMonth(context, plan)
+                ? await cellSources
+                    .ReadRoutedValuesAsync(context.Instance.DocumentId, context.Table.Id, plan.RestorePeriods, ct)
+                    .ConfigureAwait(false)
+                : await cellSources
+                    .ReadValuesAsync(context.Instance.TableInstanceId, context.PeriodKey.Value, ct)
+                    .ConfigureAwait(false);
 
         foreach (var (address, bindingId) in restores)
         {
@@ -276,6 +285,10 @@ public sealed partial class PatchCellsHandler
             }
         }
     }
+
+    /// <summary>A cell that goes back to PI is kept in another month (never in a copy of a sheet: a copy is not routed).</summary>
+    private static bool OfAnotherMonth(RequestContext context, FormulaOverridePlan plan)
+        => plan.RestorePeriods.Values.Any(p => p != context.PeriodKey.Value);
 
     /// <summary>Значення PI як введене значення комірки (не обчислене формулою).</summary>
     /// <remarks>
@@ -299,10 +312,14 @@ public sealed partial class PatchCellsHandler
             return;
         }
 
-        var locked = await cellSources
-            .LockValuesAsync(
-                context.Instance.TableInstanceId, context.PeriodKey.Value, [.. plan.SourceRestores.Values.Distinct()], ct)
-            .ConfigureAwait(false);
+        var locked = OfAnotherMonth(context, plan)
+            ? await cellSources
+                .LockRoutedValuesAsync(context.Instance.DocumentId, context.Table.Id, plan.RestorePeriods, ct)
+                .ConfigureAwait(false)
+            : await cellSources
+                .LockValuesAsync(
+                    context.Instance.TableInstanceId, context.PeriodKey.Value, [.. plan.SourceRestores.Values.Distinct()], ct)
+                .ConfigureAwait(false);
 
         for (var i = applied.Upserts.Count - 1; i >= 0; i--)
         {
@@ -362,10 +379,11 @@ public sealed partial class PatchCellsHandler
     /// <summary>
     /// Q-17: комірочна формула в колонці вводу з іншим власником (місяць/якір) — ручне значення не підтримується:
     /// значення жило б в екземплярі власника, а позначка — в екземплярі перегляду.
+    /// A cell bound to PI is allowed: its mark and its value of PI lie with the number, in the month that owns the cell.
     /// </summary>
-    private static void RefuseRoutedInput(bool routedTable, ColumnDef column)
+    private static void RefuseRoutedInput(bool routedTable, ColumnDef column, bool boundToPi)
     {
-        if (routedTable && !column.IsComputed)
+        if (routedTable && !column.IsComputed && !boundToPi)
         {
             throw CalculatedCellRefusal();
         }
@@ -545,8 +563,11 @@ public sealed partial class PatchCellsHandler
             throw CalculatedCellRefusal();
         }
 
-        // A value of PI is never of another month (`RefuseRoutedInput`), so the lists of the request are the ones to correct.
-        await ReconcileSourceRestoresAsync(context, written, ct).ConfigureAwait(false);
+        // With cells of other months the lists were corrected before they were laid out by months (`RouteForeignOwnersAsync`).
+        if (routed is null)
+        {
+            await ReconcileSourceRestoresAsync(context, written, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Причини ручних значень за адресами застосованих змін — для журналу.</summary>

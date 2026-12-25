@@ -135,6 +135,32 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('pi-bindings-not-supported')).toBeNull();
   });
 
+  it('pi-binding-year: a table kept once a year offers its cells without a month column, an ordinary one does not', async () => {
+    fetchCellBindings.mockResolvedValue([]);
+    const noMonths = {
+      ...table,
+      columns: [
+        { id: 201, code: 'NAME', dataType: 'String', formulaExpression: null, isMonthColumn: false, monthNumber: null },
+        { id: 202, code: 'VOLUME', dataType: 'Decimal', formulaExpression: null, isMonthColumn: false, monthNumber: null },
+        { id: 203, code: 'TOTAL', dataType: 'Decimal', formulaExpression: 'VOLUME*2', isMonthColumn: false, monthNumber: null },
+      ],
+    } as unknown as TemplateTable;
+
+    fetchCellBindingSupport.mockResolvedValue({ bindable: true, reasonKey: null, table: 'Flares', yearCells: true });
+    const { unmount } = renderWithQuery(<TableBindingsPanel table={noMonths} canManage />);
+    const buttons = await screen.findAllByTestId('pi-bindings-bind-cell');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.textContent).toContain('VOLUME');
+    expect(screen.getByTestId('pi-bindings-year-hint').textContent).toContain('piBinding.yearCellsHint');
+    expect(screen.queryByTestId('pi-bindings-bind-row')).toBeNull();
+    unmount();
+
+    fetchCellBindingSupport.mockResolvedValue({ bindable: true, reasonKey: null, table: 'Flares', yearCells: false });
+    renderWithQuery(<TableBindingsPanel table={noMonths} canManage />);
+    expect(await screen.findByTestId('pi-bindings-no-months')).toBeTruthy();
+    expect(screen.queryByTestId('pi-bindings-bind-cell')).toBeNull();
+  });
+
   it('AC-2: 12 months with the same tag and window — one group "M1–M12", expands per month', async () => {
     fetchCellBindings.mockResolvedValue([
       ...Array.from({ length: 12 }, (_, i) => bindingOf(i + 1)),
