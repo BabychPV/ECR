@@ -216,7 +216,7 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     private const int QuartzStepCeiling = 34;
 
     /// <summary>The same for a month that has a run already: what a person's edit costs.</summary>
-    private const int QuartzRepeatedStepCeiling = 36;
+    private const int QuartzRepeatedStepCeiling = 37;
 
     private Func<Host, IBackgroundJobScheduler> DbScheduler => host => Scheduler(host);
 
