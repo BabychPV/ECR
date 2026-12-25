@@ -58,7 +58,7 @@ public interface ISubmittedSheetChangeStore
     /// <param name="ct">Cancellation token.</param>
     public Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct);
 
-    /// <summary>Records of the journal that belong to the sheet; only grows.</summary>
+    /// <summary>Records of the journal that belong to the sheet; only grows. Indexes are read, no record of the journal.</summary>
     /// <param name="scope">Whose changes.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct);

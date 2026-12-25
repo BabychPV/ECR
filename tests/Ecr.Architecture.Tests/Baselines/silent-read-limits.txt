@@ -20,6 +20,7 @@ told|src/Ecr.Adapters.Sql/SqlDataSource.cs|break at MaxCatalogRows|1|a mark in t
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
 told|src/Ecr.Application/Audit/SheetChangesSinceSubmission.cs|ReadCellsAsync(RecordsPerPage)|1|the rest is behind "load more", and the count says "at least"
+told|src/Ecr.Api/Health/SourcesHealthCheck.cs|Take(MaxNamed)|1|the answer has the total; the card says "and N more"
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 told|src/Ecr.Application/Documents/Waiting/WaitingIssues.cs|Take(ShownValues)|1|the answer has the total; the screen says "The first 100 of 250" and that a decision is about all of them

@@ -1,7 +1,6 @@
 // src/Ecr.Application/Workflow/GetWorkflowHistoryHandler.cs
 using System.Globalization;
 using Ecr.Application.Documents;
-using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 
@@ -43,16 +42,14 @@ public sealed record WorkflowEventDto(
 /// Журнал переходів документа за період. Право <c>Document.View</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ Доступ вирішує САМ <see cref="GetDocumentHandler"/>, а не копія його
-/// умови: історія погоджень — факт про документ, і відповідь на «чужий» та
-/// «неіснуючий» мусить збігатися з <c>GET /documents/{id}</c> (те саме
-/// <c>404</c>), інакше за різницею видно, які документи існують.
+/// ⛔ The history is a fact about the document, so it is refused exactly as <c>GET /documents/{id}</c> is: the same <c>404</c> for a
+/// document of others and for a missing one, or the difference would tell which documents exist. The gate is that of the card
+/// (<see cref="DocumentVisibility.RequireCardAsync"/>), without reading the card itself (<c>DocumentCardReadOnceTests</c>).
 ///
 /// ⚠ Таблиця <c>wf.ApprovalEvent</c> починається порожньою: порожній перелік
 /// для документа, старшого за міграцію, — не помилка.
 /// </remarks>
 public sealed class GetWorkflowHistoryHandler(
-    GetDocumentHandler getDocument,
     IWorkflowStore workflow,
     Security.IAccessDecisionService access,
     Common.ICurrentUser currentUser,
@@ -60,7 +57,7 @@ public sealed class GetWorkflowHistoryHandler(
 {
     /// <summary>Право читання журналу — те саме, що й читання документа.</summary>
     /// <remarks>
-    /// ⚠ Перевіряє його <see cref="GetDocumentHandler"/> (тест
+    /// ⚠ Перевіряє його <see cref="DocumentVisibility.RequireCardAsync"/> (тест
     /// <c>Без_права_Document_View_відмова_403</c>); тут воно НАЗВАНЕ, бо статичний
     /// сторож <c>Кожен_ендпоінт_перевіряє_саме_своє_право_СТАТИЧНО</c> читає тіло
     /// класу й за впровадженим обробником не ходить.
@@ -88,25 +85,15 @@ public sealed class GetWorkflowHistoryHandler(
     {
         var key = PeriodKey.Parse(periodKey);
 
-        var document = await getDocument.HandleAsync(documentId, periodKey, ct).ConfigureAwait(false);
-        if (document is null)
-        {
-            throw new NotFoundException(
-                "ECR-DOC-0404",
-                $"Document {documentId} not found.",
-                new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    ["messageKey"] = "err.ECR-DOC-0404.document",
-                    ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
-                });
-        }
+        var profile = await DocumentVisibility
+            .RequireCardAsync(access, currentUser, documentId, periodKey, Permission, ct).ConfigureAwait(false);
 
         var months = year
             ? await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, key, ct).ConfigureAwait(false)
             : null;
         if (months is not null)
         {
-            return await YearAsync(documentId, document.ProjectId, months, sheetCopyId, ct).ConfigureAwait(false);
+            return await YearAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false);
         }
 
         var events = await workflow.GetHistoryAsync(documentId, key, int.MaxValue, ct, sheetCopyId).ConfigureAwait(false);
@@ -116,11 +103,6 @@ public sealed class GetWorkflowHistoryHandler(
         // періоду запиту. Без подій межі не потрібні.
         if (events.Count > 0)
         {
-            var profile = await Security.PermissionCheck
-                .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
-                .ConfigureAwait(false);
-            await Documents.DocumentVisibility
-                .RequireInDocumentAsync(access, profile, documentId, document.ProjectId, Permission, ct).ConfigureAwait(false);
             var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
             events = [.. events.Where(e => readable.CanReadSheetCode(e.SheetCode))];
         }
@@ -145,7 +127,7 @@ public sealed class GetWorkflowHistoryHandler(
     /// обмежена періодами, не бачить подій поза ними), разом за часом, не більше <see cref="MaxEvents"/>.
     /// </summary>
     private async Task<IReadOnlyList<WorkflowEventDto>> YearAsync(
-        long documentId, int projectId, IReadOnlyList<int> months, long? sheetCopyId, CancellationToken ct)
+        Security.AccessProfile profile, long documentId, IReadOnlyList<int> months, long? sheetCopyId, CancellationToken ct)
     {
         var all = new List<(int Period, ApprovalEventRecord Event)>();
         // One more than the answer holds: that is how it is known, not guessed, that something did not fit.
@@ -163,11 +145,6 @@ public sealed class GetWorkflowHistoryHandler(
             return [];
         }
 
-        var profile = await Security.PermissionCheck
-            .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
-            .ConfigureAwait(false);
-        await Documents.DocumentVisibility
-            .RequireInDocumentAsync(access, profile, documentId, projectId, Permission, ct).ConfigureAwait(false);
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
         var scopes = new Dictionary<int, Security.DocumentReadScope>();
 
