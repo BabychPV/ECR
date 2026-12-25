@@ -17,6 +17,44 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class StaleFormulaRegistries
 {
+    /// <summary>
+    /// The origins of the entries that count without a run: a registry changed (<c>RegistryMonthMarks</c>), a job of formulas was lost
+    /// (<c>ReaderMonthMarks</c>). A list for <c>IN (…)</c>.
+    /// </summary>
+    public const string RunlessOrigins =
+        $"N'{Application.Documents.CellChangeOrigins.RegistryChanged}', N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}'";
+
+    /// <summary>
+    /// Lines "document, moment of the change" of the months WITHOUT a run that were marked by an entry of <c>aud.RowChange</c>
+    /// (<see cref="RunlessOrigins"/>) and that no run has calculated since. A seek on the document and the month: the
+    /// answer is stored when it happens, nothing is worked out here. It ends with a join: a <c>WHERE</c> may follow.
+    /// An entry of these origins is always the row-less one, so only columns of <c>IX_RowChange_Document</c> are filtered: a filter on
+    /// <c>TableRowId</c> or <c>Action</c> made the card read the whole journal.
+    /// </summary>
+    /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
+    /// <param name="period">Period as it is written in the statement.</param>
+    public static string Runless(string documents, string period) => $"""
+        SELECT dd.Id AS DocumentId, m.ChangedAt AS At
+          FROM {documents}
+          JOIN aud.RowChange AS m
+            ON m.DocumentId = dd.Id AND m.PeriodKey = {period} AND m.Origin IN ({RunlessOrigins})
+           AND {NoRunSince("m", "dd.ProjectId", "dd.Id", period)}
+        """;
+
+    /// <summary>The condition "no run of the document (or of its project) in the month started after the entry <paramref name="entry"/>".</summary>
+    /// <param name="entry">Alias of the entry of <c>aud.RowChange</c>.</param>
+    /// <param name="project">SQL of the project of the document.</param>
+    /// <param name="document">SQL of the document.</param>
+    /// <param name="period">SQL of the month.</param>
+    public static string NoRunSince(string entry, string project, string document, string period) => $"""
+        NOT EXISTS (SELECT 1
+                      FROM calc.CalculationRun AS nr
+                     WHERE nr.ProjectId = {project} AND nr.PeriodKey = {period}
+                       AND (nr.DocumentId IS NULL OR nr.DocumentId = {document})
+                       AND nr.Status IN (N'Current', N'Superseded', N'Succeeded')
+                       AND nr.StartedAt > {entry}.ChangedAt)
+        """;
+
     /// <summary>Lines "document, moment of the change" for the documents of the month: its map and the list.</summary>
     /// <remarks>
     /// The registries come first: when no formula reads a registry that changed, neither the runs nor the tables of the month are read.
@@ -58,6 +96,22 @@ internal static class StaleFormulaRegistries
         (SELECT DISTINCT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
            FROM {ChangedOf($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)}
           ORDER BY rd.Code
+            FOR JSON PATH)
+        """;
+
+    /// <summary>
+    /// The marks of <see cref="Runless"/> for one document as one value, in the shape of <see cref="Json"/>: a column of a statement that
+    /// runs anyway. As a statement of its own it was one command more for each month without a run.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string RunlessJson(string document, string period) => $"""
+        (SELECT COALESCE(entry.CorrelationId, N'') AS Code, MAX(entry.ChangedAt) AS ChangedAt
+           FROM aud.RowChange AS entry
+          WHERE entry.DocumentId = {document} AND entry.PeriodKey = {period}
+            AND entry.Origin IN ({RunlessOrigins})
+            AND {NoRunSince("entry", $"(SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = {document})", document, period)}
+          GROUP BY entry.CorrelationId
             FOR JSON PATH)
         """;
 
@@ -123,6 +177,77 @@ internal static class StaleFormulaRegistries
                                          AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
                                        ORDER BY ev.At DESC, ev.Id DESC) = 2)) THEN 1
              ELSE 0 END = 1
+        """;
+
+    /// <summary>
+    /// fx-registry-change-month-without-run: the lines "document, month, table, registry, moment of the change" of the months WITHOUT any
+    /// current run (its own or of the whole project) whose template formulas read a registry that changed after the month was calculated by
+    /// edits. It decides what the job of <c>RegistryMonthMarks</c> stores; the readers look for the stored answer.
+    /// </summary>
+    /// <param name="registry">The registry as it is written in the statement.</param>
+    /// <param name="period">The month as it is written in the statement.</param>
+    /// <param name="documents">JSON array of the ids of the documents as it is written in the statement.</param>
+    /// <remarks>
+    /// <para>
+    /// The rule (decision of the coordinator, 24.12): a table instance with a live formula that reads the registry (the edge
+    /// <c>cfg.RegistryUse</c>, <c>SourceKind = 0</c>), at least one stored calculated value of the formula's column (<c>doc.CellValue.IsCalculated</c>;
+    /// a formula without a column - any calculated cell), and no current run. Nothing else is read about the rows: typing in a row does not
+    /// hide the change, and a recalculation (it creates a run) takes the mark away.
+    /// </para>
+    /// <para>
+    /// Two exceptions keep false marks few: an instance created after the change (the month was opened after it), and a sheet approved
+    /// after the change (only a change after the approval counts: nobody could clear that mark).
+    /// </para>
+    /// <para>
+    /// The order of the joins is fixed by the hash join. First the columns that read THIS registry, as a small set: the formulas of all
+    /// registries that ever changed were read here for each month. Then the documents without a run and their tables of the month, one
+    /// seek for each document. The stored value is an <c>EXISTS</c> that stops at the first row (a seek on the key <c>PeriodKey, TableRowId</c> of
+    /// <c>doc.CellValue</c>). It ends with the last condition: a <c>WHERE</c> is not to follow.
+    /// </para>
+    /// </remarks>
+    public static string EditOnly(string registry, string period, string documents) => $"""
+        SELECT x.DocumentId AS DocumentId, {period} AS PeriodKey, x.TableDefId AS TableDefId, x.TableInstanceId AS TableInstanceId,
+               rd.Id AS RegistryDefId, rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+          FROM (SELECT DISTINCT f.TableDefId AS TableDefId, f.ColumnDefId AS ColumnDefId
+                  FROM cfg.RegistryUse AS u
+                  JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
+                 WHERE u.RegistryDefId = {registry} AND u.SourceKind = 0) AS reads
+          INNER HASH JOIN (SELECT d.Id AS DocumentId, ti.Id AS TableInstanceId, ti.TableDefId AS TableDefId,
+                                  ti.SheetCopyId AS SheetCopyId, ti.CreatedAt AS CreatedAt
+                             FROM (SELECT TOP (2147483647) dd.Id AS Id
+                                     FROM (SELECT DISTINCT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({documents}) AS j) AS ids
+                                     JOIN doc.Document AS dd ON dd.Id = ids.Id
+                                    WHERE NOT EXISTS (SELECT 1
+                                                        FROM calc.CalculationRun AS r
+                                                       WHERE r.ProjectId = dd.ProjectId
+                                                         AND r.PeriodKey = {period}
+                                                         AND r.Status = N'Current'
+                                                         AND (r.DocumentId IS NULL OR r.DocumentId = dd.Id))) AS d
+                            CROSS APPLY (SELECT TOP (2147483647) t.Id, t.TableDefId, t.SheetCopyId, t.CreatedAt
+                                           FROM doc.TableInstance AS t WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                          WHERE t.PeriodKey = {period} AND t.DocumentId = d.Id) AS ti) AS x
+            ON x.TableDefId = reads.TableDefId
+          JOIN cfg.RegistryDef AS rd ON rd.Id = {registry}
+         WHERE x.CreatedAt < rd.DataChangedAt
+           AND EXISTS (SELECT 1
+                         FROM doc.TableRow AS tr
+                        WHERE tr.PeriodKey = {period}
+                          AND tr.TableInstanceId = x.TableInstanceId
+                          AND tr.IsDeleted = 0
+                          AND EXISTS (SELECT 1
+                                        FROM doc.CellValue AS cv
+                                       WHERE cv.PeriodKey = tr.PeriodKey
+                                         AND cv.TableRowId = tr.Id
+                                         AND cv.IsCalculated = 1
+                                         AND (reads.ColumnDefId IS NULL OR cv.ColumnDefId = reads.ColumnDefId)))
+           AND NOT EXISTS (SELECT 1
+                             FROM cfg.TableDef AS ld
+                             JOIN wf.ApprovalState AS st
+                               ON st.DocumentId = x.DocumentId AND st.SheetDefId = ld.SheetDefId AND st.PeriodKey = {period}
+                              AND (st.SheetCopyId = x.SheetCopyId OR (st.SheetCopyId IS NULL AND x.SheetCopyId IS NULL))
+                            WHERE ld.Id = x.TableDefId
+                              AND st.Status = 2
+                              AND st.ApprovedAt >= rd.DataChangedAt)
         """;
 
     /// <summary>The newest current run of each document of the month; a document without a run costs nothing.</summary>

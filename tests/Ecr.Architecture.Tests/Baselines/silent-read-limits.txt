@@ -38,6 +38,7 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publica
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+told|src/Ecr.Api/Health/RecalcOutboxHealthCheck.cs|Take(DocumentsShown)|1|the line ends with "+N" for the documents not named
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
@@ -174,6 +175,7 @@ told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.To
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
+bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only keeps the month before its results
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused
 bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
@@ -202,6 +204,7 @@ bounded|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(60)|1|characters of a cod
 bounded|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(100)|1|months of one year
 bounded|src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs|loop<MaxPasses|1|more passes than the links of a chain times the months of a year
 bounded|src/Ecr.Infrastructure/Jobs/JobWorker.cs|ExpireEndedAsync(JobQueueLimits.MaxReclaims)|1|attempts of one job, not a read
+bounded|src/Ecr.Infrastructure/Jobs/JobWorker.cs|OnExpiringAsync(JobQueueLimits.MaxReclaims)|1|attempts of one job, not a read
 bounded|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|the newest boundaries are counted; two ahead are enough
 bounded|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|the last message is in the newest journal rows; beyond them it is sent once more
 bounded|src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|loop<IntervalSamples|1|timing of a loop, not a read
@@ -212,6 +215,7 @@ bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|perio
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|ScriptFieldReadsAsync(ReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.SharedJob.cs|TOP(MostAhead)|1|jobs waiting ahead, named in a refusal; the refusal itself does not depend on the number
+bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|TOP(2147483647)|2|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
 bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
 bounded|src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.Bindings.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
@@ -231,7 +235,7 @@ bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2
 bounded|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(2147483647)|4|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
-bounded|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(2147483647)|5|the largest int: cuts nothing, only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(2147483647)|7|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked

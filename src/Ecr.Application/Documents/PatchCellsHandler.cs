@@ -112,7 +112,11 @@ public sealed partial class PatchCellsHandler(
 
     // fx-submitted-sheet-source-data: a submitted sheet that receives values of a source gets a row in its history, in the
     // transaction of the values. `null` (direct constructor in tests) — no row.
-    IWorkflowStore? workflow = null)
+    IWorkflowStore? workflow = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Застосовує зміни.</summary>
     /// <exception cref="ConcurrencyConflictException">
@@ -325,21 +329,25 @@ public sealed partial class PatchCellsHandler(
         // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції запису,
         // останнім оператором (відкат запису відкочує й задачу, воркер бачить
         // її лише з комітом); Quartz у пам'яті — ПІСЛЯ коміту, як і досі.
-        var enlist = jobs.EnlistsInCallerTransaction;
-        await PersistItemsAsync([.. Active(items)], now, previous, enlist, isolate, ct).ConfigureAwait(false);
+        var recalculation = new ChangeRecalculation(jobs, outbox);
+        await PersistItemsAsync([.. Active(items)], now, previous, recalculation, isolate, ct).ConfigureAwait(false);
 
         // Після коміту: відкат не ставить ні перерахунку, ні підтягування. ⚠ Пакет: збій постановки одного екземпляра
         // не лишає решту записаних без перерахунку — постановка йде для всіх, перший збій кидається наприкінці.
         List<Exception>? afterCommit = null;
+        try
+        {
+            await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (isolate && ex is not OperationCanceledException)
+        {
+            (afterCommit ??= []).Add(ex);
+        }
+
         foreach (var item in Active(items))
         {
             try
             {
-                if (!enlist)
-                {
-                    await EnqueueAsync(item, item.Changes, previous, ct).ConfigureAwait(false);
-                }
-
                 // ⛔ HSE301 A1 (єдина точка): змінені колонки — порту; він сам відсіює все, що не Початок/Кінець/селектор
                 // вікна рядка, без звернень до бази. Після запису: відкат не ставить підтягування.
                 if (rowWindows is not null)
@@ -431,9 +439,24 @@ public sealed partial class PatchCellsHandler(
     {
         if (!jobs.EnqueuesInBatch || writers.Select(i => i.Context.UserId).Distinct().Count() > 1)
         {
+            // In memory every job is on its own: one that is not queued does not keep the others from it, and the first failure is thrown
+            // at the end. In the transaction the first failure undoes everything.
+            Exception? failure = null;
             foreach (var item in writers)
             {
-                await EnqueueAsync(item, item.Applied!, previous, ct).ConfigureAwait(false);
+                try
+                {
+                    await EnqueueAsync(item, item.Applied!, previous, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!jobs.EnlistsInCallerTransaction && ex is not OperationCanceledException)
+                {
+                    failure ??= ex;
+                }
+            }
+
+            if (failure is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
             }
 
             return;
@@ -3442,7 +3465,7 @@ public sealed partial class PatchCellsHandler(
         List<PatchItem> items,
         DateTime now,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        bool enlist,
+        ChangeRecalculation recalculation,
         bool isolate,
         CancellationToken ct)
     {
@@ -3453,7 +3476,7 @@ public sealed partial class PatchCellsHandler(
 
         if (!isolate)
         {
-            await PersistChangesAsync(items[0], now, previous, enlist, ct).ConfigureAwait(false);
+            await PersistChangesAsync(items[0], now, previous, recalculation, ct).ConfigureAwait(false);
             return;
         }
 
@@ -3466,7 +3489,7 @@ public sealed partial class PatchCellsHandler(
             var writing = new WriteCursor();
             try
             {
-                await PersistCoreAsync(pending, now, previous, enlist, isolate: true, writing, ct).ConfigureAwait(false);
+                await PersistCoreAsync(pending, now, previous, recalculation, isolate: true, writing, ct).ConfigureAwait(false);
                 return;
             }
             catch (EcrException ex) when (Culprit(ex, pending, writing) is { } culprit)
@@ -3507,12 +3530,12 @@ public sealed partial class PatchCellsHandler(
         PatchItem item,
         DateTime now,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        bool enlist,
+        ChangeRecalculation recalculation,
         CancellationToken ct)
     {
         try
         {
-            await PersistCoreAsync([item], now, previous, enlist, isolate: false, new WriteCursor(), ct).ConfigureAwait(false);
+            await PersistCoreAsync([item], now, previous, recalculation, isolate: false, new WriteCursor(), ct).ConfigureAwait(false);
         }
         catch (ConcurrencyConflictException ex) when (StaleRowIds(ex) is { Count: > 0 } staleRowIds)
         {
@@ -3625,7 +3648,7 @@ public sealed partial class PatchCellsHandler(
         List<PatchItem> items,
         DateTime now,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        bool enlist,
+        ChangeRecalculation recalculation,
         bool isolate,
         WriteCursor writing,
         CancellationToken ct)
@@ -3642,6 +3665,7 @@ public sealed partial class PatchCellsHandler(
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⚠ Стратегія повторів може виконати тіло вдруге: стан спроби — з чистого аркуша.
+            recalculation.Reset();
             foreach (var item in ordered)
             {
                 item.TxFailure = null;
@@ -3762,6 +3786,18 @@ public sealed partial class PatchCellsHandler(
                 })
                 .ToList();
 
+            // Several writes in one transaction: the rows of all of them before the first cell (order "rows, then cells").
+            var routedWrites = writers.Where(i => i.Routed is not null).Select(i => i.Routed!).ToList();
+            if (routedWrites.Count + Math.Min(sets.Count, 1) > 1)
+            {
+                cellStore.PlanRows(
+                    [
+                        .. sets.Concat(routedWrites.SelectMany(r => r.OwnerSets.Prepend(r.ViewSet)))
+                            .SelectMany(s => s.ClaimedRows().Concat(s.TouchedRows())),
+                    ],
+                    forEdit: true);
+            }
+
             if (sets.Count == 1)
             {
                 writing.Item = plain[0];
@@ -3860,10 +3896,19 @@ public sealed partial class PatchCellsHandler(
             // всього запису (<c>null</c> — черга поза базою, ставить викликач
             // після коміту). Повтор тіла стратегією EF поставить заново — рядок
             // першої спроби відкотився разом із нею.
-            if (enlist)
-            {
-                await EnqueueManyAsync(writers, previous, innerCt).ConfigureAwait(false);
-            }
+            // The collection stores what its writes make old itself (`RecalcIntentsAtCommit`): stored twice it would be calculated twice.
+            await recalculation
+                .BeforeCommitAsync(
+                    writers.Count > 0,
+                    [
+                        .. writers.Where(i => !i.Context.Profile.IsIntegrationWriter)
+                            .SelectMany(i => RecalculationsOf(i, i.Applied!, previous)
+                                .Select(p => new CalculationTarget(
+                                    i.Context.Instance.DocumentId, new PeriodKey(p.PeriodKey ?? i.Request.PeriodKey))))
+                            .Distinct(),
+                    ],
+                    token => EnqueueManyAsync(writers, previous, token), innerCt)
+                .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         foreach (var item in ordered)

@@ -245,6 +245,124 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>
+    /// The number of approved November is the same in every way it can be read: the table opened from each month and the page of it. Old
+    /// copies in the other months do not show, and the approved month itself is stored as it was.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    [Trait("AC", "AC-D")]
+    public async Task The_approved_number_is_the_same_from_every_month_with_old_copies_stored()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        await AllowAsync(s, "Document.Export").ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ApproveNovemberThenEditOctoberAsync(app, client, s).ConfigureAwait(true);
+        var approved = await CellsOfAsync(s, November).ConfigureAwait(true);
+        await AddCopiesAsync(s).ConfigureAwait(true);
+
+        var opened = await InstancesAsync(s).ConfigureAwait(true);
+        Assert.True(opened.Count >= 3, $"{opened.Count} months have the table");
+        foreach (var (month, instance) in opened)
+        {
+            var row = await RowOfAsync(client, s, instance).ConfigureAwait(true);
+            Assert.True(NumberIn(row, s, "M11") == 5m, $"opened from {month}: {row}");
+        }
+
+        Assert.Equal(5m, (await PageAsync(client, s, "rows=100").ConfigureAwait(true)).November.GetValueOrDefault(s.RowKeys[0]));
+        var file = await ExportJsonAsync(app, client, s).ConfigureAwait(true);
+        Assert.True(NumberIn(file, s, "M11") == 5m, file);
+        Assert.Equal(approved, await CellsOfAsync(s, November).ConfigureAwait(true));
+    }
+
+    /// <summary>Old copies in the other months add no SQL command to the opening of the table.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-one-cell-two-numbers")]
+    [Trait("AC", "AC-P")]
+    public async Task Old_copies_in_other_months_add_no_command()
+    {
+        var s = await YearSheetAsync().ConfigureAwait(true);
+        await PutAsync(s, November, s.RowKeys[0], 5m, calculated: true).ConfigureAwait(true);
+        Environment.SetEnvironmentVariable(FlagVariable, "true");
+        EcrApiFactory app;
+        HttpClient client;
+        try
+        {
+            app = new EcrApiFactory(sql, revisionWindow: RequestCommands.TemplateWindow);
+            client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(FlagVariable, null);
+        }
+
+        using var _ = app;
+        using var __ = client;
+        var plain = await SliceCommandsAsync(app, client, s).ConfigureAwait(true);
+        await AddCopiesAsync(s).ConfigureAwait(true);
+        var copies = await SliceCommandsAsync(app, client, s).ConfigureAwait(true);
+        Assert.True(copies <= plain, $"no copies {plain}, with copies {copies}");
+    }
+
+    private static async Task<int> SliceCommandsAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        await SliceAsync(client, s).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get, new Uri(FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}"), UriKind.Relative));
+        var (commands, body) = await RequestCommands.OfAsync(client, request, HttpStatusCode.OK, () => app.ErrorsText).ConfigureAwait(false);
+        body.Dispose();
+        return commands.Total;
+    }
+
+    /// <summary>A stale 7 for November in every month but November.</summary>
+    private static async Task AddCopiesAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var column = s.ColumnIds["M11"];
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+            SELECT r.PeriodKey, r.Id, {column}, i.TableDefId, 7, 1
+              FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+             WHERE i.DocumentId = {s.Doc.DocumentId} AND i.PeriodKey <> {November} AND r.RowKey = {s.RowKeys[0]}
+               AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS c
+                                WHERE c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ColumnDefId = {column})
+            """).ConfigureAwait(false);
+        Assert.Equal(7m, await KeptAsync(s, "M11", Anchor).ConfigureAwait(false));
+    }
+
+    private static async Task<List<(int Month, long Instance)>> InstancesAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var rows = await db.TableInstances.AsNoTracking()
+            .Where(i => i.DocumentId == s.Doc.DocumentId && i.TableDefId == s.Doc.TableDefId)
+            .OrderBy(i => i.PeriodKeyValue).Select(i => new { i.PeriodKeyValue, i.Id }).ToListAsync().ConfigureAwait(false);
+        return [.. rows.Select(i => (i.PeriodKeyValue, i.Id))];
+    }
+
+    private static async Task<string> RowOfAsync(HttpClient client, Scenario s, long instance)
+    {
+        var body = await client.GetFromJsonAsync<JsonElement>(
+            new Uri(FormattableString.Invariant($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instance}"), UriKind.Relative)).ConfigureAwait(false);
+        return body.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("rowKey").GetString() == s.RowKeys[0]).GetRawText();
+    }
+
+    /// <summary>What a month stores: row, column, number, text.</summary>
+    private static async Task<List<string>> CellsOfAsync(Scenario s, int period)
+    {
+        await using var db = s.Builder.CreateContext();
+        return await db.Database.SqlQuery<string>($"""
+            SELECT CONCAT(c.TableRowId, N'|', c.ColumnDefId, N'|', c.ValueNumeric, N'|', c.ValueString) AS Value
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+             WHERE i.DocumentId = {s.Doc.DocumentId} AND i.PeriodKey = {period}
+            """).OrderBy(v => v).ToListAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// A shared column (a total of the year, kept in January) that reads November: it follows November while that is open, and after the
     /// approval it reads the approved number, not one worked out again in January.
     /// </summary>

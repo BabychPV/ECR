@@ -644,6 +644,13 @@ public sealed class RestoreYearTests(SqlServerFixture sql)
     {
         const int opened = 202703;
         const int owner = 202704;
+
+        // ArchiveJobTests leaves both months in the archive without an original, and the archive then refuses them.
+        await ExecuteAsync($"""
+            DELETE arc.CellValue WHERE PeriodKey IN ({opened}, {owner});
+            DELETE arc.TableRow WHERE PeriodKey IN ({opened}, {owner});
+            DELETE arc.TableInstance WHERE PeriodKey IN ({opened}, {owner});
+            """);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(periodKey: opened, layoutKind: Ecr.Domain.Enums.TableLayoutKind.MonthsInColumns);
         var april = await builder.AddPeriodInstanceAsync(doc, new Ecr.Domain.ValueObjects.PeriodKey(owner));

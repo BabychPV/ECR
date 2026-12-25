@@ -60,4 +60,43 @@ public static class SharedDataCleanup
         command.Parameters.Add("@list", System.Data.SqlDbType.NVarChar, -1).Value = string.Join(',', sourceEntityIds);
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Deletes the cells (<c>doc.CellValue</c>) of the documents of a test; the rows stay. For a class that writes tens of thousands of
+    /// cells: the next classes use the pages it gives back, instead of the file growing over the limit (25.12: 224 MB).
+    /// </summary>
+    /// <param name="connectionString">Connection string of the shared test database.</param>
+    /// <param name="documentIds">Documents that the test created.</param>
+    /// <returns>Task.</returns>
+    public static async Task DeleteCellsAsync(string connectionString, IReadOnlyCollection<long> documentIds)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(connectionString);
+        ArgumentNullException.ThrowIfNull(documentIds);
+        if (documentIds.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = $"""
+            CREATE TABLE #rows (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+            INSERT #rows (PeriodKey, Id)
+            SELECT r.PeriodKey, r.Id
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+             WHERE i.DocumentId IN (SELECT CAST(value AS bigint) FROM STRING_SPLIT(@list, N',') WHERE value <> N'');
+
+            WHILE 1 = 1
+            BEGIN
+                DELETE TOP ({ChunkRows}) c FROM doc.CellValue AS c JOIN #rows AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId;
+                IF @@ROWCOUNT = 0 BREAK;
+                CHECKPOINT;
+            END;
+            """;
+        command.Parameters.Add("@list", System.Data.SqlDbType.NVarChar, -1).Value = string.Join(',', documentIds);
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
 }

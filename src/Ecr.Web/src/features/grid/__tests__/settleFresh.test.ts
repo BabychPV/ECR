@@ -1,5 +1,5 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TableSliceDto } from '@/api/types';
 import { calculationIssuesKey } from '@/features/calculationIssues/api';
 import { tableStatusKey } from '@/features/documents/tableStatusKey';
@@ -70,6 +70,11 @@ function page(): { qc: QueryClient; fetched: string[] } {
 
   return { qc, fetched };
 }
+
+// The lists are refreshed by a part that loads on demand. Loaded here: the first test after a cold start would look before it has arrived.
+beforeAll(async () => {
+  await import('@/features/calculationIssues/refreshIssues');
+});
 
 afterEach(() => {
   for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();

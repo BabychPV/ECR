@@ -54,6 +54,8 @@ public sealed class SqlQueryDateTimeKindTests
                 "SYSUTCDATETIME() лише повертається в SQL параметром того самого переносу, у відповідь не йде",
             [("src/Ecr.Infrastructure/Persistence/FullCalculation.cs", "RunMoment")] =
                 "IQueryable composed into the impact list of a registry: the moment is only compared in SQL, never read",
+            [("src/Ecr.Infrastructure/Jobs/SourceJobLookup.cs", "Seen")] =
+                "both readers pass every row through SourceJobLookup.Known, which sets Kind (SpecifyKind)",
         };
 
     private static readonly Regex CallRegex = new(

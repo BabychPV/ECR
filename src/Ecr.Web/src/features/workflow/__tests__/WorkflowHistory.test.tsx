@@ -67,6 +67,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The page has the tables of the document already; the log takes the names of the sheets from them. */
+describe('WorkflowHistory: names and actions', () => {
+  const table = (sheetCode: string, name: string) => ({
+    tableInstanceId: 1, tableDefId: 1, sheetDefId: 1, sheetCode, sheetNameL10n: { values: { en: name } }, sheetOrdinal: 1, copyOrdinal: 1, sheetCopyId: null,
+  });
+
+  it('shows the name of the sheet, not its code, and says that the sheet was returned', async () => {
+    const returned: WorkflowEvent = { ...SelfApproved, action: 'Reopen', fromState: 'Approved', toState: 'Draft', reason: 'late data', approvedBySubmitter: false };
+    respond([returned, { ...returned, sheetCode: 'S9' }]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document-tables', 7, 202601], [table('S1', 'Flaring of gas')]);
+
+    render(
+      <MantineProvider theme={testTheme}>
+        <QueryClientProvider client={client}>
+          <WorkflowHistory embedded documentId={7} periodKey={202601} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    const [named, unknown] = await screen.findAllByTestId('workflow-history-event');
+    expect(named!.textContent).toContain('Flaring of gas');
+    expect(named!.textContent).not.toContain('S1');
+    expect(named!.textContent).toContain('⟦workflow.historyAction.Reopen⟧');
+    // A sheet the page has no tables of: the code is better than nothing.
+    expect(unknown!.textContent).toContain('S9');
+  });
+});
+
 describe('WorkflowHistory', () => {
   it('згорнутий блок не робить запиту; розгорнутий показує подію', async () => {
     const fetchMock = respond([Rejected]);

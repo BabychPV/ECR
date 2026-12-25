@@ -27,7 +27,7 @@ public sealed class FullCalculationSingleSourceGuardTests
     /// <summary>File → how many lines of its code name the scope, and why that is not a second decision.</summary>
     private static readonly Dictionary<string, (int Lines, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
-        [NamedPlace] = (4, "the named place: the only decision, in its strict and its lenient reading, for a month and for a sheet"),
+        [NamedPlace] = (5, "the named place: the only decision, in its strict and its lenient reading, for a month and for a sheet"),
         ["src/Ecr.Domain/Entities/Calculations/CalculationRun.cs"] = (1, "the column FullAsOfUtc"),
         ["src/Ecr.Infrastructure/Persistence/Configurations/CalculationsConfiguration.cs"] = (1, "the type of the column"),
         ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] =

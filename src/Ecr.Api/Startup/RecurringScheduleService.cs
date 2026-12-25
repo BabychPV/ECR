@@ -158,6 +158,18 @@ public sealed partial class RecurringScheduleService(
     {
         CancelSweep();
 
+        // ⛔ Before the signal: a job that ends by it writes «Cancelled», and the next start cannot tell it from one a person has cancelled.
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            wait.CancelAfter(InterruptWait);
+            await StoreRunningRecalculationsAsync(wait.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogRecalculationsNotStored(logger, ex.Message);
+        }
+
         try
         {
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -197,6 +209,24 @@ public sealed partial class RecurringScheduleService(
         return LocalQuartz(scope.ServiceProvider) is { } quartz
             ? await quartz.InterruptAllAsync(ct).ConfigureAwait(false)
             : 0;
+    }
+
+    /// <summary>Queue in memory: the recalculations that the end of this process cancels are left to the next one.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task StoreRunningRecalculationsAsync(CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<Infrastructure.Jobs.LostRecalculations>() is not { } lost)
+        {
+            return;
+        }
+
+        var me = JobProgressStore.CurrentInstanceId;
+
+        // The waiting ones too: one that starts before the signal is cancelled by it, and the next start would not see it.
+        var left = scope.ServiceProvider.GetRequiredService<EcrDbContext>().JobProgresses
+            .Where(j => (j.State == "Running" || j.State == "Queued") && j.InstanceId == me);
+        await lost.StoreAsync(left, ending: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -297,6 +327,9 @@ public sealed partial class RecurringScheduleService(
             await quartz.KeepAliveLocalJobsAsync(ct).ConfigureAwait(false);
         }
 
+        // ✎ fx-startup-air-types-retry: the deployment a start could not finish.
+        await AirTypeStartupStep.RetryAsync(provider, ct).ConfigureAwait(false);
+
         if (provider.GetService<IJobProgressStore>() is not { } progress)
         {
             return new Infrastructure.Jobs.SweepOutcome(0, 0, 0, 0);
@@ -305,7 +338,8 @@ public sealed partial class RecurringScheduleService(
         var sweeper = new Infrastructure.Jobs.AbandonedWorkSweeper(
             provider.GetRequiredService<EcrDbContext>(),
             progress,
-            provider.GetService<ILoggerFactory>()?.CreateLogger<Infrastructure.Jobs.AbandonedWorkSweeper>());
+            provider.GetService<ILoggerFactory>()?.CreateLogger<Infrastructure.Jobs.AbandonedWorkSweeper>(),
+            provider.GetService<Infrastructure.Jobs.LostRecalculations>());
 
         return await sweeper
             .SweepAsync(
@@ -328,6 +362,11 @@ public sealed partial class RecurringScheduleService(
         Level = LogLevel.Error,
         Message = "Прибирання покинутих задач не вдалося ({Reason}); наступна спроба за інтервал.")]
     private static partial void LogSweepFailed(ILogger logger, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Stopping: the running recalculations could not be stored ({Reason}); recalculate the documents changed just now.")]
+    private static partial void LogRecalculationsNotStored(ILogger logger, string reason);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

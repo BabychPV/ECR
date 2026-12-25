@@ -51,7 +51,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
@@ -156,15 +156,15 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// fx-recalc-owner-readers-cut (review M2), a record of TODAY's display, not a requirement: a reader month whose pass
-    /// did not run keeps the old number and is NOT listed as out of date - the check looks at the month's own edits only.
-    /// The display is fixed by a separate card; that card turns the last assertion around.
+    /// fx-recalc-owner-readers-cut (review M2): a reader month whose pass did not run keeps the old number. It was not listed as out of date,
+    /// because only the month's own edits were looked at; since fx-missed-month-looks-current the run that changed the number says so.
     /// </summary>
     [Fact]
-    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
-    public async Task A_reader_month_whose_pass_did_not_run_looks_current_with_the_old_number()
+    [Trait("Requirement", Missed)]
+    public async Task A_reader_month_whose_pass_did_not_run_is_out_of_date_with_the_old_number()
     {
         var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
         await SetInputAsync(world, month: 2, 10m);
@@ -192,6 +192,36 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Equal([Period(1), Period(3)], await StaleMonthsAsync(world));
+    }
+
+    /// <summary>
+    /// A recalculation of the year with the queue in memory: every month starts when the year started. March is calculated after February and
+    /// reads its new number, so it is up to date; January was calculated before February and waits for its pass.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", Missed)]
+    public async Task A_recalculation_of_the_year_leaves_no_later_month_out_of_date()
+    {
+        var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
+        await using (var harness = NewHarness())
+        {
+            await harness.RefreshRegistryAsync();
+            await SetInputAsync(world, month: 2, 10m);
+            await harness.RunAsync(world, periodKey: null);
+            await harness.RunPassesAsync(world);
+        }
+
+        Assert.Empty(await StaleMonthsAsync(world));
+        await SetInputAsync(world, month: 2, 30m);
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: null);
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+        Assert.DoesNotContain(Period(3), await StaleMonthsAsync(world));
+        await later.RunPassesAsync(world);
         Assert.Empty(await StaleMonthsAsync(world));
     }
 
@@ -272,6 +302,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     public async Task An_approved_month_whose_methodology_reads_a_changed_month_is_marked()
     {
         var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
         await SetInputAsync(world, month: 2, 10m);
@@ -746,6 +777,19 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         return [.. marked.Select(m => m.PeriodKey).Order()];
     }
 
+    /// <summary>
+    /// What a publication records of the two scripts: the source reads the IN and the reader the X of any month. Without it a script counts as
+    /// reading every column, its own result of the year too.
+    /// </summary>
+    private static async Task RecordReadsAsync(World world)
+    {
+        foreach (var (output, field) in new[] { ("M02", "IN"), ("Z", "X") })
+        {
+            await ReadsAsync(world, output, MethodologyReadField.RecordedMarker, otherMonths: false);
+            await ReadsAsync(world, output, field, otherMonths: true);
+        }
+    }
+
     /// <summary>Records a field read of the methodology bound with <paramref name="output"/>, as publication does.</summary>
     private static async Task ReadsAsync(World world, string output, string field, bool otherMonths)
     {
@@ -940,9 +984,10 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     /// компілятор (<c>CompiledScript.ReadTables</c>), як і матеріалізація публікації.
     /// </summary>
     private static async Task<(int MethodologyId, int VersionId)> PublishAsync(
-        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string text, string output, int columnId)
+        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string text, string output, int columnId,
+        Func<string, CompiledScript?>? library = null)
     {
-        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
+        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, library));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
 
         await using var db = builder.CreateContext();
@@ -973,12 +1018,26 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
     private Harness NewHarness() => new(sql.ConnectionString, Now);
 
+    /// <summary>Every look at the clock is a little later than the one before, as in a real run.</summary>
+    private sealed class RunningClock(TestClock clock) : Ecr.Domain.Abstractions.IClock
+    {
+        public DateTime UtcNow
+        {
+            get
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(10));
+                return clock.UtcNow;
+            }
+        }
+    }
+
     /// <summary>Справжній контейнер; планувальник записує coalesced-проходи замість Quartz.</summary>
     private sealed class Harness : IAsyncDisposable
     {
         private readonly ServiceProvider _provider;
+        private readonly TestClock _clock;
 
-        public Harness(string connectionString, DateTime now)
+        public Harness(string connectionString, DateTime now, bool running = false)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = connectionString })
@@ -1002,7 +1061,8 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
             services.AddEcrCalculations();
             services.AddEcrApplication();
             services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
-            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(now));
+            _clock = new TestClock(now);
+            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
         }
@@ -1027,6 +1087,18 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                     TriggeredByUserId: 7),
                 new NoOpProgress(),
                 CancellationToken.None);
+        }
+
+        /// <summary>What the job of an edit does for the months that read a month column which was typed.</summary>
+        public async Task MarkReadersOfEditAsync(World world, int month)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var marks = scope.ServiceProvider.GetRequiredService<ReaderMonthMarks>();
+            using (marks.FollowFormulas([Period(month)]))
+            {
+                await marks.OnMonthInputsAsync(
+                    [(world.Doc.DocumentId, Period(month), world.InputColumns[month])], CancellationToken.None);
+            }
         }
 
         /// <summary>What the calculation status of the document says about a month: (month, can be recalculated, why not).</summary>
@@ -1061,6 +1133,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                 {
                     await using var scope = _provider.CreateAsyncScope();
                     var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
+                    _clock.Advance(TimeSpan.FromSeconds(1)); // One after the other, as in the queue: a run counts from its start.
                     await job.ExecuteAsync(request, new NoOpProgress(), CancellationToken.None);
                 }
             }
