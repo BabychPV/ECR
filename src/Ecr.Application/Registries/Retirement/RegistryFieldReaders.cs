@@ -198,7 +198,8 @@ public sealed class RegistryFieldReaders(
             ? []
             : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
 
-        return judge(RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary));
+        return judge(RegistryReadResolver.FieldReads(
+            RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary, shapes.Codes));
     }
 
     private static string Text(int id) => id.ToString(CultureInfo.InvariantCulture);

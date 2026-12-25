@@ -96,10 +96,28 @@ public sealed partial class RegistryReadResolver
     /// <param name="columns">Lookup columns of the bound tables.</param>
     /// <param name="shapes">Registry definitions.</param>
     /// <param name="calledFromOutside">The version is a library.</param>
+    /// <param name="everyRegistry">
+    /// All registries. A library reads entries its importer hands over, and which registry they belong to is not in its text: such a
+    /// read counts for every registry that has the field.
+    /// </param>
     public static IReadOnlyList<RegistryFieldRead> FieldReads(
         IReadOnlyList<RegistryReadScope> scopes, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes,
-        bool calledFromOutside = false)
-        => Run(scopes, columns, shapes, calledFromOutside)._fieldReads;
+        bool calledFromOutside = false, IEnumerable<string>? everyRegistry = null)
+    {
+        var run = Run(scopes, columns, shapes, calledFromOutside);
+        if (!calledFromOutside || everyRegistry is null || run._unprovenPaths.Count == 0)
+        {
+            return run._fieldReads;
+        }
+
+        return
+        [
+            .. run._fieldReads,
+            .. everyRegistry.SelectMany(registry => run._unprovenPaths
+                .Where(path => path is null || shapes.FindRegistry(registry)?.FindField(path[0]) is not null)
+                .Select(path => new RegistryFieldRead(registry, path))),
+        ];
+    }
 
     private static RegistryReadResolver Run(
         IReadOnlyList<RegistryReadScope> scopes, IReadOnlyList<LookupColumn> columns, IRegistryShapeSource shapes,

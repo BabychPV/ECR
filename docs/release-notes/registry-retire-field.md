@@ -1,0 +1,15 @@
+# A published registry field can be retired
+
+A field of a registry that is no longer collected can be taken out of use (the registry's definition screen), and brought back later. No value is changed: old entries keep the value and show it read only; new entries don't have the field, and new choices don't offer it.
+
+**Refused** while something current reads the field: a script or formula methodology, a template formula or validation rule, a registry rule, a permit rule, a permit binding of a sheet, a lookup column of a source. The refusal names what reads it; "Used by" lists all. A library that reads the field from an entry handed to it counts for every registry with a field of that code, so such a retirement can be refused although the library is only used with another registry. A report data set that takes the field is named there and does not refuse.
+
+**Not checked again after a retirement.** Three things can bring a retired field back into a calculation, and nothing says so at that moment:
+
+- a draft methodology or template version given to a project after the retirement;
+- an older version given to a project after the retirement;
+- an approved month returned to work: its older version reads the field again, and entries made after the retirement have no value there.
+
+Before doing any of these, look at the registry's retired fields; bring the field back if it is needed.
+
+**After the update.** Two new empty columns on `cfg.RegistryFieldDef` (migration `RF01RetiredRegistryFields`); every field stays in use. No new database object, right or setting.

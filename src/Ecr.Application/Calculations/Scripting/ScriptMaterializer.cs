@@ -449,7 +449,8 @@ public sealed class ScriptMaterializer(
             registries!,
             shapes =>
             [
-                (reader, [.. RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary),
+                (reader, [.. RegistryReadResolver.FieldReads(
+                        RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary, shapes.Codes),
                     .. sourceReads]),
             ],
             ct,

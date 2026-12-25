@@ -36,7 +36,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 from formula in db.FormulaDefs.AsNoTracking()
                 where !formula.IsDeleted
                       && (EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(formula.Expression), Binary), "%REGFIELD%")
-                          || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(formula.Expression), Binary), "%ROW.%"))
+                          || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(formula.Expression), Binary), "%ROW[^A-Z0-9_]%"))
                 join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
@@ -53,7 +53,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 from rule in db.ValidationRules.AsNoTracking()
                 where rule.IsActive
                       && (EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(rule.Expression), Binary), "%REGFIELD%")
-                          || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(rule.Expression), Binary), "%ROW.%"))
+                          || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(rule.Expression), Binary), "%ROW[^A-Z0-9_]%"))
                 join table in db.TableDefs.AsNoTracking() on rule.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
@@ -122,10 +122,12 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                     version.EffectiveFrom,
                     version.Engine == MethodologyEngine.Script,
                     version.Engine == MethodologyEngine.Script && version.ScriptText != null
-                    && db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource
-                                                && u.SourceId == version.Id && registryDefIds.Contains(u.RegistryDefId))
+                    // A library names no registry for an entry it is handed, so it has no recorded use: its text alone decides.
+                    && (owner.Kind == MethodologyKind.Library
+                        || db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource
+                                                    && u.SourceId == version.Id && registryDefIds.Contains(u.RegistryDefId)))
                     && (EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%REGFIELD%")
-                        || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%ROW.%")
+                        || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%ROW[^A-Z0-9_]%")
                         || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%IMPORT%")),
                     version.Status == TemplateVersionStatus.Published))
             .ToListAsync(ct).ConfigureAwait(false);

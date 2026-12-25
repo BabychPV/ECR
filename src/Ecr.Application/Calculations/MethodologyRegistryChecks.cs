@@ -519,6 +519,9 @@ public sealed class RegistryShapeCatalog : IRegistryShapeSource
     {
     }
 
+    /// <summary>Codes of all registries of the catalog.</summary>
+    public IReadOnlyCollection<string> Codes => _shapes.Keys;
+
     /// <summary>Code of the registry with the id; <c>null</c> - not in the catalog.</summary>
     /// <param name="registryDefId">Registry.</param>
     public string? CodeOf(int registryDefId)

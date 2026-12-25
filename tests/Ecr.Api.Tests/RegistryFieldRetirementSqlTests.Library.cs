@@ -55,8 +55,12 @@ public sealed partial class RegistryFieldRetirementSqlTests
         using var app = new EcrApiFactory(sql);
         await using var scope = app.Services.CreateAsyncScope();
         var materializer = scope.ServiceProvider.GetRequiredService<ScriptMaterializer>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<Ecr.Application.Ports.IUnitOfWork>();
+
+        // As a publication does: the rows of the registries are locked inside its transaction.
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => materializer.WriteRegistryUsesAsync(versionId, methodologyId, compiled.Script!, CancellationToken.None));
+            () => unitOfWork.ExecuteInTransactionAsync(
+                ct => materializer.WriteRegistryUsesAsync(versionId, methodologyId, compiled.Script!, ct), CancellationToken.None));
 
         Assert.Equal("err.ECR-REG-0422.publishReadsRetired", refused.Details!["messageKey"]);
     }
@@ -74,6 +78,13 @@ public sealed partial class RegistryFieldRetirementSqlTests
         var versions = await new RegistryFieldReaderStore(db).ListMethodologyVersionsAsync([registry.Id], CancellationToken.None);
 
         Assert.True(versions.Single(v => v.Id == versionId).MayReadField);
+
+        // A template formula too: the parser takes the space.
+        var template = await SeedDraftAsync(registry, "ROW . Pick");
+        var texts = await new RegistryFieldReaderStore(db).ListTemplateReadersAsync(
+            new Dictionary<int, string> { [template] = string.Empty }, CancellationToken.None);
+
+        Assert.Contains(texts, t => t.Expression == "ROW . Pick");
     }
 
     private async Task<(RegistryDef Registry, string Field)> SeedRegistryWithOwnFieldAsync()
