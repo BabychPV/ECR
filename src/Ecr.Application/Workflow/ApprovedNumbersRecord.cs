@@ -14,6 +14,7 @@ namespace Ecr.Application.Workflow;
 /// <remarks>
 /// The approval is named by its own id and moment, so a move of the document to another template version does not lose it, and a second approval of the
 /// sheet does not take the moment of the first. One confirmed with old numbers has <see cref="OutOfDateRecord"/> instead.
+/// The approval of a copy of a sheet has none: no methodology calculates a copy, so its approval counts from its own moment.
 /// </remarks>
 public static class ApprovedNumbersRecord
 {
