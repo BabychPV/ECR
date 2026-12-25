@@ -160,6 +160,11 @@ public sealed partial class RecalculationJob
                   + "(причина decisionError); решта розкладу йде далі.")]
     private static partial void LogNightlyDecisionFailed(ILogger logger, int projectId, long documentId, Exception exception);
 
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Nightly recalculation: the question what changed for {Documents} documents failed; each of them is asked alone.")]
+    private static partial void LogNightlyQuestionFailed(ILogger logger, int documents, Exception exception);
+
     /// <summary>
     /// Лише тести: виклик на початку рішення про документ (кинути — змоделювати збій рішення, огляд H2).
     /// </summary>
@@ -245,6 +250,8 @@ public sealed partial class RecalculationJob
 
             if (years.Count > 0)
             {
+                var asked = new List<NightlyAsked>();
+
                 // Контекст (кеш зв'язок джерел) — на рік: документи джерела шукаються в межах року.
                 var contexts = years.ToDictionary(
                     y => y, y => new NightlyContext(request.ProjectId, y, request.NightlySkipUnchanged));
@@ -269,38 +276,36 @@ public sealed partial class RecalculationJob
 
                         // ✎ Огляд H2: збій рішення про ОДИН документ не зриває розклад решти проєкту — документ рахується
                         // («сумніваєшся — рахуй»), причина в журналі обслуговування — decisionError.
-                        NightlyDecision decision;
                         try
                         {
-                            decision = await NightlyDecisionAsync(child, contexts[year], ct).ConfigureAwait(false);
+                            asked.Add(await NightlyDecisionAsync(child, contexts[year], ct).ConfigureAwait(false));
                         }
 #pragma warning disable CA1031 // Рішення — оптимізація: будь-який збій означає «рахувати», а не «пропустити» чи «впасти».
                         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
                         {
-                            if (logger is not null)
-                            {
-                                LogNightlyDecisionFailed(logger, request.ProjectId, documentId, ex);
-                            }
-
-                            decision = new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.DecisionError);
+                            asked.Add(new NightlyAsked(child, FailedDecision(child, ex), null));
                         }
-
-                        outcome.Count(year, decision);
-                        if (decision.Verdict == NightlyVerdict.Archived && logger is not null)
-                        {
-                            LogArchivedProjectSkipped(logger, request.ProjectId, documentId);
-                        }
-
-                        if (decision.Verdict != NightlyVerdict.Recalculate)
-                        {
-                            continue;
-                        }
-
-                        await scheduler
-                            .EnqueueCoalescedAsync<IRecalculationJob>(NightlyTargetOf(documentId, year), child, ct)
-                            .ConfigureAwait(false);
                     }
+                }
+
+                // F27: what changed is asked once, for all documents that are left.
+                foreach (var (child, decision) in await NightlyAnswersAsync(asked, ct).ConfigureAwait(false))
+                {
+                    outcome.Count(child.Year!.Value, decision);
+                    if (decision.Verdict == NightlyVerdict.Archived && logger is not null)
+                    {
+                        LogArchivedProjectSkipped(logger, request.ProjectId, child.DocumentId);
+                    }
+
+                    if (decision.Verdict != NightlyVerdict.Recalculate)
+                    {
+                        continue;
+                    }
+
+                    await scheduler
+                        .EnqueueCoalescedAsync<IRecalculationJob>(NightlyTargetOf(child.DocumentId, child.Year.Value), child, ct)
+                        .ConfigureAwait(false);
                 }
             }
 
@@ -354,9 +359,10 @@ public sealed partial class RecalculationJob
     /// (<c>COALESCE(InputsAsOfUtc, StartedAt)</c>, як у карті застарілості) мінус <see cref="NightlyInputsSkew"/> (60 хв);
     /// найстарший <c>StartedAt</c> старший за <see cref="NightlyMaxBaselineAgeOf"/> (7–13 днів) — рахуємо. (4) Будь-яка зміна
     /// входу після <c>since</c>
-    /// (<see cref="NightlyInputChangeQuery"/>, зв'язки джерел) — рахуємо; інакше — пропуск.
+    /// (<see cref="NightlyInputChangeQuery"/>, зв'язки джерел) — рахуємо; інакше — пропуск. ✎ F27: step (4) is not answered here: the
+    /// document gets the question, and <see cref="NightlyAnswersAsync"/> asks it for all documents together.
     /// </remarks>
-    internal async Task<NightlyDecision> NightlyDecisionAsync(
+    internal async Task<NightlyAsked> NightlyDecisionAsync(
         RecalculationRequest child, NightlyContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(child);
@@ -377,24 +383,24 @@ public sealed partial class RecalculationJob
                   && details.TryGetValue("denial", out var denial)
                   && denial as string == nameof(Ecr.Application.Calculations.RecalculationWriteDenial.ProjectArchived))
         {
-            return new NightlyDecision(NightlyVerdict.Archived, NightlyReason.None);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Archived, NightlyReason.None), null);
         }
 
         var periods = await ScopePeriodsAsync(child, refused, ct).ConfigureAwait(false);
         if (periods.Count == 0)
         {
-            return new NightlyDecision(NightlyVerdict.NoOpenPeriods, NightlyReason.None);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.NoOpenPeriods, NightlyReason.None), null);
         }
 
         if (!context.SkipUnchanged)
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Forced);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Forced), null);
         }
 
         var measured = periods.ToList();
         if (measured.Count == 0)
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline), null);
         }
 
         var documentId = child.DocumentId;
@@ -416,7 +422,7 @@ public sealed partial class RecalculationJob
         var baseline = runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.First());
         if (measured.Exists(p => !baseline.ContainsKey(p)))
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline), null);
         }
 
         // ✎ Огляд M3: вік — від старту прогону (перенесення результатів затвердженого аркуша не «старить» його щоночі);
@@ -424,7 +430,7 @@ public sealed partial class RecalculationJob
         var oldestStart = DateTime.SpecifyKind(baseline.Values.Min(b => b.StartedAt), DateTimeKind.Utc);
         if (clock.UtcNow - oldestStart > NightlyMaxBaselineAgeOf(documentId))
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.BaselineAged);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.BaselineAged), null);
         }
 
         var since = DateTime.SpecifyKind(baseline.Values.Min(b => b.Inputs), DateTimeKind.Utc) - NightlyInputsSkew;
@@ -437,7 +443,7 @@ public sealed partial class RecalculationJob
             .ToList();
         if (versions.Count > MaxNightlyTemplateVersions)
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Configuration);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Configuration), null);
         }
 
         var sources = new List<NightlySource>();
@@ -448,29 +454,88 @@ public sealed partial class RecalculationJob
 
         if (sources.Exists(s => s.UpdatedAt is { } updated && updated >= since))
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Source);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Source), null);
         }
 
         var sourceDocuments = sources.SelectMany(s => s.DocumentIds).Where(id => id != documentId).Distinct().ToList();
         if (sources.Exists(s => s.Overflow) || sourceDocuments.Count > MaxNightlySourceDocuments)
         {
-            return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Source);
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Source), null);
         }
 
         // ⚠ Версії ДОКУМЕНТА (за екземплярами), не Project.TemplateVersionId (B74, зникає в P6): записи журналу періодів, що
         // пишуться під версією проєкту, ловить і так гілка станів періодів (doc.Period.StateChangedAt).
         int[] templateVersionIds = [.. versions.Select(v => v.TemplateVersionId).Distinct()];
-        var change = await NightlyInputChangeQuery
-            .FirstChangeAsync(
-                db,
-                new NightlyInputProbe(child.ProjectId, documentId, since, templateVersionIds, [.. sourceDocuments]),
-                ct,
-                context.Dependence)
-            .ConfigureAwait(false);
+        return new NightlyAsked(
+            child, null, new NightlyInputProbe(child.ProjectId, documentId, since, templateVersionIds, [.. sourceDocuments]));
+    }
 
-        return change is { } reason
+    /// <summary>The decisions in the order of the documents: one question about the changes for all that need it.</summary>
+    /// <param name="asked">The documents with what is known without that question.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// If the question for all fails (a deadlock, a timeout), every document is asked alone, as before F27, and only the ones whose own
+    /// question fails as well are recalculated without an answer.
+    /// </remarks>
+    private async Task<IReadOnlyList<(RecalculationRequest Child, NightlyDecision Decision)>> NightlyAnswersAsync(
+        List<NightlyAsked> asked, CancellationToken ct)
+    {
+        var open = asked.Where(a => a.Probe is not null).ToList();
+        var answers = new Dictionary<NightlyAsked, NightlyDecision>(ReferenceEqualityComparer.Instance);
+        try
+        {
+            var reasons = await NightlyPassChanges.FirstChangesAsync(db, [.. open.Select(a => a.Probe!)], ct).ConfigureAwait(false);
+            for (var i = 0; i < open.Count; i++)
+            {
+                answers[open[i]] = DecisionOf(reasons[i]);
+            }
+        }
+#pragma warning disable CA1031 // The decision only saves work: whatever fails is asked again or recalculated, never skipped.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            if (logger is not null)
+            {
+                LogNightlyQuestionFailed(logger, open.Count, ex);
+            }
+
+            foreach (var one in open)
+            {
+                answers[one] = await NightlyAnswerAloneAsync(one, ct).ConfigureAwait(false);
+            }
+        }
+
+        return [.. asked.Select(a => (a.Child, a.Decision ?? answers[a]))];
+    }
+
+    private async Task<NightlyDecision> NightlyAnswerAloneAsync(NightlyAsked asked, CancellationToken ct)
+    {
+        try
+        {
+            return DecisionOf((await NightlyPassChanges.FirstChangesAsync(db, [asked.Probe!], ct).ConfigureAwait(false))[0]);
+        }
+#pragma warning disable CA1031 // As above.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return FailedDecision(asked.Child, ex);
+        }
+    }
+
+    private static NightlyDecision DecisionOf(NightlyReason? change)
+        => change is { } reason
             ? new NightlyDecision(NightlyVerdict.Recalculate, reason)
             : new NightlyDecision(NightlyVerdict.Unchanged, NightlyReason.None);
+
+    /// <summary>The decision about a document that could not be taken: it is recalculated, and the reason is logged.</summary>
+    private NightlyDecision FailedDecision(RecalculationRequest child, Exception exception)
+    {
+        if (logger is not null)
+        {
+            LogNightlyDecisionFailed(logger, child.ProjectId, child.DocumentId, exception);
+        }
+
+        return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.DecisionError);
     }
 
     /// <summary>
@@ -707,10 +772,13 @@ internal sealed record NightlyContext(int ProjectId, int Year, bool SkipUnchange
 {
     /// <summary>Зв'язки джерел за шаблоном-споживачем (кеш на ніч).</summary>
     public Dictionary<int, IReadOnlyList<NightlySource>> SourcesByConsumer { get; } = [];
-
-    /// <summary>What the documents of the night depend on, read once for documents of the same kind.</summary>
-    public NightlyDependenceMemory Dependence { get; } = new();
 }
+
+/// <summary>F27: a document of the night: decided already, or with the question what changed.</summary>
+/// <param name="Child">The job of the document.</param>
+/// <param name="Decision">The decision; <c>null</c> - it depends on the answer to <paramref name="Probe"/>.</param>
+/// <param name="Probe">The question; <c>null</c> - none is needed.</param>
+internal sealed record NightlyAsked(RecalculationRequest Child, NightlyDecision? Decision, NightlyInputProbe? Probe);
 
 /// <summary>✎ PSS-15: зв'язка документа-джерела для перевірки споживача.</summary>
 /// <param name="UpdatedAt">Коли змінено стан чи біти зв'язки.</param>
