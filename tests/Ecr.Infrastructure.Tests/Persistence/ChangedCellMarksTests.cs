@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ChangedCellMarksTests.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -402,8 +403,53 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
 
     private static readonly AsyncLocal<bool> Measuring = new();
 
-    /// <summary>In every table a calculated column with a rule, submitted as 1 and calculated again as 2.</summary>
-    private static async Task<List<int>> ArrangeResultsAsync(EcrDbContext db, List<TestDocument> tables)
+    /// <summary>
+    /// One binding, two submitted months, a record of a change after each submission: a month is compared with the first record after its own
+    /// submission, not with the first one there is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Each_month_has_its_own_first_change_of_a_binding(bool switchedOffBeforeTheSecond)
+    {
+        const int second = 202602;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: 202601, columnCount: 2, rowCount: 1, ct: CancellationToken.None);
+        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(second));
+        await using var db = builder.CreateContext();
+        var columns = await ArrangeResultsAsync(db, [doc], forEveryRow: true, second);
+        var binding = await db.CalculationBindings.SingleAsync(b => b.TableDefId == doc.TableDefId);
+
+        // On today. The record between the submissions is the first one for January, the last record the first one for February.
+        await RecordAsync(Submitted.AddHours(5), wasActive: !switchedOffBeforeTheSecond);
+        await RecordAsync(Submitted.AddHours(15), wasActive: switchedOffBeforeTheSecond);
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(202601, Submitted, columns), new(second, Submitted.AddHours(10), columns)];
+
+        var read = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+
+        // Where the binding was off, the submitted number isn't known; the other month is compared.
+        Assert.Equal([switchedOffBeforeTheSecond ? second : 202601], read.Results.Select(c => c.PeriodKey));
+        Assert.Equal(1, read.ResultsNotCompared);
+
+        Task RecordAsync(DateTime at, bool wasActive)
+            => new AuditWriter(db).WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    at, TemplateVersionId: 0, "cfg.CalculationBinding", binding.Id, ChangeClass.Guarded, "Update",
+                    JsonSerializer.Serialize(new { matchJson = "{}", isActive = wasActive }),
+                    JsonSerializer.Serialize(new { matchJson = "{}", isActive = !wasActive }),
+                    ChangeReason: null, ChangedByUserId: 1, CorrelationId: null),
+                CancellationToken.None);
+    }
+
+    /// <summary>
+    /// In every table a calculated column with a rule (or for every row), submitted as 1 and calculated again as 2, in the month of the document
+    /// and in <paramref name="otherMonths"/>.
+    /// </summary>
+    private static async Task<List<int>> ArrangeResultsAsync(
+        EcrDbContext db, List<TestDocument> tables, bool forEveryRow = false, params int[] otherMonths)
     {
         const string output = "OUT_CSS";
         var doc = tables[0];
@@ -422,7 +468,7 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             db.CalculationBindings.Add(new CalculationBinding(
                 table.TableDefId, column.Id, methodology.Id, output,
-                $"{{\"{table.ColumnDefIds[0].ToString(CultureInfo.InvariantCulture)}\":\"A\"}}"));
+                forEveryRow ? "{}" : $"{{\"{table.ColumnDefIds[0].ToString(CultureInfo.InvariantCulture)}\":\"A\"}}"));
             columns.Add(column.Id);
             foreach (var row in table.RowIds)
             {
@@ -435,11 +481,12 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
 
         await db.SaveChangesAsync();
         var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
-        foreach (var (finished, value) in new[] { (Submitted.AddHours(-1), 1m), (Submitted.AddDays(1), 2m) })
+        foreach (var (month, finished, value) in otherMonths.Prepend(doc.PeriodKey.Value)
+                     .SelectMany(m => new[] { (m, Submitted.AddHours(-1), 1m), (m, Submitted.AddDays(1), 2m) }))
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE calc.CalculationRun SET Status = {CalculationRun.SupersededStatus} WHERE DocumentId = {doc.DocumentId} AND Status = {CalculationRun.CurrentStatus}");
-            var run = new CalculationRun(doc.ProjectId, doc.PeriodKey.Value, triggeredByUserId: null, finished.AddMinutes(-1), doc.DocumentId);
+                $"UPDATE calc.CalculationRun SET Status = {CalculationRun.SupersededStatus} WHERE DocumentId = {doc.DocumentId} AND PeriodKey = {month} AND Status = {CalculationRun.CurrentStatus}");
+            var run = new CalculationRun(doc.ProjectId, month, triggeredByUserId: null, finished.AddMinutes(-1), doc.DocumentId);
             run.Complete("Succeeded", finished, "{}", errorMessage: null);
             run.MakeCurrent();
             db.CalculationRuns.Add(run);
@@ -451,8 +498,9 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
                         (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
                     SELECT NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version.Id}, tr.PeriodKey, {doc.DocumentId}, tr.RowKey, {output}, {value},
                            {unit}, tr.TableInstanceId
-                      FROM doc.TableRow AS tr
-                     WHERE tr.PeriodKey = {doc.PeriodKey.Value} AND tr.TableInstanceId = {table.TableInstanceId}
+                      FROM doc.TableInstance AS ti
+                      JOIN doc.TableRow AS tr ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id
+                     WHERE ti.PeriodKey = {month} AND ti.DocumentId = {doc.DocumentId} AND ti.TableDefId = {table.TableDefId}
                     """);
             }
         }
