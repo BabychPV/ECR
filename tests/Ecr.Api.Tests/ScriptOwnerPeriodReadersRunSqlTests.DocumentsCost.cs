@@ -132,11 +132,15 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         costs.Add(await CostOfAsync("return of February of one document", () => press.UseAsync(async s =>
         {
-            await using var transaction = await s.GetRequiredService<EcrDbContext>().Database.BeginTransactionAsync();
-            await s.GetRequiredService<IUnlockedMonthRecalculation>().MarkAsync(
-                new UnlockedMonths(world.Doc.ProjectId, world.Doc.DocumentId, [Period(2)], new ReturnedSheet(world.Doc.SheetDefId, Now.AddMinutes(1))),
-                CancellationToken.None);
-            await transaction.CommitAsync();
+            var database = s.GetRequiredService<EcrDbContext>().Database;
+            await database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var transaction = await database.BeginTransactionAsync();
+                await s.GetRequiredService<IUnlockedMonthRecalculation>().MarkAsync(
+                    new UnlockedMonths(world.Doc.ProjectId, world.Doc.DocumentId, [Period(2)], new ReturnedSheet(world.Doc.SheetDefId, Now.AddMinutes(1))),
+                    CancellationToken.None);
+                await transaction.CommitAsync();
+            });
             return true;
         })));
         Assert.Contains(costs[^1].Commands, c => c.Contains("[cfg].[TableRelationDef]", StringComparison.Ordinal));
