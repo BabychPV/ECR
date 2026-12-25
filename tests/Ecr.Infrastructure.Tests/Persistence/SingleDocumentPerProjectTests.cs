@@ -350,6 +350,37 @@ public sealed class SingleDocumentPerProjectTests(SqlServerFixture sql)
         var ids = Assert.IsAssignableFrom<IEnumerable<long>>(error.Details["documentIds"]);
         Assert.Equal([doc.DocumentId], ids);
 
+        // The sentence names the visible one by the code of its project and its key, and counts only what is visible.
+        await using var check = builder.CreateContext();
+        var visible = await check.Documents.AsNoTracking().Where(d => d.Id == doc.DocumentId)
+            .Join(check.Projects, d => d.ProjectId, p => p.Id, (d, p) => new { p.Code, d.BusinessKey }).SingleAsync();
+        Assert.Equal($"{visible.Code} / {visible.BusinessKey}", error.Details["documents"]);
+        Assert.Equal("1", error.Details["visibleCount"]);
+
+        Assert.False(await FlagAsync(builder, doc.TemplateId));
+    }
+
+    /// <summary>Red before the fix: the refusal had an empty list and the text told the person to keep one of documents they cannot open.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Duplicates_the_person_cannot_open_are_neither_named_nor_counted()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await BuildAsync(builder);
+
+        await using (var db = builder.CreateContext())
+        {
+            await (await CreateHandlerAsync(builder, db, doc, doc.ProjectId)).HandleAsync(
+                doc.ProjectId, templateVersionId: null, [doc.SheetDefId], name: null, CancellationToken.None);
+        }
+
+        await using var policyDb = builder.CreateContext();
+        var error = await Assert.ThrowsAsync<DomainException>(
+            () => PolicyHandler(policyDb, readable: _ => false).HandleAsync(doc.TemplateId, true, CancellationToken.None));
+
+        Assert.Equal("err.ECR-TMPL-0409.singleDocumentDuplicatesHidden", error.Details!["messageKey"]);
+        Assert.Equal(["messageKey", "templateId"], error.Details.Keys.Order(StringComparer.Ordinal));
         Assert.False(await FlagAsync(builder, doc.TemplateId));
     }
 
