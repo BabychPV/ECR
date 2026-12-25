@@ -849,7 +849,15 @@ function SubmitAction({
       <Button
         variant={variant}
         loading={submit.loading}
-        onClick={inert ? (event: MouseEvent<HTMLButtonElement>) => event.preventDefault() : submit.run}
+        onClick={
+          inert
+            ? (event: MouseEvent<HTMLButtonElement>) => {
+                event.preventDefault();
+                // Never submits: a blocked `run` only asks the server again, where that can help.
+                if (blockedByServerRule) submit.run();
+              }
+            : submit.run
+        }
         data-disabled={inert}
         aria-disabled={inert || undefined}
         aria-busy={checking || undefined}

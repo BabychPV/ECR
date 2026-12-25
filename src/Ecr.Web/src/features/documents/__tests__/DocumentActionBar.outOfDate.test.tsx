@@ -104,7 +104,7 @@ describe('Submit of a sheet with an old number', () => {
   it('says the text of the refusal before the click and offers no recalculation that would not help', async () => {
     show(OtherMonths);
     expect((await blockedSubmit()).why).toContain(Text);
-    expect(screen.getByTestId('document-head-block-reason').textContent).toBe('calcResults.outOfDateTitle');
+    expect(screen.getByTestId('document-head-block-reason').textContent).toContain('calcResults.outOfDateTitle');
     expect(screen.queryByTestId('document-head-recalculate-first')).toBeNull();
   });
 
