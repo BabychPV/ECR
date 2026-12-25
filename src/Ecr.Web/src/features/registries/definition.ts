@@ -75,6 +75,11 @@ export interface RuleDraft {
   readonly severity: string;
   readonly message: string;
   readonly isActive: boolean;
+  /**
+   * Parameters of the rule as the server returned them. The form does not show them, but sends them back: a save without them would erase
+   * what the rule is about (the field, the child registry, the allowed deviation).
+   */
+  readonly parametersJson?: string | null;
 }
 
 /**
@@ -92,6 +97,7 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
     severity: rule.severity,
     message: rule.messageL10n.values?.[language] ?? '',
     isActive: rule.isActive,
+    parametersJson: rule.parametersJson,
   };
 }
 
@@ -251,7 +257,7 @@ export function buildSaveRequest(
     expression: rule.expression.trim(),
     severity: rule.severity,
     messageL10n: { values: { [language]: rule.message } },
-    parametersJson: null,
+    parametersJson: rule.parametersJson ?? null,
     isActive: rule.isActive,
   }));
 
