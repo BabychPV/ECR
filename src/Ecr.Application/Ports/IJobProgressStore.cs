@@ -43,6 +43,13 @@ public interface IJobProgressStore
     /// </remarks>
     public const int MaxErrorLength = 2000;
 
+    /// <summary>
+    /// Limit of the whole reason of a failure, kept beside <c>Error</c> when that one had to leave entries of a list out. A refusal
+    /// longer than this says how many entries are missing, as <c>Error</c> does. Two hundred sheets in three languages, as many as the
+    /// preview of a move lists, take about 65,000 characters.
+    /// </summary>
+    public const int MaxErrorDetailsLength = 100_000;
+
     /// <summary>Registers the start of a job.</summary>
     /// <summary>
     /// Records the QUEUING of a job.
