@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Periods;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
@@ -17,8 +18,8 @@ using Xunit;
 namespace Ecr.Application.Tests.Documents;
 
 /// <summary>
-/// The answers about a document follow the months of the role, as the grid does: the comparison of two versions and the refusal to delete
-/// a document.
+/// The answers about a document follow the months of the role, as the grid does: the comparison of two versions, the refusals to delete
+/// a document or a copy of a sheet, and the lists of months.
 /// </summary>
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait("Requirement", "pc2-role-months")]
@@ -120,6 +121,73 @@ public sealed class AnswersFollowRoleMonthsTests
         await deletion.DidNotReceiveWithAnyArgs().DeleteAsync(default, default);
     }
 
+    /// <summary>The months of an answer about a year.</summary>
+    [Theory]
+    [InlineData(false, "202605, 202606")]
+    [InlineData(true, "202606")]
+    public async Task The_months_of_a_year_are_those_the_role_sees(bool limited, string expected)
+    {
+        var basis = new AccessBuilder { UserId = Reader }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build();
+        var profile = limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis;
+
+        var months = await DocumentVisibility.VisiblePeriodsAsync(
+            Of(profile).Access, profile, DocumentId, [May, June], CancellationToken.None);
+
+        Assert.Equal(expected, string.Join(", ", months));
+    }
+
+    /// <summary>The refusal stays; it names the month of the copy only to a role that sees it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refusal_to_delete_a_copy_names_a_month_the_role_sees(bool limited)
+    {
+        var basis = new AccessBuilder { UserId = Reader }
+            .Permission(DocumentSheetCopyHandler.Permission)
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build();
+        var (documents, access, user) = Of(limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis);
+        var copies = Substitute.For<IDocumentSheetCopyStore>();
+        copies.FindAsync(DocumentId, 77, Arg.Any<CancellationToken>()).Returns(new SheetCopyRef(77, 70, _sheet.Id, 2, IsCopy: true));
+        copies.FindBlockingStateAsync(DocumentId, 77, Arg.Any<CancellationToken>())
+            .Returns(new SheetCopyWorkflowBlock(May, DocumentStatus.Approved));
+        var uow = Substitute.For<IUnitOfWork>();
+        uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
+        var gate = Substitute.For<ISheetEditGate>();
+        gate.EnterStructureAsync(DocumentId, true, Arg.Any<CancellationToken>()).Returns(1);
+        var handler = new DocumentSheetCopyHandler(
+            documents, copies, Substitute.For<IMetadataCache>(), gate, access, uow, Substitute.For<IAuditWriter>(), user,
+            new TestClock(DateTime.UnixEpoch));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => handler.DeleteCopyAsync(DocumentId, 77, CancellationToken.None));
+
+        var told = refused.Message + JsonSerializer.Serialize(refused.Details);
+        Assert.Equal(!limited, told.Contains(May.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        await copies.DidNotReceiveWithAnyArgs().DeleteCopyAsync(default, default, default);
+    }
+
+    /// <summary>The months opened for documents of a project.</summary>
+    [Theory]
+    [InlineData(false, "202605, 202606")]
+    [InlineData(true, "202606")]
+    public async Task Opened_months_are_listed_by_the_months_of_the_role(bool limited, string expected)
+    {
+        var basis = new AccessBuilder { UserId = Reader }.Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build();
+        var (_, access, user) = Of(limited ? ClosedInMay(basis, $"{ResourceKind.Sheet}:{_sheet.Id}") : basis);
+        var store = Substitute.For<IDocumentPeriodReopenStore>();
+        store.ListActiveForProjectAsync(AccessBuilder.ProjectId, Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(new List<ProjectDocumentReopenItem>
+            {
+                new(1, DocumentId, "DOC", May, DateTime.UnixEpoch.AddDays(1), "Reason", "Admin"),
+                new(2, DocumentId, "DOC", June, DateTime.UnixEpoch.AddDays(1), "Reason", "Admin"),
+            });
+
+        var listed = await new ListProjectDocumentReopensHandler(store, access, user, new TestClock(DateTime.UnixEpoch))
+            .HandleAsync(AccessBuilder.ProjectId, CancellationToken.None);
+
+        Assert.Equal(expected, string.Join(", ", listed.Items.Select(i => i.PeriodKey)));
+    }
+
     /// <summary>The basis with a second role that closes one resource in May and gives nothing.</summary>
     private static AccessProfile ClosedInMay(AccessProfile basis, string resource)
         => new()
@@ -204,6 +272,13 @@ public sealed class AnswersFollowRoleMonthsTests
         access.BuildProfileAsync(Reader, Arg.Any<CancellationToken>()).Returns(profile);
         access.ReadScopeAsync(profile, DocumentId, Arg.Any<CancellationToken>())
             .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, _snapshot, Reader));
+        access.ReadScopesAsync(profile, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<long, DocumentReadScope>
+            {
+                [DocumentId] = DocumentReadScope.For(profile, AccessBuilder.ProjectId, _snapshot, Reader),
+            });
+        access.CanReadDocumentAsync(profile, DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+        access.CanReadDocumentAsync(profile, DocumentId, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(Reader);
         return (documents, access, user);
