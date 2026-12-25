@@ -35,9 +35,20 @@ describe('calcStatusPollMs', () => {
     expect(calcStatusPollMs({ ...never, activeJobs: [{ state: 'Queued' }] } as unknown as DocumentCalcStatus, false, now - 1_000, now)).toBe(CalcStatusActivePollMs);
   });
 
+  it('a run is asked about every second only just after an edit; a longer one, a later one and somebody else\'s - every 3 s', () => {
+    const run = { ...quiet, activeJobs: [{ state: 'Running' }] } as unknown as DocumentCalcStatus;
+    expect(calcStatusPollMs(run, false, now - FastAwaitAfterSaveMs + 1, now)).toBe(CalcStatusActivePollMs);
+    expect(calcStatusPollMs(run, false, now - FastAwaitAfterSaveMs, now)).toBe(CalcStatusPollMs);
+    expect(calcStatusPollMs(run, false, now - 600_000, now, now - 600_000)).toBe(CalcStatusPollMs);
+    expect(calcStatusPollMs(run, false, null, now)).toBe(CalcStatusPollMs);
+    expect(calcStatusPollMs({ ...quiet, sourceRefresh: { state: 'Reading' } } as unknown as DocumentCalcStatus, false, null, now)).toBe(CalcStatusPollMs);
+    // The person has pressed "Recalculate" here and waits for this very run.
+    expect(calcStatusPollMs(run, true, null, now)).toBe(CalcStatusActivePollMs);
+  });
+
   it('задача чи застарілість — як доти', () => {
     const job = { ...quiet, activeJobs: [{ state: 'Queued' }] } as unknown as DocumentCalcStatus;
-    expect(calcStatusPollMs(job, false, null, now)).toBe(CalcStatusActivePollMs);
+    expect(calcStatusPollMs(job, false, null, now)).toBe(CalcStatusPollMs);
     expect(calcStatusPollMs({ ...quiet, resultsStale: true }, false, null, now)).toBe(CalcStatusStalePollMs);
     expect(calcStatusPollMs(undefined, true, null, now)).toBe(CalcStatusActivePollMs);
   });

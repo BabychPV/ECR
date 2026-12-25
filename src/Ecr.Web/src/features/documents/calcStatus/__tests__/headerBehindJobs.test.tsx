@@ -4,7 +4,8 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { followRecalculation, refreshStaleness } from '@/features/grid/useCellPatch';
 import { noteSavedCells, resetSavedCells } from '../../issues/savedEdits';
-import { useDocumentCalcStatus } from '../useDocumentCalcStatus';
+import { JitterFraction } from '@/shared/polling/pollBackoff';
+import { CalcStatusActivePollMs, CalcStatusPollMs, FastAwaitAfterSaveMs, useDocumentCalcStatus } from '../useDocumentCalcStatus';
 
 /**
  * F80: how long the header is behind the jobs of the document. The clock and the server are simulated from the owner's job log: the formulas
@@ -14,8 +15,15 @@ import { useDocumentCalcStatus } from '../useDocumentCalcStatus';
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/api/client', async (original) => ({ ...(await original<typeof import('@/api/client')>()), apiFetch: fetchMock }));
 
+// The spread of the questions is drawn once per page (`pollBackoff`): here always the same.
+vi.hoisted(() => vi.spyOn(Math, 'random').mockReturnValue(0.5));
+
 const PeriodKey = 202601;
-const Longest = 3_000;
+/** The longest pause between two looks of the server at the job that `settle` waits for. */
+const ServerLooksEvery = 2_000;
+/** The clock goes in steps of this. */
+const Step = 50;
+const slowest = (ms: number): number => ms * (1 + JitterFraction);
 
 interface Timeline {
   /** The formulas of the edit end. */
@@ -40,7 +48,7 @@ const job = (id: string, state: 'Queued' | 'Running', month: number) => ({
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: new Date('2026-01-15T09:00:00Z') });
   resetSavedCells();
   fetchMock.mockReset();
 });
@@ -71,11 +79,13 @@ async function edit(time: Timeline, open: { readonly pollsWhileFormulas: boolean
     return { calculatedAt: at >= time.monthEnds ? 'new' : 'old', resultsStale: at >= 0 && at < time.allEnd, activeJobs: jobs, staleMonths: [], lastFailure: null, year: 2026 };
   };
   const sent: string[] = [];
+  const askedAt: number[] = [];
   let fetchedSettle = false;
   fetchMock.mockImplementation(async (url: string) => {
     const path = String(url);
     if (path.includes('/calc-status')) {
       sent.push('calc-status');
+      if (since() >= 0) askedAt.push(since());
       await wait(time.way);
       const answer = status();
       await wait(time.way);
@@ -87,7 +97,7 @@ async function edit(time: Timeline, open: { readonly pollsWhileFormulas: boolean
       let step = 250;
       while (since() < time.formulas) {
         await wait(step);
-        step = Math.min(step * 2, 2_000);
+        step = Math.min(step * 2, ServerLooksEvery);
       }
       const answer = { job: { state: 'Succeeded', writtenCount: 0 }, calcStatus: status() };
       await wait(time.tail + time.way);
@@ -109,8 +119,8 @@ async function edit(time: Timeline, open: { readonly pollsWhileFormulas: boolean
 
   let sawJobs: number | null = null;
   let quietAt: number | null = null;
-  for (let at = 0; at < time.allEnd + 25_000; at += 50) {
-    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  for (let at = 0; at < time.allEnd + 25_000; at += Step) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(Step); });
     // The page is drawn again when the formulas are ready (new numbers, Issues).
     if (open.redrawnAfter && fetchedSettle) view.rerender();
     const jobs = view.result.current?.activeJobs.length ?? 0;
@@ -121,7 +131,7 @@ async function edit(time: Timeline, open: { readonly pollsWhileFormulas: boolean
   }
   view.unmount();
 
-  return { sawJobs, quietAt, requests: sent.length };
+  return { sawJobs, quietAt, requests: sent.length, askedAt };
 }
 
 const report = (what: string, time: Timeline, seen: Awaited<ReturnType<typeof edit>>): void => {
@@ -144,8 +154,22 @@ describe('F80: the header is not behind the jobs of the document', () => {
     report(what, time, seen);
 
     expect(seen.sawJobs, 'the header has seen the job of the methodologies').not.toBeNull();
-    expect((seen.sawJobs ?? 0) - time.formulas, 'ms until the header shows the job').toBeLessThanOrEqual(Longest);
+    // The start is not later than before the slower pace: the first seconds are asked as often as they were, or `settle` brings the job.
+    const untilStart = pollsWhileFormulas ? slowest(CalcStatusActivePollMs) : ServerLooksEvery + time.tail;
+    expect((seen.sawJobs ?? 0) - time.formulas, 'ms until the header shows the job').toBeLessThanOrEqual(untilStart + 2 * time.way + Step);
     expect(seen.quietAt, 'the header has seen the end of the last job').not.toBeNull();
-    expect((seen.quietAt ?? 0) - time.allEnd, 'ms until the header shows the end').toBeLessThanOrEqual(Longest);
+    const pace = time.allEnd < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
+    expect((seen.quietAt ?? 0) - time.allEnd, 'ms until the header shows the end').toBeLessThanOrEqual(slowest(pace) + 2 * time.way + Step);
+  });
+
+  it('one edit costs at most 20 requests, and people do not ask in step', async () => {
+    const seen = await edit(Owner, { pollsWhileFormulas: true, redrawnAfter: true });
+    report('requests of one edit', Owner, seen);
+
+    expect(seen.requests).toBeLessThanOrEqual(20);
+    const late = seen.askedAt.filter((at) => at >= FastAwaitAfterSaveMs);
+    const gaps = late.slice(1).map((at, index) => at - (late[index] ?? 0));
+    expect(gaps.length).toBeGreaterThan(3);
+    expect(new Set(gaps).size, `the gaps between the questions, ms: ${gaps.join(', ')}`).toBeGreaterThan(1);
   });
 });
