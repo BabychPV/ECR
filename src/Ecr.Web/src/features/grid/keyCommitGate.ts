@@ -865,7 +865,12 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     }
   };
 
+  /**
+   * ⛔ F65: a double click (or the wait for a shared month) opens an editor too, and there was no window for it: what was typed between the
+   * drawing of the field and its focus went to the grid, which ignores it, and the Enter after it saved the old text again.
+   */
   const onSetEdit = (): void => {
+    if (holding === null) hold('open');
     if (holding === 'open') editRequested = true;
   };
 
