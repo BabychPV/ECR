@@ -24,6 +24,7 @@ public sealed class RecalculationSharedLoad(
 
     private readonly Dictionary<(long DocumentId, int Period), IReadOnlyList<TableInstanceRef>> _instances = [];
     private readonly Dictionary<int, IReadOnlyList<FormulaDependency>> _dependencies = [];
+    private readonly Dictionary<int, IReadOnlyList<TableRelationDef>> _relations = [];
 
     /// <summary>Скільки разів справді ходили в сховище рядків (для тесту «читається раз»).</summary>
     public int InstanceReads { get; private set; }
@@ -69,6 +70,19 @@ public sealed class RecalculationSharedLoad(
 
     /// <inheritdoc />
     public void Dispose() => _ownerSession?.Dispose();
+
+    /// <summary>Relations of the tables of a version, read once in the pass.</summary>
+    /// <param name="templateVersionId">Version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<TableRelationDef>> RelationsAsync(int templateVersionId, CancellationToken ct)
+    {
+        if (!_relations.TryGetValue(templateVersionId, out var known))
+        {
+            _relations[templateVersionId] = known = await versions.ListTableRelationsAsync(templateVersionId, ct).ConfigureAwait(false);
+        }
+
+        return known;
+    }
 
     /// <summary>Розкриті залежності формул версії шаблону.</summary>
     public async Task<IReadOnlyList<FormulaDependency>> DependenciesAsync(int templateVersionId, CancellationToken ct)
