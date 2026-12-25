@@ -67,13 +67,15 @@ public sealed class CalculationResultConcurrentBulkWriteTests(SqlServerFixture s
         // Документи гілок — сусідні номери (саме так вони стоять у `IX_CalculationResult_DocRun`); FK на документ немає.
         var documentBase = 9_000_000_000L + (Random.Shared.NextInt64(1, 1_000_000) * 100);
 
-        using var start = new Barrier(Writers);
+        // Every round starts at the same moment. In between nobody writes, so the log can be given back: with rounds that overlap there is
+        // always an open transaction, and the log grew to 184 MB of the 192 allowed.
+        using var start = new Barrier(Writers, _ => Checkpoint());
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         var writers = Enumerable.Range(0, Writers).Select(w => Task.Run(async () =>
         {
-            start.SignalAndWait();
             for (var round = 0; round < Rounds; round++)
             {
+                start.SignalAndWait();
                 try
                 {
                     await WriteRunAsync(builder, document.ProjectId, document.PeriodKey, documentBase + w, versionId, unitId);
@@ -126,6 +128,14 @@ public sealed class CalculationResultConcurrentBulkWriteTests(SqlServerFixture s
         }
 
         Assert.Empty(withPageLocks);
+    }
+
+    private void Checkpoint()
+    {
+        using var connection = new SqlConnection(sql.ConnectionString);
+        connection.Open();
+        using var command = new SqlCommand("CHECKPOINT;", connection) { CommandTimeout = 120 };
+        command.ExecuteNonQuery();
     }
 
     private static SqlException? FindSql(Exception? ex)
