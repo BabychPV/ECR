@@ -696,7 +696,7 @@ public sealed class YearWriteBenchTests(ITestOutputHelper output)
             w.Cells = cells.Rows.Count;
             if (w.Cells > 0)
             {
-                await using (var k = new SqlCommand("CREATE TABLE #w(PeriodKey int,TableRowId bigint,ColumnDefId int,TableDefId int,RowKey nvarchar(100) COLLATE DATABASE_DEFAULT,OldNumeric decimal(34,16),ValueNumeric decimal(34,16),ValueString nvarchar(4000) COLLATE DATABASE_DEFAULT,IsEmpty bit,PRIMARY KEY(PeriodKey,TableRowId,ColumnDefId))", c)) await k.ExecuteNonQueryAsync();
+                await using (var k = new SqlCommand("CREATE TABLE #w(PeriodKey int,TableRowId bigint,ColumnDefId int,TableDefId int,RowKey nvarchar(100) COLLATE DATABASE_DEFAULT,OldNumeric decimal(34,16),ValueNumeric decimal(34,16),ValueString nvarchar(4000) COLLATE DATABASE_DEFAULT,IsEmpty bit,PRIMARY KEY(PeriodKey,TableRowId,ColumnDefId))", c)) { await k.ExecuteNonQueryAsync(); }
                 await BulkAsync(c, null, "#w", cells, 0);
                 await cost.MarkAsync("changed cells to a temporary table");
             }
