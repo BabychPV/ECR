@@ -24,7 +24,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// one, among the newest <see cref="WindowRows"/> records of each month. Nothing is written, so nothing is lost by a failed run,
 /// and a value that was changed back leaves no mark. The reference moves to the last
 /// recalculation of the approved sheet by an administrator. Numbers of methodologies are not in the journal: the run that changes one an approved
-/// sheet may read writes how it was and how it is (<see cref="MonthNumbers"/>), and that is compared the same way.
+/// sheet may read writes how it was and how it is (<see cref="MonthNumbers"/>), and that is compared the same way, all records since the approval.
 /// A later month counts only for a script that may read it: which months, its text says (<see cref="ScriptMonthIndexes"/>).
 /// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved.
 /// </remarks>
@@ -39,8 +39,8 @@ internal static partial class ApprovedReadsMark
     /// <summary>An approved sheet of a month that has a methodology.</summary>
     internal sealed record Target(int PeriodKey, int SheetDefId, long? SheetCopyId, int TemplateVersionId, DateTime Since, bool OtherMonths);
 
-    /// <summary>A record of the changes of the document: a recalculation of an approved sheet, or numbers another month reads.</summary>
-    internal sealed record Recorded(string CorrelationId, DateTime At, long Id, string? Was, string? IsNow);
+    /// <summary>The last recalculation of an approved sheet, or (without a name) the records of changed numbers together.</summary>
+    internal sealed record Recorded(string CorrelationId, DateTime At, long Records, long Newest);
 
     internal sealed record Differs(int N, DateTime Since);
 
@@ -65,19 +65,20 @@ internal static partial class ApprovedReadsMark
     /// <summary>One comparison at a time per document (striped, so bounded): those who wait take the answer of the first.</summary>
     private static readonly SemaphoreSlim[] Gates = [.. Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1))];
 
-    /// <summary>Two seeks of one index: the recalculations of approved sheets, and the newest changed numbers since the first approval.</summary>
+    /// <summary>
+    /// Two seeks of one index: the recalculations of approved sheets, and one line without a name for the changed numbers since the first approval:
+    /// how many records there are and the newest one.
+    /// </summary>
     private const string RecordedSql = """
-        SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At, CAST(0 AS bigint) AS Id, CAST(NULL AS nvarchar(max)) AS Was,
-               CAST(NULL AS nvarchar(max)) AS IsNow
+        SELECT c.CorrelationId AS CorrelationId, MAX(c.ChangedAt) AS At, CAST(0 AS bigint) AS Records, CAST(0 AS bigint) AS Newest
           FROM aud.StructureChange AS c
          WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId LIKE @head + N'%'
          GROUP BY c.CorrelationId
         UNION ALL
-        SELECT n.CorrelationId, n.ChangedAt, n.Id, n.OldJson, n.NewJson
-          FROM (SELECT TOP (@rows) c.CorrelationId, c.ChangedAt, c.Id, c.OldJson, c.NewJson
-                  FROM aud.StructureChange AS c
-                 WHERE c.EntityType = @entityType AND c.Operation = @numbers AND c.CorrelationId LIKE @numbersHead + N'%' AND c.ChangedAt > @since
-                 ORDER BY c.ChangedAt DESC, c.Id DESC) AS n
+        SELECT N'', MAX(c.ChangedAt), COUNT_BIG(*), MAX(c.Id)
+          FROM aud.StructureChange AS c
+         WHERE c.EntityType = @entityType AND c.Operation = @numbers AND c.CorrelationId LIKE @numbersHead + N'%' AND c.ChangedAt > @since
+        HAVING COUNT_BIG(*) > 0
         """;
 
     /// <summary>
@@ -266,7 +267,7 @@ internal static partial class ApprovedReadsMark
         }
     }
 
-    private static async Task<(List<Target> Targets, List<MonthNumbers.Change> Numbers)> TargetsAsync(EcrDbContext db, long documentId, CancellationToken ct)
+    private static async Task<(List<Target> Targets, Recorded? Numbers)> TargetsAsync(EcrDbContext db, long documentId, CancellationToken ct)
     {
         var approved = await db.ApprovalStates
             .AsNoTracking()
@@ -288,7 +289,7 @@ internal static partial class ApprovedReadsMark
             .ConfigureAwait(false);
         if (approved.Count == 0)
         {
-            return (approved, []);
+            return (approved, null);
         }
 
         // An administrator calculated the approved sheet again: its numbers are of that moment.
@@ -300,12 +301,11 @@ internal static partial class ApprovedReadsMark
                     new SqlParameter("@operation", RecalculationSkips.AuditRecalculatedApproved),
                     new SqlParameter("@numbers", MonthNumbers.Operation),
                     new SqlParameter("@numbersHead", MonthNumbers.Head(documentId)),
-                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = approved.Min(t => t.Since) },
-                    new SqlParameter("@rows", WindowRows + 1))
+                    new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = approved.Min(t => t.Since) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
-        var numbers = MonthNumbers.Parse(documentId, recorded.Where(r => r.Id > 0));
-        var again = recorded.Where(r => r.Id == 0).ToDictionary(r => r.CorrelationId, r => r.At, StringComparer.Ordinal);
+        var numbers = recorded.Find(r => r.Records > 0);
+        var again = recorded.Where(r => r.Records == 0).ToDictionary(r => r.CorrelationId, r => r.At, StringComparer.Ordinal);
 
         List<Target> targets =
         [
@@ -323,7 +323,7 @@ internal static partial class ApprovedReadsMark
     }
 
     private static async Task<Stamp> StampAsync(
-        EcrDbContext db, long documentId, List<Target> targets, List<MonthNumbers.Change> numbers, CancellationToken ct)
+        EcrDbContext db, long documentId, List<Target> targets, Recorded? numbers, CancellationToken ct)
     {
         var before = new List<string>();
         var last = new List<string>();
@@ -356,13 +356,13 @@ internal static partial class ApprovedReadsMark
         }
 
         return new Stamp(
-            JsonSerializer.Serialize(new { targets, before, numbers = numbers.Count, newest = numbers.Count > 0 ? numbers.Max(n => n.Id) : 0 }),
+            JsonSerializer.Serialize(new { targets, before, numbers = numbers?.Records, newest = numbers?.Newest }),
             JsonSerializer.Serialize(last), later);
     }
 
     /// <returns>The marked months, whether an approved sheet of the last approved month reads another sheet, and the later months that are read.</returns>
     private static async Task<(IReadOnlyList<Live> Months, bool ReadsLast, int ReadsLater)> CompareAsync(
-        EcrDbContext db, long documentId, List<Target> targets, List<MonthNumbers.Change> numbers, MonthColumnCodes monthCodes,
+        EcrDbContext db, long documentId, List<Target> targets, Recorded? recorded, MonthColumnCodes monthCodes,
         CancellationToken ct)
     {
         object[] Window() =>
@@ -375,6 +375,9 @@ internal static partial class ApprovedReadsMark
         ];
 
         var written = (await db.Database.SqlQueryRaw<int>(ColumnsSql, Window()).ToListAsync(ct).ConfigureAwait(false)).Order().ToList();
+        var numbers = recorded is null
+            ? []
+            : await MonthNumbers.ReadAsync(db, documentId, [.. targets.Select(t => t.Since).Distinct()], ct).ConfigureAwait(false);
         if (written.Count == 0 && numbers.Count == 0)
         {
             // What the sheets read was not looked at: the next record of the last month or of a later one asks again.

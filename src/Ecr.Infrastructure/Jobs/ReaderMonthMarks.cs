@@ -174,17 +174,16 @@ public sealed partial class ReaderMonthMarks(
         return readers;
     }
 
-    /// <returns>Whether another month reads one of the changed columns and was not marked before.</returns>
-    private async Task<bool> MarkReadersAsync(
+    /// <returns>For the numbers of a run: the changed columns that a script reads for another month or by the name of their table.</returns>
+    private async Task<HashSet<int>> MarkReadersAsync(
         EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
     {
         var asked = cells.Distinct().ToList();
+        var read = new HashSet<int>();
         if (metadata is null || StaysInItsMonths(pass, asked))
         {
-            return false;
+            return read;
         }
-
-        var found = false;
 
         foreach (var ofYear in asked.GroupBy(c => (c.DocumentId, Year: c.PeriodKey / 100)).ToList())
         {
@@ -198,6 +197,16 @@ public sealed partial class ReaderMonthMarks(
             var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
             var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
             var months = new SortedDictionary<int, ChangedNames>();
+
+            void Add(ChangedNames one, int columnId)
+            {
+                elsewhere.Add(one);
+                if (pass.Run is not null && readers.Of(one).Count > 0)
+                {
+                    read.Add(columnId);
+                }
+            }
+
             foreach (var (_, period, columnId) in ofYear)
             {
                 if (!versions.TryGetValue(columnId, out var versionId))
@@ -212,11 +221,13 @@ public sealed partial class ReaderMonthMarks(
                 }
 
                 var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
+                var one = new ChangedNames { UnknownReadsMonths = elsewhere.UnknownReadsMonths };
                 if (ofYearVersion && !column.IsMonthColumn)
                 {
                     if (!inputs)
                     {
-                        elsewhere.AddCode(snapshot, column); // Written by a person: marked with the edit.
+                        one.AddCode(snapshot, column); // Written by a person: marked with the edit.
+                        Add(one, columnId);
                     }
 
                     continue;
@@ -225,11 +236,13 @@ public sealed partial class ReaderMonthMarks(
                 var names = MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column);
                 if (ofYearVersion)
                 {
-                    elsewhere.MonthBases.UnionWith(names);
+                    one.MonthBases.UnionWith(names);
                     if (pass.Run is not null && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
                     {
-                        elsewhere.Tables.Add(table.Code); // Read by the name of the table: for which month is not recorded.
+                        one.Tables.Add(table.Code); // Read by the name of the table: for which month is not recorded.
                     }
+
+                    Add(one, columnId);
                 }
 
                 if (!inputs && !pass.Months.Contains(period))
@@ -244,14 +257,14 @@ public sealed partial class ReaderMonthMarks(
                 }
             }
 
-            found |= await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
+            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
             foreach (var (period, names) in months)
             {
-                found |= await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
+                await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
             }
         }
 
-        return found;
+        return read;
     }
 
     /// <summary>
@@ -290,15 +303,14 @@ public sealed partial class ReaderMonthMarks(
     /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
     /// <paramref name="marked"/>, and adds them there.
     /// </summary>
-    /// <returns>Whether there was a sheet without a mark; an approved one stays without it when a run marks.</returns>
-    private async Task<bool> MarkAsync(
+    private async Task MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
         HashSet<(int, int)>? marked = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
         {
-            return false;
+            return;
         }
 
         // A methodology that reads the RESULTS of one of these is calculated from the old value too, maybe on another sheet.
@@ -319,8 +331,6 @@ public sealed partial class ReaderMonthMarks(
                     CellChangeOrigins.ReadByOtherMonth, ct, openOnly: _pass?.Run is not null, at: part.Key ? year?.Before : null)
                 .ConfigureAwait(false);
         }
-
-        return missing.Count > 0;
     }
 
     /// <summary>

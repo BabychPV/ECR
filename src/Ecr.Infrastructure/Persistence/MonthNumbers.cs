@@ -15,7 +15,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// A fingerprint and not the numbers: it is only compared, the first one after the approval with the last one (<see cref="ApprovedReadsMark"/>), so
-/// numbers that came back leave no mark. Written only if another month reads the column and the year has an approved sheet.
+/// numbers that came back leave no mark. Written only for a column that is read elsewhere, in a year with an approved sheet, and then always,
+/// whatever marks the reading months have: an older mark goes with their next run, and nothing else would tell of this change.
 /// </remarks>
 internal static class MonthNumbers
 {
@@ -81,7 +82,7 @@ internal static class MonthNumbers
     /// <param name="periodKey">Month of the run.</param>
     /// <param name="runId">The run.</param>
     /// <param name="userId">Who started it; <c>null</c> - nobody.</param>
-    /// <param name="columns">Columns that show changed results.</param>
+    /// <param name="columns">Columns that show changed results and are read elsewhere.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task WriteAsync(
         EcrDbContext db, DateTime now, long documentId, int templateVersionId, int periodKey, long runId, int? userId,
@@ -120,11 +121,54 @@ internal static class MonthNumbers
     private static readonly string EscapedWriteSql =
         WriteSql.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
 
-    /// <summary>The records in the order they were written.</summary>
+    /// <summary>A row of the journal.</summary>
+    internal sealed record Row(string CorrelationId, DateTime At, long Id, string? Was, string? IsNow);
+
+    /// <summary>
+    /// Of every month and column the first record after each moment, and the last one. All records are read, but from the index only; the numbers are
+    /// looked up for the chosen ones.
+    /// </summary>
+    /// <remarks>⛔ No limit: a record that is cut off is a mark that is lost.</remarks>
+    private const string ReadSql = """
+        DECLARE @from TABLE (At datetime2(7) NOT NULL PRIMARY KEY);
+        INSERT INTO @from (At) SELECT DISTINCT CAST(j.[value] AS datetime2(7)) FROM OPENJSON(@moments) AS j;
+
+        DECLARE @k TABLE (ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL, PRIMARY KEY (ChangedAt, Id));
+        INSERT INTO @k (ChangedAt, Id)
+        SELECT c.ChangedAt, c.Id
+          FROM (SELECT x.ChangedAt, x.Id,
+                       LAG(x.ChangedAt) OVER (PARTITION BY x.CorrelationId ORDER BY x.ChangedAt, x.Id) AS PreviousAt,
+                       LEAD(x.Id) OVER (PARTITION BY x.CorrelationId ORDER BY x.ChangedAt, x.Id) AS NextId
+                  FROM aud.StructureChange AS x
+                 WHERE x.EntityType = @entityType AND x.Operation = @operation AND x.CorrelationId LIKE @head + N'%' AND x.ChangedAt > @since) AS c
+         WHERE c.NextId IS NULL
+            OR (SELECT TOP (1) f.At FROM @from AS f WHERE f.At >= ISNULL(c.PreviousAt, CAST('0001-01-01' AS datetime2(3))) ORDER BY f.At) < c.ChangedAt
+        OPTION (RECOMPILE);
+
+        SELECT c.CorrelationId, c.ChangedAt AS At, c.Id, c.OldJson AS Was, c.NewJson AS IsNow
+          FROM @k AS k
+          JOIN aud.StructureChange AS c ON c.ChangedAt = k.ChangedAt AND c.Id = k.Id
+        OPTION (RECOMPILE, LOOP JOIN);
+        """;
+
+    /// <summary>The records that a comparison with these moments needs, in the order they were written.</summary>
+    /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
-    /// <param name="records">Rows of the journal.</param>
-    public static List<Change> Parse(long documentId, IEnumerable<ApprovedReadsMark.Recorded> records)
+    /// <param name="moments">The moments; at least one.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<Change>> ReadAsync(
+        EcrDbContext db, long documentId, IReadOnlyCollection<DateTime> moments, CancellationToken ct)
     {
+        var records = await db.Database
+            .SqlQueryRaw<Row>(
+                ReadSql,
+                new SqlParameter("@entityType", RecalculationSkips.AuditEntityType),
+                new SqlParameter("@operation", Operation),
+                new SqlParameter("@head", Head(documentId)),
+                new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = moments.Min() },
+                new SqlParameter("@moments", JsonSerializer.Serialize(moments)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
         var head = Head(documentId).Length;
         return
         [

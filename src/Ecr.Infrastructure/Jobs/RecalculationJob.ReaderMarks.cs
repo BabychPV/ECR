@@ -59,17 +59,14 @@ public sealed partial class RecalculationJob
             own.UnionWith(ofTable.Where(c => !elsewhere.Contains(c)));
         }
 
-        if (await readerMonths
-                .OnRunChangedAsync(request.DocumentId, period, own, lease?.Current?.JobId, year, ct)
-                .ConfigureAwait(false))
-        {
-            // An approved month among them gets no entry: it compares the numbers of its approval with those of today.
-            await MonthNumbers
-                .WriteAsync(
-                    db, clock.UtcNow, request.DocumentId, document.TemplateVersionId, period, runId, request.TriggeredByUserId,
-                    [.. calculated.Where(c => own.Contains(c.ColumnDefId))], ct)
-                .ConfigureAwait(false);
-        }
+        var read = await readerMonths.OnRunChangedAsync(request.DocumentId, period, own, lease?.Current?.JobId, year, ct).ConfigureAwait(false);
+
+        // An approved month among the readers gets no entry: it compares the numbers of its approval with those of today.
+        await MonthNumbers
+            .WriteAsync(
+                db, clock.UtcNow, request.DocumentId, document.TemplateVersionId, period, runId, request.TriggeredByUserId,
+                [.. calculated.Where(c => read.Contains(c.ColumnDefId))], ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>A step of a year in memory: what it marks in the months that have not had their turn.</summary>

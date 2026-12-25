@@ -29,6 +29,15 @@ internal sealed class ChangedNames
     /// <summary>Nothing changed that a script could read.</summary>
     public bool IsEmpty => Codes.Count == 0 && MonthBases.Count == 0;
 
+    /// <summary>Adds the names of other changed columns.</summary>
+    /// <param name="other">Their names.</param>
+    public void Add(ChangedNames other)
+    {
+        Codes.UnionWith(other.Codes);
+        MonthBases.UnionWith(other.MonthBases);
+        Tables.UnionWith(other.Tables);
+    }
+
     /// <summary>Adds a column that a script reads by its own code.</summary>
     /// <param name="snapshot">Template version of the column.</param>
     /// <param name="column">Column.</param>
