@@ -1824,7 +1824,7 @@ public sealed partial class RecalculationJob(
             if (remaining.Count == 0)
             {
                 ReportLaterMonths(request.DocumentId, laterMonths);
-                await KeepLaterMonthsAsync(request.DocumentId, [], ct).ConfigureAwait(false);
+                await KeepLaterMonthsAsync(request.DocumentId, laterMonths, ct).ConfigureAwait(false);
             }
 
             // ✎ UAT-recalc-ux: підсумок журналу аркушів — ОСТАННІМ повідомленням задачі (сторінка задач показує його);

@@ -89,7 +89,7 @@ public sealed partial class RecalculationJob
         /// <summary>
         /// Whether the run proves that the WHOLE month has seen everything up to it: a run of the document, not of one sheet or a part.
         /// </summary>
-        public bool CoversMonth => DocumentId is not null && (FullAsOf == Started || Id > 0)
+        public bool CoversMonth => DocumentId is not null && FullAsOf == Started
                                    && ModuleProfile.ReadInputsScope(Profile) == ModuleProfile.DocumentInputsScope;
     }
 
@@ -188,7 +188,7 @@ public sealed partial class RecalculationJob
             // Bindings no longer active too: an approved sheet keeps the ones it was approved with.
             var methodologyIds = outputs.Select(o => o.MethodologyId).Distinct().ToList();
             var bound = (await db.CalculationBindings.AsNoTracking()
-                    .Where(b => b.IsActive && methodologyIds.Contains(b.MethodologyId))
+                    .Where(b => methodologyIds.Contains(b.MethodologyId))
                     .Select(b => new { b.MethodologyId, b.OutputCode, b.ColumnDefId })
                     .ToListAsync(ct).ConfigureAwait(false))
                 .ToLookup(b => (b.MethodologyId, b.OutputCode.ToUpperInvariant()), b => b.ColumnDefId);
@@ -482,7 +482,7 @@ public sealed partial class RecalculationJob
         var result = new List<int>();
         foreach (var month in later)
         {
-            if ((marked.Contains(month) && month < 0)
+            if (marked.Contains(month)
                 || (!runs.TryGetValue(step, out var owner)
                     ? reads(step, month)
                     : await ReadsAChangeAsync(documentId, owner, runs.GetValueOrDefault(month), month, reads, ct).ConfigureAwait(false)))
@@ -602,7 +602,7 @@ public sealed partial class RecalculationJob
         IReadOnlyCollection<int>? columns = null;
 
         // Another run became current while this one was calculated: the comparison may have been made with either of them.
-        if (previous?.History is { } history && (previous.Id == comparedWith || period > 0) && setup is { Setup: not null, Tables: not null }
+        if (previous?.History is { } history && previous.Id == comparedWith && setup is { Setup: not null, Tables: not null }
             && history.Setup == setup.Setup && history.Tables == setup.Tables)
         {
             var outputs = WithoutCarried(await different().ConfigureAwait(false), documentId, carryOver);
