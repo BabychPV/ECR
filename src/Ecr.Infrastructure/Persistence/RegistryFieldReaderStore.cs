@@ -142,8 +142,19 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 where ids.Contains(version.Id) && version.ScriptText != null
                 join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
                 select new ScriptSource(
-                    version.Id, owner.Code, owner.Kind, version.Level, version.NumericMode, version.ScriptText!))
+                    version.Id, owner.Code, owner.Kind, version.Level, version.NumericMode, version.ScriptHash,
+                    EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText!), Binary), "%IMPORT%")))
             .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, string>> ListScriptTextsAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+    {
+        var ids = methodologyVersionIds.ToList();
+        return await db.MethodologyVersions.AsNoTracking()
+            .Where(v => ids.Contains(v.Id) && v.ScriptText != null)
+            .ToDictionaryAsync(v => v.Id, v => v.ScriptText!, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -32,7 +32,20 @@ public sealed class ScriptReadSet
     private readonly Dictionary<string, CompiledReads> _own = new(StringComparer.Ordinal);
 
     internal bool TryGet(string key, out CompiledReads reads)
-        => _own.TryGetValue(key, out reads!) || Shared.TryGetValue(key, out reads);
+    {
+        if (_own.TryGetValue(key, out reads!))
+        {
+            return true;
+        }
+
+        if (!Shared.TryGetValue(key, out reads))
+        {
+            return false;
+        }
+
+        _own[key] = reads;
+        return true;
+    }
 
     internal void Set(string key, CompiledReads reads)
     {
@@ -240,12 +253,43 @@ public sealed class RegistryFieldReaders(
 
         var sources = (await store.ListScriptSourcesAsync([.. candidates.Select(c => c.Id)], ct).ConfigureAwait(false))
             .ToDictionary(s => s.VersionId);
-        var libraries = sources.Values.Any(Imports)
+        var libraries = sources.Values.Any(s => s.Imports)
             ? await store.LibraryStampAsync(ct).ConfigureAwait(false)
             : string.Empty;
         var columns = await store
             .ListScriptLookupColumnsAsync([.. candidates.Select(c => c.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
+
+        // What is known from the hashes; only the rest needs its text.
+        var keys = new Dictionary<int, string>();
+        var unread = new List<MethodologyReaderVersion>();
+        foreach (var candidate in candidates)
+        {
+            if (!sources.TryGetValue(candidate.Id, out var source))
+            {
+                continue; // no script text: cannot tell
+            }
+
+            if (source.Hash is { } hash)
+            {
+                keys[candidate.Id] = Key(source, candidate.EffectiveFrom!.Value, libraries, hash);
+                if (known.TryGet(keys[candidate.Id], out _))
+                {
+                    continue;
+                }
+            }
+
+            unread.Add(candidate);
+        }
+
+        if (unread.Count > 0 && !readScripts)
+        {
+            return null;
+        }
+
+        var texts = unread.Count == 0
+            ? null
+            : await store.ListScriptTextsAsync([.. unread.Select(c => c.Id)], ct).ConfigureAwait(false);
 
         var found = new Dictionary<string, Domain.Entities.Calculations.Methodology?>(StringComparer.OrdinalIgnoreCase);
         async Task<Domain.Entities.Calculations.Methodology?> LibraryAsync(string name, CancellationToken token)
@@ -259,48 +303,55 @@ public sealed class RegistryFieldReaders(
             return library;
         }
 
-        foreach (var candidate in candidates)
+        foreach (var candidate in unread)
         {
-            if (!sources.TryGetValue(candidate.Id, out var source))
+            var source = sources[candidate.Id];
+            if (!texts!.TryGetValue(candidate.Id, out var text))
             {
-                verdicts[candidate.Id] = true;
                 continue;
             }
 
             var date = candidate.EffectiveFrom!.Value;
-            var isLibrary = source.Kind == MethodologyKind.Library;
-            var moduleLevel = !isLibrary && source.Level == CalculationLevel.Module;
-            var key = Key(source, moduleLevel, Imports(source) ? $"{source.Code}|{date:O}|{libraries}" : string.Empty);
-            if (!known.TryGet(key, out var reads))
+            var key = keys.TryGetValue(candidate.Id, out var stored)
+                ? stored
+                : Key(source, date, libraries, SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+            keys[candidate.Id] = key;
+            if (known.TryGet(key, out _))
             {
-                if (!readScripts)
-                {
-                    return null;
-                }
-
-                var compilation = await scripts
-                    .CompileAsync(
-                        source.Text, source.Code, source.NumericMode, isLibrary, date, ct,
-                        isModuleLevel: moduleLevel, findLibrary: LibraryAsync)
-                    .ConfigureAwait(false);
-                reads = new CompiledReads(compilation.Script is { } script ? RegistryReadScopeBuilder.Of(script) : null);
+                continue;
             }
 
-            known.Set(key, reads);
-            verdicts[candidate.Id] = reads.Scopes is null
-                ? true
-                : judge(RegistryReadResolver.FieldReads(
-                    reads.Scopes, [.. columns[candidate.MethodologyId]], shapes, isLibrary, shapes.Codes));
+            var isLibrary = source.Kind == MethodologyKind.Library;
+            var compilation = await scripts
+                .CompileAsync(
+                    text, source.Code, source.NumericMode, isLibrary, date, ct,
+                    isModuleLevel: ModuleLevel(source), findLibrary: LibraryAsync)
+                .ConfigureAwait(false);
+            known.Set(key, new CompiledReads(compilation.Script is { } script ? RegistryReadScopeBuilder.Of(script) : null));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            verdicts[candidate.Id] = keys.TryGetValue(candidate.Id, out var key) && known.TryGet(key, out var reads)
+                                     && reads.Scopes is { } scopes
+                ? judge(RegistryReadResolver.FieldReads(
+                    scopes, [.. columns[candidate.MethodologyId]], shapes,
+                    sources[candidate.Id].Kind == MethodologyKind.Library, shapes.Codes))
+                : true;
         }
 
         return verdicts;
     }
 
-    private static bool Imports(ScriptSource source) => source.Text.Contains("import", StringComparison.OrdinalIgnoreCase);
+    private static bool ModuleLevel(ScriptSource source)
+        => source.Kind != MethodologyKind.Library && source.Level == CalculationLevel.Module;
 
-    private static string Key(ScriptSource source, bool moduleLevel, string imported)
-        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
-            $"{source.NumericMode}|{source.Kind == MethodologyKind.Library}|{moduleLevel}|{imported}\n{source.Text}"))));
+    private static string Key(ScriptSource source, DateOnly date, string libraries, byte[] hash)
+    {
+        var imported = source.Imports ? $"{source.Code}|{date:O}|{libraries}" : string.Empty;
+        return FormattableString.Invariant(
+            $"{source.NumericMode}|{source.Kind == MethodologyKind.Library}|{ModuleLevel(source)}|{Convert.ToHexString(hash)}|{imported}");
+    }
 
     private static string Text(int id) => id.ToString(CultureInfo.InvariantCulture);
 }
