@@ -264,9 +264,83 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
         output.WriteLine($"documents {documents}: commands {cost.Commands - 1}, logical reads {reads}");
         Assert.True(reads > 0, "The reads were not measured.");
         Assert.Equal(2, cost.Commands);
+
+        await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
+        warm = cost.Reads;
+        await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
+        output.WriteLine($"documents {documents}: locked months: commands 1, logical reads {cost.Reads - warm}");
         Assert.Equal(state == PeriodState.Open ? documents : 0, dependents.Count);
         Assert.All(dependents, d => Assert.Equal((f.Ids.Composition, f.PeriodKey), (d.RegistryDefId, d.PeriodKey)));
         Assert.Equal(state == PeriodState.Open, (await DependentsAsync(f.Ids)).ContainsKey(f.Ids.Composition));
+    }
+
+    /// <summary>
+    /// A month that reads the composition only by a formula of its template is locked as one that a methodology calculated: closed, or
+    /// with the sheet of the formula approved, also when that is a copy, whose formulas are calculated too. An open month is not locked, nor
+    /// one where another sheet is approved: its number stays by itself.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodState.Closed, "nobody", GasLockedPeriod.Closed)]
+    [InlineData(PeriodState.Open, "original", GasLockedPeriod.Approved)]
+    [InlineData(PeriodState.Open, "copy", GasLockedPeriod.Approved)]
+    [InlineData(PeriodState.Open, "nobody", null)]
+    [InlineData(PeriodState.Open, "other", null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task Reader_by_a_template_formula_locks_its_closed_and_approved_months(PeriodState state, string approved, string? reason)
+    {
+        var f = await ArrangeAsync(state, approve: approved == "original", current: false, names: false);
+        await using (var db = Context())
+        {
+            var table = await db.TableInstances.Where(i => i.DocumentId == f.DocumentId).Select(i => i.TableDefId).FirstAsync();
+            var formula = new FormulaDef(table, FormulaScope.Column, "1", ExpressionDialect.Template);
+            formula.AssignColumn(await db.ColumnDefs.Where(c => c.TableDefId == table).MinAsync(c => c.Id));
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+            Assert.Empty(await LockedAsync(f.Ids));
+            db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, f.Ids.Composition, "X"));
+            var sheet = await db.SheetDefs.SingleAsync(s => db.TableDefs.Any(t => t.Id == table && t.SheetDefId == s.Id));
+            if (approved == "copy")
+            {
+                var original = new DocumentSheet(f.DocumentId, sheet.Id);
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                var copy = original.CreateCopy(2);
+                db.DocumentSheets.Add(copy);
+                await db.SaveChangesAsync();
+                db.TableInstances.Add(new TableInstance(
+                    new PeriodKey(f.PeriodKey),
+                    await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None),
+                    f.DocumentId, table, Now, copy.Id));
+                Approve(sheet.Id, copy.Id);
+            }
+            else if (approved == "other")
+            {
+                var other = new SheetDef(sheet.TemplateVersionId, EcrCode.Create($"OS{_tag}"), sheet.NameL10n, 9);
+                db.SheetDefs.Add(other);
+                await db.SaveChangesAsync();
+                Approve(other.Id, null);
+            }
+
+            void Approve(int sheetDefId, long? copyId)
+            {
+                var approval = new ApprovalState(f.DocumentId, sheetDefId, f.PeriodKey, copyId);
+                approval.Submit(1, Now);
+                approval.Approve(1, Now);
+                db.ApprovalStates.Add(approval);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var cost = new Jobs.StatementCost();
+        await using var read = cost.Context(sql.ConnectionString);
+        var locked = await new GasCompositionStore(read).ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
+
+        output.WriteLine($"commands {cost.Commands}, logical reads {cost.Reads}");
+        Assert.Equal(1, cost.Commands);
+        Assert.Equal(reason is null ? [] : [(f.PeriodKey, reason)], locked.Select(p => (p.PeriodKey, p.Reason)));
     }
 
     /// <summary>
