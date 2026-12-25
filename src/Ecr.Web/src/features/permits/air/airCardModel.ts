@@ -253,12 +253,12 @@ function fieldsOf<T>(builtIns: readonly BuiltIn<T>[], added: readonly AirAddedCo
 
 /** Source edit form fields: built-in, then added AIR_SOURCES columns. */
 export function sourceEditFields(data: AirLimitsPermit, lang: string): readonly EditField[] {
-  return fieldsOf(SourceBuiltIns, addedColumnsOf(data, 'sources'), lang);
+  return fieldsOf(SourceBuiltIns, addedColumnsOf(data, 'sources').filter((column) => column.isRetired !== true), lang);
 }
 
 /** Substance edit form fields: g/s, mg/nm3, t/year, then added AIR_SOURCE_SUBSTANCES columns. */
 export function substanceEditFields(data: AirLimitsPermit, lang: string): readonly EditField[] {
-  return fieldsOf(SubstanceBuiltIns, addedColumnsOf(data, 'substances'), lang);
+  return fieldsOf(SubstanceBuiltIns, addedColumnsOf(data, 'substances').filter((column) => column.isRetired !== true), lang);
 }
 
 function builtInRaw<T>(builtIns: readonly BuiltIn<T>[], row: T, code: string): string {

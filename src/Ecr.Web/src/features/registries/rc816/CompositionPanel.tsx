@@ -240,7 +240,7 @@ export function CompositionPanel({
     return (field: Field) => (field.lookupRegistryDefId === null ? null : byId.get(field.lookupRegistryDefId) ?? null);
   }, [registries]);
 
-  const columns = definition.fields.filter((field) => !(isPart && field.code === link.fieldCode));
+  const columns = definition.fields.filter((field) => field.isRetired !== true && !(isPart && field.code === link.fieldCode));
   const numeric = useMemo(
     () => new Set(definition.fields.filter((field) => field.dataType === 'Int' || field.dataType === 'Decimal').map((field) => field.code)),
     [definition.fields],

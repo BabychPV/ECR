@@ -29055,6 +29055,215 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registries/{code}/fields/{fieldCode}/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Brings a retired field back; it returns as optional. Rights and `If-Match` as for retiring. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                    /** @description Field code. */
+                    fieldCode: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "application/json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "text/json": components["schemas"]["RetireRegistryFieldRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/plain": components["schemas"]["RegistryDefinitionVersionResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/fields/{fieldCode}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retires the field: no value is changed and new entries are made without it. Rights `Registry.EditDefinition` and `Registry.Publish`; `If-Match` = `definitionVersion`. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                    /** @description Field code. */
+                    fieldCode: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "application/json": components["schemas"]["RetireRegistryFieldRequest"];
+                    "text/json": components["schemas"]["RetireRegistryFieldRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/json": components["schemas"]["RegistryDefinitionVersionResponse"];
+                        "text/plain": components["schemas"]["RegistryDefinitionVersionResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/fields/{fieldCode}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What uses the field and why it cannot be retired. Right `Registry.EditDefinition`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                    /** @description Field code. */
+                    fieldCode: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryFieldUsageDto"];
+                        "text/json": components["schemas"]["RegistryFieldUsageDto"];
+                        "text/plain": components["schemas"]["RegistryFieldUsageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registries/{code}/hierarchy": {
         parameters: {
             query?: never;
@@ -42347,6 +42556,8 @@ export interface components {
             code: string;
             /** @description `String`, `Int`, `Decimal`, `Date`, `Bool` or `Lookup`. */
             dataType: string;
+            /** @description The field is retired: its values are shown, not edited. */
+            isRetired?: null | boolean;
             /** @description Display name by language. */
             nameL10n: {
                 [key: string]: string;
@@ -54787,6 +54998,8 @@ export interface components {
             code: string;
             /** @description `String`, `Int`, `Decimal`, `Date` or `Bool`. */
             dataType: string;
+            /** @description The field is retired: a new permit doesn't get it, the value of an old one is read only. */
+            isRetired?: null | boolean;
             /** @description Name in the languages of the catalogue. */
             nameL10n: {
                 [key: string]: string;
@@ -55265,6 +55478,8 @@ export interface components {
             dataType: string;
             /** @description Код групи стовпців для показу; `null` — поза групою. */
             group: null | string;
+            /** @description The field is retired: not offered for a new row, the value of an old one is read only. Ignored on input. */
+            isRetired?: null | boolean;
             /** @description Чи входить у складений первинний ключ рядка (разом із дозволом). */
             key: boolean;
             /** @description Код спільного довідника (`SharedRegistry`) або прихованого реєстру списку (`TypeOnly`, у відповіді). */
@@ -58100,6 +58315,8 @@ export interface components {
             isReadOnly?: null | boolean;
             /** @description Обов'язковість. */
             isRequired: boolean;
+            /** @description The field is retired: not offered for new values, its stored values stay. */
+            isRetired?: null | boolean;
             /**
              * @description Чи можна звужувати доступ за цим полем. Саме ці поля бере
              *     `RoleAssignment.ScopeJson`; решта для звуження недоступна.
@@ -58127,6 +58344,15 @@ export interface components {
              * @description Одиниця для числових полів; `null` — безрозмірне.
              */
             unitId: null | number;
+        };
+        /** @description One reason why a field cannot be retired. */
+        RegistryFieldRefusalDto: {
+            /** @description Key of the text: what, why and what to do next. */
+            messageKey: string;
+            /** @description Parameters of the text. */
+            params: {
+                [key: string]: string;
+            };
         };
         /** @description Поле, яке зберігає конструктор. */
         RegistryFieldSaveDto: {
@@ -58173,6 +58399,30 @@ export interface components {
              * @description Одиниця значення.
              */
             unitId: null | number;
+        };
+        /** @description Who uses a field and whether it can be retired. */
+        RegistryFieldUsageDto: {
+            /**
+             * Format: int32
+             * @description Version of the definition: `If-Match` of retire and bring back.
+             */
+            definitionVersion: number;
+            /**
+             * Format: int32
+             * @description Entries that hold a value of it.
+             */
+            entriesWithValue: number;
+            /** @description Field. */
+            fieldCode: string;
+            /** @description Why it cannot be retired; empty - it can. */
+            refusals: components["schemas"]["RegistryFieldRefusalDto"][];
+            /**
+             * Format: date-time
+             * @description When it was retired; `null` - in use.
+             */
+            retiredAt: null | string;
+            /** @description What uses the field. */
+            uses: components["schemas"]["UsageItemDto"][];
         };
         /** @description Hierarchy settings of a registry. */
         RegistryHierarchyDto: {
@@ -59246,6 +59496,11 @@ export interface components {
             affectedRows: number;
             /** @description Entries whose window was closed (node first, then descendants). */
             retiredIds: number[];
+        };
+        /** @description Body of retiring a field and of bringing it back. */
+        RetireRegistryFieldRequest: {
+            /** @description Reason for the journal. */
+            reason: string;
         };
         /** @description Тіло повернення на доопрацювання. */
         ReturnEditAssignmentRequest: {

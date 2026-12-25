@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Anchor,
@@ -75,9 +75,13 @@ export function RegistryFields({
   onAddField,
   onChangeField,
   onRemoveField,
+  onOpenField,
 }: {
   readonly definition: RegistryDefinitionDto;
   readonly canEdit: boolean;
+
+  /** Opens the panel of a published field (who uses it, retire, bring back); without it the code is plain text. */
+  readonly onOpenField?: (fieldCode: string) => void;
 
   /** New fields added in this session — not saved yet (`FieldDraft`). */
   readonly newFields: readonly FieldDraft[];
@@ -108,6 +112,9 @@ export function RegistryFields({
   const focus = useListFocus(newFields.length);
   const mayBeRequired = entryCount === 0;
   const hasLevels = levelOptions.length > 0;
+  const [showRetired, setShowRetired] = useState(false);
+  const retiredCount = definition.fields.filter((field) => field.isRetired === true).length;
+  const shown = definition.fields.filter((field) => showRetired || field.isRetired !== true);
 
   // ⚠ The link target and the unit are shown by name, not by a numeric id: a number says nothing
   // to someone who does not keep the registry table in their head. The list is still loading — the number stays.
@@ -125,18 +132,27 @@ export function RegistryFields({
             a single control that added a field — unlike the neighbouring
             `RegistryRules` tab, where "Add rule" works even
             with zero rules. */}
-        {canEdit && (
-          <Button
-            ref={focus.addButton}
-            variant="default"
-            onClick={() => {
-              focus.added();
-              onAddField();
-            }}
-          >
-            {t('registries.addField')}
-          </Button>
-        )}
+        <Group gap="sm">
+          {retiredCount > 0 && (
+            <Checkbox
+              label={t('registries.field.showRetired', { count: retiredCount })}
+              checked={showRetired}
+              onChange={(event) => setShowRetired(event.currentTarget.checked)}
+            />
+          )}
+          {canEdit && (
+            <Button
+              ref={focus.addButton}
+              variant="default"
+              onClick={() => {
+                focus.added();
+                onAddField();
+              }}
+            >
+              {t('registries.addField')}
+            </Button>
+          )}
+        </Group>
       </Group>
 
       {/* The "what is a field" intro is needed only by an empty registry; later it only takes space. */}
@@ -172,9 +188,24 @@ export function RegistryFields({
               </Table.Td>
             </Table.Tr>
           )}
-          {definition.fields.map((field) => (
+          {shown.map((field) => (
             <Table.Tr key={field.id}>
-              <Table.Td>{field.code}</Table.Td>
+              <Table.Td>
+                <Group gap="xs" wrap="nowrap">
+                  {onOpenField === undefined ? (
+                    field.code
+                  ) : (
+                    <Anchor component="button" type="button" size="sm" onClick={() => onOpenField(field.code)}>
+                      {field.code}
+                    </Anchor>
+                  )}
+                  {field.isRetired === true && (
+                    <Badge size="xs" variant="light" color="gray">
+                      {t('registries.field.retired')}
+                    </Badge>
+                  )}
+                </Group>
+              </Table.Td>
               <Table.Td>{localized(field.nameL10n)}</Table.Td>
               <Table.Td>{field.dataType}</Table.Td>
               <Table.Td>{field.isRequired ? t('registries.yes') : '—'}</Table.Td>
@@ -182,11 +213,15 @@ export function RegistryFields({
               <Table.Td>{nameOf(registryOptions, field.lookupRegistryDefId)}</Table.Td>
               <Table.Td>{nameOf(unitOptions, field.unitId)}</Table.Td>
               <Table.Td>
-                <FieldRoleCell field={field} edited={roleEdits[field.id]} onChange={canEdit ? onChangeRole : undefined} />
+                <FieldRoleCell
+                  field={field}
+                  edited={roleEdits[field.id]}
+                  onChange={canEdit && field.isRetired !== true ? onChangeRole : undefined}
+                />
               </Table.Td>
               {hasLevels && (
                 <Table.Td>
-                  {canEdit && onChangeLevel !== undefined ? (
+                  {canEdit && onChangeLevel !== undefined && field.isRetired !== true ? (
                     <Select
                       allowDeselect={false}
                       size="xs"

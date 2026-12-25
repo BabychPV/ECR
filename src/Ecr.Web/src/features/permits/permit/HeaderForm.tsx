@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDate } from '@/shared/format/datetime';
-import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -14,7 +13,8 @@ import type { Permit, PermitReportingFlags, UpdatePermitRequest } from '../api/t
 import { isFieldSetChanged } from '../lib/lifecycleText';
 import { DateField } from './DateField';
 import { FurtherFields } from './FurtherFields';
-import { furtherBody, furtherErrors, missingFields, valuesOf, type FurtherField, type FurtherValues } from './furtherModel';
+import { furtherText } from './furtherText';
+import { furtherBody, furtherErrors, missingFields, valuesOf, type FurtherValues } from './furtherModel';
 import { localName, PermitLocationMax, PermitNumberMax } from './names';
 import { permitKeys } from './permitQueries';
 import './permit.css';
@@ -88,24 +88,10 @@ function day(value: string | null): string {
   return value === null || value === '' ? '' : formatDate(value);
 }
 
-function furtherText(field: FurtherField): string {
-  const value = field.value ?? '';
-  switch (field.dataType) {
-    case 'Bool':
-      if (value === '') return '';
-      return value === 'true' ? t('permits.table.yes') : t('permits.table.no');
-    case 'Date':
-      return day(value);
-    case 'Int':
-    case 'Decimal':
-      return formatDecimal(value) ?? value;
-    default:
-      return value;
-  }
-}
-
 /** Read-only header (finished permit or no right): a list of pairs, as in the mockup. */
 function ReadOnlyHeader({ permit }: { readonly permit: Permit }): JSX.Element {
+  // A retired field stays on a permit that has a value of it.
+  const shown = permit.fields.filter((field) => field.isRetired !== true || (field.value ?? '') !== '');
   return (
     <Stack gap="md">
       <KeyValue
@@ -120,12 +106,17 @@ function ReadOnlyHeader({ permit }: { readonly permit: Permit }): JSX.Element {
           { label: t('permits.page.header.reportedIn'), value: formsLabel(permit.reportingFlags) },
         ]}
       />
-      {permit.fields.length > 0 && (
+      {shown.length > 0 && (
         <div data-testid="permit-further">
           <Title order={3} size="h5" mb="xs">
             {t('permits.further.title')}
           </Title>
-          <KeyValue items={permit.fields.map((field) => ({ label: localName(field.nameL10n) || field.code, value: furtherText(field) }))} />
+          <KeyValue
+            items={shown.map((field) => ({
+              label: `${localName(field.nameL10n) || field.code}${field.isRetired === true ? ` (${t('registries.field.retired')})` : ''}`,
+              value: furtherText(field),
+            }))}
+          />
         </div>
       )}
     </Stack>
