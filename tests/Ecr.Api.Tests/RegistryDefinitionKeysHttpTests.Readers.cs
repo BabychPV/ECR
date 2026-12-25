@@ -49,6 +49,45 @@ public sealed partial class RegistryDefinitionKeysHttpTests
     }
 
     /// <summary>
+    /// F95d: a rule reads an attribute through the reference. While it is on, the target cannot be changed. The save that switches it off may change
+    /// the target too. Switched on again, the rule is checked against the new target and refused: the attribute is not there.
+    /// </summary>
+    /// <param name="listed">The rule is in the save as switched off; otherwise the save leaves it out, which means the same.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F95d")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_rule_switched_off_does_not_keep_the_target_of_a_reference(bool listed)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app);
+        var first = await CreateRegistryAsync(client, "RT", isTemporal: false);
+        var other = await CreateRegistryAsync(client, "RU", isTemporal: false);
+        var owner = await CreateRegistryAsync(client, "RO", isTemporal: false);
+        await SaveCapacityAsync(app, client, first);
+        await SaveLinkAsync(app, client, owner, linkId: null, nameId: null, first.Id, HttpStatusCode.OK);
+        var fields = await FieldIdsAsync(client, owner.Code);
+        Task<string> SaveAsync(int target, HttpStatusCode expected, params object[] rules)
+            => SaveLinkAsync(app, client, owner, fields["LINK"], fields["NAME"], target, expected, rules);
+
+        await SaveAsync(first.Id, HttpStatusCode.OK, CapacityRule(null, isActive: true));
+        var rule = (await DefinitionAsync(client, owner.Code)).GetProperty("rules")[0].GetProperty("id").GetInt32();
+
+        var kept = JsonDocument.Parse(await SaveAsync(other.Id, HttpStatusCode.UnprocessableEntity, CapacityRule(rule, isActive: true))).RootElement;
+        Assert.Equal("err.ECR-REG-0422.lookupRetargetUsedByRules", kept.GetProperty("messageKey").GetString());
+
+        await SaveAsync(other.Id, HttpStatusCode.OK, listed ? [CapacityRule(rule, isActive: false)] : []);
+
+        var again = JsonDocument.Parse(await SaveAsync(other.Id, HttpStatusCode.UnprocessableEntity, CapacityRule(rule, isActive: true))).RootElement;
+        Assert.Equal("err.ECR-REG-0422.ruleExpressionInvalid", again.GetProperty("messageKey").GetString());
+        var reason = Assert.Single(again.GetProperty("diagnostics").EnumerateArray());
+        Assert.Equal("expr.registryFieldUnknown", reason.GetProperty("messageKey").GetString());
+        Assert.Equal(other.Code, reason.GetProperty("params").GetProperty("registry").GetString());
+        Assert.Equal("CAP", reason.GetProperty("params").GetProperty("field").GetString());
+    }
+
+    /// <summary>
     /// F95f: REGFIND searches by the active primary key. Another primary key finds another entry, so what was calculated from the registry is out of
     /// date, as after a change of an entry. A key that only guards against duplicates changes no result.
     /// </summary>
@@ -111,9 +150,29 @@ public sealed partial class RegistryDefinitionKeysHttpTests
         return await db.RegistryDefs.Where(d => d.Id == registry.Id).Select(d => d.DataRevision).SingleAsync();
     }
 
+    private static object CapacityRule(int? id, bool isActive)
+        => new
+        {
+            id, code = "CAP_POSITIVE", ruleKind = "Expression", expression = "ROW.LINK.CAP > 0", severity = "Error",
+            messageL10n = Name("The capacity is positive"), parametersJson = (string?)null, isActive,
+        };
+
+    private static async Task SaveCapacityAsync(EcrApiFactory app, HttpClient client, Registry registry)
+    {
+        var saved = await client.PutDefinitionAsync(
+            new Uri($"/api/v1/registries/{registry.Code}/definition", UriKind.Relative),
+            new
+            {
+                fields = new object[] { Field(null, "NAME", "String", 1, isKey: true), Field(null, "CAP", "Decimal", 2) },
+                rules = Array.Empty<object>(),
+                reason = "a capacity",
+            });
+        Assert.True(saved.IsSuccessStatusCode, $"{saved.StatusCode}: {await saved.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
+    }
+
     /// <summary>Saves the owner with the reference LINK to <paramref name="target"/>.</summary>
     private static async Task<string> SaveLinkAsync(
-        EcrApiFactory app, HttpClient client, Registry owner, int? linkId, int? nameId, int target, HttpStatusCode expected)
+        EcrApiFactory app, HttpClient client, Registry owner, int? linkId, int? nameId, int target, HttpStatusCode expected, params object[] rules)
     {
         var saved = await client.PutDefinitionAsync(
             new Uri($"/api/v1/registries/{owner.Code}/definition", UriKind.Relative),
@@ -128,7 +187,7 @@ public sealed partial class RegistryDefinitionKeysHttpTests
                         isKey = false, lookupRegistryDefId = (int?)target, unitId = (int?)null,
                     },
                 },
-                rules = Array.Empty<object>(),
+                rules,
                 reason = "another target",
             });
         var body = await saved.Content.ReadAsStringAsync();
