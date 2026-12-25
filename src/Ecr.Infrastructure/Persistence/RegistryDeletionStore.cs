@@ -2,6 +2,7 @@ using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Deletion;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -181,7 +182,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         // ✎ no-hardcode-templates PR6: «виведений» — політика довідника (дані), не перелік кодів.
         var live = def.DeletionPolicy == RegistryDeletionPolicy.Retired ? await LiveVersionsAsync(ct).ConfigureAwait(false) : null;
         var references = await ReferencesAsync(def.Id, lockForChange, live is not null, ct).ConfigureAwait(false);
-        var texts = await TextsAsync(def.Id, def.Code, live, ct).ConfigureAwait(false);
+        var texts = await TextsAsync(def.Id, def.Code, lockForChange, live, ct).ConfigureAwait(false);
         var reported = live is null ? [] : await ReportedUsesAsync(def.Id, ct).ConfigureAwait(false);
 
         return new RegistryDeletionFacts(
@@ -440,16 +441,20 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     }
 
     /// <summary>Тексти, у яких трапляється код довідника (рішення «називає чи ні» — у застосунку).</summary>
-    private async Task<IReadOnlyList<RegistryTextSource>> TextsAsync(int id, string code, LiveVersions? live, CancellationToken ct)
+    private async Task<IReadOnlyList<RegistryTextSource>> TextsAsync(int id, string code, bool lockForChange, LiveVersions? live, CancellationToken ct)
     {
         // The search is binary, not by the collation of the column: RegistryMentionSql says why nothing is lost.
         var codePattern = RegistryMentionSql.CodePattern(code);
 
         // Скрипти методологій (усі версії, включно з чернетками) — компілює застосунок.
+        // perf-registry-where-used: of the published ones only those with a saved use of the registry, the others are searched.
+        var (recorded, searched) = await ScriptsToReadAsync(id, everyText: lockForChange, ct).ConfigureAwait(false);
+        List<int> judged = [.. recorded, .. searched];
         var scripts = await (
                 from v in db.MethodologyVersions.AsNoTracking()
-                where v.ScriptText != null
-                      && EF.Functions.Like(EcrDbContext.SqlUpper(EF.Functions.Collate(v.ScriptText, RegistryMentionSql.Collation)), codePattern)
+                where judged.Contains(v.Id)
+                      && (recorded.Contains(v.Id)
+                          || EF.Functions.Like(EcrDbContext.SqlUpper(EF.Functions.Collate(v.ScriptText!, RegistryMentionSql.Collation)), codePattern))
                 join m in db.Methodologies.AsNoTracking() on v.MethodologyId equals m.Id
                 orderby m.Code, v.Version
                 select new { v.Id, m.Code, v.Version, v.Status, v.ScriptText, v.NumericMode, m.Kind, v.Level })
@@ -563,6 +568,40 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 IsScript: false,
                 Blocks: live is null || r.OwnerId is not { } owner || live.Executes(r.OwnerKind, owner))));
         return result;
+    }
+
+    /// <summary>
+    /// perf-registry-where-used: the versions whose script may name the registry. <c>Recorded</c>: the uses of the version are known to be
+    /// complete and this registry is among them. <c>Searched</c>: there is no such record, only the text can tell.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ In doubt the text is searched: a use that nobody sees lets the registry be deleted. The record of a published script is complete when
+    /// its publication wrote it (<c>MethodologyRegistryUseBuilder</c>, and <see cref="RegistryArrivalUses"/> for a registry that came later) or
+    /// <see cref="RegistryUseCompletionBackfill"/> has read it. Not complete: a draft; the script left in a version that calculates by formulas
+    /// (its record is the one of the formulas); a version the completion could not read; every version while the completion has not finished.
+    /// The deletion itself (<paramref name="everyText"/>) searches every text: it cannot be undone, and a script published while the registry
+    /// was being created has no record.
+    /// </remarks>
+    private async Task<(List<int> Recorded, List<int> Searched)> ScriptsToReadAsync(int id, bool everyText, CancellationToken ct)
+    {
+        var state = await RegistryUseCompletionState.ReadAsync(db, RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
+        var complete = !everyText && state is { Done: true, Revision: RegistryUseCompletionBackfill.CurrentRevision };
+        HashSet<int> unread = state is null
+            ? []
+            : [.. state.Methodologies.Failed, .. state.Methodologies.GivenUp.Keys, .. state.Libraries.Failed, .. state.Libraries.GivenUp.Keys];
+        var versions = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => v.ScriptText != null)
+            .Select(v => new
+            {
+                v.Id,
+                Published = v.Engine == MethodologyEngine.Script
+                            && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated),
+                Uses = db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == v.Id && u.RegistryDefId == id),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var recorded = versions.ToLookup(v => complete && v.Published && !unread.Contains(v.Id));
+        return ([.. recorded[true].Where(v => v.Uses).Select(v => v.Id)], [.. recorded[false].Select(v => v.Id)]);
     }
 
     private static string KindOf(string schema, string table) => (schema + "." + table).ToUpperInvariant() switch
