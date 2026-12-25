@@ -1464,7 +1464,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
                        CASE WHEN m.RunId IS NOT NULL AND m.LastInputAt > m.StartedAt THEN m.LastInputAt END AS InputsChangedAt,
-                       m.LastInputAt AS LastInputAt, m.SheetsJson AS SheetsJson, m.NumbersSinceJson AS NumbersSinceJson, m.RunOfDocument AS RunOfDocument, {{ApprovedSheets("{0}", "{1}")}} AS ApprovedSheets, {{IncludedSheets}} AS IncludedSheets,
+                       m.LastInputAt AS LastInputAt, m.SheetsJson AS SheetsJson, m.NumbersSinceJson AS NumbersSinceJson, m.RunOfDocument AS RunOfDocument, {{ApprovedSheets("{0}", "{1}")}} AS ApprovedSheets, {{PeriodSheetScope.SqlIncludedSheets("{0}", "{1}")}} AS IncludedSheets,
                        CASE WHEN {2} = CAST(1 AS bit) OR m.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1587,7 +1587,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                 SELECT p.PeriodKey AS PeriodKey,
                        x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
                        CASE WHEN x.RunId IS NOT NULL AND x.LastInputAt > x.StartedAt THEN x.LastInputAt END AS InputsChangedAt,
-                       x.StartedAt AS StartedAt, x.LastInputAt AS LastInputAt, x.SheetsJson AS SheetsJson, x.NumbersSinceJson AS NumbersSinceJson, x.RunOfDocument AS RunOfDocument, {{ApprovedSheets("{0}", "p.PeriodKey")}} AS ApprovedSheets, {{IncludedSheets}} AS IncludedSheets,
+                       x.StartedAt AS StartedAt, x.LastInputAt AS LastInputAt, x.SheetsJson AS SheetsJson, x.NumbersSinceJson AS NumbersSinceJson, x.RunOfDocument AS RunOfDocument, {{ApprovedSheets("{0}", "p.PeriodKey")}} AS ApprovedSheets, {{PeriodSheetScope.SqlIncludedSheets("{0}", "p.PeriodKey")}} AS IncludedSheets,
                        CASE WHEN {2} = CAST(1 AS bit) OR x.RunId IS NULL THEN 0 ELSE
                        (SELECT COUNT(*)
                           FROM (SELECT DISTINCT u.RegistryDefId AS RegistryDefId
@@ -1841,12 +1841,6 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0
                 WHERE a.DocumentId = {document} AND a.PeriodKey = {period} AND a.SheetCopyId IS NULL AND a.Status = 2
                   FOR XML PATH(N'')), 1, 1, N'')
-        """;
-
-    /// <summary>The sheets of the document of parameter 0, also in a month without a run.</summary>
-    private const string IncludedSheets = """
-        STUFF((SELECT CONCAT(N',', ds.SheetDefId) FROM doc.DocumentSheet AS ds
-                WHERE ds.DocumentId = {0} AND ds.IsIncluded = 1 AND ds.CopyOfId IS NULL FOR XML PATH(N'')), 1, 1, N'')
         """;
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>

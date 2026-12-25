@@ -776,6 +776,60 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// The same with the list of the sheets the document has. Every month names them by the ids of its own version, so the list of the month that is read has
+    /// none of the sheets of the reader, and they are in the document all the same. Which of them it does not have, the month of the reader says.
+    /// </summary>
+    /// <param name="readerIsMoved">
+    /// The reader stands on the new version and the month it reads on the old one; otherwise the other way round.
+    /// </param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lost_job_on_another_template_version_is_a_cause_with_the_list_of_the_sheets_too(bool readerIsMoved)
+    {
+        const int ofAnotherVersion = 9000;
+        var read = readerIsMoved ? March - 1 : March + 1;
+        Reads(_b, _a, CrossPeriod, readerIsMoved ? (short)-1 : (short)1);
+        _months[March] = Fresh() with { IncludedSheets = [_a.Sheet, _b.Sheet] };
+        _months[read] = Fresh() with
+        {
+            IncludedSheets = [9001, 9002],
+            LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
+        };
+
+        Assert.Equal([read], await BehindAsync(_b.Sheet));
+
+        _months[March] = Fresh() with { IncludedSheets = [_b.Sheet] };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
+    /// The month on the other template version is approved as a whole: nothing in it may be calculated any more, so its numbers stay and nobody is told to
+    /// recalculate it. With one open sheet a recalculation takes the mark away, and until then the number may be old.
+    /// </summary>
+    /// <param name="approved">The approved sheets of the month, by the ids of its version.</param>
+    /// <param name="held">Whether the reader is held until that month is recalculated.</param>
+    [Theory]
+    [InlineData(new[] { 9001, 9002 }, false)]
+    [InlineData(new[] { 9001 }, true)]
+    public async Task A_lost_job_on_another_template_version_holds_nobody_once_its_month_is_approved_as_a_whole(int[] approved, bool held)
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[March] = Fresh() with { IncludedSheets = [_a.Sheet, _b.Sheet] };
+        _months[february] = Fresh() with
+        {
+            IncludedSheets = [9001, 9002],
+            ApprovedSheets = approved,
+            LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
+        };
+
+        int[] behind = held ? [february] : [];
+        Assert.Equal(behind, await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
     /// A table with a formula in each row, each reading the column of the table and another sheet: twice the rows cost twice the steps, not four times.
     /// Asked by the submission with nothing old, by the submission after a lost job, and by the approval after a lost job.
     /// </summary>

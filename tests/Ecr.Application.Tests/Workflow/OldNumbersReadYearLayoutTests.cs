@@ -231,6 +231,35 @@ public sealed class OldNumbersReadYearLayoutTests
         };
     }
 
+    /// <summary>
+    /// The original of B is approved in January, and a run wrote its total after the number of February had become new. The copy of B has a total of its
+    /// own, which that run did not write: submitted before, it still holds the old number, and the approval of the copy is told so.
+    /// </summary>
+    /// <remarks>Mutation: <c>FollowsOpenMonths</c> takes the sheet of the copy for its original - the copy is approved with the old total.</remarks>
+    [Fact]
+    public async Task A_total_written_for_the_approved_original_is_not_the_one_of_its_copy()
+    {
+        Reads(_b.Sum, _a.M02);
+        _months[February] = Lost(_a);
+        _submitted[(_a.Sheet, February)] = new(Found.AddMinutes(1), Found.AddMinutes(1));
+        _submitted[(_b.Sheet, January)] = new(Found.AddMinutes(-1), Found.AddMinutes(-1));
+        _months[January] = Fresh() with
+        {
+            ApprovedSheets = [_b.Sheet],
+            RunStartedAt = Found.AddMinutes(2),
+            RunOfDocument = true,
+            NumbersSince = NumbersSince.AfterDocument(previous: null, Found.AddMinutes(2), [_b.Sheet]),
+        };
+
+        Assert.Same(OldNumbersRead.Causes.None, await CausesAsync(_b.Sheet, January));
+
+        var ofCopy = await new OldNumbersRead(
+                _methodologies, _versions, _snapshot, Version, Document, January, _periods, yearLayout: true, asked: _months[January],
+                workflow: _workflow, readerCopy: (_b.Sheet, 7))
+            .CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal((_a.Sheet, February, Found), Assert.Single(ofCopy.Lost));
+    }
+
     /// <summary>The project begins in February: the numbers of the year are kept there.</summary>
     [Fact]
     public async Task The_first_month_is_the_first_one_of_the_project()
