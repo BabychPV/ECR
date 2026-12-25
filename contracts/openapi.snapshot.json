@@ -19178,7 +19178,7 @@
             ]
           },
           "kind": {
-            "description": "`month`: a number of the month itself changed; `yearTotal`: only figures of the year kept in it, its total for example; `null`: an\nentry written before the kind was kept.",
+            "description": "`month`: a number of the month itself changed; `yearTotal`: only figures of the year kept in it; `null`: an older entry, not known.",
             "type": [
               "null",
               "string"

@@ -89,19 +89,14 @@ internal static class SubmittedSheetRecalcLog
         var tableIds = changed.Select(c => c.TableDefId).Distinct().ToList();
         var columnIds = changed.Select(c => c.ColumnDefId).Distinct().ToList();
         var month = new PeriodKey(periodKey).Sequence; // a copy of a sheet keeps the columns of all months in every month
-        var found = await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && tableIds.Contains(i.TableDefId)
-                join td in db.TableDefs on i.TableDefId equals td.Id
-                join sd in db.SheetDefs on td.SheetDefId equals sd.Id
-                join v in db.TemplateVersions on sd.TemplateVersionId equals v.Id
-                select new
-                {
-                    td.SheetDefId,
-                    i.SheetCopyId,
-                    OfMonth = v.Layout != Domain.Enums.TemplateLayout.YearWithMonthColumns
-                        || db.ColumnDefs.Any(c => c.TableDefId == td.Id && c.IsMonthColumn && (c.MonthNumber == null || c.MonthNumber == month) && columnIds.Contains(c.Id)),
-                })
+        var found = await db.TableInstances
+            .AsNoTracking()
+            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == periodKey && tableIds.Contains(i.TableDefId))
+            .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { i.TableDefId, td.SheetDefId, i.SheetCopyId })
+            .Join(db.SheetDefs, t => t.SheetDefId, sd => sd.Id, (t, sd) => new { t.TableDefId, t.SheetDefId, t.SheetCopyId, sd.TemplateVersionId })
+            .Join(db.TemplateVersions, t => t.TemplateVersionId, v => v.Id, (t, v) => new { t.TableDefId, t.SheetDefId, t.SheetCopyId, v.Layout })
+            .Select(t => new { t.SheetDefId, t.SheetCopyId, OfMonth = t.Layout != Domain.Enums.TemplateLayout.YearWithMonthColumns
+                || db.ColumnDefs.Any(c => c.TableDefId == t.TableDefId && c.IsMonthColumn && (c.MonthNumber == null || c.MonthNumber == month) && columnIds.Contains(c.Id)) })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);

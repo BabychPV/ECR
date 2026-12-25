@@ -51200,10 +51200,7 @@ export interface components {
              * @description For `yearTotal`: the one other month whose change moved them; `null`: not one, or not known.
              */
             causePeriodKey: null | number;
-            /**
-             * @description `month`: a number of the month itself changed; `yearTotal`: only figures of the year kept in it, its total for example; `null`: an
-             *     entry written before the kind was kept.
-             */
+            /** @description `month`: a number of the month itself changed; `yearTotal`: only figures of the year kept in it; `null`: an older entry, not known. */
             kind: null | string;
             /**
              * Format: int32

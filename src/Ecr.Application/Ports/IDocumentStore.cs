@@ -320,8 +320,7 @@ public sealed record DocumentSheetState(
 /// <summary>"Recalculated after input closed": the month, and what happened in it.</summary>
 /// <param name="PeriodKey">Month closed for input.</param>
 /// <param name="Kind">
-/// <c>month</c>: a number of the month itself changed; <c>yearTotal</c>: only figures of the year kept in it, its total for example; <c>null</c>: an
-/// entry written before the kind was kept.
+/// <c>month</c>: a number of the month itself changed; <c>yearTotal</c>: only figures of the year kept in it; <c>null</c>: an older entry, not known.
 /// </param>
 /// <param name="CausePeriodKey">For <c>yearTotal</c>: the one other month whose change moved them; <c>null</c>: not one, or not known.</param>
 public sealed record InputClosedMark(int PeriodKey, string? Kind, int? CausePeriodKey)
