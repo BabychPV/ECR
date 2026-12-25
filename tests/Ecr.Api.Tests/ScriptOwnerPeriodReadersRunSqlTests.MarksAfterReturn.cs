@@ -28,7 +28,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// February is the control of the return: it has no row of its own until the return adds one, and that is recorded. The first month holds
-    /// the rows of the year, so its return records nothing.
+    /// the rows of the year and gets none, so its return records the rows it left out until then.
     /// </summary>
     [Theory]
     [InlineData(1, LateRowStory.ReadSheetReturned)]

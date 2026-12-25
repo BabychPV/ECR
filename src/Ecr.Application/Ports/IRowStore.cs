@@ -459,22 +459,24 @@ public interface IRowStore
 
     /// <summary>
     /// R4: gives the tables of a month the rows of the year they lack: those added while the month was approved. A row deleted in the
-    /// month is not brought back. The added rows are journalled, so the results of the month count as out of date.
+    /// month is not brought back. The added rows are journalled, so the results of the month count as out of date. The first month holds the rows
+    /// of the year, so it lacks none: those that were left out of it while it was approved are journalled as added.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="sheetDefId">Sheet, the original.</param>
     /// <param name="periodKey">The month.</param>
+    /// <param name="approvedRowMark">The row mark of the approval that ended; <c>null</c> - not known, then no row was left out.</param>
     /// <param name="userId">Who returned the month.</param>
     /// <param name="at">When.</param>
     /// <param name="correlationId">Correlation of the request.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>How many rows were added.</returns>
+    /// <returns>How many rows the month has that it did not have.</returns>
     /// <remarks>
     /// Inside the caller's transaction, which holds the lock of the sheet for the month. The number of commands does not depend on the
     /// number of rows. The default (test doubles without month columns) adds nothing; the real one is <c>RowStore</c>.
     /// </remarks>
     public Task<int> AddMissingRowsOfYearAsync(
-        long documentId, int sheetDefId, PeriodKey periodKey, int userId, DateTime at, string? correlationId, CancellationToken ct)
+        long documentId, int sheetDefId, PeriodKey periodKey, long? approvedRowMark, int userId, DateTime at, string? correlationId, CancellationToken ct)
         => Task.FromResult(0);
 
     /// <summary>

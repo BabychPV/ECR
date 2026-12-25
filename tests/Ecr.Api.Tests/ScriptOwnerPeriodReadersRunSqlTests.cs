@@ -1136,11 +1136,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                 {
                     var state = await db.ApprovalStates.SingleAsync(
                         a => a.DocumentId == world.Doc.DocumentId && a.SheetDefId == sheetDefId && a.PeriodKey == period, ct);
+                    var mark = state.ApprovedRowMark;
                     state.Reopen(6, "correction", at);
                     await db.SaveChangesAsync(ct);
                     await services.GetRequiredService<IWorkflowStore>().ShowHiddenRowsAsync(state, ct);
                     await services.GetRequiredService<IRowStore>()
-                        .AddMissingRowsOfYearAsync(world.Doc.DocumentId, sheetDefId, Key(month), 6, at, null, ct);
+                        .AddMissingRowsOfYearAsync(world.Doc.DocumentId, sheetDefId, Key(month), mark, 6, at, null, ct);
                 },
                 CancellationToken.None);
         }
