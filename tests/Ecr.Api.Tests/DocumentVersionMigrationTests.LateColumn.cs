@@ -97,6 +97,68 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((ReaderSheetCode, November), (mark.Code, mark.PeriodKey));
     }
 
+    /// <summary>A new column with a formula is remembered like a typed one: the approved months show it empty until they are returned.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateColumn)]
+    public Task A_new_calculated_column_moves_and_the_approved_months_are_remembered()
+    {
+        var added = 0;
+        return SharedMoveAsync(
+            [.. new[] { YearAnchor, October, November }.Select(p => new SharedCell(p, SharedRow, 55m))],
+            [(October, false), (November, true)],
+            async (client, y, _) =>
+            {
+                await AssertAppliedAsync(client, y).ConfigureAwait(false);
+                Assert.Equal([(SharedSheetCode, null, November)], await LateMarksAsync(y, added).ConfigureAwait(false));
+            },
+            extend: (db, s, target) => added = target ? AddLateFormula(db, s.Table) : added);
+    }
+
+    /// <summary>
+    /// The new column on the approved sheet is the only one there that reads the shared value of another sheet. The approval is older than
+    /// that column, so it doesn't start to protect the value: it can be typed in the open months as before.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateColumn)]
+    public async Task A_new_calculated_column_doesnt_lock_the_value_it_reads_on_another_sheet()
+    {
+        var read = 0;
+        SharedStructure? reader = null;
+        await SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [],
+            async (client, y, _) =>
+            {
+                await using (var db = y.Builder.CreateContext())
+                {
+                    var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == y.Doc.DocumentId).ConfigureAwait(false);
+                    document.IncludeSheet(reader!.Sheet);
+                    db.ApprovalStates.Add(StateOf(y, reader.Sheet, November, approved: true));
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                }
+
+                await AssertAppliedAsync(client, y).ConfigureAwait(false);
+                Assert.Equal([(ReaderSheetCode, null, November)], await LateMarksAsync(y, read).ConfigureAwait(false));
+            },
+            extend: (db, s, target) =>
+            {
+                var added = AddReaderSheet(db, s.Sheet);
+                if (!target)
+                {
+                    reader = added;
+                    return;
+                }
+
+                read = s.Value;
+                var late = AddLateFormula(db, added.Table);
+                var formula = db.FormulaDefs.Where(f => f.ColumnDefId == late).Select(f => f.Id).Single();
+                db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                    formula, dependsOnKind: 0, s.Table, rowKey: null, s.Value, filterJson: null, periodOffset: null, sortOrder: 1));
+                db.SaveChanges();
+            }).ConfigureAwait(true);
+    }
+
     /// <summary>
     /// The next move: a remembered column follows to its new id, one without a counterpart goes, a column added now joins. A submitted
     /// month gets none. Nothing of this depends on the cells.
@@ -185,6 +247,18 @@ public sealed partial class DocumentVersionMigrationTests
         var column = new ColumnDef(tableDefId, EcrCode.Create("NSM"), Name("New"), 9, CellDataType.Decimal);
         column.SetPresentation(defaultValue, displayFormat: null, styleId: null);
         db.ColumnDefs.Add(column);
+        db.SaveChanges();
+        return column.Id;
+    }
+
+    private static int AddLateFormula(EcrDbContext db, int tableDefId)
+    {
+        var column = new ColumnDef(tableDefId, EcrCode.Create("NSM"), Name("New"), 9, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        db.SaveChanges();
+        var formula = new FormulaDef(tableDefId, FormulaScope.Column, "7", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
         db.SaveChanges();
         return column.Id;
     }

@@ -226,9 +226,9 @@ public sealed partial class DocumentVersionMigrationTests
             });
 
     /// <summary>
-    /// A column only the target has. A bound column shows a result the month has already. A shared one with a formula or a binding gets
-    /// the number of the first month with the next calculation. An entered new column shows nothing, with a default value too: the
-    /// approval doesn't cover it. Neither does a column of a month bound to an output without results nor the column of another month.
+    /// A column only the target has. A column of a month bound to an output shows a result the month has already. A shared new column shows
+    /// nothing there, typed, with a default value or calculated: the approval doesn't cover it. Neither does a column of a month bound to an
+    /// output without results nor the column of another month.
     /// </summary>
     [Theory]
     [InlineData("empty", null)]
@@ -236,8 +236,8 @@ public sealed partial class DocumentVersionMigrationTests
     [InlineData("bound", LockedMonthsChange)]
     [InlineData("boundWithoutResult", null)]
     [InlineData("boundInOctober", null)]
-    [InlineData("sharedFormula", LockedMonthsChange)]
-    [InlineData("sharedBound", LockedMonthsChange)]
+    [InlineData("sharedFormula", null)]
+    [InlineData("sharedBound", null)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
     public async Task An_added_column_refuses_only_when_it_shows_a_number(string added, string? refusal)

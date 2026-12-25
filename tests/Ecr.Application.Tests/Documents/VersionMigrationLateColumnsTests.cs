@@ -64,31 +64,34 @@ public sealed class VersionMigrationLateColumnsTests
         => Assert.Equal([SourceSheet], Plan(target: [new("A", Default: "3"), new("NEW", Default: "5")]).TouchedSheets);
 
     /// <summary>
-    /// A column of a month, a calculated one and one a formula writes are not in the first delivery: they keep the rules they had, so
-    /// their default value still refuses.
+    /// The result of a methodology and what a formula writes are late like a typed value: the approved months show the column empty.
     /// </summary>
     [Theory]
-    [InlineData("month")]
     [InlineData("calculated")]
     [InlineData("formulaOfColumn")]
     [InlineData("formulaOfRow")]
     [Trait("Requirement", Requirement)]
-    public void Any_other_added_column_is_not_late(string kind)
+    public void A_calculated_column_is_late_and_touches_nothing(string kind)
     {
         var plan = Plan(
-            target:
-            [
-                new("A"),
-                new(
-                    "NEW", kind == "calculated" ? CellDataType.Calculated : CellDataType.Decimal, "5",
-                    Month: kind == "month" ? (byte)3 : null),
-            ],
+            target: [new("A"), new("NEW", kind == "calculated" ? CellDataType.Calculated : CellDataType.Decimal, "5")],
             formula: kind switch
             {
                 "formulaOfColumn" => FormulaScope.Column,
                 "formulaOfRow" => FormulaScope.Row,
                 _ => null,
             });
+
+        Assert.Equal("S1.T.NEW", Assert.Single(plan.LateColumns).Path);
+        Assert.Empty(plan.TouchedSheets);
+    }
+
+    /// <summary>A column of a month belongs to that month: it keeps the rules it had, so its default value still refuses.</summary>
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void A_column_of_a_month_is_not_late()
+    {
+        var plan = Plan(target: [new("A"), new("NEW", Default: "5", Month: 3)]);
 
         Assert.Empty(plan.LateColumns);
         Assert.Equal([SourceSheet], plan.TouchedSheets);
@@ -126,6 +129,65 @@ public sealed class VersionMigrationLateColumnsTests
             (LockedMonthChanges.ColumnAfterApprovalKind, "S1.T.NEW", PermitMonthCoverage.DescribePeriods([202601, 202602])),
             (notice.Kind, notice.Path, notice.NewValue));
     }
+
+    /// <summary>
+    /// The new column is calculated in the open months. The approved month doesn't have it, so its number changes nothing there; the months
+    /// are named like those of a typed column.
+    /// </summary>
+    /// <param name="bound">The number comes from a methodology that has a result already; otherwise from a formula.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", Requirement)]
+    public void A_calculated_column_changes_no_approved_month(bool bound)
+    {
+        var type = bound ? CellDataType.Calculated : CellDataType.Formula;
+        var plan = Plan(target: [new("A"), new("NEW", type)], formula: bound ? null : FormulaScope.Column);
+        var added = Id(TargetSheet, 2);
+        plan = plan with { SharedFormulaColumnIds = plan.SharedFormulaColumnIds.Append(added).ToHashSet() };
+
+        var changes = Find(
+            plan, Version(2, [new("A"), new("NEW", type)]),
+            bound ? [new VersionMigrationHiddenValue(1, null, added, 202601)] : [], holdsBindings: true);
+
+        Assert.Empty(changes.Months);
+        Assert.Empty(changes.Columns);
+        Assert.Equal(LockedMonthChanges.ColumnAfterApprovalKind, Assert.Single(changes.Notices).Kind);
+    }
+
+    /// <summary>An approval from before the update holds no bindings and reads the present ones: it would show the number at once.</summary>
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void An_approval_without_its_own_bindings_still_refuses_a_ready_result()
+    {
+        var plan = Plan(target: [new("A"), new("NEW", CellDataType.Calculated)]);
+
+        var changes = Find(
+            plan, Version(2, [new("A"), new("NEW", CellDataType.Calculated)]),
+            [new VersionMigrationHiddenValue(1, null, Id(TargetSheet, 2), 202601)], holdsBindings: false);
+
+        Assert.Equal("S1.T.NEW", Assert.Single(changes.Columns).Path);
+    }
+
+    /// <summary>A formula of a column both versions have now reads the new column: the approved month shows its number, so it refuses.</summary>
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void An_old_column_calculated_from_the_new_one_still_refuses()
+    {
+        var plan = Plan(target: [new("A"), new("NEW")], formula: FormulaScope.Column);
+        plan = plan with { SharedFormulaColumnIds = new HashSet<int> { Id(TargetSheet, 1), Id(TargetSheet, 2) } };
+
+        var changes = Find(plan, Version(2, [new("A"), new("NEW")]), [], holdsBindings: true);
+
+        Assert.Equal("S1.T.A", Assert.Single(changes.Columns).Path);
+    }
+
+    /// <summary>February is approved, the first month of the year is open.</summary>
+    private static LockedMonthChanges Find(
+        VersionMigrationPlan plan, TemplateVersionSnapshot target, IReadOnlyList<VersionMigrationHiddenValue> hidden, bool holdsBindings)
+        => LockedMonthChanges.Find(
+            [Locked(202602, DocumentStatus.Approved) with { HoldsBindings = holdsBindings }], plan,
+            new SharedColumnGraph(target, [], null), [], yearTarget: true, [], hidden, yearSource: true, [202601, 202602]);
 
     private static VersionMigrationLockedSheet Locked(int period, DocumentStatus status)
         => new(1, SourceSheet, period, status.ToString());

@@ -59,6 +59,26 @@ public sealed class CalculationYearWorkbookTests
         Assert.Equal("0.7", rows[0][11]);
     }
 
+    /// <summary>
+    /// A month approved before the column was added is named next to the total, so nobody takes the sum for that of the whole year. The other
+    /// output has the column in every month: its cell stays empty.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "fx-common-column-added-mid-year")]
+    public void The_total_names_the_months_approved_before_the_column_was_added()
+    {
+        var view = View();
+        view = view with { Rows = [view.Rows[0] with { States = "vvlnnnnnnnnl" }, view.Rows[1]] };
+
+        var results = CalculationYearWorkbook.Sheets(view, new CalculationYearExportSpec(2026, "pivot", null), "en")[0];
+
+        Assert.Equal(9 + 12 + 3, results.Columns.Count);
+        Assert.Equal("2", results.Rows[0][22]);
+        Assert.Equal("2026-03, 2026-12", results.Rows[0][23]);
+        Assert.Null(results.Rows[1][23]);
+    }
+
     [Theory]
     [InlineData("Mass", true)]
     [InlineData("Energy", true)]
