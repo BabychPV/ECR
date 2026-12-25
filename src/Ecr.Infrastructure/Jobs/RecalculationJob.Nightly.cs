@@ -470,7 +470,8 @@ public sealed partial class RecalculationJob
             .FirstChangeAsync(
                 db,
                 new NightlyInputProbe(child.ProjectId, documentId, since, templateVersionIds, [.. sourceDocuments]),
-                ct)
+                ct,
+                context.Dependence)
             .ConfigureAwait(false);
 
         return change is { } reason
@@ -657,7 +658,9 @@ public enum NightlyReason
     /// <summary>Нові чи змінені екземпляри таблиць документа (перенос версії шаблону, нова таблиця).</summary>
     Instances = 2,
 
-    /// <summary>Дані довідника (<c>cfg.RegistryDef.DataChangedAt</c>) — будь-якого: використання довідників транзитивне.</summary>
+    /// <summary>
+    /// Data of a registry the document reads (<c>cfg.RegistryDef.DataChangedAt</c>), or of any registry if what it reads is not known.
+    /// </summary>
     Registry = 3,
 
     /// <summary>Публікація версії методології чи шаблону, перемикання рушія (<c>aud.PublicationEvent</c>).</summary>
@@ -710,6 +713,9 @@ internal sealed record NightlyContext(int ProjectId, int Year, bool SkipUnchange
 {
     /// <summary>Зв'язки джерел за шаблоном-споживачем (кеш на ніч).</summary>
     public Dictionary<int, IReadOnlyList<NightlySource>> SourcesByConsumer { get; } = [];
+
+    /// <summary>What the documents of the night depend on, read once for documents of the same kind.</summary>
+    public NightlyDependenceMemory Dependence { get; } = new();
 }
 
 /// <summary>✎ PSS-15: зв'язка документа-джерела для перевірки споживача.</summary>

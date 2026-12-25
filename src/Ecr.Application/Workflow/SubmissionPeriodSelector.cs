@@ -46,7 +46,8 @@ public static class SubmissionPeriodSelector
             .Where(p => AcceptsSubmission(p.State) || (includeClosed && p.State == PeriodState.Closed))
             .OrderBy(p => p.PeriodKey)
             .Select(p => new SubmissionPeriodDto(
-                p.PeriodKey, p.State, p.SheetStatus, projectAccepts && IsUnsubmitted(p.SheetStatus)))
+                p.PeriodKey, p.State, p.SheetStatus, projectAccepts && IsUnsubmitted(p.SheetStatus),
+                NeverCalculated: p.NeverCalculated && IsUnsubmitted(p.SheetStatus)))
             .ToList();
 
         var submittable = open.Where(p => p.Submittable && AcceptsSubmission(p.State)).Select(p => p.PeriodKey).ToList();

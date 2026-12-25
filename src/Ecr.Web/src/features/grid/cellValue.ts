@@ -1,5 +1,5 @@
 import type { ColumnDto } from '@/api/types';
-import { formatDate, formatLocale, normalizeDecimal } from '@/shared/format';
+import { formatDate, normalizeDecimal, numberLocale } from '@/shared/format';
 // ⚠ Deep import for exactly one function, and this is stated openly rather than hidden:
 // `formatDecimal` appeared in `shared/format/number.ts` in this same piece of work, and
 // it cannot be added to the barrel (`shared/format/index.ts`) because that file is outside
@@ -266,13 +266,13 @@ export function cellDisplay(value: unknown, column: ColumnDto): string {
  * ⚠ Strings only: values of another type (number, date object) are computed directly.
  */
 export function cellDisplayMemo(column: ColumnDto): (value: unknown) => string {
-  let locale = formatLocale();
+  let locale = numberLocale();
   let memo = new Map<string, string>();
 
   return (value) => {
     if (typeof value !== 'string') return cellDisplay(value, column);
 
-    const current = formatLocale();
+    const current = numberLocale();
 
     if (current !== locale || memo.size >= DisplayMemoLimit) {
       locale = current;

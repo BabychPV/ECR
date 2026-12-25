@@ -427,7 +427,7 @@ export function SheetTables({
           >
             {single ? (
               // Mockup: `.tablebar` — the tree toggle, the table number and name (`h2`).
-              <Group gap="xs" wrap="nowrap" mih={28}>
+              <Group gap="xs" wrap="nowrap" mih={28} className="ecr-tablebar">
                 {titleStart}
                 <Text component="h2" size="md" fw={600} data-table-title tabIndex={-1} truncate>
                   <Text span ff="monospace" size="xs" c="dimmed" mr="xs">

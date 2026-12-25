@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
@@ -13,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// 28.10). The delete runs immediately (in the caller's transaction), the new rows are only added to the context - the
 /// caller saves them with the same <c>SaveChanges</c> as the switch of the run's currency.
 /// </remarks>
-public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalculationIssueStore
+public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExclusion? exclusion = null) : ICalculationIssueStore
 {
     /// <inheritdoc />
     public async Task<int> ReplaceAsync(
@@ -114,6 +115,12 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             .Where(i => !db.ApprovalStates.Any(a =>
                 a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKey && a.SheetCopyId == i.SheetCopyId
                 && a.Status == Domain.Enums.DocumentStatus.Approved
+                && db.ApprovedBindingSetItems.Any(f => f.SetId == a.ApprovedBindingSetId && f.TableDefId == i.TableDefId)))
+
+            // An entry about a held number of the year belongs to the first month, and any approved month of the year holds the number.
+            .Where(i => i.Kind != ICalculationIssueStore.YearResultHeld || !db.ApprovalStates.Any(a =>
+                a.DocumentId == i.DocumentId && a.PeriodKey / 100 == i.PeriodKey / 100 && a.SheetCopyId == null
+                && a.Status == Domain.Enums.DocumentStatus.Approved
                 && db.ApprovedBindingSetItems.Any(f => f.SetId == a.ApprovedBindingSetId && f.TableDefId == i.TableDefId)));
         if (documentId is { } doc)
         {
@@ -190,7 +197,8 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
     /// </remarks>
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
-        => await WithHeldColumnsAsync(documentId, periodKey, await (
+    {
+        var stored = await WithHeldColumnsAsync(documentId, periodKey, await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
@@ -207,6 +215,12 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                     i.CalculationRunId))
             .ToListAsync(ct)
             .ConfigureAwait(false), ct).ConfigureAwait(false);
+
+        // A copy of a sheet has rows and results of its own month.
+        return sheetCopyId is null
+            ? [.. stored, .. (await LateRowYearResults.ListAsync(db, exclusion, documentId, [periodKey], ct).ConfigureAwait(false))[periodKey]]
+            : stored;
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -256,6 +270,14 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             result[period] = await WithHeldColumnsAsync(documentId, period, ofPeriod, ct).ConfigureAwait(false);
         }
 
+        if (sheetCopyId is null)
+        {
+            foreach (var late in await LateRowYearResults.ListAsync(db, exclusion, documentId, keys, ct).ConfigureAwait(false))
+            {
+                result[late.Key] = [.. result[late.Key], .. late];
+            }
+        }
+
         return result;
     }
 
@@ -299,6 +321,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
         // A month returned since the run holds nothing any more, even when the first month is closed and no run follows.
         string StillApproved(string? months, int sheetDefId)
-            => string.Concat((months ?? string.Empty).Select((digit, index) => approved.Contains((sheetDefId, index + 1)) ? digit : '0'));
+            => string.Concat((months ?? string.Empty).Select(
+                (digit, index) => index >= HeldYearColumn.MonthCount || approved.Contains((sheetDefId, index + 1)) ? digit : '0'));
     }
 }

@@ -25,12 +25,12 @@ public sealed record RowOfTable(int TableDefId, string RowKey);
 /// <param name="ResultChanges">How many results changed after the row the caller knows.</param>
 /// <param name="RowsWaitToAdd">New rows of the source that wait for the return of the sheet.</param>
 /// <param name="RowsWaitToRemove">Rows the source has no more; they too wait for the return.</param>
-/// <param name="RowRecords">
-/// Records of the journal of rows for the tables of the sheet, in the months the rows are kept in: a row without a single value has no
-/// record in the journal of cells.
+/// <param name="TableRowRecords">
+/// Records of the journal of rows for the tables of the sheet, in the months the rows are kept in; those of its other copies too. While this
+/// number stays, <see cref="ISubmittedSheetChangeStore.CountRowRecordsAsync"/> stays as well.
 /// </param>
 public sealed record SubmittedSheetMark(
-    long DocumentRecords, long LastResultNote, int ResultChanges, int RowsWaitToAdd, int RowsWaitToRemove, long RowRecords = 0);
+    long DocumentRecords, long LastResultNote, int ResultChanges, int RowsWaitToAdd, int RowsWaitToRemove, long TableRowRecords = 0);
 
 /// <summary>Cells of one window of the journal.</summary>
 /// <param name="Cells">The first of them.</param>
@@ -62,6 +62,14 @@ public interface ISubmittedSheetChangeStore
     /// <param name="scope">Whose changes.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct);
+
+    /// <summary>
+    /// Records of the journal of rows that belong to the sheet, without its other copies: a row without a single value has no record in the
+    /// journal of cells. Each record is looked up, so it is asked only when <see cref="SubmittedSheetMark.TableRowRecords"/> has changed.
+    /// </summary>
+    /// <param name="scope">Whose changes.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long> CountRowRecordsAsync(SubmittedSheetScope scope, CancellationToken ct);
 
     /// <summary>Cells, one entry per cell: the submitted value, the present one, the last change; newest first.</summary>
     /// <param name="scope">Whose changes.</param>

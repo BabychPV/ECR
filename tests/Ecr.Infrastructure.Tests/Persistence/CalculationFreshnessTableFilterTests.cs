@@ -25,6 +25,36 @@ public sealed class CalculationFreshnessTableFilterTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>A run of the whole project without a number for the document: it answers for the documents that were there.</summary>
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_run_of_the_project_does_not_count_for_a_document_added_after_it(int hoursAfterTheRun, bool never)
+    {
+        var chain = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await chain.BuildAsync();
+        var periodKey = document.PeriodKey.Value;
+        await using var db = chain.CreateContext();
+        await db.Documents.Where(d => d.Id == document.DocumentId)
+            .ExecuteUpdateAsync(x => x.SetProperty(d => d.CreatedAt, Now.AddHours(hoursAfterTheRun)));
+        var run = new CalculationRun(document.ProjectId, periodKey, triggeredByUserId: null, Now);
+        run.Complete("Succeeded", Now.AddMinutes(1), "{}", errorMessage: null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync(CancellationToken.None);
+        var store = new MethodologyStore(db);
+
+        var one = await store.GetCalculationFreshnessAsync(document.DocumentId, periodKey, [document.TableDefId], CancellationToken.None);
+        var many = await store.GetCalculationFreshnessManyAsync(
+            document.DocumentId, [periodKey], [document.TableDefId], CancellationToken.None);
+
+        Assert.Equal(never, one.NeverCalculated);
+        Assert.Equal(never, many[periodKey].NeverCalculated);
+        Assert.False(one.IsStale);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

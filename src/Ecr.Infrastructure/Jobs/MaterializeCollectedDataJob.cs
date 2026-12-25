@@ -65,7 +65,10 @@ public sealed partial class MaterializeCollectedDataJob(
     Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
 
     // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) — only the journal tells.
-    IBackgroundJobScheduler? jobs = null) : IMaterializeCollectedDataJob
+    IBackgroundJobScheduler? jobs = null,
+
+    // What the newest folds came to. `null` (a direct constructor in tests) - a refresh folds each time.
+    SourceFoldMarks? marks = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -223,7 +226,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
         // Before any point is read: what another run finds waiting from now on, this run does not remove.
         _mark = period is { Waits: true } && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
-        _conflicts = false;
+
         // One job for all documents of the table: which there are is read now, not when the job was enqueued. The first one
         // stands for the table below; the fold is the same for all of them.
         List<BoundInstance>? instances = null;
@@ -488,6 +491,11 @@ public sealed partial class MaterializeCollectedDataJob(
         }
 
         _conflicts = written.WriteConflicts is { Count: > 0 };
+        if (_conflicts)
+        {
+            _busy.Add(task.TableInstanceId);
+        }
+
         await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,
@@ -1023,4 +1031,11 @@ public sealed record MaterializeTask(
     /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int Repeat { get; init; }
+
+    /// <summary>
+    /// The bound cells are folded only when they are not done with a reading that ended then; <c>null</c> - always. For a refresh: the job after
+    /// a collection has new values and always folds.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public DateTime? SettledSince { get; init; }
 }

@@ -650,6 +650,8 @@ ull - there are no earlier ones. */
          * obstacle as `blockedReason`, in words for the actions row; `null` - no obstacle.
          */
         readonly waitText: string | null;
+        /** The obstacle is that the sheet was never calculated, and `recalculate.run` of this person removes it. */
+        readonly recalculateFirst: boolean;
       })
     | null;
   /**
@@ -1641,12 +1643,6 @@ export function useSheetActions({
       : ownJob?.stepDone != null && ownJob.stepTotal != null
         ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
         : t('document.head.waitRecalculatingNoStep');
-  const submitBlockedReason =
-    submitPeriod === null
-      ? null
-      : unapprovedSource !== null
-        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : null));
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1724,7 +1720,8 @@ export function useSheetActions({
   // computed cells is not allowed either (mockup: `Recalculate` is disabled when `readOnlyReason()`).
   // ✎ RC14-B: a submitted/approved NEIGHBOURING sheet does not hide the draft button, but disables it with
   // a reason (`DisabledReason`) - previously "Recalculate" (and F9) silently disappeared.
-  const canRecalculate = !dataLocked && !narrow && can(me, 'Document.View');
+  const hasRecalculateRight = can(me, 'Document.View');
+  const canRecalculate = !dataLocked && !narrow && hasRecalculateRight;
   // ✎ DOCUX L1 / ST-3 (confirmed by the server 26.11): a submitted sheet is recalculated (202 + a job); "nothing to calculate" -
   // only when EVERYTHING in scope is APPROVED (the original and each copy of the sheet); a yearly document does not refuse because of an approved
   // month. The disabled button - only then; the decision is `recalcBlockOf` (the server truth from `calc-status`, when there is one).
@@ -1748,6 +1745,48 @@ export function useSheetActions({
         : recalcBlock === 'locked'
           ? t('workflow.recalculateLocked')
           : null;
+  // The sheet was never calculated for the month of the button: the server refuses with `neverCalculated`. Said before the click, with what
+  // helps: the recalculation of what is on screen (a yearly layout calculates all its months), the other month when this one is closed or not
+  // open, a wider screen, or, only without the right itself, whom to ask.
+  const neverCalculated =
+    submitPeriod !== null && target?.periods.find((period) => period.periodKey === submitPeriod)?.neverCalculated === true;
+  const recalculatesTarget = submitPeriod === periodKey || (yearLayout && !dataLocked);
+  const neverCalculatedReason = !neverCalculated
+    ? null
+    : [
+        t('workflow.submitNeverCalculated', { period: periodLabel(submitPeriod) }),
+        !hasRecalculateRight
+          ? t('workflow.submitNeverCalculated.ask')
+          : narrow
+            ? t('workflow.submitNeverCalculated.narrow')
+            : !recalculatesTarget
+              ? t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })
+              : dataLocked
+                ? t('workflow.recalculateLocked')
+                : (recalcBlockedReason ?? t('workflow.submitNeverCalculated.recalculate')),
+      ].join(' ');
+  const submitBlockedReason =
+    submitPeriod === null
+      ? null
+      : unapprovedSource !== null
+        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
+        : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : neverCalculatedReason));
+  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !ownRecalcPending;
+
+  // A calculation has ended, whoever started it: every sheet that still counts as never calculated is asked again, also one of another tab
+  // (its answer would be taken from the cache).
+  const calculatedState = `${String(ownRecalcPending)}/${calcStatus.data?.calculatedAt ?? ''}`;
+  const seenCalculatedState = useRef(calculatedState);
+  useEffect(() => {
+    if (seenCalculatedState.current === calculatedState) return;
+    seenCalculatedState.current = calculatedState;
+    if (ownRecalcPending) return;
+    void queryClient.invalidateQueries({
+      queryKey: ['submission-target', documentId],
+      predicate: ({ state: { data } }) =>
+        ((data as Partial<SubmissionTarget> | null | undefined)?.periods ?? []).some((period) => period.neverCalculated),
+    });
+  }, [calculatedState, ownRecalcPending, queryClient, documentId]);
   const recalcBusy = recalculate.isPending || recalcRunning || settled.settling;
 
   /*
@@ -2058,7 +2097,15 @@ export function useSheetActions({
           // ⛔ Only a confirmed target (`confirmedPeriod`): while the data are stand-in, a click sends nothing.
           // UAT-p3 №1: the click only opens a confirmation with the month name; "Submit" in the dialog submits.
           blockedReason: submitBlockedReason,
-          waitText: submitBlockedReason === null ? null : unapprovedSource !== null ? submitBlockedReason : recalcWaitText,
+          waitText:
+            submitBlockedReason === null
+              ? null
+              : unapprovedSource !== null
+                ? submitBlockedReason
+                : waitsForFirstCalculation
+                  ? t('document.head.neverCalculated')
+                  : recalcWaitText,
+          recalculateFirst: waitsForFirstCalculation && canRecalculate && recalculatesTarget && recalcBlockedReason === null,
           run: () => {
             if (confirmedPeriod === null || submitBlockedReason !== null) return;
             // ✎ DOCUX L9 (Q6): empty required cells - no request, focus on the first, the explanation in the message row.

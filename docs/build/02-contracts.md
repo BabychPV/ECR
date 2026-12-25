@@ -5902,6 +5902,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/compare` | `Document.View` | 3 |
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
+| `GET` | `/api/v1/documents/{id}/waiting-values` | `Document.View` (✎ fx-waiting-values-which-left: наступні 100 чисел одного зауваження `waitingValues` після `skip`; параметри `periodKey`, `stamp`, `left`, `skip`; комірка, погоджене, число джерела, назва джерела, для лишених — хто й коли (`leftBy`, `leftAt`); схованих таблиць і колонок немає, їх лише рахує `hiddenCount` зауваження; зауваження вже інше — 409 `ECR-DOC-0409` `waitingListChanged`) | 8 |
 | `POST` | `/api/v1/documents/{id}/waiting-values/decision` | те саме право, що повернення місяця в роботу (✎ fx-held-back-values: «Лишити погоджене» для чисел джерела, що чекають на погоджений місяць; тіло `{ sheetDefId, periodKey, stamp, left, sheetCopyId? }`, `stamp` — із `waitingValues` відповіді `GET …/calculation-issues`, `left: false` — скасувати рішення; чисел і станів не змінює, пише історію аркуша; → 204; побачене вже інше — 409 `ECR-DOC-0409` і що саме: `waitingSourceChanged`, `waitingApprovalChanged`, `waitingAlreadyDecided`, `waitingListChanged`) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -7824,6 +7825,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
   йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
   `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
+- ✎ fx-submit-never-calculated: `submission-target` and `submission-targets/compact`, `periods[].neverCalculated` (bool): a methodology writes to the sheet and nobody
+  has calculated it for that month, so `POST …/submit` answers 422 `neverCalculated`. The page keeps Submit unavailable and offers the recalculation. Sheets whose
+  results the sheet reads and an out-of-date result are still told by the refusal only.
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`
   (місяць споживача 1–12), `sourcePeriodKey` (`yyyyMM`), `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey`,

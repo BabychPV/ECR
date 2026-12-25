@@ -141,7 +141,7 @@ public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql
         f.Documents.Set(2, 3m);
         var (queued, _) = await SweepAsync(f, Closed);
         Assert.Equal(209702, Assert.Single(queued).PeriodKey);
-        Assert.StartsWith("run ", await JobAsync(f, 209702, Closed, userId: null), StringComparison.Ordinal);
+        Assert.Contains(CalcSubjectRunJob.DoneKey, await JobAsync(f, 209702, Closed, userId: null), StringComparison.Ordinal);
         Assert.Equal(["EF1|30"], await CurrentShapeAsync(f, 209702));
 
         // Запис року: заміна й видалення проходять.
@@ -176,7 +176,7 @@ public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql
 
         // Задача автоматичного прогону: без винятку, у журналі задачі — пропуск із причиною; прогону немає, числа ті самі.
         var message = await JobAsync(f, 209702, Closed, userId: null);
-        Assert.Equal($"skipped: project window closed (period 209702, project {f.ProjectCode}); no run was started", message);
+        Assert.Equal(Skipped(CalcSubjectRunJob.SkippedWindowClosedKey, f, new JobProgressMessageEnvelope(CalcSubjectRunJob.NotStartedKey)), message);
         Assert.Equal(1, await RunsAsync(f, 209702));
         Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209702));
 
@@ -189,7 +189,7 @@ public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql
         await ExtendWindowAsync(f);
         (queued, _) = await SweepAsync(f, Closed);
         Assert.Equal(209702, Assert.Single(queued).PeriodKey);
-        Assert.StartsWith("run ", await JobAsync(f, 209702, Closed, userId: null), StringComparison.Ordinal);
+        Assert.Contains(CalcSubjectRunJob.DoneKey, await JobAsync(f, 209702, Closed, userId: null), StringComparison.Ordinal);
         Assert.Equal(["EF1|30"], await CurrentShapeAsync(f, 209702));
     }
 
@@ -295,7 +295,7 @@ public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql
 
         // Автоматична задача — пропуск із причиною «архів», людина — відмова з тим самим ключем.
         Assert.Equal(
-            $"skipped: project archived (period 209702, project {f.ProjectCode}); no run was started",
+            Skipped(CalcSubjectRunJob.SkippedArchivedKey, f, new JobProgressMessageEnvelope(CalcSubjectRunJob.NotStartedKey)),
             await JobAsync(f, 209702, Closed, userId: null));
         var manual = await Assert.ThrowsAsync<BusinessRuleException>(() => JobAsync(f, 209702, Closed, userId: 7));
         Assert.Equal(CalcSubjectWindowGuard.RunArchivedKey, manual.Details!["messageKey"]);
@@ -424,6 +424,11 @@ public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql
     }
 
     /// <summary>Задача прогону (<see cref="CalcSubjectRunJob"/>); повертає останній запис журналу задачі.</summary>
+    /// <summary>What the job log keeps of a skipped month: keys of the catalog, no sentence of the code.</summary>
+    private static string Skipped(string key, Fixture f, JobProgressMessageEnvelope outcome)
+        => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+            key, new Dictionary<string, string> { ["period"] = "209702", ["project"] = f.ProjectCode }, outcome));
+
     private async Task<string?> JobAsync(Fixture f, int periodKey, DateTime now, int? userId)
     {
         f.Source.Month = periodKey % 100;

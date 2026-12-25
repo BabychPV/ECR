@@ -371,7 +371,7 @@ describe('вкладки', () => {
     fireEvent.click(tabs[1]!);
     expect(await screen.findByText('Outfall A')).toBeTruthy();
     expect(url()).toBe('/admin/permits/5?tab=Limits');
-    expect(screen.getByText('Sum of all 2 rows')).toBeTruthy();
+    expect(screen.getByText('Sum of all rows: 2')).toBeTruthy();
 
     fireEvent.click(tabs[0]!);
     expect(await screen.findByRole('form', { name: 'Permit details' })).toBeTruthy();
@@ -415,7 +415,7 @@ describe('вкладки', () => {
     expect(screen.queryByRole('heading', { name: 'Read by' })).toBeNull();
     expect(screen.queryByText('No sheet reads this permit yet.')).toBeNull();
     expect(screen.getByText('30')).toBeTruthy();
-    expect(screen.getByText('2 rows')).toBeTruthy();
+    expect(screen.getByText('Rows: 2')).toBeTruthy();
   });
 
   it('Overview з увімкненим прапорцем прив’язок: «Read by» без листів', async () => {
@@ -868,7 +868,7 @@ describe('вставка з Excel', () => {
     );
     const dialog = await openPaste();
     await fill(dialog, rowsText);
-    expect(await within(dialog).findByText('2 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
+    expect(await within(dialog).findByText('Rows that can be added to Limits: 2. To be fixed before anything is added: 0.')).toBeTruthy();
 
     const check = within(dialog).getByRole('button', { name: 'Check rows' });
     await waitFor(() => expect(check).toHaveProperty('disabled', false));
@@ -876,7 +876,7 @@ describe('вставка з Excel', () => {
     expect(await within(dialog).findByText('2 rows pass the check, 0 are rejected by the server')).toBeTruthy();
     expect(saveBatch.mock.calls[0]?.[2]).toBe(true);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add 2 rows' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add rows: 2' }));
     // Перевірка → (повторна перевірка всіх шматків перед записом) → запис.
     await waitFor(() => expect(saveBatch).toHaveBeenCalledTimes(3));
     expect(saveBatch.mock.calls.map((call) => call[2])).toEqual([true, true, false]);
@@ -891,11 +891,11 @@ describe('вставка з Excel', () => {
   it('нерозпізнана клітинка названа; «все або нічого»: перевірка й додавання недоступні, нічого не пишеться', async () => {
     const dialog = await openPaste();
     await fill(dialog, ['Outfall C', '12abc'].join('\t') + '\n' + ['Outfall D', '7'].join('\t'));
-    expect(await within(dialog).findByText('1 rows can be added to Limits; 1 need fixing before anything is added.')).toBeTruthy();
+    expect(await within(dialog).findByText('Rows that can be added to Limits: 1. To be fixed before anything is added: 1.')).toBeTruthy();
     expect(within(dialog).getByText('Row 1, Annual volume: "12abc" is not a number')).toBeTruthy();
     expect(within(dialog).getByText('Nothing is added while there are problems. Fix them and check the rows again.')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Check rows' })).toHaveProperty('disabled', true);
-    expect(within(dialog).getByRole('button', { name: 'Add 0 rows' })).toHaveProperty('disabled', true);
+    expect(within(dialog).getByRole('button', { name: 'Add rows: 0' })).toHaveProperty('disabled', true);
     expect(saveBatch).not.toHaveBeenCalled();
   });
 
@@ -904,7 +904,7 @@ describe('вставка з Excel', () => {
     await fill(dialog, Array.from({ length: 5001 }, (_, index) => `N${String(index)}\t1`).join('\n'));
     expect(await within(dialog).findByText('More than 5000 rows: nothing is added. Split the data into several parts.')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Check rows' })).toHaveProperty('disabled', true);
-    expect(within(dialog).getByRole('button', { name: 'Add 0 rows' })).toHaveProperty('disabled', true);
+    expect(within(dialog).getByRole('button', { name: 'Add rows: 0' })).toHaveProperty('disabled', true);
     expect(saveBatch).not.toHaveBeenCalled();
   });
 
@@ -944,7 +944,7 @@ describe('вставка з Excel', () => {
     const check = within(dialog).getByRole('button', { name: 'Check rows' });
     await waitFor(() => expect(check).toHaveProperty('disabled', false));
     fireEvent.click(check);
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Add 501 rows' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Add rows: 501' }));
     expect(await within(dialog).findByText('Stopped after saving 500 rows')).toBeTruthy();
     expect(saveBatch.mock.calls.map((call) => call[2])).toEqual([true, true, true, true, false, false]);
   });
@@ -976,7 +976,7 @@ describe('вставка з Excel', () => {
     expect(within(dialog).getByText('Row 1: Required')).toBeTruthy();
     expect(within(dialog).getByText('Nothing is added while there are problems. Fix them and check the rows again.')).toBeTruthy();
 
-    expect(within(dialog).getByRole('button', { name: 'Add 0 rows' })).toHaveProperty('disabled', true);
+    expect(within(dialog).getByRole('button', { name: 'Add rows: 0' })).toHaveProperty('disabled', true);
     expect(saveBatch.mock.calls.every((call) => call[2] === true)).toBe(true);
   });
 
@@ -986,7 +986,7 @@ describe('вставка з Excel', () => {
     const input = dialog.querySelector('input[type="file"]');
     expect(input).not.toBeNull();
     await userEvent.setup().upload(input as HTMLInputElement, file);
-    expect(await within(dialog).findByText('1 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
+    expect(await within(dialog).findByText('Rows that can be added to Limits: 1. To be fixed before anything is added: 0.')).toBeTruthy();
     expect(within(dialog).getByRole('checkbox', { name: 'The first line is a header (skip it)' })).toHaveProperty('checked', true);
   });
 
@@ -1041,7 +1041,7 @@ describe('вставка: зіставлення стовпців і значе�
     const check = within(dialog).getByRole('button', { name: 'Check rows' });
     await waitFor(() => expect(check).toHaveProperty('disabled', false));
     fireEvent.click(check);
-    fireEvent.click(await within(dialog).findByRole('button', { name: `Add ${String(rows)} rows` }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: `Add rows: ${String(rows)}` }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Paste rows into Limits' })).toBeNull());
   }
 
@@ -1058,7 +1058,7 @@ describe('вставка: зіставлення стовпців і значе�
     mapsTo(dialog, 'Name', 'Name');
     mapsTo(dialog, 'annual volume', 'Annual');
     mapsTo(dialog, 'TYPE OF USE', 'Use');
-    expect(await within(dialog).findByText('2 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
+    expect(await within(dialog).findByText('Rows that can be added to Limits: 2. To be fixed before anything is added: 0.')).toBeTruthy();
 
     await addAll(dialog, 2);
     const sent = saveBatch.mock.calls.at(-1)?.[1] ?? [];
@@ -1139,7 +1139,7 @@ describe('вставка: зіставлення стовпців і значе�
 
     // Код замість неоднозначної назви, без невідомого рядка.
     fireEvent.change(rows, { target: { value: ['Name\tAnnual\tSubstance', 'A\t1\tX1', 'B\t2\tX2', 'D\t4\tMethane'].join('\n') } });
-    expect(await within(dialog).findByText('3 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
+    expect(await within(dialog).findByText('Rows that can be added to Limits: 3. To be fixed before anything is added: 0.')).toBeTruthy();
     await addAll(dialog, 3);
     expect(saveBatch.mock.calls.at(-1)?.[1].map((item) => item.values?.['Substance'])).toEqual(['43', '44', '41']);
   });
@@ -1165,7 +1165,7 @@ describe('вставка: зіставлення стовпців і значе�
     fireEvent.click(sheet);
     fireEvent.click(await screen.findByRole('option', { name: 'Sources' }));
     await waitFor(() => expect(importServer.sheetsRead).toEqual([null, 'Sources']));
-    expect(await within(dialog).findByText('1 rows can be added to Limits; 0 need fixing before anything is added.')).toBeTruthy();
+    expect(await within(dialog).findByText('Rows that can be added to Limits: 1. To be fixed before anything is added: 0.')).toBeTruthy();
     mapsTo(dialog, 'Annual volume', 'Annual');
     await addAll(dialog, 1);
     expect(saveBatch.mock.calls.at(-1)?.[1].map((item) => item.values)).toEqual([{ PERMIT: '5', Name: 'Outfall X', Annual: '8' }]);

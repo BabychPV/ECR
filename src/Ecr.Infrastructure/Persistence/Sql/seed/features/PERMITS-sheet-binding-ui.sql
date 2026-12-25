@@ -395,7 +395,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.sheetBinding.doc.dismiss', N'en', N'Dismiss', 1),
     (N'permits.sheetBinding.doc.result', N'en', N'“{name}”: {added} rows added, {updated} updated from the permit.', 1),
     (N'permits.sheetBinding.doc.unchanged', N'en', N'“{name}” already matches the permit.', 1),
-    (N'permits.sheetBinding.doc.kept', N'en', N'{count} rows are no longer in the permit and were kept: {keys}.', 1),
+    (N'permits.sheetBinding.doc.kept', N'en', N'Rows no longer in the permit, kept here: {count} ({keys}).', 1),
     (N'permits.sheetBinding.warning.valueSkipped', N'en', N'A column value was not written: its data type is not supported.', 1),
     (N'permits.sheetBinding.warning.rowDeleted', N'en', N'A permit row was deleted in the document and its key is taken, so the row was not restored.', 1),
     (N'permits.sheetBinding.warning.cellNotFromPermit', N'en', N'Some cells were not updated: their last change was not made from the permit.', 1),

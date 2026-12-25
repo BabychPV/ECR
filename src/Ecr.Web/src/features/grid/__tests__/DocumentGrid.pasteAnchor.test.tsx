@@ -452,7 +452,7 @@ describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
     expect(event.clipboardData.setData).toHaveBeenCalledWith('text/plain', 'r3-2\n');
   });
 
-  it('без виділення копіюється вся таблиця — попередня поведінка', async () => {
+  it('без виділення не копіюється нічого: таблиця цілком не йде в буфер мовчки', async () => {
     mockServer();
     show();
 
@@ -461,13 +461,7 @@ describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
     const event = clipboard('');
     fireEvent.copy(stub, event);
 
-    // ⚠ Deliberate degradation: an empty clipboard on Ctrl+C would look like
-    // a malfunction, and "nothing selected" in a grid means "the whole table" in
-    // Excel too (Ctrl+A before Ctrl+C).
-    expect(event.clipboardData.setData).toHaveBeenCalledWith(
-      'text/plain',
-      'r1-1\tr1-2\tr1-3\nr2-1\tr2-2\tr2-3\nr3-1\tr3-2\tr3-3\nr4-1\tr4-2\tr4-3\n',
-    );
+    expect(event.clipboardData.setData).not.toHaveBeenCalled();
   });
 });
 

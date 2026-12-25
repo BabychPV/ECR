@@ -43909,6 +43909,11 @@
       "SubmissionPeriodDto": {
         "description": "Відкритий (`Open`/`Grace`) період у виборі подання.",
         "properties": {
+          "neverCalculated": {
+            "default": false,
+            "description": "The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.",
+            "type": "boolean"
+          },
           "periodKey": {
             "description": "Ключ періоду.",
             "format": "int32",
@@ -51100,6 +51105,11 @@
             "format": "int32",
             "type": "integer"
           },
+          "hiddenCount": {
+            "description": "Left as approved, in tables and columns the reader may not see: how many, nothing else.",
+            "format": "int32",
+            "type": "integer"
+          },
           "left": {
             "description": "A person has decided to leave the approved values: not counted, only to be found again.",
             "type": "boolean"
@@ -51137,7 +51147,7 @@
             "type": "string"
           },
           "values": {
-            "description": "The first of them, a hundred at most.",
+            "description": "The first of them, a hundred at most; the next ones are asked for in pages.",
             "items": {
               "$ref": "#/components/schemas/WaitingIssueValueDto"
             },
@@ -51154,7 +51164,8 @@
           "stamp",
           "leftAt",
           "leftBy",
-          "values"
+          "values",
+          "hiddenCount"
         ],
         "type": "object"
       },
@@ -51175,6 +51186,21 @@
           "dataType": {
             "description": "Type of the column: how to show the two values.",
             "type": "string"
+          },
+          "leftAt": {
+            "description": "When the approved value was left (UTC); `null` — the question is open.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "leftBy": {
+            "description": "Who left it.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "periodKey": {
             "description": "Period of the cell.",
@@ -51253,7 +51279,31 @@
           "approved",
           "source",
           "sourceName",
-          "reason"
+          "reason",
+          "leftAt",
+          "leftBy"
+        ],
+        "type": "object"
+      },
+      "WaitingValuesPageDto": {
+        "description": "Some of the values of one issue.",
+        "properties": {
+          "items": {
+            "description": "A hundred of them at most, in the order of the issue.",
+            "items": {
+              "$ref": "#/components/schemas/WaitingIssueValueDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many values the issue has.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
         ],
         "type": "object"
       },
@@ -71792,6 +71842,124 @@
         "summary": "Зрізи подання документа за період, найновіші перші, не більше 200. Право `Document.View`.",
         "tags": [
           "DocumentVersions"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/waiting-values": {
+      "get": {
+        "description": "`409` — the values that wait are others than those the person has seen.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period on the screen; of a yearly document any of its year.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Stamp of the issue.",
+            "in": "query",
+            "name": "stamp",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The issue is left as approved, or still open.",
+            "in": "query",
+            "name": "left",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "How many values the person has already.",
+            "in": "query",
+            "name": "skip",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingValuesPageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingValuesPageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingValuesPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "The next hundred values of an issue about waiting values: cell, approved value, value of the source and, when the approved ones were\nleft, who left it and when.",
+        "tags": [
+          "DocumentWaitingValues"
         ]
       }
     },

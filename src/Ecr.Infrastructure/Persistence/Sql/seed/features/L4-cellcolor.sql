@@ -26,14 +26,14 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.cellColor.conflict', N'kz', N'Сіз бояған кезде кесте өзгерді. Ағымдағы күй көрсетілді, бояуды қайталаңыз.'),
     (N'grid.cellColor.scopeLabel', N'ru', N'Применить к'),
     (N'grid.cellColor.scopeLabel', N'kz', N'Қолдану аймағы'),
-    (N'grid.cellColor.scope.selection', N'ru', N'Выделение'),
-    (N'grid.cellColor.scope.selection', N'kz', N'Белгіленген'),
-    (N'grid.cellColor.scope.row', N'ru', N'Вся строка'),
-    (N'grid.cellColor.scope.row', N'kz', N'Бүкіл жол'),
-    (N'grid.cellColor.scope.column', N'ru', N'Весь столбец'),
-    (N'grid.cellColor.scope.column', N'kz', N'Бүкіл баған'),
-    (N'grid.cellColor.scope.table', N'ru', N'Вся таблица'),
-    (N'grid.cellColor.scope.table', N'kz', N'Бүкіл кесте'),
+    (N'grid.cellColor.scope.selection', N'ru', N'Цвет: выделение'),
+    (N'grid.cellColor.scope.selection', N'kz', N'Түс: белгіленген'),
+    (N'grid.cellColor.scope.row', N'ru', N'Цвет: вся строка'),
+    (N'grid.cellColor.scope.row', N'kz', N'Түс: бүкіл жол'),
+    (N'grid.cellColor.scope.column', N'ru', N'Цвет: весь столбец'),
+    (N'grid.cellColor.scope.column', N'kz', N'Түс: бүкіл баған'),
+    (N'grid.cellColor.scope.table', N'ru', N'Цвет: вся таблица'),
+    (N'grid.cellColor.scope.table', N'kz', N'Түс: бүкіл кесте'),
     (N'grid.cellColor.partial', N'ru', N'Не изменено ячеек: {count} (причина: {reasons}); остальные окрашены.'),
     (N'grid.cellColor.partial', N'kz', N'Өзгертілмеген ұяшық: {count} (себебі: {reasons}); қалғандары боялды.')
        ) AS v ([Key], Lang, Val)
@@ -57,10 +57,10 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.cellColor.readOnly', N'en', N'The sheet is locked for editing, colour cannot be changed', 1),
     (N'grid.cellColor.conflict', N'en', N'The table changed while you were colouring. The current state is shown; please repeat the colour.', 1),
     (N'grid.cellColor.scopeLabel', N'en', N'Apply to', 1),
-    (N'grid.cellColor.scope.selection', N'en', N'Selection', 1),
-    (N'grid.cellColor.scope.row', N'en', N'Whole row', 1),
-    (N'grid.cellColor.scope.column', N'en', N'Whole column', 1),
-    (N'grid.cellColor.scope.table', N'en', N'Whole table', 1),
+    (N'grid.cellColor.scope.selection', N'en', N'Colour: selection', 1),
+    (N'grid.cellColor.scope.row', N'en', N'Colour: whole row', 1),
+    (N'grid.cellColor.scope.column', N'en', N'Colour: whole column', 1),
+    (N'grid.cellColor.scope.table', N'en', N'Colour: whole table', 1),
     (N'grid.cellColor.partial', N'en', N'{count} cells were not changed (reason: {reasons}); the rest were coloured.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

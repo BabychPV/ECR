@@ -70,6 +70,22 @@ export type UnlistedDetails = ReadonlyMap<number, ReadonlyMap<number, RegistryEn
   readonly refused: readonly { readonly registryId: number; readonly id: number }[];
 };
 
+/** One entry by its number: the same request for the page and for a copy (`paging/copyNames.ts`). */
+export function unlistedDetailQuery(code: string, id: number, accessDocumentId: number | null) {
+  return {
+    queryKey: [...queryKeys.registries.entries(code), 'unlisted', id, ...(accessDocumentId === null ? [] : [accessDocumentId])],
+    queryFn: () => {
+      const url = `/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}`;
+
+      return apiFetch<RegistryEntryDetailDto>(
+        accessDocumentId === null ? url : `${url}?accessDocumentId=${String(accessDocumentId)}`,
+      );
+    },
+    staleTime: StaleTimeMs,
+    retry: false as const,
+  };
+}
+
 interface Flat {
   readonly registryId: number;
   readonly id: number;
@@ -128,18 +144,7 @@ export function useUnlistedLookupDetails(
   );
 
   const details = useQueries({
-    queries: flat.map(({ code, id }) => ({
-      queryKey: [...queryKeys.registries.entries(code), 'unlisted', id, ...(accessDocumentId === null ? [] : [accessDocumentId])],
-      queryFn: () => {
-        const url = `/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}`;
-
-        return apiFetch<RegistryEntryDetailDto>(
-          accessDocumentId === null ? url : `${url}?accessDocumentId=${String(accessDocumentId)}`,
-        );
-      },
-      staleTime: StaleTimeMs,
-      retry: false,
-    })),
+    queries: flat.map(({ code, id }) => unlistedDetailQuery(code, id, accessDocumentId)),
     combine: combineLabels,
   });
 
