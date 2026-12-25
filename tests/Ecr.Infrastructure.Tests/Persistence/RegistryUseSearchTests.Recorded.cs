@@ -114,6 +114,7 @@ public sealed partial class RegistryUseSearchTests
         {
             ["Id"] = "8400001",
             ["MethodologyId"] = "8400001",
+            ["Engine"] = "1", // Script: of a version that calculates by formulas the text is searched in every state, and the test would prove nothing.
             ["ScriptText"] = "N'rows from T1;' + NCHAR(10) + N'var x = REGFIND(\"ONLY_TEXT\", \"k\", row.A);'",
         });
         await using var db = Context();
@@ -174,6 +175,7 @@ public sealed partial class RegistryUseSearchTests
         {
             ["Id"] = "8600000 + s.n",
             ["MethodologyId"] = "8600000 + s.n",
+            ["Engine"] = "1", // Script: the script left in a version that calculates by formulas has no record and is always searched.
             ["ScriptText"] = "REPLICATE(CAST(N'var x = row.Volume * row.Density / 1000; // emission of the source' + NCHAR(10) AS nvarchar(max)), 450)",
         });
 

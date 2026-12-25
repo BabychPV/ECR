@@ -354,17 +354,24 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
         await ExecuteAsync(connection, """
             CREATE PROCEDURE #fill @table nvarchar(200), @from nvarchar(max), @set nvarchar(max) AS
             BEGIN
-                DECLARE @names nvarchar(max), @values nvarchar(max), @identity int, @sql nvarchar(max);
+                DECLARE @names nvarchar(max), @values nvarchar(max), @identity int, @sql nvarchar(max),
+                        @id nvarchar(200) = (SELECT j.value FROM OPENJSON(@set) AS j WHERE j.[key] = N'Id');
                 SELECT @names = STRING_AGG(CAST(QUOTENAME(c.name) AS nvarchar(max)), N','),
                        @identity = MAX(CAST(c.is_identity AS int)),
                        @values = STRING_AGG(CAST(COALESCE(j.value,
                            CASE WHEN ty.name = N'nvarchar' AND c.max_length = -1 THEN N'N''{"en":"x"}'''
+                                WHEN u.IsUnique = 1 AND @id IS NOT NULL THEN N'N''x'' + CAST(' + @id + N' AS nvarchar(11))'
                                 WHEN ty.name IN (N'nvarchar', N'varchar') THEN N'N''x'' + CAST(s.n AS nvarchar(9))'
                                 WHEN ty.name IN (N'datetime2', N'date') THEN N'''2026-01-01'''
                                 WHEN ty.name = N'bit' THEN N'0' ELSE N'1' END) AS nvarchar(max)), N',')
                   FROM sys.columns AS c
                   JOIN sys.types AS ty ON ty.user_type_id = c.user_type_id
                   LEFT JOIN OPENJSON(@set) AS j ON j.[key] = c.name COLLATE Latin1_General_BIN2
+                 -- The tests of the class share the database: a unique text is made of the id, or two tests write the same one.
+                 CROSS APPLY (SELECT CASE WHEN ty.name = N'nvarchar' AND c.max_length >= 24 AND EXISTS (
+                                     SELECT 1 FROM sys.index_columns AS ic JOIN sys.indexes AS i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+                                      WHERE ic.object_id = c.object_id AND ic.column_id = c.column_id AND ic.is_included_column = 0 AND i.is_unique = 1)
+                                     THEN 1 ELSE 0 END AS IsUnique) AS u
                  WHERE c.object_id = OBJECT_ID(@table) AND c.is_computed = 0 AND c.generated_always_type = 0
                    AND (j.value IS NOT NULL
                         OR (c.is_nullable = 0 AND c.default_object_id = 0 AND c.is_identity = 0 AND ty.name <> N'timestamp'));
@@ -376,14 +383,8 @@ public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database,
         return connection;
     }
 
-    /// <summary>Fills a table; a code nobody named is made of the id, because the tests of the class share the database and codes are unique.</summary>
     private static async Task FillAsync(SqlConnection connection, string table, string from, Dictionary<string, string> values)
     {
-        if (values.TryGetValue("Id", out var id))
-        {
-            values.TryAdd("Code", $"N'x' + CAST({id} AS nvarchar(11))");
-        }
-
         await using var command = connection.CreateCommand();
         command.CommandText = "EXEC #fill @table, @from, @set;";
         command.CommandTimeout = 300;

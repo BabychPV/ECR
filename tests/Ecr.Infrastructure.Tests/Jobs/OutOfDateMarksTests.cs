@@ -20,7 +20,7 @@ public sealed class OutOfDateMarksTests
     [Trait(TestCategories.Category, TestCategories.Static)]
     public void The_list_holds_every_origin_that_is_written_and_the_one_of_the_migration()
     {
-        Assert.Equal(8, OutOfDateMarks.Origins.Count);
+        Assert.Equal(9, OutOfDateMarks.Origins.Count); // The ninth: a renamed sheet (SheetNameChanged).
         Assert.Contains(CellChangeOrigins.RegistryChanged, OutOfDateMarks.Origins);
         Assert.Contains(CellChangeOrigins.VersionMigration, OutOfDateMarks.Origins);
         foreach (var origin in Written)
