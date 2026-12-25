@@ -206,6 +206,7 @@ public sealed class OldNumbersReadTests
         _submitted[(_a.Sheet, March)] = new(Found.AddMinutes(1), Found.AddMinutes(5));
         _submitted[(_b.Sheet, March)] = new(Found.AddMinutes(3), Found.AddMinutes(6));
         Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_b.Sheet, CancellationToken.None)).Formulas);
     }
 
     [Fact]
