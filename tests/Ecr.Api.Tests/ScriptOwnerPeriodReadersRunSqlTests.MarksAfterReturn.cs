@@ -55,16 +55,21 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         await AddLateRowAsync(world, read, 20m);
-        await RunMonthAsync(world, month, minutes: 2);
+        // A month whose sheets are all approved is not calculated.
+        if (story == LateRowStory.ReadSheetReturned)
+        {
+            await RunMonthAsync(world, month, minutes: 2);
+            await ApproveWithMarkAsync(world, world.Doc.SheetDefId, month, Now.AddMinutes(5));
+        }
+
         var approved = await ReaderValueAsync(world, month);
         if (story == LateRowStory.ReadSheetReturned)
         {
-            await ApproveWithMarkAsync(world, world.Doc.SheetDefId, month, Now.AddMinutes(5));
             await ReturnSheetAsync(world, read.SheetDefId, month, minutes: 6);
+            await RunMonthAsync(world, month, minutes: 10);
+            Assert.Equal(approved, await ReaderValueAsync(world, month));
         }
 
-        await RunMonthAsync(world, month, minutes: 10);
-        Assert.Equal(approved, await ReaderValueAsync(world, month));
         var marked = await MarkedAsync(world);
 
         // What the number would be: the reader is returned too and calculated.
