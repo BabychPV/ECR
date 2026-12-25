@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
+using Ecr.Application.Consistency;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -96,12 +99,11 @@ public sealed partial class RecalcOutboxHealthCheck(
                 Parameters(
                     ("count", Number(failed) + (waiting.Seen >= Window ? "+" : string.Empty)), ("minutes", Number(minutes))),
                 cancellationToken).ConfigureAwait(false);
-            var cause = await MaySeeErrorAsync(cancellationToken).ConfigureAwait(false)
+            var cause = await NamedAsync(waiting, cancellationToken).ConfigureAwait(false) is { } named
                 ? await Text(
                     "health.recalcoutbox.cause", "Last error (recalculation intent {intent}, {key}): {error}",
                     Parameters(
-                        ("intent", (waiting.IntentId ?? 0).ToString(CultureInfo.InvariantCulture)), ("key", waiting.DedupKey ?? string.Empty),
-                        ("error", Shown(waiting.LastError))),
+                        ("intent", (waiting.IntentId ?? 0).ToString(CultureInfo.InvariantCulture)), ("key", named.Key), ("error", named.Error)),
                     cancellationToken).ConfigureAwait(false)
                 : await Text(
                     "health.recalcoutbox.causeHidden", "An administrator sees the cause on this card.", null, cancellationToken)
@@ -141,9 +143,37 @@ public sealed partial class RecalcOutboxHealthCheck(
     [GeneratedRegex(@"\b(password|pwd|user id|uid|secret|token|api[-_ ]?key)\s*[=:]\s*[^;,\s]+", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Secret();
 
-    private async Task<bool> MaySeeErrorAsync(CancellationToken ct)
-        => currentUser.UserId is { } userId
-           && (await access.BuildProfileAsync(userId, ct).ConfigureAwait(false)).Has("System.ViewHealth");
+    /// <summary>
+    /// The key and the error for this reader, without the documents that reader may not open (<see cref="SourceDocumentNames"/>); <c>null</c> - the
+    /// cause is not shown at all. The key goes as a whole, as in the findings of the nightly check; the number of the intent finds the record.
+    /// </summary>
+    private async Task<(string Key, string Error)?> NamedAsync(Waiting waiting, CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } userId)
+        {
+            return null;
+        }
+
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        if (!profile.Has("System.ViewHealth"))
+        {
+            return null;
+        }
+
+        var key = waiting.DedupKey ?? string.Empty;
+        var error = waiting.LastError ?? string.Empty;
+        var documents = RecalcIntentKeys.DocumentsOf(key).ToHashSet();
+        var open = await SourceDocumentNames.OfAsync(access, profile, documents, ct).ConfigureAwait(false);
+        foreach (var hidden in documents.Where(d => !open.Contains(d)))
+        {
+            key = GetConsistencyIssuesHandler.HiddenDocument;
+            error = Regex.Replace(
+                error, $@"(?<!\d){hidden.ToString(CultureInfo.InvariantCulture)}(?!\d)", GetConsistencyIssuesHandler.HiddenDocument,
+                RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        }
+
+        return (key, Shown(error));
+    }
 
     private static int MinutesSince(DateTime since, DateTime now) => (int)Math.Max(0, (now - since).TotalMinutes);
 

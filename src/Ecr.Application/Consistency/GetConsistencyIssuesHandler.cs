@@ -125,10 +125,6 @@ public sealed partial class GetConsistencyIssuesHandler(
     /// <summary>Rule written by the seed as a plain text; its first number is the document.</summary>
     private const string PlainTextRule = "PERMIT_HISTORY_STALE_VERSION";
 
-    /// <summary>Documents in such a key: <c>doc{id}:...</c>, or <c>project{id}:{document}={periods};...</c>.</summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"^doc(?<id>\d+):|(?:^project\d+:|;)(?<id>\d+)=", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
-    private static partial System.Text.RegularExpressions.Regex KeyDocuments();
-
     [System.Text.RegularExpressions.GeneratedRegex(@"\d+", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex FirstNumber();
 
@@ -223,7 +219,7 @@ public sealed partial class GetConsistencyIssuesHandler(
 
     private static List<long> KeyDocumentsOf(ConsistencyIssueView item, JobProgressMessageEnvelope envelope)
         => item.RuleCode == StoredRecalculationRule && envelope.Params!.TryGetValue("key", out var key)
-            ? [.. KeyDocuments().Matches(key).Select(m => NumberOf(m.Groups["id"].Value))]
+            ? [.. Calculations.RecalcIntentKeys.DocumentsOf(key)]
             : [];
 
     private static long? PlainDocument(ConsistencyIssueView item)
