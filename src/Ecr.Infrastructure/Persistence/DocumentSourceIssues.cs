@@ -48,6 +48,9 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     private readonly Dictionary<(long DocumentId, int PeriodKey), IReadOnlyList<(int SheetDefId, long? CopyId)>> judged = [];
     private (bool ApprovedOnly, bool Any)? kindsCache;
 
+    /// <summary>The approved months of the consumer that is judged now: what is read for one of them is read for all.</summary>
+    private (long ConsumerId, IReadOnlyList<(int PeriodKey, DateTime ApprovedAt)> Months) together = (0, []);
+
     /// <summary>✎ F5-R (D-570): причина <c>SourceChangedAfterApproval</c> за <c>Any</c> — дані місяця джерела змінено після затвердження.</summary>
     public const string ReasonChanged = "changed";
 
@@ -143,6 +146,17 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return [];
         }
 
+        if (!drafts)
+        {
+            together = (documentId,
+            [
+                .. keys.Where(Approved)
+                    .Select(k => (PeriodKey: k, ApprovedAt: states.Where(s => s.PeriodKey == k).Min(s => s.ApprovedAt)))
+                    .Where(m => m.ApprovedAt is not null)
+                    .Select(m => (m.PeriodKey, m.ApprovedAt!.Value)),
+            ]);
+        }
+
         // ✎ B80 N5 (F13): зв'язки споживача для ВСІХ періодів — один прохід поза циклом (раніше 2 запити на період).
         var bindingsByPeriod = await DocumentSourceMonthGate
             .ConsumerBindingsByPeriodAsync(db, graph, documentId, keys, ct, includeAny: kinds.Any, owners).ConfigureAwait(false);
@@ -212,7 +226,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                         // лишалося позначеним назавжди. Межа — без годинників: Id закоміченого журналу, а не ChangedAt (мітка
                         // початку транзакції правки, годинник Api) проти StartedAt (годинник воркера); прогін, що не
                         // перерахував затверджене (перенесення, пропуск), межі не піднімає — і копії аркушів теж.
-                        changedAt = await SourceChangedAtAsync(source, year, month, approvedAt!.Value, documentId, periodKey, ct).ConfigureAwait(false);
+                        changedAt = await SourceChangedAtAsync(source, binding.PeriodKind, year, month, approvedAt!.Value, documentId, periodKey, ct).ConfigureAwait(false);
 
                         // ✎ P-1123-20: зміни джерела БЕЗ aud.CellChange (видалення рядка подією чи людиною, новий актуальний
                         // прогін джерела з іншими F_<X>) — стан джерела зараз ≠ стану, який бачив чинний прогін споживача.
@@ -345,7 +359,9 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return cached;
         }
 
-        await LoadRecordedAsync([(consumerId, consumerPeriod)], ct).ConfigureAwait(false);
+        // The other approved months of the same answer ask next: one query for all of them.
+        var others = together.ConsumerId == consumerId ? together.Months.Select(m => (consumerId, m.PeriodKey)) : [];
+        await LoadRecordedAsync([(consumerId, consumerPeriod), .. others], ct).ConfigureAwait(false);
         return seen[(consumerId, consumerPeriod)];
     }
 
@@ -625,11 +641,11 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// (<c>RecalculationJob.EffectiveInputsWatermark</c>). Тому «завершився до затвердження» годинником не перевіряється, а
     /// витіснений прогін (його прибирає SupersededResultsPurger) не потрібен.</remarks>
     private async Task<DateTime?> SourceChangedAtAsync(
-        SourceYear source, int year, int month, DateTime approvedAt, long consumerId, int consumerPeriod, CancellationToken ct)
+        SourceYear source, PeriodKind consumerKind, int year, int month, DateTime approvedAt, long consumerId, int consumerPeriod,
+        CancellationToken ct)
     {
-        var owner = OwnerPeriod(source.PeriodKind, year, month);
-        var since = approvedAt - ApprovalRaceMargin;
-        if (changes.TryGetValue((source.DocumentId, owner, since, consumerId, consumerPeriod), out var cached))
+        var key = (source.DocumentId, OwnerPeriod(source.PeriodKind, year, month), approvedAt - ApprovalRaceMargin, consumerId, consumerPeriod);
+        if (changes.TryGetValue(key, out var cached))
         {
             return cached;
         }
@@ -639,29 +655,63 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             .Select(c => c.Id)
             .ToListAsync(ct).ConfigureAwait(false);
 
-        var found = await db.Database
-            .SqlQueryRaw<DateTime?>(
-                """
-                SELECT MAX(c.ChangedAt) AS Value
-                  FROM aud.CellChange AS c
-                 WHERE c.DocumentId = @doc AND c.PeriodKey = @period AND c.ChangedAt > @since
-                   AND c.Id > ISNULL((SELECT MAX(r.InputsCellChangeWatermark) FROM calc.CalculationRun AS r
-                                       WHERE r.DocumentId = @consumer AND r.PeriodKey = @consumerPeriod AND r.Status = N'Current'), 0)
-                   AND c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
-                   AND c.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@columns) AS j)
-                """,
-                new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
-                new Microsoft.Data.SqlClient.SqlParameter("@period", owner),
-                new Microsoft.Data.SqlClient.SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = since },
-                new Microsoft.Data.SqlClient.SqlParameter("@consumer", consumerId),
-                new Microsoft.Data.SqlClient.SqlParameter("@consumerPeriod", consumerPeriod),
-                new Microsoft.Data.SqlClient.SqlParameter("@columns", System.Text.Json.JsonSerializer.Serialize(source.ColumnIds)))
-            .ToListAsync(ct).ConfigureAwait(false);
+        // The other approved months of the year ask the same of this source: one command for all of them (twelve months at most).
+        var wanted = new List<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod)> { key };
+        if (together.ConsumerId == consumerId)
+        {
+            wanted.AddRange(together.Months
+                .Where(m => m.PeriodKey / 100 == year)
+                .SelectMany(m => DocumentSourceGate.OwnedMonths(consumerKind, m.PeriodKey % 100).Select(owned =>
+                    (source.DocumentId, OwnerPeriod(source.PeriodKind, year, owned), m.ApprovedAt - ApprovalRaceMargin, consumerId, m.PeriodKey))));
+            wanted = [.. wanted.Distinct().Where(w => !changes.ContainsKey(w))];
+        }
 
-        var result = found.FirstOrDefault() is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : (DateTime?)null;
-        changes[(source.DocumentId, owner, since, consumerId, consumerPeriod)] = result;
-        return result;
+        var parameters = new List<object>
+        {
+            new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
+            new Microsoft.Data.SqlClient.SqlParameter("@consumer", consumerId),
+            new Microsoft.Data.SqlClient.SqlParameter("@columns", System.Text.Json.JsonSerializer.Serialize(source.ColumnIds)),
+        };
+        var parts = new List<string>(wanted.Count);
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var at = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            parts.Add(SourceChangeSql.Replace("{i}", at, StringComparison.Ordinal));
+            parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@period" + at, wanted[i].PeriodKey));
+            parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@since" + at, System.Data.SqlDbType.DateTime2) { Value = wanted[i].Since });
+            parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@consumerPeriod" + at, wanted[i].ConsumerPeriod));
+        }
+
+        var found = await db.Database
+            .SqlQueryRaw<SourceChange>(string.Join("\nUNION ALL\n", parts), [.. parameters])
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var change in found)
+        {
+            changes[wanted[change.Ordinal]] = change.ChangedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
+        }
+
+        return changes[key];
     }
+
+    /// <summary>One month of <see cref="SourceChangedAtAsync"/>; <c>{i}</c> is its number in the command.</summary>
+    /// <remarks>
+    /// The run of the consumer is named with its project: the index of the current runs begins with it, and without it the runs of all
+    /// documents are walked. A run belongs to the project of its document (<see cref="LoadRecordedAsync"/> relies on the same).
+    /// </remarks>
+    private const string SourceChangeSql = """
+        SELECT {i} AS Ordinal, MAX(c.ChangedAt) AS ChangedAt
+          FROM aud.CellChange AS c
+         WHERE c.DocumentId = @doc AND c.PeriodKey = @period{i} AND c.ChangedAt > @since{i}
+           AND c.Id > ISNULL((SELECT MAX(r.InputsCellChangeWatermark)
+                                FROM doc.Document AS d
+                                JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId AND r.DocumentId = d.Id
+                               WHERE d.Id = @consumer AND r.PeriodKey = @consumerPeriod{i} AND r.Status = N'Current'), 0)
+           AND c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
+           AND c.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@columns) AS j)
+        """;
+
+    /// <summary>One row of <see cref="SourceChangeSql"/>.</summary>
+    private sealed record SourceChange(int Ordinal, DateTime? ChangedAt);
 
     /// <summary>Період-власник місяця за періодичністю проєкту (те саме правило, що <see cref="DocumentSourceGate.OwnedMonths"/>).</summary>
     internal static int OwnerPeriod(PeriodKind kind, int year, int month) => (year * 100) + kind switch
