@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { h } from '@revolist/revogrid';
 import type { ColumnDto, RegistryEntryDto, TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
@@ -137,50 +137,72 @@ describe('useUnlistedLookupLabels', () => {
     apiFetch.mockReset();
   });
 
-  function wrapper({ children }: { children: ReactNode }) {
+  /** One client for all renders of a test. */
+  function keptWrapper() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    return ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
 
+  let wrapper = keptWrapper();
+  beforeEach(() => {
+    wrapper = keptWrapper();
+  });
+
+  /** Names of the asked entries, as the server gives them; an id above 1000 is not given. */
+  function answerNames(): void {
+    apiFetch.mockImplementation((url: string) =>
+      Promise.resolve(
+        new URL(url, 'http://x').searchParams.getAll('ids').map(Number).filter((id) => id <= 1000).map((id) => detail(id, `Entry ${String(id)}`, '2026-01-01')),
+      ),
+    );
+  }
+
+  const idsUpTo = (last: number): number[] => Array.from({ length: last }, (_, i) => i + 1);
+
   it('добирає закритий запис за id', async () => {
-    apiFetch.mockResolvedValue(detail(5, 'Старий', '2026-01-01'));
+    answerNames();
     const requests = [{ registryId: 7, code: 'COUNTRY', ids: [5] }];
 
     const { result } = renderHook(() => useUnlistedLookupLabels(requests), { wrapper });
 
-    await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Старий)⟧'));
-    expect(apiFetch).toHaveBeenCalledWith('/api/v1/registries/COUNTRY/entries/5');
+    await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Entry 5)⟧'));
+    expect(apiFetch.mock.calls).toEqual([['/api/v1/registries/COUNTRY/entries/names?ids=5']]);
   });
 
-  it('asks 200 names of a registry at a time and goes on until all are there', async () => {
-    const waiting: (() => void)[] = [];
-    apiFetch.mockImplementation(
-      (url: string) =>
-        new Promise((resolve) => {
-          const id = Number(url.split('/').at(-1));
-          waiting.push(() => resolve(detail(id, `Entry ${String(id)}`, null)));
-        }),
-    );
-    const requests = [{ registryId: 7, code: 'COUNTRY', ids: Array.from({ length: 450 }, (_, i) => i + 1) }];
+  it('asks the names of a screen in one request; an entry that is not given is told in words', async () => {
+    answerNames();
+    const requests = [{ registryId: 7, code: 'COUNTRY', ids: [...idsUpTo(100), 5000] }];
 
     const { result } = renderHook(() => useUnlistedLookupLabels(requests), { wrapper });
 
-    for (const asked of [200, 400, 450]) {
-      await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(asked));
-      act(() => waiting.splice(0).forEach((answer) => answer()));
-    }
-    await waitFor(() => expect(result.current.get(7)?.get(450)).toBe('Entry 450'));
-    expect(apiFetch).toHaveBeenCalledTimes(450);
+    await waitFor(() => expect(result.current.get(7)?.get(100)).toBe('⟦grid.lookupClosedEntry (name=Entry 100)⟧'));
+    expect(result.current.get(7)?.get(5000)).toBe('⟦grid.nameUnknown⟧');
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the names: when more rows come, only the new ones are asked', async () => {
+    answerNames();
+    const { result, rerender } = renderHook(({ requests }) => useUnlistedLookupLabels(requests), {
+      wrapper: keptWrapper(),
+      initialProps: { requests: [{ registryId: 7, code: 'COUNTRY', ids: idsUpTo(3) }] },
+    });
+    await waitFor(() => expect(result.current.get(7)?.size).toBe(3));
+
+    rerender({ requests: [{ registryId: 7, code: 'COUNTRY', ids: idsUpTo(5) }] });
+    await waitFor(() => expect(result.current.get(7)?.size).toBe(5));
+
+    expect(apiFetch.mock.calls.at(-1)).toEqual(['/api/v1/registries/COUNTRY/entries/names?ids=4&ids=5']);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
   it('право з ролі на проєкт документа — запит несе accessDocumentId', async () => {
-    apiFetch.mockResolvedValue(detail(5, 'Старий', '2026-01-01'));
+    answerNames();
     const requests = [{ registryId: 7, code: 'COUNTRY', ids: [5] }];
 
     const { result } = renderHook(() => useUnlistedLookupLabels(requests, 96), { wrapper });
 
-    await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Старий)⟧'));
-    expect(apiFetch).toHaveBeenCalledWith('/api/v1/registries/COUNTRY/entries/5?accessDocumentId=96');
+    await waitFor(() => expect(result.current.get(7)?.get(5)).toBe('⟦grid.lookupClosedEntry (name=Entry 5)⟧'));
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/registries/COUNTRY/entries/names?ids=5&accessDocumentId=96');
   });
 });
