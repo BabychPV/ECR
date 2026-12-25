@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/MethodologyReadCacheTests.Pages.cs
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
@@ -59,6 +60,48 @@ public sealed partial class MethodologyReadCacheTests
             scans.Count == 0 && pages <= PagesOfTwoVersions,
             $"The revisions of 2 versions cost {pages} pages next to 1000 others, allowed {PagesOfTwoVersions}; read whole: {string.Join(", ", scans)}");
     }
+
+    /// <summary>
+    /// The statement of the revisions is told to seek, so without such an index it fails and no calculation job runs. Every table it names has one: the
+    /// column stands first in an index without a filter. The indexes are read from the migrated database.
+    /// </summary>
+    /// <remarks>Mutation: name another column here, for example Code of MethodologyRule - red with the table and the column.</remarks>
+    [Fact]
+    public async Task Every_seek_the_revision_is_told_to_make_has_its_index()
+    {
+        (string Table, string Column)[] seeks =
+        [
+            ("Methodology", "Id"), ("MethodologyVersion", "Id"), ("MethodologyVersion", "MethodologyId"), ("MethodologyImport", "MethodologyVersionId"),
+            ("MethodologyOutput", "MethodologyVersionId"), ("MethodologySubstance", "MethodologyVersionId"),
+            ("MethodologyFormula", "MethodologyVersionId"), ("MethodologyRule", "MethodologyVersionId"),
+        ];
+        var told = ToldToSeek().Matches(MethodologyReadCache.RevisionSql).Select(m => m.Groups["table"].Value).Distinct().Order().ToList();
+        Assert.Equal(seeks.Select(s => s.Table).Distinct().Order(), told);
+
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT CONCAT(OBJECT_NAME(i.object_id), N'.', c.name)
+              FROM sys.indexes AS i
+              JOIN sys.index_columns AS k ON k.object_id = i.object_id AND k.index_id = i.index_id AND k.key_ordinal = 1
+              JOIN sys.columns AS c ON c.object_id = k.object_id AND c.column_id = k.column_id
+             WHERE OBJECT_SCHEMA_NAME(i.object_id) = N'calc' AND i.has_filter = 0 AND i.is_disabled = 0
+            """;
+        var indexed = new HashSet<string>(StringComparer.Ordinal);
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                indexed.Add(reader.GetString(0));
+            }
+        }
+
+        Assert.Empty(seeks.Select(s => $"{s.Table}.{s.Column}").Where(s => !indexed.Contains(s)));
+    }
+
+    [GeneratedRegex(@"calc\.(?<table>\w+) \w+ WITH \(FORCESEEK\)")]
+    private static partial Regex ToldToSeek();
 
     /// <summary>Published versions, each of a methodology of its own.</summary>
     private static async Task<List<int>> AddVersionsAsync(SqlConnection connection, SqlTransaction transaction, int count)

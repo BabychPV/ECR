@@ -44,6 +44,15 @@ public sealed class MethodologyReadCache(long maxBytes) : IDisposable
     /// and is told to be one: left to itself the server scans whole tables, because their primary key gives the order asked for (F151: 2,200 pages for two
     /// versions next to 1,000 of other methodologies).
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// ⛔ <c>FORCESEEK</c> needs an index that starts with the column asked for. Without it the statement is not slow, it fails (error 8622 or 8618), and no
+    /// calculation job runs. Needed are the primary keys of <c>MethodologyVersion</c> and <c>Methodology</c>, <c>UQ_MethodologyVersion</c> (the filtered
+    /// <c>UQ_MV_Effective</c> does not do instead), and <c>UQ_MethodologyImport</c>, <c>UQ_MethodologyOutput</c>, <c>UQ_MethodologySubstance</c>,
+    /// <c>UQ_MethodologyFormula</c>, <c>UQ_MethodologyRule</c>, which start with the version. A test checks them in the migrated database.
+    /// </para>
+    /// <para>Few rows or none are no trouble: a seek in an empty table finds nothing.</para>
+    /// </remarks>
     internal const string RevisionSql = """
         WITH want AS (SELECT wv.Id FROM calc.MethodologyVersion wv WITH (FORCESEEK) WHERE wv.Id = @v
                       UNION SELECT wv.Id FROM calc.MethodologyVersion wv WITH (FORCESEEK) JOIN OPENJSON(@m) j ON wv.MethodologyId = CONVERT(int, j.[value]))
