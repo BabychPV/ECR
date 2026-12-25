@@ -1,5 +1,10 @@
 // tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.FirstMonth.cs
-using Ecr.Application.Calculations;
+using System.Net;
+using System.Text.Json;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Calculations;
+using Ecr.Domain.Errors;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -114,7 +119,7 @@ public sealed partial class YearResultInApprovedMonthTests
             ExtraServices = services => services.AddScoped<ICalculationRunner>(sp => new MeanwhileRunner(
                 sp.GetRequiredService<CalculationOrchestrator>(),
                 (documentId, period) => broken && documentId == w.Doc.DocumentId && period == Period(1)
-                    ? throw new InvalidOperationException("January cannot be calculated")
+                    ? throw new BusinessRuleException(ErrorCodes.Internal, "January cannot be calculated.")   // a verdict: not repeated
                     : Task.CompletedTask)),
             Settings = new Dictionary<string, string> { [Ecr.Infrastructure.Jobs.EditAutoRecalculation.EnabledKey] = "false" },
         };
@@ -138,7 +143,17 @@ public sealed partial class YearResultInApprovedMonthTests
             Assert.True(await db.CalculationRuns.AnyAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1) && r.Status == "Failed"));
         }
 
-        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        // An old number is approved only by somebody who was told and confirms.
+        var (status, body) = await ApproveAsync(approver, w, w.Doc.SheetDefId, Period(1), null);
+        Assert.True(status == (between == BeforeApproval.Calculated ? HttpStatusCode.NoContent : HttpStatusCode.Conflict), $"{(int)status} {body}");
+        if (status == HttpStatusCode.Conflict)
+        {
+            (status, body) = await ApproveAsync(
+                approver, w, w.Doc.SheetDefId, Period(1), JsonDocument.Parse(body).RootElement.GetProperty("outOfDate").GetProperty("hash").GetString());
+            Assert.True(status == HttpStatusCode.NoContent, $"{(int)status} {body}");
+        }
+
+        await DrainAsync(app, w);
         var before = await SeenAsync();
 
         await RecalculateAsync(app, writer, w);
