@@ -399,9 +399,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         await RunWorkerUntilIdleAsync(builder, target);
 
-        var failed = (await RowAsync(jobId))!;
-        Assert.Equal("Failed", failed.State);
-        Assert.Contains("failing month", failed.Error, StringComparison.Ordinal);
+        Assert.Equal("Failed", (await RowAsync(jobId))!.State);
+        await using var db = Sql.CreateContext();
+        Assert.Equal(1, await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+            db.CalculationRuns, r => r.DocumentId == document.DocumentId && r.PeriodKey == 202603 && r.Status == "Failed"));
         return [.. await CurrentPeriodsStartedAtAsync(document.DocumentId, Press)];
     }
 
