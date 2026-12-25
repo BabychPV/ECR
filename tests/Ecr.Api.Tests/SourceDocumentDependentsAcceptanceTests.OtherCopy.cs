@@ -72,15 +72,16 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             await PatchCopyAsync(app, client, s, instanceId, januaryKey, 2m).ConfigureAwait(true);
             await SettledAsync(db, s).ConfigureAwait(true);
             var after = await ShownInConsumerAsync(db, s).ConfigureAwait(true);
+            var (marked, marks) = await MarksOfConsumerAsync(app, client, s).ConfigureAwait(true);
 
             await CalculateByHandAsync(app, s).ConfigureAwait(true);
             await SettledAsync(db, s).ConfigureAwait(true);
             var byHand = await ShownInConsumerAsync(db, s).ConfigureAwait(true);
 
-            Assert.True(
-                after == 2m,
-                $"Layout {layout}: the person changed the October number on the January page of the source from 1 to 2. October of the document "
-                + $"that reads it still shows {Text(after)}; a calculation by hand gives {Text(byHand)}. {app.ErrorsText}");
+            var story = $"Layout {layout}: the person changed the October number on the January page of the source from 1 to 2. October of the document "
+                + $"that reads it shows {Text(after)}; a calculation by hand gives {Text(byHand)}. What says that {Text(after)} is out of date: {marks}.";
+            Assert.True(after == 2m || marked, $"{story} Nothing does. {app.ErrorsText}");
+            Assert.True(after == 2m, $"{story} {app.ErrorsText}");
         }
         finally
         {
@@ -90,6 +91,31 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
     }
 
     private static string Text(decimal? value) => value?.ToString("0.####", CultureInfo.InvariantCulture) ?? "nothing";
+
+    /// <summary>What the list, the card and the cell say about October of the reading document. A cell can only show an error of its formula.</summary>
+    private static async Task<(bool Marked, string Text)> MarksOfConsumerAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    {
+        var document = $"/api/v1/documents/{s.Consumer.DocumentId}";
+        using var list = await JsonOfAsync($"/api/v1/documents?limit=200&projectId={s.Source.ProjectId}&periodKey={PeriodKeyValue}").ConfigureAwait(false);
+        var row = list.RootElement.GetProperty("items").EnumerateArray().Single(d => d.GetProperty("id").GetInt64() == s.Consumer.DocumentId);
+        var inList = IsTrue(row, "resultsStale");
+
+        using var card = await JsonOfAsync($"{document}/calc-status?periodKey={PeriodKeyValue}").ConfigureAwait(false);
+        var onCard = IsTrue(card.RootElement, "resultsStale");
+        var months = string.Join(", ", card.RootElement.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32()));
+
+        using var table = await JsonOfAsync($"{document}/tables/{s.Consumer.TableInstanceId}").ConfigureAwait(false);
+        var errors = table.RootElement.TryGetProperty("calcErrors", out var found) && found.ValueKind == JsonValueKind.Object ? found.GetRawText() : "none";
+
+        return (inList || onCard || errors != "none",
+            $"in the list - {(inList ? "a mark" : "nothing")}; on the card - {(onCard ? "a mark" : "nothing")}, months out of date [{months}]; "
+            + $"at the cells - errors: {errors}");
+
+        async Task<JsonDocument> JsonOfAsync(string path)
+            => JsonDocument.Parse(await ExpectAsync(app, HttpStatusCode.OK, client.GetAsync(new Uri(path, UriKind.Relative))).ConfigureAwait(false));
+
+        static bool IsTrue(JsonElement of, string name) => of.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+    }
 
     private static Task<decimal?> ShownInConsumerAsync(EcrDbContext db, Scenario s)
         => db.CellValues.AsNoTracking()
