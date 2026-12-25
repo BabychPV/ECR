@@ -243,6 +243,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
         ["src/Ecr.Infrastructure/Persistence/ArchivedOwnerCells.cs"] = "originals only (SheetCopyId IS NULL): a sheet copy has no months of its owner",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedNumbersMoment.cs"] = "the history row of the approval itself: the same copy (NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/OutdatedYearResults.cs"] = "originals only (SheetCopyId IS NULL), like LateRowYearResults",
         ["src/Ecr.Infrastructure/Persistence/LateRowYearResults.cs"] = "originals only, like LateRowReader",
         ["src/Ecr.Infrastructure/Persistence/MatchRuleEntryUsage.cs"] =

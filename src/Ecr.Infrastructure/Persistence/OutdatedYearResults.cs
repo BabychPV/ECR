@@ -1,8 +1,6 @@
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
-using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
-using Ecr.Domain.Entities.Workflow;
 
 namespace Ecr.Infrastructure.Persistence;
 
@@ -31,8 +29,6 @@ internal static class OutdatedYearResults
              AND NOT EXISTS (SELECT 1 FROM doc.Period p WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey / 100 * 100 AND p.PeriodKey < a.PeriodKey)
         """;
 
-    private const int ApproveAction = (int)ApprovalAction.Approve;
-
     /// <summary>
     /// After the approvals <c>a</c> of <see cref="ApprovalsSql"/> and the project <c>x.j</c>: <c>t</c> - table, <c>b</c> - binding,
     /// <c>c</c> - column, <c>mark</c> - since when, <c>shown</c> - the first row and the number of rows the approval covers.
@@ -41,7 +37,7 @@ internal static class OutdatedYearResults
     /// The order is fixed: only the approved sheets of a first month ask for a mark, and only the marked ones ask for more. A later run that
     /// carried the approved numbers over starts after the mark but keeps the moment of their inputs (<c>InputsAsOfUtc</c>).
     /// That moment may also come from another approved sheet, so a change before the approval counts only when the approval itself was
-    /// confirmed with old numbers (<see cref="OutOfDateRecord"/>) and the change came after they were calculated. Approvals from before that
+    /// confirmed with old numbers (<see cref="ApprovedNumbersMoment"/>) and the change came after they were calculated. Approvals from before that
     /// was recorded say nothing, and such a change stays unnamed there. The runs are not asked: they have no index by document.
     /// </remarks>
     public static readonly string ColumnsSql = $"""
@@ -54,14 +50,7 @@ internal static class OutdatedYearResults
                      FROM aud.RowChange rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                      WHERE rc.DocumentId = a.DocumentId AND rc.PeriodKey = a.PeriodKey AND rc.ChangedAt > run.inputs AND rc.Origin = N'{CellChangeOrigins.ReadByOtherMonth}'
                        AND (rc.ChangedAt > run.StartedAt OR rc.ChangedAt > a.ApprovedAt
-                            OR rc.ChangedAt > (SELECT TOP (1) CASE WHEN k.facts IS NOT NULL
-                                                              THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127), '00010101') END
-                                               FROM wf.ApprovalEvent e
-                                               CROSS APPLY (SELECT CASE WHEN e.Reason LIKE N'{OutOfDateRecord.Word}=%' THEN SUBSTRING(e.Reason, LEN(N'{OutOfDateRecord.Word}=') + 1, 4000) END AS txt) q
-                                               CROSS APPLY (SELECT CASE WHEN ISJSON(q.txt) = 1 THEN q.txt END AS facts) k
-                                               WHERE e.DocumentId = a.DocumentId AND e.PeriodKey = a.PeriodKey AND e.SheetDefId = a.SheetDefId AND e.SheetCopyId IS NULL
-                                                 AND e.Action = {ApproveAction} AND e.At = a.ApprovedAt   -- one moment for both: only this event is read
-                                               ORDER BY e.Id DESC))
+                            OR rc.ChangedAt > {ApprovedNumbersMoment.OfOldNumbers("a")})
                        AND EXISTS (SELECT 1 FROM cfg.TableDef mt WHERE mt.Id = rc.TableDefId AND mt.SheetDefId = a.SheetDefId)) mark
         INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = a.SheetDefId AND t.IsDeleted = 0
         INNER LOOP JOIN cfg.CalculationBinding b ON b.TableDefId = t.Id AND b.IsActive = 1

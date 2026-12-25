@@ -223,14 +223,14 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     private static bool Listed(JsonElement status, int periodKey)
         => status.GetProperty("staleMonths").EnumerateArray().Any(m => m.GetProperty("periodKey").GetInt32() == periodKey);
 
-    /// <summary>The manual recalculation of the month (<c>POST …/recalculate</c>), waited for until its job succeeds.</summary>
-    private static async Task RecalculateAsync(EcrApiFactory app, HttpClient client, Scenario s)
+    /// <summary>The manual recalculation of the month, or of one sheet (<c>POST …/recalculate</c>), waited for until its job succeeds.</summary>
+    private static async Task RecalculateAsync(EcrApiFactory app, HttpClient client, Scenario s, int? sheetDefId = null)
     {
         var accepted = await ExpectAsync(
                 app, HttpStatusCode.Accepted,
                 client.PostAsJsonAsync(
                     new Uri($"/api/v1/documents/{s.Document.DocumentId}/recalculate", UriKind.Relative),
-                    new { periodKey = s.PeriodKey.ToString(CultureInfo.InvariantCulture) }))
+                    new { periodKey = s.PeriodKey.ToString(CultureInfo.InvariantCulture), sheetDefId }))
             .ConfigureAwait(false);
         var jobId = JsonDocument.Parse(accepted).RootElement.GetProperty("jobId").GetString()!;
 
