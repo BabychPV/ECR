@@ -582,6 +582,9 @@ public sealed partial class RecalculationJob
     /// <summary>Кеш «скрипт читає місячні колонки» за версією методології і її текстом (процес).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int VersionId, int TextHash), MonthReads> MonthReadCache = new();
 
+    /// <summary>Script texts remembered at most; then the cache starts anew, and a text is compiled once more.</summary>
+    private const int MaxMonthReadCache = 2_000;
+
     private static string[] PlainColumns(Ecr.Scripting.CompiledScript script)
         =>
         [
@@ -687,6 +690,11 @@ public sealed partial class RecalculationJob
             foreach (var version in versions)
             {
                 var text = version.ScriptText ?? string.Empty;
+                if (MonthReadCache.Count >= MaxMonthReadCache)
+                {
+                    MonthReadCache.Clear();
+                }
+
                 var reads = MonthReadCache.GetOrAdd((version.Id, string.GetHashCode(text, StringComparison.Ordinal)), _ =>
                 {
                     var compiled = Ecr.Scripting.ScriptCompiler.Compile(
