@@ -143,8 +143,8 @@ public sealed record SourceEventPlanItem(
 /// читанні. Включає й уже позначені <c>Missing</c>.
 /// </param>
 /// <param name="HandedOff">
-/// Зв'язки, чия подія прочитана з братнього шаблону (подія переїхала чи дублюється): зв'язок знімається, рядок
-/// ЛИШАЄТЬСЯ (його веде зв'язок братнього шаблону).
+/// Links whose event was read from a sibling template (it moved there, or is in both): the row STAYS, the link goes as soon as the
+/// sibling mapping has a link of its own.
 /// </param>
 /// <param name="SourceEmpty">
 /// Джерело при повному читанні повернуло НУЛЬ подій ВЛАСНОГО шаблону мапінгу (і без братніх, або з кандидатами на
