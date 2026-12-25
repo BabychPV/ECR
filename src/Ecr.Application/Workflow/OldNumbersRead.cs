@@ -69,7 +69,8 @@ public sealed class OldNumbersRead(
         new Dictionary<(int SheetDefId, int Month), SubmissionMoments>();
     private string[] _codes = [];
     private ILookup<int, Node>? _formulasByTable;
-    private ILookup<int, FormulaDependency>? _reads;
+    private ILookup<int, Source>? _reads;
+    private readonly Dictionary<(int TableDefId, int? ColumnDefId), Node[]> _formulasOfSource = [];
     private Dictionary<(int FormulaId, int Month), long>? _old;
     private CalculationFreshness? _here;
     private List<int> _months = [];
@@ -121,6 +122,7 @@ public sealed class OldNumbersRead(
         var seen = new HashSet<(int FormulaId, int Month)>();
         var lost = new HashSet<(int SheetDefId, int Month)>();
         var formulas = new SortedSet<int>();
+        var followed = new HashSet<(Source Read, int Month, int? SubmittedSheet)>();
         while (next.TryDequeue(out var node))
         {
             var id = (node.Formula.FormulaId, node.Month);
@@ -142,7 +144,10 @@ public sealed class OldNumbersRead(
                 formulas.Add(node.Formula.FormulaId);
             }
 
-            foreach (var read in ReadBy(node.Formula, node.Month))
+            // The formulas of the rows read the same columns. What is followed depends on the reader only by the submission of its sheet.
+            foreach (var read in _reads![node.Formula.FormulaId]
+                         .Where(s => followed.Add((s, node.Month, isOld ? (int?)node.Formula.SheetDefId : null)))
+                         .SelectMany(s => ReadBy(s, node.Month)))
             {
                 var source = (read.Formula.FormulaId, read.Month);
                 if (old.ContainsKey(source)
@@ -175,17 +180,25 @@ public sealed class OldNumbersRead(
             .Where(d => d is { FormulaDefId: not null, TableDefId: not null }
                         && (d.DependsOnKind == DependencyExtractor.KindCell
                             || (!yearLayout && d.DependsOnKind is DependencyExtractor.KindCrossPeriod or DependencyExtractor.KindCrossPeriodAbsolute)))
-            .ToLookup(d => d.FormulaDefId!.Value);
+            .Select(d => (FormulaId: d.FormulaDefId!.Value, Read: new Source(d.DependsOnKind, d.TableDefId!.Value, d.ColumnDefId, d.PeriodOffset)))
+            .Distinct()
+            .ToLookup(r => r.FormulaId, r => r.Read);
 
-        return [.. own.SelectMany(n => ReadBy(n, periodKey)).Where(r => r.Formula.SheetDefId != sheetDefId || r.Month != periodKey).Distinct()];
+        return [.. own.SelectMany(n => _reads[n.FormulaId]).Distinct().SelectMany(s => ReadBy(s, periodKey)).Where(r => r.Formula.SheetDefId != sheetDefId || r.Month != periodKey).Distinct()];
     }
 
-    /// <summary>The formulas whose numbers a formula reads, each with its month.</summary>
-    private IEnumerable<(Node Formula, int Month)> ReadBy(Node formula, int month)
-        => _reads![formula.FormulaId]
-            .Select(d => (Month: MonthOf(d, month), Read: d))
-            .Where(r => r.Month is not null)
-            .SelectMany(r => Formulas(r.Read).Select(n => (n, r.Month!.Value)));
+    /// <summary>The formulas whose numbers are read there by a formula of the month, each with its month.</summary>
+    private IEnumerable<(Node Formula, int Month)> ReadBy(Source read, int month)
+    {
+        if (MonthOf(read, month) is not { } from)
+        {
+            return [];
+        }
+
+        var formulas = Formulas(read);
+        Steps += formulas.Length;
+        return formulas.Select(n => (n, from));
+    }
 
     /// <summary>The formulas whose stored number is old, by month, each with the months (bits of <see cref="_months"/>) that make it so.</summary>
     private async Task<Dictionary<(int FormulaId, int Month), long>> OldAsync(CancellationToken ct)
@@ -252,15 +265,27 @@ public sealed class OldNumbersRead(
         }
 
         var byFormula = _formulasByTable!.SelectMany(t => t).ToDictionary(n => n.FormulaId);
-        var readers = _reads!.SelectMany(r => r).Where(d => byFormula.ContainsKey(d.FormulaDefId!.Value)).ToLookup(d => d.TableDefId!.Value);
+        var readers = _reads!.SelectMany(r => r.Where(_ => byFormula.ContainsKey(r.Key)).Select(s => (Formula: byFormula[r.Key], Read: s)))
+            .ToLookup(r => r.Read.TableDefId);
+
+        // A reader names a column, not a row: the formulas of one column have the same readers, which are told once.
+        var told = new Dictionary<(int TableDefId, int? ColumnDefId, int Month, DateTime? RenewedAt), long>();
         while (next.TryDequeue(out var read))
         {
             var months = (read.RenewedAt is null ? old : _renewed)[(read.Formula.FormulaId, read.Month)];
-            foreach (var dependency in readers[read.Formula.TableDefId].Where(d => Reads(d, read.Formula)))
+            var column = (read.Formula.TableDefId, read.Formula.ColumnDefId, read.Month, read.RenewedAt);
+            var toldBefore = told.GetValueOrDefault(column);
+            if ((toldBefore | months) == toldBefore)
             {
-                foreach (var month in _months.Where(m => MonthOf(dependency, m) == read.Month))
+                continue;
+            }
+
+            told[column] = toldBefore | months;
+            foreach (var reader in readers[read.Formula.TableDefId].Where(r => Reads(r.Read, read.Formula)))
+            {
+                foreach (var month in _months.Where(m => MonthOf(reader.Read, m) == read.Month))
                 {
-                    Add(byFormula[dependency.FormulaDefId!.Value], month, months, read.RenewedAt);
+                    Add(reader.Formula, month, months, read.RenewedAt);
                 }
             }
         }
@@ -344,7 +369,7 @@ public sealed class OldNumbersRead(
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()
     {
-        var steps = _reads!.SelectMany(r => r).Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Any())
+        var steps = _reads!.SelectMany(r => r).Distinct().Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Any())
             .DistinctBy(d => (d.DependsOnKind, d.PeriodOffset)).ToList();
         var months = new List<int> { periodKey };
         for (var i = 0; i < months.Count; i++)
@@ -358,7 +383,7 @@ public sealed class OldNumbersRead(
     }
 
     /// <summary>The month a formula reads when it is calculated for a month; <c>null</c> - outside the year.</summary>
-    private static int? MonthOf(FormulaDependency read, int month)
+    private static int? MonthOf(Source read, int month)
     {
         var number = read.DependsOnKind switch
         {
@@ -369,9 +394,19 @@ public sealed class OldNumbersRead(
         return number == month % 100 || number is >= 1 and <= MonthsOfYear ? (month / 100 * 100) + number : null;
     }
 
-    private IEnumerable<Node> Formulas(FormulaDependency read) => _formulasByTable![read.TableDefId!.Value].Where(n => Reads(read, n));
+    /// <summary>The formulas of the column that is read; looked for once, however many formulas read it.</summary>
+    private Node[] Formulas(Source read)
+    {
+        if (!_formulasOfSource.TryGetValue((read.TableDefId, read.ColumnDefId), out var formulas))
+        {
+            formulas = [.. _formulasByTable![read.TableDefId].Where(n => Reads(read, n))];
+            _formulasOfSource.Add((read.TableDefId, read.ColumnDefId), formulas);
+        }
 
-    private bool Reads(FormulaDependency read, Node formula)
+        return formulas;
+    }
+
+    private bool Reads(Source read, Node formula)
     {
         Steps++;
         return read.ColumnDefId is not { } column || formula.ColumnDefId is not { } own || column == own;
@@ -379,6 +414,9 @@ public sealed class OldNumbersRead(
 
     /// <summary>How often a formula was looked at for one that reads it: the cost of the question besides the commands, for its ceiling test.</summary>
     internal long Steps { get; private set; }
+
+    /// <summary>A column a formula reads, in which month; the row is left out, since the rows of a table may have a formula each.</summary>
+    private readonly record struct Source(byte DependsOnKind, int TableDefId, int? ColumnDefId, short? PeriodOffset);
 
     private sealed record Node(int FormulaId, int TableDefId, int? ColumnDefId, int SheetDefId);
 }
