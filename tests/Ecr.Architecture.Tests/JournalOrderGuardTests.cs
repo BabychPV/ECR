@@ -29,6 +29,8 @@ public sealed class JournalOrderGuardTests
     private static readonly Regex Insert = new(
         @"INSERT\s+(INTO\s+)?\[?aud\]?\.\[?(CellChange|RowChange)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly string[] Folders = ["src", "tools"];
+
     /// <summary>A line that is a comment.</summary>
     private static readonly Regex Comment = new(@"^[ \t]*(//|--).*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
@@ -42,7 +44,7 @@ public sealed class JournalOrderGuardTests
     public void Every_writer_of_the_journal_puts_its_entries_in_order()
     {
         var root = RepositoryRoot();
-        var writers = new[] { "src", "tools" }
+        var writers = Folders
             .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*", SearchOption.AllDirectories))
             .Where(file => Path.GetExtension(file) is ".cs" or ".sql" or ".ps1" or ".py")
             .Select(file => (Path: Path.GetRelativePath(root, file).Replace('\\', '/'), File: file))

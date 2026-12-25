@@ -39,6 +39,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly SystemClock Clock = new();
+    private static readonly decimal[] FirstInputs = [10m, 1m];
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     /// <summary>What tells about a change of an input.</summary>
@@ -389,7 +390,7 @@ public sealed partial class JournalOrderTests(SqlServerFixture sql, Xunit.Abstra
              WHERE Id = {version.Id};
             """);
         db.CalculationBindings.Add(new CalculationBinding(document.TableDefId, document.ColumnDefIds[1], methodology.Id, "tons", "{}"));
-        db.CellValues.AddRange(new[] { 10m, 1m }.Select((value, row) => new CellValue(
+        db.CellValues.AddRange(FirstInputs.Select((value, row) => new CellValue(
             new CellAddress(document.PeriodKey, document.RowIds[row], document.ColumnDefIds[2]),
             document.TableDefId, new CellValueData { ValueNumeric = value })));
         await db.SaveChangesAsync();
