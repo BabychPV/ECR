@@ -151,6 +151,8 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
 /** Why the results are out of date: the entry has no row, its origin says what happened. */
 function outOfDateHint(origin: string | null | undefined): string {
   switch (origin) {
+    case 'FormulasNotWorkedOut':
+      return t('inspector.resultsOutOfDateFormulasHint');
     case 'SheetReturned':
       return t('inspector.resultsOutOfDateReturnedHint');
     case 'MethodologyPublished':

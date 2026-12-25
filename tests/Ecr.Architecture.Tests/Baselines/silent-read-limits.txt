@@ -202,6 +202,7 @@ bounded|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(60)|1|characters of a cod
 bounded|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(100)|1|months of one year
 bounded|src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs|loop<MaxPasses|1|more passes than the links of a chain times the months of a year
 bounded|src/Ecr.Infrastructure/Jobs/JobWorker.cs|ExpireEndedAsync(JobQueueLimits.MaxReclaims)|1|attempts of one job, not a read
+bounded|src/Ecr.Infrastructure/Jobs/JobWorker.cs|OnExpiringAsync(JobQueueLimits.MaxReclaims)|1|attempts of one job, not a read
 bounded|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|the newest boundaries are counted; two ahead are enough
 bounded|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|the last message is in the newest journal rows; beyond them it is sent once more
 bounded|src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|loop<IntervalSamples|1|timing of a loop, not a read
