@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Ecr.Application.Common;
+using Ecr.Application.Integration;
+using Ecr.Application.Security;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Ecr.Api.Health;
@@ -41,7 +44,7 @@ public static class HealthResponse
 
     /// <summary>Writes the report as JSON, with all details (for <c>/health/db</c>).</summary>
     public static Task WriteAsync(HttpContext context, HealthReport report)
-        => WriteAsync(context, report, redactedChecks: null);
+        => WriteAsync(context, report, redactedChecks: null, sourceNames: false);
 
     /// <summary>
     /// Пише звіт у форматі JSON для <c>/health/ready</c>: подробиці перевірок
@@ -49,7 +52,7 @@ public static class HealthResponse
     /// лишаються (моніторингу потрібен саме він), детальні дані — ні.
     /// </summary>
     public static Task WriteReadyAsync(HttpContext context, HealthReport report)
-        => WriteAsync(context, report, ReadyReportRedactedChecks);
+        => WriteAsync(context, report, ReadyReportRedactedChecks, sourceNames: false);
 
     /// <summary>
     /// Звіт <c>/health/ready</c> за тим, хто питає (PT2-4, D-585): подробиці — користувачеві після входу або запиту
@@ -57,14 +60,49 @@ public static class HealthResponse
     /// </summary>
     /// <param name="context">Запит.</param>
     /// <param name="report">Звіт перевірок.</param>
-    public static Task WriteReadyForCallerAsync(HttpContext context, HealthReport report)
+    /// <remarks>
+    /// The names of the collection entities (<see cref="ProblemSourcesDto"/>) go only to a reader who may open the sources; everyone else
+    /// gets the numbers. The rights are read only when the report has names.
+    /// </remarks>
+    public static async Task WriteReadyForCallerAsync(HttpContext context, HealthReport report)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(report);
 
-        return context.User.Identity?.IsAuthenticated == true || IsLocalCaller(context)
-            ? WriteReadyAsync(context, report)
-            : WriteAsync(context, report, report.Entries.Keys.ToHashSet(StringComparer.Ordinal));
+        var signedIn = context.User.Identity?.IsAuthenticated == true;
+        if (!signedIn && !IsLocalCaller(context))
+        {
+            await WriteAsync(context, report, report.Entries.Keys.ToHashSet(StringComparer.Ordinal), sourceNames: false).ConfigureAwait(false);
+            return;
+        }
+
+        var sourceNames = signedIn
+            && report.Entries.Values.Any(e => e.Data.ContainsKey(ProblemSourcesDto.DataKey))
+            && await MayOpenSourcesAsync(context).ConfigureAwait(false);
+        await WriteAsync(context, report, ReadyReportRedactedChecks, sourceNames).ConfigureAwait(false);
+    }
+
+    /// <summary>May the reader open the sources; when it is not known, no: the health answer must come even without the database.</summary>
+    private static async Task<bool> MayOpenSourcesAsync(HttpContext context)
+    {
+        try
+        {
+            if (context.RequestServices?.GetService<ICurrentUser>()?.UserId is not { } userId
+                || context.RequestServices.GetService<IAccessDecisionService>() is not { } access)
+            {
+                return false;
+            }
+
+            var profile = await access.BuildProfileAsync(userId, context.RequestAborted).ConfigureAwait(false);
+            return PermissionCheck.IsGranted(profile, ListSourceEntitiesHandler.ViewPermission)
+                || PermissionCheck.IsGranted(profile, ListSourceEntitiesHandler.Permission);
+        }
+#pragma warning disable CA1031 // Any failure means "not known": the reader gets the numbers without the names.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return false;
+        }
     }
 
     /// <summary>Чи прийшов запит із самого сервера (скрипт розгортання, SCM), а не з мережі чи через проксі.</summary>
@@ -93,7 +131,7 @@ public static class HealthResponse
             || (connection.LocalIpAddress is { } local && remote.Equals(local));
     }
 
-    private static Task WriteAsync(HttpContext context, HealthReport report, IReadOnlySet<string>? redactedChecks)
+    private static Task WriteAsync(HttpContext context, HealthReport report, IReadOnlySet<string>? redactedChecks, bool sourceNames)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(report);
@@ -123,7 +161,7 @@ public static class HealthResponse
                     // logs — the details (FR-6.11).
                     redactedChecks?.Contains(e.Key) == true
                         ? new Dictionary<string, object>()
-                        : WithoutServiceKeys(e.Value.Data)))
+                        : Shown(e.Value.Data, sourceNames)))
                 .ToList());
 
         return JsonSerializer.SerializeAsync(context.Response.Body, payload, Options, context.RequestAborted);
@@ -166,10 +204,10 @@ public static class HealthResponse
         return false;
     }
 
-    /// <summary>Details without the service key <see cref="PublicHealthReason.DataKey"/>.</summary>
-    private static IReadOnlyDictionary<string, object> WithoutServiceKeys(IReadOnlyDictionary<string, object> data)
-        => data.ContainsKey(PublicHealthReason.DataKey)
-            ? data.Where(p => !string.Equals(p.Key, PublicHealthReason.DataKey, StringComparison.Ordinal))
-                .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)
-            : data;
+    /// <summary>Details without the service key <see cref="PublicHealthReason.DataKey"/> and without names the reader may not see.</summary>
+    private static Dictionary<string, object> Shown(IReadOnlyDictionary<string, object> data, bool sourceNames)
+        => data
+            .Where(p => !string.Equals(p.Key, PublicHealthReason.DataKey, StringComparison.Ordinal)
+                && (sourceNames || !string.Equals(p.Key, ProblemSourcesDto.DataKey, StringComparison.Ordinal)))
+            .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
 }

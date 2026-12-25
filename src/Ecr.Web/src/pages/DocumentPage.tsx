@@ -1818,7 +1818,7 @@ function DocumentPageBody(): JSX.Element {
           «All months» у смузі таблиці (сторінка результатів за рік лишається). Копія на місяць — панель як була. */}
       {can(session.data, 'Calculation.View') && !yearLayout && (
         <Suspense fallback={null}>
-          <CalculationResultsPanel documentId={documentId} periodKey={periodKey} />
+          <CalculationResultsPanel documentId={documentId} periodKey={periodKey} tables={tables.data ?? []} />
         </Suspense>
       )}
     </Stack>

@@ -2,16 +2,17 @@ import { Fragment, useMemo, useState, type JSX } from 'react';
 import { Alert, Anchor, Button, Collapse, Group, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
 import { formatDateTime } from '@/shared/format/datetime';
-import { language, t } from '@/shared/i18n';
+import { t } from '@/shared/i18n';
 import type { UnmatchedRows } from './useUnmatchedRows';
 import { StepTraceModal, type StepTraceTarget } from './StepTraceModal';
 import {
-  groupRowCount,
   groupUnmatchedRows,
   unmatchedRowCount,
-  type UnmatchedRowRef,
   type UnmatchedTableHint,
 } from './unmatchedRowsModel';
+import { groupTitle, plural, rowLabel, tableTitle } from './unmatchedRowsText';
+
+export { plural };
 
 /** Prefix of the «banner collapsed» memory; the key is `prefix:userId` (human rule fg6: the state is per user). */
 export const UnmatchedCollapsedKey = 'ecr.unmatchedRows.collapsed';
@@ -157,14 +158,12 @@ export function UnmatchedRowsBanner({
         {(allGroups ? groups : groups.slice(0, GroupsShown)).map((group) => {
           const shown = group.rows.slice(0, RowLinksPerTable);
           const more = group.rows.length - shown.length;
-          const table = group.sheetName.length > 0 ? `${group.sheetName} · ${group.tableName}` : group.tableName;
+          const table = tableTitle(group);
 
           return (
             <div role="listitem" key={group.key} data-testid="document-unmatched-rows-group">
               <Text size="sm" span fw={500}>
-                {group.held.length > 0
-                  ? `${table} · ${t(group.missingYear ? 'inspector.issues.calc.yearMissing.problem' : 'inspector.issues.calc.yearHeld.problem', { columns: group.held.map((column) => column.name).join(', ') })}`
-                  : groupTitle(group.inactive, group.stepError, group.missingInputs, group.rejected, table, groupRowCount(group))}
+                {groupTitle(group)}
               </Text>
               {group.hint === null && group.methodologyCode !== null && (
                 <Text size="xs" span>
@@ -340,80 +339,6 @@ export function UnmatchedRowsBanner({
       </Collapse>
     </Alert>
   );
-}
-
-/**
- * Count in words in the interface language: keys `<key>.one|few|other` (`Intl.PluralRules`; `many` is read as `other`).
- * ⚠ The internal code `kz` is `kk` for Intl (Kazakh distinguishes only one/other; in the kz catalog the forms are identical).
- */
-export function plural(key: 'document.unmatchedRows.rows' | 'document.unmatchedRows.tables', count: number): string {
-  let category: string;
-  try {
-    category = new Intl.PluralRules(language() === 'kz' ? 'kk' : language()).select(count);
-  } catch {
-    category = count === 1 ? 'one' : 'other';
-  }
-  const params = { count: String(count) };
-
-  // ⛔ Keys as literals: the `EndpointCoverageTests` guard does not accept a catalog key built from variables.
-  if (key === 'document.unmatchedRows.rows') {
-    if (category === 'one') return t('document.unmatchedRows.rows.one', params);
-    if (category === 'few') return t('document.unmatchedRows.rows.few', params);
-
-    return t('document.unmatchedRows.rows.other', params);
-  }
-  if (category === 'one') return t('document.unmatchedRows.tables.one', params);
-  if (category === 'few') return t('document.unmatchedRows.tables.few', params);
-
-  return t('document.unmatchedRows.tables.other', params);
-}
-
-/** Group title by kind: inactive (B66), step error (B66), without inputs, rejected, without a rule. */
-function groupTitle(
-  inactive: boolean,
-  stepError: boolean,
-  missingInputs: boolean,
-  rejected: boolean,
-  table: string,
-  count: number,
-): string {
-  const rows = plural('document.unmatchedRows.rows', count);
-  if (inactive) return t('document.inactiveRows.group', { table, rows });
-  if (stepError) return t('document.stepErrorRows.group', { table, rows });
-  if (missingInputs) return t('document.missingInputRows.group', { table, rows });
-  if (rejected) return t('document.rejectedRows.group', { table, rows });
-
-  return t('document.unmatchedRows.group', { table, rows });
-}
-
-/**
- * Row label: number and (with a hint) the current value in the rule columns — «Row 2: «Sample A-0»».
- * ✎ 10.11: rejected by the category rule — the rule and the columns to fill: «Row 1 · rule R_C05_01_01: fill …».
- */
-function rowLabel(row: UnmatchedRowRef, rejected: boolean): string {
-  // B66: step error — «Row 4 · step «Total»: #VALUE» (+ how many more row steps failed).
-  if (row.stepError !== null) {
-    const params = { row: String(row.rowNumber), step: row.stepError.step, error: row.stepError.error };
-    return row.stepError.failedSteps > 1
-      ? t('document.stepErrorRows.rowMore', { ...params, more: String(row.stepError.failedSteps - 1) })
-      : t('document.stepErrorRows.row', params);
-  }
-  if (rejected) {
-    const rule = row.ruleCode ?? t('document.rejectedRows.ruleUnknown');
-    if (row.missingColumns.length === 0) return t('document.rejectedRows.row', { row: String(row.rowNumber), rule });
-
-    return t('document.rejectedRows.rowFill', {
-      row: String(row.rowNumber),
-      rule,
-      // AN-164b: an input outside the table columns is already labelled by the catalog («input data «code»») — without the second quotes.
-      columns: row.missingColumns.map((column) => (column.column ? `«${column.name}»` : column.name)).join(', '),
-    });
-  }
-  if (row.currentValues === null) return t('document.unmatchedRows.row', { row: String(row.rowNumber) });
-
-  const value = row.currentValues.map((v) => (v === '' ? t('document.unmatchedRows.emptyValue') : v)).join(' / ');
-
-  return t('document.unmatchedRows.rowValue', { row: String(row.rowNumber), value });
 }
 
 /**
