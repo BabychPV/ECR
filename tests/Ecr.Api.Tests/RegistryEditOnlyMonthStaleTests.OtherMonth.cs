@@ -233,10 +233,10 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         => byNumberOfMonth ? $"[Period:#{read.PeriodKey % 100}]."
             : read.PeriodKey < reader.PeriodKey ? "[Period:-1]." : "[Period:+1].";
 
-    /// <summary>One more open month with both sheets.</summary>
-    private async Task<(Scenario Month, Reader Sheet)> AddReaderMonthAsync(Scenario s, Reader b)
+    /// <summary>One more open month with both sheets: the given one, or the next one of the year (in December the one before).</summary>
+    private async Task<(Scenario Month, Reader Sheet)> AddReaderMonthAsync(Scenario s, Reader b, int? of = null)
     {
-        var month = s.PeriodKey % 100 == 12 ? s.PeriodKey - 1 : s.PeriodKey + 1;
+        var month = of ?? (s.PeriodKey % 100 == 12 ? s.PeriodKey - 1 : s.PeriodKey + 1);
         var key = new PeriodKey(month);
         _ = await s.Builder.AddPeriodInstanceAsync(s.Document, key).ConfigureAwait(false);
         var now = DateTime.UtcNow;

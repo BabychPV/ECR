@@ -16,43 +16,49 @@ namespace Ecr.Api.Tests;
 public sealed partial class RegistryEditOnlyMonthStaleTests
 {
     /// <remarks>
-    /// The later of the two months is moved. In December the reader is the month before, so the month that is read is the moved one: the question is the
-    /// same. Mutation: <c>OldNumbersRead.OldAsync</c> passes over the tables it does not know - B is submitted with 63.
+    /// The later of the two months is moved. The move writes the sheets of the new version into the one list the document has, so both directions are asked:
+    /// the reader on the new version, and the reader that stayed on the old one. The months are of an invented year, not of the present day. Mutations:
+    /// <c>OldNumbersRead.OldAsync</c> passes over the tables it does not know - B is submitted with 63; <c>IncludedSheets</c> gives every month the list as
+    /// it is stored - so is B in the month before the move.
     /// </remarks>
-    [Fact]
+    /// <param name="read">The month whose job is lost.</param>
+    /// <param name="readFrom">The month of B that is submitted.</param>
+    [Theory]
+    [InlineData(209905, 209906)]
+    [InlineData(209906, 209905)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-old-number-of-lost-formula-job")]
-    public async Task A_lost_job_of_a_month_on_another_template_version_holds_the_sheet_that_reads_it()
+    public async Task A_lost_job_of_a_month_on_another_template_version_holds_the_sheet_that_reads_it(int read, int readFrom)
     {
         const string variable = "ECR_Documents__VersionMigration__FromMonthEnabled";
         Environment.SetEnvironmentVariable(variable, "true");
         try
         {
-            var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+            var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"], month: read).ConfigureAwait(true);
             var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
-            var (later, laterB) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+            var (other, otherB) = await AddReaderMonthAsync(s, b, readFrom).ConfigureAwait(true);
             using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
             using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
             using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
-            await PublishReaderAsync(app, author, s, b, MonthRead(s, later, byNumberOfMonth: false)).ConfigureAwait(true);
+            await PublishReaderAsync(app, author, s, b, MonthRead(s, other, byNumberOfMonth: false)).ConfigureAwait(true);
             await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
-            await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
+            await ExpectOutAsync(app, other, otherB, OutWithOneEntry).ConfigureAwait(true);
             await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
 
-            await MoveAsync(app, author, s, from: Math.Max(s.PeriodKey, later.PeriodKey)).ConfigureAwait(true);
+            await MoveAsync(app, author, s, from: Math.Max(s.PeriodKey, other.PeriodKey)).ConfigureAwait(true);
             await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
-            var (read, _) = await StandsNowAsync(s, laterB).ConfigureAwait(true);
-            var (reader, readerB) = await StandsNowAsync(later, laterB).ConfigureAwait(true);
-            Assert.NotEqual(read.Document.TemplateVersionId, reader.Document.TemplateVersionId);
+            var (lost, _) = await StandsNowAsync(s, otherB).ConfigureAwait(true);
+            var (reader, readerB) = await StandsNowAsync(other, otherB).ConfigureAwait(true);
+            Assert.NotEqual(lost.Document.TemplateVersionId, reader.Document.TemplateVersionId);
             await ExpectOutAsync(app, reader, readerB, OutWithOneEntry).ConfigureAwait(true);
 
-            await LoseAnEditAsync(app, read, from: Input, to: 2 * Input).ConfigureAwait(true);
+            await LoseAnEditAsync(app, lost, from: Input, to: 2 * Input).ConfigureAwait(true);
             await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
 
             await ExpectRefusedOrRightAsync(app, submitter, reader, readerB).ConfigureAwait(true);
 
-            await SubmitAfterRecalculationAsync(app, author, submitter, read, reader, readerB).ConfigureAwait(true);
+            await SubmitAfterRecalculationAsync(app, author, submitter, lost, reader, readerB).ConfigureAwait(true);
         }
         finally
         {
