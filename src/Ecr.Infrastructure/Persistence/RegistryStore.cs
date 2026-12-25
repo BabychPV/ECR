@@ -198,6 +198,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
             where column.LookupRegistryDefId != null && !column.IsDeleted
             join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
             join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            where !table.IsDeleted && !sheet.IsDeleted
             join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
             group column by new { RegistryDefId = column.LookupRegistryDefId!.Value, version.TemplateId } into g
             select new { g.Key.RegistryDefId, g.Key.TemplateId, Columns = g.Count() })
