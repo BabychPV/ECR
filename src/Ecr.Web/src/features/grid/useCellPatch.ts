@@ -13,6 +13,7 @@ import { formatTime } from '@/shared/format';
 import { QueuedPollSteps, randomJittered, stepOf } from '@/shared/polling/pollBackoff';
 import { applyFreshSlices, invalidateSlicesForPeriods, markDocumentPeriodStale } from './sliceCache';
 import { settleQueryOf, type SettleFresh, freshOfSettle } from './settleFresh';
+import { afterSaved } from './afterSaved';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { noteSliceRead } from './sliceReadTime';
@@ -491,36 +492,9 @@ export function useCellPatch(documentId: number): {
       setStatus('saving');
       if (savedTimer.current !== null) clearTimeout(savedTimer.current);
 
+      let response: PatchCellsResponse;
       try {
-        const response = await patchCells(documentId, request);
-
-        // ⚠ Versions are updated FROM THE RESPONSE. Without this the next patch would go with
-        // a stale `baseVersion` and get 409 on its own changes — a conflict with
-        // itself that cannot be explained to the user.
-        versions.current = { ...versions.current, ...response.rowVersions };
-
-        applyPatchLocally(queryClient, request, response);
-        refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request, Boolean(response.recalculationJobId));
-      refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode)));
-
-        // ⚠ `BE-05`: `null` in the response means "no recalculation was queued"
-        // (the `DAT-05` deferral branch) — and then following is CLEARED, not
-        // left on the previous job: its result no longer describes what
-        // is in the slice now. `?? null` deliberately: the field is optional in the contract,
-        // so `undefined` from an older server must read the same way.
-        setRecalculationJobId(response.recalculationJobId ?? null);
-        if (response.recalculationJobId) {
-          followRecalculation(queryClient, response.recalculationJobId, documentId, request.periodKey, { settle: true });
-        }
-
-        // ⚠ "Saved" is shown TEMPORARILY, not forever: an indicator that
-        // never goes out is something the operator stops reading by the first day, and it
-        // stops answering the question "was my just-entered row saved".
-        // Two seconds is enough to see it and little enough not to annoy.
-        setStatus('saved');
-        savedTimer.current = setTimeout(() => setStatus('idle'), 2000);
-
-        return response;
+        response = await patchCells(documentId, request);
       } catch (error) {
         // ⛔ A conflict is not "resolved" by a silent overwrite: the list of
         // discrepancies goes into the comparison dialog, and the decision is made by the person.
@@ -535,6 +509,39 @@ export function useCellPatch(documentId: number): {
       } finally {
         setPending(false);
       }
+
+      // ⛔ F58: from here on the value IS saved - nothing below may turn it into a refusal (`afterSaved.ts`).
+      // ⚠ Versions are updated FROM THE RESPONSE. Without this the next patch would go with
+      // a stale `baseVersion` and get 409 on its own changes — a conflict with
+      // itself that cannot be explained to the user.
+      versions.current = { ...versions.current, ...response.rowVersions };
+
+      afterSaved(queryClient, request, [
+        () => applyPatchLocally(queryClient, request, response),
+        () => refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request, Boolean(response.recalculationJobId)),
+        () => refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode))),
+
+        () => {
+          // ⚠ `BE-05`: `null` in the response means "no recalculation was queued"
+          // (the `DAT-05` deferral branch) — and then following is CLEARED, not
+          // left on the previous job: its result no longer describes what
+          // is in the slice now. `?? null` deliberately: the field is optional in the contract,
+          // so `undefined` from an older server must read the same way.
+          setRecalculationJobId(response.recalculationJobId ?? null);
+          if (response.recalculationJobId) {
+            followRecalculation(queryClient, response.recalculationJobId, documentId, request.periodKey, { settle: true });
+          }
+        },
+      ]);
+
+      // ⚠ "Saved" is shown TEMPORARILY, not forever: an indicator that
+      // never goes out is something the operator stops reading by the first day, and it
+      // stops answering the question "was my just-entered row saved".
+      // Two seconds is enough to see it and little enough not to annoy.
+      setStatus('saved');
+      savedTimer.current = setTimeout(() => setStatus('idle'), 2000);
+
+      return response;
     },
     [documentId, queryClient],
   );

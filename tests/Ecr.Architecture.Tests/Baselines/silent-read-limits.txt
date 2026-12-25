@@ -167,6 +167,7 @@ told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.To
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
+told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only keeps the month before its results
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused

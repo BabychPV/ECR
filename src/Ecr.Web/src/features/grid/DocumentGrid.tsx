@@ -211,6 +211,7 @@ import {
   useFailedSave,
 } from './autosave';
 import { beginInFlight, deferUntilInFlightSettles, inFlightEdit, splitByInFlight } from './inFlightEdits';
+import { afterSaved } from './afterSaved';
 import { saveInParts, type PartResult } from './saveInParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
@@ -878,71 +879,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // cell while the patch was in flight.
         const sent = new Map(part.map((edit) => [pendingCellKey(edit), edit]));
 
+        let response: Awaited<ReturnType<typeof patch>>;
         try {
-          const response = await patch(buildRequest(tableInstanceId, periodKey, part));
-
-          // ⛔ Audit 2026-09-16 §10.2 (High, silent data loss): `setPending(new Map())`
-          // stood here — an unconditional clearing of ALL unsaved
-          // edits, not only the rows of THIS patch. `save()` is called by four
-          // independent, non-serialized paths (autosave, Ctrl+S, paste,
-          // undo/redo), and nothing prevents two requests from being in flight
-          // simultaneously: a slow patch of row A, on completing, threw away the edit
-          // of row C, which NOBODY had sent yet. The same resolve invalidates the slice,
-          // so the value vanished from the screen too — no error, no
-          // "unsaved" mark, no recovery.
-          //
-          // ⚠ The filter is the same `touchedRowKeys` by which
-          // `requiredInputBlocked`/`requiredInputWarnings` below are already filtered: a patch's success
-          // concerns EXACTLY its rows and nobody else's.
-          //
-          // ⚠ `D14-12`: the confirmation goes into the document STORE, not into the grid
-          // state. `sent` is mandatory here — without it the edit the
-          // operator made to the same cell while this patch was in flight would vanish too.
-          discardPendingRows(tableInstanceId, periodKey, touchedRowKeys, sent);
-          // ⚠ `G1-03`: the slice save went through — closing the tab trusts the beacon again.
-          noteSaveSucceeded(tableInstanceId, periodKey);
-
-          // ⚠ The same state as `pending`: the next slice already carries the real
-          // value, and the local basis is no longer needed by anyone — but likewise
-          // only for the rows of this patch. The key here is `rowKey:columnCode`
-          // (`cellKey`), so the row is taken from the key, not from the value.
-          setOverrides((prev) => discardRows(prev, touchedRowKeys, (key) => rowKeyOfCellKey(key)));
-
-          // Success means that among the rows of this patch there is no Block:
-          // otherwise the server would have rejected the whole batch (ECR-CALC-0437) and not returned
-          // 200. Warn, on the contrary, comes EXACTLY in a successful response.
-          setRequiredInputBlocked((prev) => prev.filter((c) => !touchedRowKeys.has(c.rowKey)));
-          setRequiredInputWarnings((prev) => dedupeRequiredInputs([
-            ...prev.filter((c) => !touchedRowKeys.has(c.rowKey)),
-            ...response.validation
-              .filter(
-                (m): m is typeof m & { rowKey: string; columnCode: string } =>
-                  m.ruleCode === 'ECR-CALC-0437' && m.rowKey !== null && m.columnCode !== null,
-              )
-              .map((m) => ({
-                rowKey: m.rowKey,
-                columnCode: m.columnCode,
-                ruleCode: m.ruleCode,
-                message: m.message,
-                methodologies: m.methodologies ?? null,
-              })),
-          ]));
-          setPatchNotices((prev) => mergePatchNotices(prev, touchedRowKeys, response.validation));
-
-          // ⚠ The success of THIS patch removes the banner. Markers of rejected cells live in the
-          // store (`V-01`) and are removed there, exactly with the cells the
-          // server has just accepted (`discardPendingRows` above): a rejected cell
-          // of the same row that was not in the batch stays marked.
-          // ⚠ Computed cells separated before sending (`blocked`) are not saved — their banner stays.
-          if (blocked.length === 0) {
-            setSaveError(null);
-            setSaveErrorReasons([]);
-          }
-          // ⚠ AN-123: the save went through — the "waiting for data to free up" state is cleared.
-          // ⛔ Y8-04: only for THIS slice — the retry of another slice is not cancelled.
-          noteBusyRetryResolved(tableInstanceId, periodKey);
-
-          return 'saved';
+          response = await patch(buildRequest(tableInstanceId, periodKey, part));
         } catch (error) {
           // ⛔ `V-01`: rejected edits are HELD — they stay unsaved, with
           // a marker and a reason, but the following autosave batches no longer
@@ -1015,6 +954,74 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           // ⚠ "Data busy" with a scheduled retry is not a refusal: the person sees "waiting", not a banner (PSS-17, M1).
           return error instanceof EcrApiError && error.isTransientBusy && isBusyRetryWaiting() ? 'waiting' : 'refused';
         }
+
+        // ⛔ F58: the server has accepted the part - nothing below may turn it into a refusal (`afterSaved.ts`).
+        afterSaved(queryClient, { tableInstanceId, periodKey }, [
+          // ⛔ Audit 2026-09-16 §10.2 (High, silent data loss): `setPending(new Map())`
+          // stood here — an unconditional clearing of ALL unsaved
+          // edits, not only the rows of THIS patch. `save()` is called by four
+          // independent, non-serialized paths (autosave, Ctrl+S, paste,
+          // undo/redo), and nothing prevents two requests from being in flight
+          // simultaneously: a slow patch of row A, on completing, threw away the edit
+          // of row C, which NOBODY had sent yet. The same resolve invalidates the slice,
+          // so the value vanished from the screen too — no error, no
+          // "unsaved" mark, no recovery.
+          //
+          // ⚠ The filter is the same `touchedRowKeys` by which
+          // `requiredInputBlocked`/`requiredInputWarnings` below are already filtered: a patch's success
+          // concerns EXACTLY its rows and nobody else's.
+          //
+          // ⚠ `D14-12`: the confirmation goes into the document STORE, not into the grid
+          // state. `sent` is mandatory here — without it the edit the
+          // operator made to the same cell while this patch was in flight would vanish too.
+          () => discardPendingRows(tableInstanceId, periodKey, touchedRowKeys, sent),
+          // ⚠ `G1-03`: the slice save went through — closing the tab trusts the beacon again.
+          () => noteSaveSucceeded(tableInstanceId, periodKey),
+
+          // ⚠ The same state as `pending`: the next slice already carries the real
+          // value, and the local basis is no longer needed by anyone — but likewise
+          // only for the rows of this patch. The key here is `rowKey:columnCode`
+          // (`cellKey`), so the row is taken from the key, not from the value.
+          () => {
+            setOverrides((prev) => discardRows(prev, touchedRowKeys, (key) => rowKeyOfCellKey(key)));
+
+            // ⚠ The success of THIS patch removes the banner. Markers of rejected cells live in the
+            // store (`V-01`) and are removed there, exactly with the cells the
+            // server has just accepted (`discardPendingRows` above): a rejected cell
+            // of the same row that was not in the batch stays marked.
+            // ⚠ Computed cells separated before sending (`blocked`) are not saved — their banner stays.
+            if (blocked.length === 0) {
+              setSaveError(null);
+              setSaveErrorReasons([]);
+            }
+          },
+          () => {
+            // Success means that among the rows of this patch there is no Block:
+            // otherwise the server would have rejected the whole batch (ECR-CALC-0437) and not returned
+            // 200. Warn, on the contrary, comes EXACTLY in a successful response.
+            setRequiredInputBlocked((prev) => prev.filter((c) => !touchedRowKeys.has(c.rowKey)));
+            // ⚠ Read here and not inside the state update: an error there would take the whole table off the screen.
+            const missing = response.validation
+              .filter(
+                (m): m is typeof m & { rowKey: string; columnCode: string } =>
+                  m.ruleCode === 'ECR-CALC-0437' && m.rowKey !== null && m.columnCode !== null,
+              )
+              .map((m) => ({
+                rowKey: m.rowKey,
+                columnCode: m.columnCode,
+                ruleCode: m.ruleCode,
+                message: m.message,
+                methodologies: m.methodologies ?? null,
+              }));
+            setRequiredInputWarnings((prev) => dedupeRequiredInputs([...prev.filter((c) => !touchedRowKeys.has(c.rowKey)), ...missing]));
+            setPatchNotices((prev) => mergePatchNotices(prev, touchedRowKeys, response.validation));
+          },
+          // ⚠ AN-123: the save went through — the "waiting for data to free up" state is cleared.
+          // ⛔ Y8-04: only for THIS slice — the retry of another slice is not cancelled.
+          () => noteBusyRetryResolved(tableInstanceId, periodKey),
+        ]);
+
+        return 'saved';
       };
 
       try {
