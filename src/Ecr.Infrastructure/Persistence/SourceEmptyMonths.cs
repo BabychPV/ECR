@@ -314,22 +314,22 @@ public sealed class SourceEmptyMonths(
             .ToListAsync(ct).ConfigureAwait(false);
         var cached = mentions ?? new FormulaMentionCache();
         var tables = tableDefIds.ToHashSet();
-        var formulas = (await cached.GetAsync(db, versions, docValue, ct).ConfigureAwait(false)).Values
+        var readers = (await cached.GetAsync(db, versions, docValue, ct).ConfigureAwait(false)).Values
             .SelectMany(v => v)
             .Where(f => tables.Contains(f.TableDefId))
             .ToList();
-        var mentioned = formulas.Select(f => f.ColumnDefId).OfType<int>().Distinct().ToList();
-        var columns = db.ColumnDefs.AsNoTracking().Where(c => mentioned.Contains(c.Id));
+        var mentioned = readers.Select(f => f.ColumnDefId).OfType<int>().Distinct().ToList();
+        var written = db.ColumnDefs.AsNoTracking().Where(c => mentioned.Contains(c.Id));
 
         // A formula of a row without a column writes into the columns of its row; what a source document gives may be a text too.
-        var ofRows = formulas.Where(f => f.ColumnDefId is null).Select(f => f.TableDefId).Distinct().ToList();
+        var ofRows = readers.Where(f => f.ColumnDefId is null).Select(f => f.TableDefId).Distinct().ToList();
         if (ofRows.Count > 0)
         {
-            columns = columns.Union(db.ColumnDefs.AsNoTracking().Where(c => ofRows.Contains(c.TableDefId) && !c.IsDeleted
+            written = written.Union(db.ColumnDefs.AsNoTracking().Where(c => ofRows.Contains(c.TableDefId) && !c.IsDeleted
                 && c.DataType != CellDataType.Calculated && c.DataType != CellDataType.Lookup && c.DataType != CellDataType.Unit));
         }
 
-        var bridgeColumns = await columns
+        var bridgeColumns = await written
             .Select(c => new { c.Id, c.TableDefId, c.Code, Month = c.IsMonthColumn ? c.MonthNumber : null })
             .ToListAsync(ct).ConfigureAwait(false);
 
