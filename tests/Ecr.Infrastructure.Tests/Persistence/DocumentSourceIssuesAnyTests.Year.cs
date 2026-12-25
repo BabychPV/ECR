@@ -56,20 +56,37 @@ public sealed partial class DocumentSourceIssuesAnyTests
     /// through the runs of everybody once per month pays for them twelve times.
     /// </summary>
     /// <param name="changed">Whether the source was changed after the approval of every month.</param>
+    /// <param name="recorded">Whether every month has a run that saw the source as it is: then its present state is read and compared.</param>
+    /// <param name="expected">Months named.</param>
+    /// <remarks>
+    /// The neighbours are of the consumer's template, not of the source's, and newer than both. MUTATIONS, each red: the template of the
+    /// candidates in the choice of the source as a condition on <c>doc.Document</c> (6,000 pages more); the current runs asked with OR
+    /// both in the recorded states and, with recorded runs, in the token of the source.
+    /// </remarks>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(true, false, 12)]
+    [InlineData(false, false, 12)]
+    [InlineData(false, true, 0)]
     [Trait("Requirement", "year-issues-cost")]
-    public async Task Other_documents_of_the_project_cost_an_approved_year_almost_no_pages(bool changed)
+    public async Task Other_documents_of_the_project_cost_an_approved_year_almost_no_pages(bool changed, bool recorded, int expected)
     {
-        // 12,000 current runs of others take at least 45 pages even in the narrowest index: twelve walks through them are 540.
-        const long Allowed = 200;
+        // Others add no page of their own. Their 12,000 runs may give the index of the current runs one more level, a page more for each
+        // seek: five a month (two recorded, two of the token, one for the journal), 60 in all. A walk through those runs is 80 or more.
+        const long Allowed = 100;
         var w = await ArrangeApprovedYearAsync();
         if (changed)
         {
             foreach (var month in Year)
             {
                 await ChangeInMonthAsync(w, month, Approved.AddHours(1));
+            }
+        }
+
+        if (recorded)
+        {
+            foreach (var month in Year)
+            {
+                await AddRunAsync(w, month, watermark: 0);
             }
         }
 
@@ -89,7 +106,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
             var graph = await FrozenGraphAsync(db);
 
             // The first call compiles the plans and fills the caches, the second one is the price.
-            Assert.Equal(12, (await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None)).Count);
+            Assert.Equal(expected, (await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None)).Count);
             var before = await SoFarAsync(db);
             await new DocumentSourceIssues(db, graph).ListAsync(w.World.Land.DocumentId, Year, CancellationToken.None);
             return await SoFarAsync(db) - before;

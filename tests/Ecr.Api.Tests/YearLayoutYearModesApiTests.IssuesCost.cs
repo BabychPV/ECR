@@ -80,9 +80,14 @@ public sealed partial class YearLayoutYearModesApiTests
 
     /// <summary>
     /// The items and the hints of the year are, to the byte, those of its months asked one by one: the methodology effective in the month,
-    /// the value of a month column from the month that owns it, a calculated value of the month's own before it.
+    /// the value of a month column from the month that owns it, a calculated value of the month's own before it; a column that only its
+    /// owner month computes; the rows of a sheet copy, which has values of its own in every month.
     /// </summary>
-    /// <remarks>Not red on the code before the repair: it holds the old answer.</remarks>
+    /// <remarks>
+    /// Not red on the code before the repair: it holds the old answer. MUTATIONS of <c>CalculationIssueHints.LogicalOf</c>, each red:
+    /// the opened month instead of the owner for a column the owner computes; a calculated cell without a value hiding the entered one. The
+    /// months of an archived year: <see cref="ArchivedYearOwnerMonthApiTests"/>.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -92,47 +97,74 @@ public sealed partial class YearLayoutYearModesApiTests
         var s = await ArrangeReasonsAsync(months: 12, sheets: 3).ConfigureAwait(true);
         try
         {
-            await AddMonthRuleAsync(s).ConfigureAwait(true);
+            var april = await AddMonthRuleAsync(s).ConfigureAwait(true);
+            var copyId = await AddSheetCopyAsync(s, s.Tables[2]).ConfigureAwait(true);
 
             using var app = CreateApp(RequestCommands.TemplateWindow);
             using var client = await SignInAsync(app, await AddUserAsync(s.Of, Jan, Jan + 11).ConfigureAwait(true)).ConfigureAwait(true);
-            var url = $"/api/v1/documents/{s.Of.Doc.DocumentId}/calculation-issues?periodKey=";
-            var year = await GetJsonAsync(app, client, $"{url}{Jan}&year=true").ConfigureAwait(true);
+            var (year, items) = await YearOfMonthsAsync(app, client, s, string.Empty, tables: 3).ConfigureAwait(true);
 
-            var items = new List<string>();
-            var hints = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (var month = 0; month < 12; month++)
-            {
-                var single = await GetJsonAsync(app, client, $"{url}{Jan + month}").ConfigureAwait(true);
-                items.AddRange(single.GetProperty("items").EnumerateArray().Select(i => i.GetRawText()));
-                foreach (var hint in single.GetProperty("tables").EnumerateArray())
-                {
-                    hints.TryAdd(hint.GetProperty("tableCode").GetString()!, hint.GetRawText());
-                }
-            }
-
-            Assert.Equal(items, year.GetProperty("items").EnumerateArray().Select(i => i.GetRawText()));
-            Assert.Equal(hints.Values, year.GetProperty("tables").EnumerateArray().Select(t => t.GetRawText()));
-
-            // The comparison is about something: each table has a hint, a refused row names its empty column, a row shows its value.
-            Assert.Equal(3, hints.Count);
-            Assert.Equal(12 * 3 * 2, items.Count);
+            // The comparison is about something: a refused row names its empty column, a row shows its value.
             Assert.Contains(items, i => i.Contains($"\"code\":\"{s.Tables[0].EmptyColumn}\"", StringComparison.Ordinal));
             Assert.Contains(items, i => i.Contains("\"currentValues\":[\"other\"]", StringComparison.Ordinal));
 
             // March owns its column: its number is in every month, except in June, which holds a calculated one of its own.
-            var march = year.GetProperty("items").EnumerateArray()
-                .Where(i => i.GetProperty("tableCode").GetString() == s.Tables[2].Code
-                            && i.GetProperty("kind").GetString() == CalculationIssue.NoMatchingRuleKind)
-                .Select(i => decimal.Parse(i.GetProperty("currentValues")[0].GetString()!, CultureInfo.InvariantCulture))
-                .ToList();
-            Assert.Equal([7m, 7m, 7m, 7m, 7m, 8m, 7m, 7m, 7m, 7m, 7m, 7m], march);
+            Assert.Equal([7m, 7m, 7m, 7m, 7m, 8m, 7m, 7m, 7m, 7m, 7m, 7m], ShownIn(year, s.Tables[2]));
+
+            // Only April computes its column: its number is in every month, whatever stands in the others.
+            Assert.Equal(Enumerable.Repeat((decimal?)april, 12), ShownIn(year, s.Tables[1]));
+
+            // The copy shows what it holds itself, never the original and never another month.
+            var (copy, _) = await YearOfMonthsAsync(app, client, s, $"&sheetCopyId={copyId}", tables: 1).ConfigureAwait(true);
+            Assert.Equal([null, null, 21m, null, null, 22m, null, null, null, null, null, null], ShownIn(copy, s.Tables[2]));
         }
         finally
         {
             await CleanupAsync(s.Of).ConfigureAwait(true);
         }
     }
+
+    /// <summary>The answer of the year, compared to the byte with the answers of its months, and its items.</summary>
+    /// <param name="app">Application.</param>
+    /// <param name="client">Signed in.</param>
+    /// <param name="s">The year document.</param>
+    /// <param name="query">The rest of the address: the sheet copy, or nothing.</param>
+    /// <param name="tables">Tables with a hint; each has two issues in every month.</param>
+    private static async Task<(JsonElement Year, List<string> Items)> YearOfMonthsAsync(
+        EcrApiFactory app, HttpClient client, ReasonWorld s, string query, int tables)
+    {
+        var url = $"/api/v1/documents/{s.Of.Doc.DocumentId}/calculation-issues?periodKey=";
+        var year = await GetJsonAsync(app, client, $"{url}{Jan}&year=true{query}").ConfigureAwait(false);
+
+        var items = new List<string>();
+        var hints = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var month = 0; month < 12; month++)
+        {
+            var single = await GetJsonAsync(app, client, $"{url}{Jan + month}{query}").ConfigureAwait(false);
+            items.AddRange(single.GetProperty("items").EnumerateArray().Select(i => i.GetRawText()));
+            foreach (var hint in single.GetProperty("tables").EnumerateArray())
+            {
+                hints.TryAdd(hint.GetProperty("tableCode").GetString()!, hint.GetRawText());
+            }
+        }
+
+        Assert.Equal(items, year.GetProperty("items").EnumerateArray().Select(i => i.GetRawText()));
+        Assert.Equal(hints.Values, year.GetProperty("tables").EnumerateArray().Select(t => t.GetRawText()));
+        Assert.Equal(tables, hints.Count);
+        Assert.Equal(12 * tables * 2, items.Count);
+        return (year, items);
+    }
+
+    /// <summary>The number shown for the row without a rule, month by month; <c>null</c> - none.</summary>
+    private static List<decimal?> ShownIn(JsonElement year, ReasonTable table)
+        =>
+        [
+            .. year.GetProperty("items").EnumerateArray()
+                .Where(i => i.GetProperty("tableCode").GetString() == table.Code
+                            && i.GetProperty("kind").GetString() == CalculationIssue.NoMatchingRuleKind)
+                .Select(i => i.GetProperty("currentValues")[0].GetString()!)
+                .Select(text => text.Length == 0 ? (decimal?)null : decimal.Parse(text, CultureInfo.InvariantCulture)),
+        ];
 
     /// <param name="Of">The year document.</param>
     /// <param name="Tables">Its tables, one per sheet.</param>
@@ -297,28 +329,96 @@ public sealed partial class YearLayoutYearModesApiTests
         return methodology.Id;
     }
 
-    /// <summary>The rule of the third table goes by the column of March, which four months hold differently.</summary>
-    private static async Task AddMonthRuleAsync(ReasonWorld s)
+    /// <summary>
+    /// The rule of the third table goes by the column of March, which four months hold differently; the rule of the second one by the column
+    /// of April, which a formula computes. The number of April comes back.
+    /// </summary>
+    private static async Task<decimal> AddMonthRuleAsync(ReasonWorld s)
     {
-        var table = s.Tables[2];
-        var march = table.Doc.MonthColumnDefIds[2];
+        const decimal number = 11m;
+        var (table, computed) = (s.Tables[2], s.Tables[1]);
+        var (march, april) = (table.Doc.MonthColumnDefIds[2], computed.Doc.MonthColumnDefIds[3]);
+        await RuleByAsync(s, table, march).ConfigureAwait(false);
+        await RuleByAsync(s, computed, april).ConfigureAwait(false);
         await using (var db = s.Of.Builder.CreateContext())
         {
-            var versionId = await (
-                    from b in db.CalculationBindings
-                    where b.TableDefId == table.Doc.TableDefId
-                    join v in db.MethodologyVersions on b.MethodologyId equals v.MethodologyId
-                    select v.Id)
-                .SingleAsync().ConfigureAwait(false);
-            var json = RuleOn(march, "5");
-            await db.MethodologyRules.Where(r => r.MethodologyVersionId == versionId)
-                .ExecuteUpdateAsync(r => r.SetProperty(x => x.MatchJson, json)).ConfigureAwait(false);
+            await db.ColumnDefs.Where(c => c.Id == april)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.DataType, CellDataType.Formula)).ConfigureAwait(false);
         }
+
+        await AddCellAsync(s.Of, computed, Jan + 3, april, null, number, calculated: true).ConfigureAwait(false);
+        await AddCellAsync(s.Of, computed, Jan + 4, april, null, 13m).ConfigureAwait(false);                      // an old entered copy
+        await AddCellAsync(s.Of, computed, Jan + 5, april, null, 12m, calculated: true).ConfigureAwait(false);    // an old calculated copy
 
         await AddCellAsync(s.Of, table, Jan + 2, march, null, 7m).ConfigureAwait(false);
         await AddCellAsync(s.Of, table, Jan + 4, march, null, 9m).ConfigureAwait(false);                          // an old entered copy
         await AddCellAsync(s.Of, table, Jan + 5, march, null, 8m, calculated: true).ConfigureAwait(false);        // calculated here
         await AddCellAsync(s.Of, table, Jan + 6, march, null, null, calculated: true).ConfigureAwait(false);      // calculated, no value
+        return number;
+    }
+
+    /// <summary>The only rule of the table's methodology goes by this column.</summary>
+    private static async Task RuleByAsync(ReasonWorld s, ReasonTable table, int columnDefId)
+    {
+        await using var db = s.Of.Builder.CreateContext();
+        var versionId = await (
+                from b in db.CalculationBindings
+                where b.TableDefId == table.Doc.TableDefId
+                join v in db.MethodologyVersions on b.MethodologyId equals v.MethodologyId
+                select v.Id)
+            .SingleAsync().ConfigureAwait(false);
+        var json = RuleOn(columnDefId, "5");
+        await db.MethodologyRules.Where(r => r.MethodologyVersionId == versionId)
+            .ExecuteUpdateAsync(r => r.SetProperty(x => x.MatchJson, json)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A copy of the table's sheet with the same row in every month and the same two issues. March and June hold a number in the column of
+    /// March. The id of the copy comes back.
+    /// </summary>
+    private async Task<long> AddSheetCopyAsync(ReasonWorld s, ReasonTable table)
+    {
+        var (documentId, tableDefId) = (table.Doc.DocumentId, table.Doc.TableDefId);
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var firstInstance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 12, CancellationToken.None).ConfigureAwait(false);
+        var firstRow = await loader.ReserveIdsAsync("doc.TableRowSeq", 12, CancellationToken.None).ConfigureAwait(false);
+        var rows = new Dictionary<int, long>();
+        long copyId;
+        await using (var db = s.Of.Builder.CreateContext())
+        {
+            var original = await db.DocumentSheets
+                .SingleAsync(x => x.DocumentId == documentId && x.SheetDefId == table.Doc.SheetDefId).ConfigureAwait(false);
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            copyId = copy.Id;
+
+            var methodologyId = await db.CalculationBindings.Where(b => b.TableDefId == tableDefId).Select(b => b.MethodologyId)
+                .SingleAsync().ConfigureAwait(false);
+            var runs = await db.CalculationRuns.Where(r => r.DocumentId == documentId && r.PeriodKey != null)
+                .ToDictionaryAsync(r => r.PeriodKey!.Value, r => r.Id).ConfigureAwait(false);
+            for (var month = 0; month < 12; month++)
+            {
+                var period = Jan + month;
+                rows.Add(period, firstRow + month);
+                db.TableInstances.Add(new TableInstance(new PeriodKey(period), firstInstance + month, documentId, tableDefId, Now, copyId));
+                db.TableRows.Add(new TableRow(
+                    new PeriodKey(period), firstRow + month, firstInstance + month, RowKey.Create(table.RowKey), 1, Now));
+                db.CalculationIssues.Add(new CalculationIssue(
+                    documentId, period, tableDefId, copyId, table.RowKey, 1, methodologyId, runs[period], Now,
+                    CalculationIssue.CategoryRuleRejectedKind));
+                db.CalculationIssues.Add(new CalculationIssue(
+                    documentId, period, tableDefId, copyId, table.RowKey, 2, methodologyId, runs[period], Now));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        var march = table.Doc.MonthColumnDefIds[2];
+        var own = table with { Rows = rows };
+        await AddCellAsync(s.Of, own, Jan + 2, march, null, 21m).ConfigureAwait(false);
+        await AddCellAsync(s.Of, own, Jan + 5, march, null, 22m, calculated: true).ConfigureAwait(false);
+        return copyId;
     }
 
     private static async Task AddCellAsync(
