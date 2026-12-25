@@ -7,4 +7,7 @@ stored there earlier, for example a number of an earlier way of calculating.
 **What changes.** Such a row is no longer in the views. Copies of a sheet and projects that are not kept by months have values of their own;
 their rows stay. Tables with month columns or with months in their rows do not change. No stored data is changed or deleted.
 
+The long views (`rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit`) keep a row for each stored cell, as before. A typed value of another
+month of a year table now shows the value of the month that owns the cell, or nothing if that is empty. Until now only calculated ones did.
+
 **What to do.** Nothing: the views are made again by themselves after the update. No new right in the database is needed.

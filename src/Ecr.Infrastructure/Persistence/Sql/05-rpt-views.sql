@@ -53,11 +53,11 @@ SELECT a.Id AS ApprovalStateId, CAST(1 AS tinyint) AS Marked
 GO
 
 -- fx-one-cell-two-numbers: the month whose instance holds the number of a cell. In a year layout (cfg.TemplateVersion.Layout = 1, table
--- "months in columns" or "one per period", monthly project, original of the sheet) a COMPUTED cell belongs to the month of its column, or to the first month of the
--- year if the column has none; the copies in the other months stay stored, but are no longer worked out. The same rule: ForeignColumn.OwnerComputes in
+-- "months in columns" or "one per period", monthly project, original of the sheet) a cell, typed or computed, belongs to the month of its column, or to the
+-- first month of the year if the column has none; what lies in the other months stays stored, but no page shows it. The same rule: MonthColumnRouter in
 -- C# and @owner in the two procedures below. Any other cell belongs to its own month.
 CREATE OR ALTER FUNCTION rpt.fn_CellOwner (
-    @IsCalculated bit, @Layout tinyint, @LayoutKind tinyint, @PeriodKind tinyint, @SheetCopyId bigint, @ProjectId int, @PeriodKey int,
+    @Layout tinyint, @LayoutKind tinyint, @PeriodKind tinyint, @SheetCopyId bigint, @ProjectId int, @PeriodKey int,
     @IsMonthColumn bit, @MonthNumber tinyint)
 RETURNS TABLE
 AS
@@ -65,8 +65,8 @@ RETURN
 -- One ISNULL, not COALESCE (that runs the subquery twice), and the conditions inside it: for most cells the server then skips doc.Period.
 SELECT ISNULL((SELECT MIN(o.PeriodKey)
                  FROM doc.Period AS o
-                WHERE @IsCalculated = 1 AND @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
-                  AND (@IsMonthColumn = 0 OR @MonthNumber <> @PeriodKey % 100)
+                WHERE @Layout = 1 AND @LayoutKind IN (0, 3) AND @PeriodKind = 0 AND @SheetCopyId IS NULL
+                  AND ((@IsMonthColumn = 0 AND @PeriodKey % 100 > 1) OR (@IsMonthColumn = 1 AND @MonthNumber <> @PeriodKey % 100))
                   AND o.ProjectId = @ProjectId
                   AND o.PeriodKey >= (@PeriodKey / 100) * 100 + CASE WHEN @IsMonthColumn = 1 THEN @MonthNumber ELSE 0 END
                   AND o.PeriodKey <= CASE WHEN @IsMonthColumn = 1 THEN (@PeriodKey / 100) * 100 + @MonthNumber ELSE @PeriodKey END),
@@ -148,8 +148,8 @@ GO
 -- він лишається 0, і звіт, що читає всі рядки такої версії, відрізняє її за _WorkflowMode, а не за «Approved».
 -- ✎ B138 / B146 (D-536, людина 16.11): _RecalculatedAfterSubmission (tinyint) - 1, якщо аркуш рядка поданий і після подання перерахований
 -- (rpt.fn_RecalculatedAfterSubmission вище), інакше 0; ОСТАННЬОЮ колонкою, після _WorkflowMode.
--- fx-one-cell-two-numbers: four parts. The first two (doc.*, arc.*) are the cells as they are stored; the last two are only the computed
--- copies of other months in a year layout, with a look-up of the owner's cell. In one part the look-up made the server join EVERY cell row by row
+-- fx-one-cell-two-numbers: four parts. The first two (doc.*, arc.*) are the cells as they are stored; the last two are only the
+-- cells of other months in a year layout, with a look-up of the owner's cell. In one part the look-up made the server join EVERY cell row by row
 -- (all documents of a month: 25 s of CPU instead of 4 s; in four parts 10 s). The conditions of the parts exclude each other: no row is lost or doubled.
 CREATE OR ALTER VIEW rpt.v_DocumentCells
 AS
@@ -198,7 +198,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE NOT (tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(0, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
@@ -249,7 +249,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE NOT (cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE NOT (tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1)))
   AND cv.IsEmpty = 0
   AND NOT (ISNULL(a.ApprovedRowMark, 9223372036854775807) < r.Id AND EXISTS (SELECT 1 FROM rpt.fn_LateRow(1, r.Id, a.ApprovedRowMark, tv.Layout, tv.WorkflowMode, ti.SheetCopyId, p.Id, cv.PeriodKey, ti.Id) AS late))
@@ -293,8 +293,8 @@ JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM doc.TableInstance AS oi
                JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -313,7 +313,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
   AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey
@@ -356,8 +356,8 @@ JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
 JOIN cfg.Template           AS t  ON t.Id = tv.TemplateId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM arc.TableInstance AS oi
                JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -376,7 +376,7 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
            FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn
        ON gsn.DocumentId = d.Id AND gsn.SheetDefId = sd.Id
-WHERE cv.IsCalculated = 1 AND tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
+WHERE tv.Layout = 1 AND td.LayoutKind IN (0, 3) AND p.PeriodKind = 0 AND ti.SheetCopyId IS NULL
   AND ((cd.IsMonthColumn = 1 AND ISNULL(cd.MonthNumber, cv.PeriodKey % 100) <> cv.PeriodKey % 100) OR (cd.IsMonthColumn = 0 AND cv.PeriodKey % 100 > 1))
   AND cv.IsEmpty = 0
   AND am.PeriodKey = ti.PeriodKey;
@@ -4121,8 +4121,8 @@ JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM doc.TableInstance AS oi
                JOIN doc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -4190,8 +4190,9 @@ OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                      OR (rp.ColumnDefId IS NULL AND s.HeaderFieldDefId = hp.HeaderFieldDefId))
               ORDER BY s.ValidFrom DESC) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться; комірка чужого місяця - теж
+-- (частини колонки без місяця лежать за ключем цього місяця, а число належить першому).
+OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND (cd.MonthNumber IS NOT NULL OR own.PeriodKey = cv.PeriodKey) AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
                           AND (SELECT COUNT(q.ValueNumeric)
                                  FROM doc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
@@ -4245,8 +4246,8 @@ JOIN cfg.ColumnDef          AS cd ON cd.Id = cv.ColumnDefId AND cd.DataType IN (
 JOIN cfg.TableDef           AS td ON td.Id = ti.TableDefId
 JOIN cfg.SheetDef           AS sd ON sd.Id = td.SheetDefId
 JOIN cfg.TemplateVersion    AS tv ON tv.Id = sd.TemplateVersionId
--- fx-one-cell-two-numbers: every stored cell keeps its row; a computed copy of another month shows the number of the month that owns it.
-CROSS APPLY rpt.fn_CellOwner(cv.IsCalculated, tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
+-- fx-one-cell-two-numbers: every stored cell keeps its row; a cell of another month shows the value of the month that owns it.
+CROSS APPLY rpt.fn_CellOwner(tv.Layout, td.LayoutKind, p.PeriodKind, ti.SheetCopyId, p.Id, cv.PeriodKey, cd.IsMonthColumn, cd.MonthNumber) AS own
 OUTER APPLY (SELECT x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId, x.IsCalculated
                FROM arc.TableInstance AS oi
                JOIN arc.TableRow AS ow ON ow.PeriodKey = oi.PeriodKey AND ow.TableInstanceId = oi.Id AND ow.RowKey = r.RowKey AND ow.IsDeleted = 0
@@ -4314,8 +4315,9 @@ OUTER APPLY (SELECT TOP (1) s.RegistryEntryId
                      OR (rp.ColumnDefId IS NULL AND s.HeaderFieldDefId = hp.HeaderFieldDefId))
               ORDER BY s.ValidFrom DESC) AS sg
 -- Поділ: дозволів у місяці = 1 + змін історії з датою всередині місяця (зміна з 1-го місяць не ділить); комірку поділено,
--- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться.
-OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
+-- коли кожна з цих частин має значення (як `PermitHistoryReader.IsSplit`). Обчислені комірки не діляться; комірка чужого місяця - теж
+-- (частини колонки без місяця лежать за ключем цього місяця, а число належить першому).
+OUTER APPLY (SELECT CASE WHEN cv.IsCalculated = 0 AND (cd.MonthNumber IS NOT NULL OR own.PeriodKey = cv.PeriodKey) AND mo.MonthStart IS NOT NULL AND x.Spans >= 2
                           AND (SELECT COUNT(q.ValueNumeric)
                                  FROM arc.CellPermitPart AS q
                                 WHERE q.PeriodKey = dt.MonthKey AND q.DocumentId = d.Id AND q.TableDefId = td.Id
