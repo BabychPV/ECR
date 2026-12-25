@@ -36,7 +36,7 @@ public sealed partial class RecalculationJob
     public const string LaterMonthsKey = "Jobs:Recalculation:LaterMonthsWithoutReadChanges";
 
     /// <summary>Value of <see cref="LaterMonthsKey"/> for new instances; absent - <see cref="UnreadChanges.Watch"/>.</summary>
-    public static UnreadChanges ConfiguredLaterMonths { get; private set; } = UnreadChanges.Watch;
+    public static UnreadChanges ConfiguredLaterMonths { get; private set; } = UnreadChanges.Skip;
 
     /// <summary>What to do with a later month that reads none of the changed numbers.</summary>
     public UnreadChanges LaterMonths { get; init; } = ConfiguredLaterMonths;
@@ -48,7 +48,7 @@ public sealed partial class RecalculationJob
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ConfiguredLaterMonths = configuration[LaterMonthsKey] is not { Length: > 0 } text
-            ? UnreadChanges.Watch
+            ? UnreadChanges.Skip
             : Enum.TryParse<UnreadChanges>(text, ignoreCase: true, out var value) && Enum.IsDefined(value)
                 ? value
                 : throw new ArgumentException($"{LaterMonthsKey}: '{text}' is none of Off, Watch, Skip.", nameof(configuration));
