@@ -30,10 +30,10 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         var templated = new Document(w.Source.ProjectId, $"RNG{tag}_T", 1, DateTime.UtcNow, template);
         var plain = new Document(w.Source.ProjectId, $"RNG{tag}_P", 1, DateTime.UtcNow);
 
-        // One after the other: the range of the possible sources without a template ends before the document that has one.
-        db.Documents.Add(plain);
-        await db.SaveChangesAsync();
+        // One after the other: the document without a template is the later one, after the range of those that have one.
         db.Documents.Add(templated);
+        await db.SaveChangesAsync();
+        db.Documents.Add(plain);
         await db.SaveChangesAsync();
         long? waiting = null;
         try
@@ -62,7 +62,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             Assert.True(alone.Item1.Commands == 1 && among.Item1.Commands == 1 && among.Item1.Pages <= alone.Item1.Pages + 10, text);
             Assert.True(alone.Item2.Commands == 1 && among.Item2.Commands == 1 && among.Item2.Pages <= alone.Item2.Pages + 10, text);
 
-            Assert.Equal((2, 1), await CommandsWhileAsync(templated.Id));
+            // The templated one stands between the source and the plain one, so in the range of both questions: a second reading, not an answer.
+            Assert.Equal((2, 2), await CommandsWhileAsync(templated.Id));
             Assert.Equal((1, 2), await CommandsWhileAsync(plain.Id));
             Assert.Equal((1, 1), await CommandsWhileAsync(foreign));
 
