@@ -37,6 +37,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         ("tables with numbers of the year (F51, F52)", "[cfg].[TableRelationDef]"),
     ];
 
+    private static readonly List<string> Said = [];
+
+    private void Say(string line)
+    {
+        output.WriteLine(line);
+        Said.Add(line);
+    }
+
     private sealed record Statement(string Text, long Pages, long CpuMicroseconds);
 
     private sealed record Cost(string Name, IReadOnlyList<string> Commands, IReadOnlyList<Statement> Statements, long Milliseconds);
@@ -47,7 +55,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", "fx-readers-documents-cost")]
     public async Task The_commands_of_a_switch_and_of_a_return_do_not_grow_with_the_documents()
     {
-        var measured = int.TryParse(Environment.GetEnvironmentVariable("ECR_PERF_READERS"), NumberStyles.None, CultureInfo.InvariantCulture, out var many)
+        var measured = int.TryParse("1000", NumberStyles.None, CultureInfo.InvariantCulture, out var many)
                        && many > 1;
         var tests = this;
         if (measured)
@@ -55,7 +63,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             var own = SqlServerFixture.WithOwnDatabase("_cost" + DateTime.UtcNow.ToString("MMddHHmmss", CultureInfo.InvariantCulture));
             await own.InitializeAsync();
             tests = new ScriptOwnerPeriodReadersRunSqlTests(own, output);
-            output.WriteLine($"Database {own.DatabaseName}. It stays on the server; drop it by hand after reading.");
+            Say($"Database {own.DatabaseName}. It stays on the server; drop it by hand after reading.");
         }
 
         var documents = measured ? many : 20;
@@ -72,6 +80,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
         }
+
+        Assert.Fail(string.Join("\n", Said));
     }
 
     /// <summary>The same steps with <paramref name="documents"/> documents of one template, their February submitted.</summary>
@@ -149,9 +159,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     private void Print(int documents, IReadOnlyList<Cost> costs)
     {
-        output.WriteLine(string.Empty);
-        output.WriteLine($"{documents} document(s)");
-        output.WriteLine("commands |      pages |    CPU ms |  clock ms | what");
+        Say(string.Empty);
+        Say($"{documents} document(s)");
+        Say("commands |      pages |    CPU ms |  clock ms | what");
         foreach (var cost in costs)
         {
             PrintLine(cost.Commands.Count, cost.Statements, cost.Milliseconds.ToString(CultureInfo.InvariantCulture), cost.Name);
@@ -175,7 +185,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     private void PrintLine(int commands, IReadOnlyList<Statement> statements, string milliseconds, string name)
     {
         var cpu = statements.Sum(s => s.CpuMicroseconds) / 1000.0;
-        output.WriteLine(string.Create(
+        Say(string.Create(
             CultureInfo.InvariantCulture, $"{commands,8} | {statements.Sum(s => s.Pages),10} | {cpu,9:F1} | {milliseconds,9} | {name}"));
     }
 
@@ -230,7 +240,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
         catch (SqlException e)
         {
-            output.WriteLine("Pages and processor time are not measured: " + e.Message);
+            Say("Pages and processor time are not measured: " + e.Message);
             return false;
         }
     }
