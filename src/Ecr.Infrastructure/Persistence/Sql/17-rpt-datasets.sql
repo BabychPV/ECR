@@ -1203,16 +1203,6 @@ BEGIN
                         N'_SheetDisplayName', N'_WorkflowMode', N'_RecalculatedAfterSubmission')) < 10
         RETURN;
 
-    -- area-f-owner-month-once: a year sheet has a value once, in the month that owns it; an older copy of it in another month is no second value.
-    DECLARE @once nvarchar(max) = N'', @codes nvarchar(1000) = CONCAT(N'N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''),
-                                                                      N''', N''', REPLACE(@TableCode, N'''', N''''''), N'''');
-    IF EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode))
-        SET @once = CONCAT(N'
-   AND NOT EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(', @codes, N') AS y
-                     JOIN doc.Project AS pr ON pr.Id = f.ProjectId
-                    CROSS APPLY rpt.fn_CellOwner(1, 0, pr.PeriodKind, NULL, f.ProjectId, f.PeriodKey, CASE WHEN f.MonthNumber IS NULL THEN 0 ELSE 1 END, f.MonthNumber) AS own
-                    WHERE f.SheetCopyOrdinal = 1 AND y.TemplateVersion = COALESCE(w.[_TemplateVersion], o.[_TemplateVersion]) AND own.PeriodKey <> f.PeriodKey)');
-
     SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
 ', @marker, N': template ', REPLACE(REPLACE(@TemplateCode, NCHAR(13), N' '), NCHAR(10), N' '), N', sheet ',
@@ -1237,7 +1227,7 @@ SELECT f.ProjectId AS [_ProjectId], f.ProjectCode AS [_ProjectCode], f.DocumentI
                  AND x.[_PeriodKey] / 100 = f.PeriodKey / 100
                ORDER BY x.[_PeriodKey] DESC) AS o
  WHERE (w.[_RowId] IS NOT NULL OR o.[_RowId] IS NOT NULL)
-   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N'''', @once, N';');
+   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N''';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@marker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
