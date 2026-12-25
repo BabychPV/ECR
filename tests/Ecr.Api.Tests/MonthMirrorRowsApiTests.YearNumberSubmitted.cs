@@ -1,11 +1,15 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.YearNumberSubmitted.cs
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
+using Ecr.Application.Recalculation;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -79,6 +83,52 @@ public sealed partial class MonthMirrorRowsApiTests
             },
             databaseQueue: true,
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula, source: "M1"));
+
+    /// <summary>A pass that writes a number of the year locks the sheet for all months: in one command, not in one for each month.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    public Task A_new_number_of_the_year_locks_all_months_in_one_command()
+        => OnYearlyPageAsync(
+            [],
+            async (s, app, client, page) =>
+            {
+                await OldNumberOfTheYearAsync(s).ConfigureAwait(true);
+                var ofMonths = $":{s.Doc.SheetDefId}:2026";
+                var (locks, states) = (0, 0);
+                await using var scope = app.Services.CreateAsyncScope();
+                using (new SqlClientCommandCounter(new CommandTally(), c =>
+                {
+                    if (Measuring.Value is { Value: true })
+                    {
+                        locks += c.CommandText.Contains("sp_getapplock", StringComparison.Ordinal)
+                                 && c.Parameters.Cast<System.Data.Common.DbParameter>()
+                                     .Any(p => p.Value is string v && v.Contains(ofMonths, StringComparison.Ordinal))
+                            ? 1 : 0;
+                        states += c.CommandText.Contains("[ApprovalState]", StringComparison.Ordinal) ? 1 : 0;
+                    }
+
+                    return true;
+                }))
+                {
+                    Measuring.Value = new StrongBox<bool>(true);
+                    try
+                    {
+                        Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<RecalculationService>()
+                            .RecalculateAllAsync(s.Doc.DocumentId, new PeriodKey(Jan), CancellationToken.None).ConfigureAwait(true));
+                    }
+                    finally
+                    {
+                        Measuring.Value = null;
+                    }
+                }
+
+                Assert.Equal((Jan, s.RowKey, 10m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
+                Assert.True(locks == 1 && states <= 2, $"locks: {locks}, readings of states: {states}");
+            },
+            databaseQueue: true,
+            beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M1"));
 
     /// <summary>January's input is 5 and the number of the year still that of 4: the edit is saved, its job has not run.</summary>
     private static async Task OldNumberOfTheYearAsync(Scenario s)
