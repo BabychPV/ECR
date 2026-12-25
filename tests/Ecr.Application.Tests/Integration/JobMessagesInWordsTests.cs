@@ -57,13 +57,15 @@ public sealed partial class JobMessagesInWordsTests
     public void No_job_reports_a_sentence_of_the_code_instead_of_a_text_of_the_catalog()
     {
         var root = Path.GetFullPath(Path.Combine(SeedSql.SeedDirectory(), "..", "..", "..", ".."));
-        var raw = new[] { "Ecr.Infrastructure/Jobs", "Ecr.Application/Sources" }
+        var raw = JobFolders
             .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
             .SelectMany(file => RawSentence().Matches(File.ReadAllText(file)).Select(m => $"{Path.GetFileName(file)}: {m.Value.ReplaceLineEndings(" ")}"))
             .Order(StringComparer.Ordinal);
 
         Assert.Empty(raw);
     }
+
+    private static readonly string[] JobFolders = ["Ecr.Infrastructure/Jobs", "Ecr.Application/Sources"];
 
     private static string SeedText(string key, string language)
         => Regex.Match(SeedSql.Text, $@"\(N'{Regex.Escape(key)}',\s*N'{language}',\s*N'(?<text>(?:[^']|'')*)'").Groups["text"].Value;
