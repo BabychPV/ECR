@@ -1,12 +1,16 @@
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -58,6 +62,72 @@ public sealed partial class MethodologyScriptApiTests
 
         Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
     }
+
+    /// <summary>The retirement has looked at the readers and hasn't committed yet: now the edition is published.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_library_publication_that_starts_during_a_retirement_waits_and_is_refused()
+    {
+        var audit = Substitute.For<IAuditWriter>();
+        using var app = new EcrApiFactory(sql);
+        using var racing = app.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped(_ => audit)));
+        var (administrator, _) = await SignInAsync(racing, RegistryAdministrator).ConfigureAwait(true);
+        var (publisher, _) = await SignInAsync(racing, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        var seeded = await SeedImporterAsync().ConfigureAwait(true);
+        var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
+        Task<HttpResponseMessage>? rival = null;
+        audit.WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                rival = Task.Run(() => PublishEditionAsync(publisher, seeded, draft));
+                await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
+            });
+
+        using var retired = await RetireAreaAsync(administrator, seeded).ConfigureAwait(true);
+        Assert.True(retired.IsSuccessStatusCode, await retired.Content.ReadAsStringAsync().ConfigureAwait(true));
+
+        Assert.NotNull(rival);
+        using var response = await rival.ConfigureAwait(true);
+        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
+    }
+
+    /// <summary>The edition has passed its check and hasn't committed yet: now the field is retired.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_retirement_that_starts_during_a_library_publication_waits_and_is_refused()
+    {
+        var audit = Substitute.For<IAuditWriter>();
+        using var app = new EcrApiFactory(sql);
+        using var racing = app.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped(_ => audit)));
+        var (administrator, _) = await SignInAsync(racing, RegistryAdministrator).ConfigureAwait(true);
+        var (publisher, _) = await SignInAsync(racing, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        var seeded = await SeedImporterAsync().ConfigureAwait(true);
+        var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
+        Task<HttpResponseMessage>? rival = null;
+        audit.WritePublicationEventAsync(Arg.Any<PublicationEventRecord>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                rival = Task.Run(() => RetireAreaAsync(administrator, seeded));
+                await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
+            });
+
+        using var published = await PublishEditionAsync(publisher, seeded, draft).ConfigureAwait(true);
+        Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync().ConfigureAwait(true));
+
+        Assert.NotNull(rival);
+        using var response = await rival.ConfigureAwait(true);
+        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        Assert.Equal("err.ECR-REG-0422.retireRead", problem.RootElement.GetProperty("messageKey").GetString());
+    }
+
+    /// <summary>How long the first one holds its transaction open for the second to get through, if nothing stops it.</summary>
+    private static readonly TimeSpan RaceWindow = TimeSpan.FromSeconds(2);
+
+    private static Task<HttpResponseMessage> PublishEditionAsync(HttpClient publisher, Importer seeded, int draft)
+        => PostAsync(
+            publisher, $"/api/v1/methodologies/{seeded.LibraryId}/versions/{draft}/publish",
+            new { changeReason = "next edition", effectiveFrom = "2099-03-01" });
 
     private sealed record Importer(string Library, int LibraryId, string Target, int TargetVersion);
 
