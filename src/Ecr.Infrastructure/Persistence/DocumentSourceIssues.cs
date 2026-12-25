@@ -517,16 +517,10 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 from i in db.TableInstances.AsNoTracking()
                 where documentIds.Contains(i.DocumentId) && periods.Contains(i.PeriodKeyValue)
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                select new
-                {
-                    i.DocumentId,
-                    Period = i.PeriodKeyValue,
-                    t.SheetDefId,
-                    i.SheetCopyId,
+                select new { i.DocumentId, Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId,
                     Approved = db.ApprovalStates.Any(a => a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKeyValue
                                                           && a.SheetDefId == t.SheetDefId && a.SheetCopyId == i.SheetCopyId
-                                                          && a.Status == DocumentStatus.Approved),
-                })
+                                                          && a.Status == DocumentStatus.Approved) })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
         var open = all.Where(o => !o.Approved).ToList();
