@@ -305,29 +305,40 @@ BEGIN
     -- column for every month of every output) the values of a row do not fit into the 8,060 bytes a grouping allows (error 8618), so there all
     -- of them are carried as text: MAX gets the value of ONE row, never compares it with another, and both ways are exact.
     DECLARE @col TABLE (Id int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeName sysname NOT NULL, TypeText nvarchar(60) NOT NULL,
-                        Bytes int NOT NULL, Mo tinyint NOT NULL, Computed bit NOT NULL, IsTotal bit NOT NULL,
+                        Bytes int NOT NULL, Mo tinyint NOT NULL, Computed bit NOT NULL, TypedIn nvarchar(max) NULL, IsTotal bit NOT NULL,
                         Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL);
     -- Columns of the table by code, once for all: the month - of the newest version, computed or written by a formula - in any version.
-    DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, Computed bit NOT NULL, HasFormula bit NOT NULL);
-    INSERT INTO @def (Code, Mo, Computed, HasFormula)
-    SELECT k.Code, MAX(CASE WHEN k.N = 1 THEN k.Mo END), MAX(k.Computed), MAX(k.HasFormula)
+    -- Computed - in all versions; a column that is computed in some only: TypedIn - the versions where it is entered.
+    DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, Computed bit NOT NULL, HasFormula bit NOT NULL,
+                        TypedIn nvarchar(max) COLLATE DATABASE_DEFAULT NULL);
+    INSERT INTO @def (Code, Mo, Computed, HasFormula, TypedIn)
+    SELECT k.Code, MAX(CASE WHEN k.N = 1 THEN k.Mo END), MIN(k.Computed), MAX(CASE WHEN k.Computed = 1 THEN 1 ELSE k.HasFormula END),
+           CASE WHEN MIN(k.Computed) < MAX(k.Computed) THEN N'' END
       FROM (SELECT cd.Code, CASE WHEN cd.IsMonthColumn = 1 AND cd.MonthNumber BETWEEN 1 AND 12 THEN cd.MonthNumber END AS Mo,
                    CASE WHEN cd.DataType IN (6, 8) THEN 1 ELSE 0 END AS Computed, CASE WHEN f.ColumnDefId IS NULL THEN 0 ELSE 1 END AS HasFormula,
                    ROW_NUMBER() OVER (PARTITION BY cd.Code ORDER BY cd.TableDefId DESC) AS N
-              FROM cfg.ColumnDef AS cd
+              FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId
               LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd) AS f ON f.ColumnDefId = cd.Id
-             WHERE cd.TableDefId IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)
-               AND cd.IsDeleted = 0) AS k
+             WHERE cd.IsDeleted = 0) AS k
      GROUP BY k.Code;
-    INSERT INTO @col (Id, Name, TypeName, TypeText, Bytes, Mo, Computed, IsTotal)
+    UPDATE d
+       SET TypedIn = STUFF((SELECT N', N''' + REPLACE(y.TemplateVersion, N'''', N'''''') + N''''
+                              FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType NOT IN (6, 8)
+                             WHERE cd.Code = d.Code COLLATE DATABASE_DEFAULT
+                             ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'')
+      FROM @def AS d
+     WHERE d.TypedIn IS NOT NULL;
+    INSERT INTO @col (Id, Name, TypeName, TypeText, Bytes, Mo, Computed, TypedIn, IsTotal)
     SELECT c.column_id, c.name, TYPE_NAME(c.system_type_id),
            TYPE_NAME(c.system_type_id) + CASE WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric') THEN CONCAT(N'(', c.[precision], N', ', c.scale, N')')
                                               WHEN TYPE_NAME(c.system_type_id) IN (N'datetime2', N'time', N'datetimeoffset') THEN CONCAT(N'(', c.scale, N')')
                                               ELSE N'' END,
            CASE WHEN TYPE_NAME(c.system_type_id) LIKE N'%char' OR TYPE_NAME(c.system_type_id) LIKE N'%binary' THEN 0 ELSE c.max_length END,
-           COALESCE(d.Mo, 0), COALESCE(d.Computed, 0), CASE WHEN COALESCE(d.Mo, 0) = 0 AND (d.Computed = 1 OR d.HasFormula = 1) THEN 1 ELSE 0 END
+           COALESCE(d.Mo, 0), COALESCE(d.Computed, 0), d.TypedIn, CASE WHEN COALESCE(d.Mo, 0) = 0 AND d.HasFormula = 1 THEN 1 ELSE 0 END
       FROM sys.columns AS c
-     OUTER APPLY (SELECT TOP (1) x.Mo, x.Computed, x.HasFormula FROM @def AS x
+     OUTER APPLY (SELECT TOP (1) x.Mo, x.Computed, x.HasFormula, x.TypedIn FROM @def AS x
                    WHERE x.Code IN (c.name COLLATE DATABASE_DEFAULT,
                                     CASE WHEN c.name LIKE N'%[_]Id' THEN LEFT(c.name, LEN(c.name) - 3) COLLATE DATABASE_DEFAULT END,
                                     CASE WHEN c.name LIKE N'%[_]Text' THEN LEFT(c.name, LEN(c.name) - 5) COLLATE DATABASE_DEFAULT END)
@@ -382,6 +393,9 @@ BEGIN
     DECLARE @take nvarchar(max) = (SELECT N',
         ' + REPLACE(n.Unpack, N'{0}', N'MAX(CASE WHEN ' + CASE WHEN n.Mo = 0 THEN N'p.IsFirst = 1'
                                                                WHEN n.Computed = 1 THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(n.Mo AS nvarchar(3)) + N')'
+                                                               WHEN n.TypedIn IS NOT NULL
+                                                               THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(n.Mo AS nvarchar(3)) + N' OR (p.Takes & '
+                                                                    + CAST(POWER(2, n.Mo - 1) AS nvarchar(10)) + N' <> 0 AND w.[_TemplateVersion] IN (' + n.TypedIn + N')))'
                                                                ELSE N'p.Takes & ' + CAST(POWER(2, n.Mo - 1) AS nvarchar(10)) + N' <> 0' END
                                                        + N' THEN ' + REPLACE(n.Pack, N'{0}', N'w.' + QUOTENAME(n.Name)) + N' END)')
                                           + N' AS ' + QUOTENAME(n.Name)
