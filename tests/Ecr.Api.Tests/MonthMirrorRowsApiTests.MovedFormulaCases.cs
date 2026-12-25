@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
@@ -232,7 +233,10 @@ public sealed partial class MonthMirrorRowsApiTests
             """).ToListAsync().ConfigureAwait(false)).Single();
     }
 
-    /// <summary>More documents of the project with the number in January, January to March approved.</summary>
+    /// <summary>
+    /// More documents of the project with the number in January, January to March approved like those of the first document: with the bindings of
+    /// that day. An approval without them makes the check read the present bindings of both versions, two commands for any number of documents.
+    /// </summary>
     private async Task AddDocumentsAsync(Scenario s, int count)
     {
         await using var db = s.Builder.CreateContext();
@@ -245,6 +249,13 @@ public sealed partial class MonthMirrorRowsApiTests
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);
         var instance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", count, CancellationToken.None).ConfigureAwait(false);
         var row = await loader.ReserveIdsAsync("doc.TableRowSeq", count, CancellationToken.None).ConfigureAwait(false);
+        ApprovedContent content;
+        await using (var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false))
+        {
+            content = await new ApprovedContentStore(db).CaptureAsync(s.Doc.SheetDefId, CancellationToken.None).ConfigureAwait(false);
+            await transaction.CommitAsync().ConfigureAwait(false);
+        }
+
         for (var i = 0; i < count; i++)
         {
             db.DocumentSheets.Add(new DocumentSheet(documents[i].Id, s.Doc.SheetDefId));
@@ -255,6 +266,7 @@ public sealed partial class MonthMirrorRowsApiTests
                 var state = new ApprovalState(documents[i].Id, s.Doc.SheetDefId, month);
                 state.Submit(userId: 1, Now);
                 state.Approve(1, Now);
+                state.HoldApprovedContent(content.BindingSetId, content.RowMark);
                 db.ApprovalStates.Add(state);
             }
         }
