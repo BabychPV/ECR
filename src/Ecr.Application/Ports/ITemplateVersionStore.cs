@@ -309,6 +309,15 @@ public interface ITemplateVersionStore
     public Task<IReadOnlyList<Domain.Entities.Configuration.FormulaDependency>>
         ListFormulaDependenciesAsync(int templateVersionId, CancellationToken ct);
 
+    /// <summary>The live formulas of the version that read one of the registries (<c>cfg.RegistryUse</c>, written by the publish).</summary>
+    /// <param name="templateVersionId">Version.</param>
+    /// <param name="registryCodes">Codes of the registries.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Ids of the formulas, each with the last change of these registries it reads, UTC.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> ListFormulasReadingRegistriesAsync(
+        int templateVersionId, IReadOnlyCollection<string> registryCodes, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<int, DateTime>>(new Dictionary<int, DateTime>());
+
     /// <summary>
     /// Правила доступу до періоду цієї версії (<c>ФВ-2.15</c>).
     /// </summary>

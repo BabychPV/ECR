@@ -33,8 +33,17 @@ public sealed partial class SourceCascadePendingGate
         var now = clock?.UtcNow ?? known.Row.AvailableAt ?? DateTime.MinValue;
         var next = known.Row.AvailableAt is { } at && at > now ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : now;
         return new QueueHold(
-            known.Row.IntentId ?? 0, known.Row.FailedAttempts ?? 0, next, Math.Max(1, (int)Math.Ceiling((next - now).TotalMinutes)));
+            known.Row.IntentId ?? 0, known.Row.FailedAttempts ?? 0, next, Math.Max(1, (int)Math.Ceiling((next - now).TotalMinutes)),
+            OpenedMonths(known.Row, periodKey / 100));
     }
+
+    /// <summary>The months of the year in the key of an intent of opened months (<c>project5:202601,202602</c>); <c>null</c> - another intent.</summary>
+    private static List<int>? OpenedMonths(GateRow row, int year)
+        => row is { Kind: "M", Payload: Application.Calculations.RecalcIntents.OpenedPeriod, TargetKey: { } key }
+            ? [.. key[(key.IndexOf(':', StringComparison.Ordinal) + 1)..].Split(',')
+                .Select(m => int.TryParse(m, System.Globalization.CultureInfo.InvariantCulture, out var month) ? month : 0)
+                .Where(m => m / 100 == year)]
+            : null;
 
     /// <summary>The month of the last question, so that "nothing failed" is not asked from the database again.</summary>
     private (long DocumentId, int PeriodKey)? _asked;

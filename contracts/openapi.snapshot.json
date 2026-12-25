@@ -24468,7 +24468,7 @@
             ]
           },
           "periodKey": {
-            "description": "Month the changed value is kept under; `null` - another month, not known which.",
+            "description": "Month the changed value is kept under; `null` - another month, not known which, or one in which the person does not see the sheet.",
             "format": "int32",
             "type": [
               "null",
@@ -24511,7 +24511,7 @@
             "type": "array"
           },
           "calculatedAt": {
-            "description": "When the numbers were calculated; `null` - never.",
+            "description": "Since when the numbers hold their inputs: the start of their calculation; `null` - never calculated.",
             "format": "date-time",
             "type": [
               "null",

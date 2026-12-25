@@ -129,6 +129,28 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
         return [.. names.Select(r => new ChangedRegistry(r.Code, r.NameL10n, changed[r.Id])).OrderBy(r => r.Code, StringComparer.Ordinal)];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ChangedRegistry>> RegistriesOfFormulasAsync(
+        IReadOnlyCollection<string> codes, IReadOnlyCollection<int> formulaDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(formulaDefIds);
+        if (codes.Count == 0 || formulaDefIds.Count == 0)
+        {
+            return [];
+        }
+
+        var changed = codes.ToList();
+        var formulas = formulaDefIds.ToList();
+        var found = await db.RegistryDefs.AsNoTracking()
+            .Where(r => changed.Contains(r.Code) && r.DataChangedAt != null
+                        && db.RegistryUses.Any(u => u.SourceKind == RegistryUse.TemplateFormulaSource && u.RegistryDefId == r.Id && formulas.Contains(u.SourceId)))
+            .Select(r => new { r.Code, r.NameL10n, r.DataChangedAt })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. found.Select(r => new ChangedRegistry(r.Code, r.NameL10n, DateTime.SpecifyKind(r.DataChangedAt!.Value, DateTimeKind.Utc))).OrderBy(r => r.Code, StringComparer.Ordinal)];
+    }
+
     /// <summary>What changed in the other months, for the marks that say so.</summary>
     private async Task<List<ChangedInput>> OfOtherMonthsAsync(
         long documentId, int periodKey, DateTime since, List<OwnMonth> marks, IReadOnlyCollection<int> methodologyIds,

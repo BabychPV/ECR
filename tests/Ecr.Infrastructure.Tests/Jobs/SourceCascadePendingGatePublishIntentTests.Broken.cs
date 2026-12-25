@@ -191,12 +191,13 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
             => Lines++;
     }
 
-    /// <summary>The planner breaks on its own data: not a failure of the database.</summary>
+    /// <summary>The planner breaks on its own data: not a failure of the database. The statement of the gate itself reads the runs too.</summary>
     private sealed class PlanFails : DbCommandInterceptor
     {
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
             => command.CommandText.Contains("CalculationRun", StringComparison.Ordinal)
+               && !command.CommandText.Contains("itg.RecalcOutbox", StringComparison.Ordinal)
                 ? throw new InvalidOperationException("synthetic: the plan cannot be made")
                 : ValueTask.FromResult(result);
     }

@@ -13,7 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, SubmitBlockedRule, type GateKind } from './documentIssueGates';
+import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, isStaleSourceMonths, SubmitBlockedRule, type GateKind } from './documentIssueGates';
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
@@ -477,7 +477,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       why:
         first.ruleCode === SubmitBlockedRule
           ? staleSource
-            ? t('inspector.issues.why.staleSource')
+            ? t(isStaleSourceMonths(first) ? 'inspector.issues.why.staleSourceMonths' : 'inspector.issues.why.staleSource')
             : submitBlockedWhy(staleResults, t, isNeverCalculated(first))
           : required
             ? requiredWhy(first)

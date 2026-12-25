@@ -128,6 +128,23 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
+    /// The tables of the entries <c>FormulasNotWorkedOut</c> of a month, in a month with a run too, that no run has calculated since: as one JSON object
+    /// "table: moment", <c>NULL</c> - none. A seek on the document and the month, only columns of <c>IX_RowChange_Document</c>.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string LostTables(string document, string period) => $"""
+        NCHAR(123) + STUFF((SELECT CONCAT(N',"', lost.TableDefId, N'":"', CONVERT(nvarchar(30), MAX(lost.ChangedAt), 126), N'"')
+                 FROM aud.RowChange AS lost
+                WHERE lost.DocumentId = {document} AND lost.PeriodKey = {period}
+                  AND lost.Origin = N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}'
+                  AND {NoRunSince("lost", $"(SELECT ld.ProjectId FROM doc.Document AS ld WHERE ld.Id = {document})", document, period)}
+                GROUP BY lost.TableDefId
+                ORDER BY lost.TableDefId
+                  FOR XML PATH(N'')), 1, 1, N'') + NCHAR(125)
+        """;
+
+    /// <summary>
     /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>
     /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.

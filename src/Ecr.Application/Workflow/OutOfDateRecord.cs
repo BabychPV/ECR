@@ -15,6 +15,9 @@ public static class OutOfDateRecord
     /// <summary>The word the reason begins with, like those of <see cref="Domain.Entities.Workflow.SourceRefreshWords"/>.</summary>
     public const string Word = "outOfDate";
 
+    /// <summary>Name of the moment the numbers were calculated at, in the facts.</summary>
+    public const string CalculatedAtKey = "c";
+
     /// <summary>Length of the column; what doesn't fit is counted, never cut.</summary>
     public const int MaxLength = 1000;
 
@@ -50,12 +53,12 @@ public static class OutOfDateRecord
 
     /// <summary>
     /// The same for a reader of the history, who may see less than the approver did: hidden sheets are only counted, and of a sheet seen in
-    /// part neither the person nor the time is told.
+    /// part neither the person nor the time is told, nor the month of a change if the reader does not see the sheet in it.
     /// </summary>
     /// <param name="reason">Reason of a history row; any other text comes back as it is.</param>
-    /// <param name="canRead">Whether the reader sees the sheet.</param>
+    /// <param name="canRead">Whether the reader sees the sheet, also in the month of the change (<c>null</c> - only in that of the approval).</param>
     /// <param name="seesWhole">Whether the reader sees every table and column of it, also in the month of the change (<c>null</c> - not known which).</param>
-    public static string? ForReader(string? reason, Func<int, bool> canRead, Func<int, int?, bool> seesWhole)
+    public static string? ForReader(string? reason, Func<int, int?, bool> canRead, Func<int, int?, bool> seesWhole)
     {
         ArgumentNullException.ThrowIfNull(canRead);
         ArgumentNullException.ThrowIfNull(seesWhole);
@@ -64,16 +67,18 @@ public static class OutOfDateRecord
             return reason;
         }
 
-        var seen = content.Sheets.Where(e => e.Cause == Registry || canRead(e.Id)).ToList();
+        var seen = content.Sheets.Where(e => e.Cause == Registry || canRead(e.Id, null)).ToList();
         var hidden = content.Sheets.Count - seen.Count;
-        var parts = seen.Where(e => e.Cause != Registry && (e.At is not null || e.By is not null) && !seesWhole(e.Id, e.PeriodKey)).ToList();
+        bool HidesMonth(Entry e) => e.PeriodKey is not null && !canRead(e.Id, e.PeriodKey);
+        var parts = seen.Where(e => e.Cause != Registry
+                                    && (HidesMonth(e) || ((e.At is not null || e.By is not null) && !seesWhole(e.Id, e.PeriodKey)))).ToList();
         if (hidden == 0 && parts.Count == 0)
         {
             return reason;
         }
 
         // At the end, by sheet: the entries go by time, so their place would tell it.
-        seen = [.. seen.Except(parts), .. parts.OrderBy(e => e.Id).Select(e => e with { At = null, By = null })];
+        seen = [.. seen.Except(parts), .. parts.OrderBy(e => e.Id).Select(e => e with { At = null, By = null, PeriodKey = HidesMonth(e) ? null : e.PeriodKey })];
         return Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
     }
 
@@ -96,7 +101,7 @@ public static class OutOfDateRecord
 
     private sealed record Content(
         [property: JsonPropertyName("k")] string State,
-        [property: JsonPropertyName("c")] DateTime? CalculatedAt,
+        [property: JsonPropertyName(CalculatedAtKey)] DateTime? CalculatedAt,
         [property: JsonPropertyName("n")] int Total,
         [property: JsonPropertyName("h")] int Hidden,
         [property: JsonPropertyName("s")] List<Entry> Sheets);

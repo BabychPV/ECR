@@ -62,6 +62,19 @@ public interface IWorkflowStore
     }
 
     /// <summary>
+    /// The last submission of the sheets of a document, by sheet and month; nothing is tracked, so it may be asked before a lock.
+    /// A formula of another sheet reads the original, so a copy says nothing about its sheet and is left out; the one exception is the copy that asks.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="readerCopyId">The copy whose numbers are asked about: for its own sheet its submissions count, not those of the original.</param>
+    public Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> GetSubmissionMomentsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct, long? readerCopyId = null)
+        => Task.FromResult<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>>(
+            new Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>());
+
+    /// <summary>
     /// ✎ integ-calc-trigger-batch (D-118, пакет): те саме, що <see cref="GetSheetsAsync(long, PeriodKey, CancellationToken)"/>,
     /// для багатьох документів одного періоду одним зверненням. Ключ є для кожного запитаного документа.
     /// </summary>
@@ -479,6 +492,7 @@ public static class WorkflowStoreCopies
 /// <param name="SubmittedAt">Момент подання.</param>
 /// <param name="SubmittedByUserId">Хто подав.</param>
 /// <param name="SheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
+/// <param name="ReadAt">Moment before the submission calculated the sheet (<see cref="SubmissionReadAt"/>); written only, not read back here.</param>
 public sealed record SubmissionSnapshotRecord(
     long DocumentId,
     int SheetDefId,
@@ -491,7 +505,8 @@ public sealed record SubmissionSnapshotRecord(
     string ContentHash,
     DateTime SubmittedAt,
     int SubmittedByUserId,
-    long? SheetCopyId = null);
+    long? SheetCopyId = null,
+    DateTime? ReadAt = null);
 
 /// <summary>Рядок журналу переходів разом із кодом аркуша й іменем виконавця.</summary>
 /// <param name="SheetCode">Код аркуша.</param>

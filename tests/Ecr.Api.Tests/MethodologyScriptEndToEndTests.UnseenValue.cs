@@ -479,17 +479,27 @@ public sealed partial class MethodologyScriptEndToEndTests
         using var author = await SignInAsync(app, ["Document.View", "Calculation.Recalculate"], s, GrantLevel.Submit).ConfigureAwait(true);
         await using var db = s.Builder.CreateContext();
         var intent = await db.RecalcOutbox.Where(i => i.Kind == RecalcIntents.MethodologyPublished).MaxAsync(i => i.Id).ConfigureAwait(true);
-        await AvailableAsync(TimeSpan.FromHours(1)).ConfigureAwait(true);
-        await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 11m).ConfigureAwait(true);
+        Task drained;
+        HttpStatusCode status;
+        string body;
+        try
+        {
+            await AvailableAsync(TimeSpan.FromHours(1)).ConfigureAwait(true);
+            await PatchCellAsync(app, u.Worker, s, rowIndex: 0, 11m).ConfigureAwait(true);
 
-        var drained = DrainDocumentJobsAsync(app, u.Worker, s);
-        var (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
-        Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
-        Assert.Equal(SourceCascadePendingCheck.PublishWaitingMessageKey, KeyOf(body));
-        await Task.Delay(1000).ConfigureAwait(true);
-        Assert.False(drained.IsCompleted, "The wait for the jobs of the document is over while a publication is still to be divided.");
+            drained = DrainDocumentJobsAsync(app, u.Worker, s);
+            (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+            Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
+            Assert.Equal(SourceCascadePendingCheck.PublishWaitingMessageKey, KeyOf(body));
+            await Task.Delay(1000).ConfigureAwait(true);
+            Assert.False(drained.IsCompleted, "The wait for the jobs of the document is over while a publication is still to be divided.");
+        }
+        finally
+        {
+            // Held for an hour otherwise: the next tests of the class would wait for it.
+            await AvailableAsync(TimeSpan.Zero).ConfigureAwait(true);
+        }
 
-        await AvailableAsync(TimeSpan.Zero).ConfigureAwait(true);
         var keys = new List<string>();
         for (var until = DateTime.UtcNow + Deadline; status != HttpStatusCode.NoContent; await Task.Delay(50).ConfigureAwait(true))
         {
