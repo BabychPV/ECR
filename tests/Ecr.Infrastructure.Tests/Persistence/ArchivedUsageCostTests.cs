@@ -32,6 +32,9 @@ public sealed partial class ArchivedUsageCostTests(SqlServerFixture sql, ITestOu
     private const int Entries = 500;
     private const int SetUpSeconds = 600;
 
+    /// <summary>Cells per transaction. All at once took the log of the shared test database to 824 MB; its limit is 192 (TestDatabaseSizeTests).</summary>
+    private const int Portion = 50_000;
+
     /// <summary>Pages of the question to the archive.</summary>
     private const int MaxPages = 2_000;
 
@@ -69,7 +72,14 @@ public sealed partial class ArchivedUsageCostTests(SqlServerFixture sql, ITestOu
         }
         finally
         {
-            await ExecuteAsync($"DELETE arc.CellValue WHERE PeriodKey = {Period} AND TableDefId = {TableDefId};");
+            await ExecuteAsync($"""
+                WHILE 1 = 1
+                BEGIN
+                    DELETE TOP ({Portion}) arc.CellValue WHERE PeriodKey = {Period} AND TableDefId = {TableDefId};
+                    IF @@ROWCOUNT = 0 BREAK;
+                    CHECKPOINT;
+                END;
+                """);
         }
     }
 
@@ -112,13 +122,19 @@ public sealed partial class ArchivedUsageCostTests(SqlServerFixture sql, ITestOu
     /// <summary>Rows of twenty cells: one names an entry, two a unit, the others hold a number. Compressed, as after the transfer of a year.</summary>
     private Task ArchiveCellsAsync(int[] units, long[] entries)
         => ExecuteAsync($"""
-            INSERT INTO arc.CellValue WITH (TABLOCK)
+            DECLARE @from bigint = 0;
+            WHILE @from < {Cells}
+            BEGIN
+            INSERT INTO arc.CellValue
                    (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
             SELECT {Period}, -1 - n.N / {Columns}, n.N % {Columns} + 1, {TableDefId}, IIF(n.N % {Columns} = 0, NULL, n.N % 9973),
                    IIF(n.N % {Columns} = 0, IIF(n.N / {Columns} % 2 = 0, {entries[0]}, {entries[1]}), NULL),
                    IIF(n.N % {Columns} IN (1, 2), IIF(n.N / {Columns} % 2 = 0, {units[0]}, {units[2]}), NULL), 0, 0
-              FROM (SELECT TOP ({Cells}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) - 1 AS N
+              FROM (SELECT TOP ({Portion}) @from + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS bigint) - 1 AS N
                       FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+            SET @from += {Portion};
+            CHECKPOINT;
+            END;
             ALTER INDEX CCI_arc_CellValue ON arc.CellValue REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             UPDATE STATISTICS arc.CellValue;
             """);
