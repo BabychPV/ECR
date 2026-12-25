@@ -116,6 +116,32 @@ public sealed class PermitBindingRetiredFieldTests(SqlServerFixture sql)
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_retired_column_of_a_permit_table_is_told_to_the_screens()
+    {
+        await using var h = await PermitHarness.CreateAsync(
+            sql,
+            [
+                .. PermitHarness.EverythingWithData, SaveRegistryDefinitionHandler.Permission,
+                PublishRegistryDefinitionHandler.Permission,
+            ]);
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+
+        await using var retire = await h.NextRequestAsync();
+        var limits = await PermitFixtures.TableDefAsync(retire, TypeCode, "Limits");
+        await Retirement(retire).RetireAsync(
+            limits.Code, "Note", "no longer collected", $"\"{limits.DefinitionVersion}\"", CancellationToken.None);
+
+        await using var read = await h.NextRequestAsync();
+        var table = (await read.Get.HandleAsync(TypeCode, default)).Tables.Single(t => t.Code == "Limits");
+
+        // Read as text: the screens get the flag by this name.
+        Assert.Contains(
+            "\"IsRetired\":true", System.Text.Json.JsonSerializer.Serialize(table.Columns.Single(c => c.Code == "Note")),
+            StringComparison.Ordinal);
+    }
+
     /// <summary>A published template version whose sheet table takes the field through a binding; returns the column's place.</summary>
     private async Task<string> BindAsync(PermitHarness h, int tableRegistryDefId, string fieldCode)
     {
