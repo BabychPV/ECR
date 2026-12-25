@@ -76,6 +76,8 @@ public sealed partial class MonthMirrorRowsApiTests
                 var answer = await ExpectAsync(
                     app, HttpStatusCode.OK, page.PatchRowAsync(client, s.RowKey, version, ("M10", "5"))).ConfigureAwait(true);
                 await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, answer).ConfigureAwait(true);
+                // As in a template with a calculated column of a month (YearNumberBorder): January does not say that the number is another one.
+                Assert.False(await MarkedAsync(client, s).ConfigureAwait(true));
             },
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M10"));
 
