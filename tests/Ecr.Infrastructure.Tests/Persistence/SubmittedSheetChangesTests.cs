@@ -269,9 +269,19 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         }
 
         var store = new AuditReader(db);
-        await ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
-        var (firstMark, firstCount) = await PagesAsync(narrow);
-        var (secondMark, secondCount) = await PagesAsync(wide);
+        long firstMark, firstCount, secondMark, secondCount;
+        try
+        {
+            // The handful of columns of a test database is read whole; the server is told of as many as a real one has.
+            await ExecuteAsync("UPDATE STATISTICS cfg.ColumnDef WITH ROWCOUNT = 150000, PAGECOUNT = 5500;");
+            await ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
+            (firstMark, firstCount) = await PagesAsync(narrow);
+            (secondMark, secondCount) = await PagesAsync(wide);
+        }
+        finally
+        {
+            await ServerRowCounts.RestoreAsync(sql.ConnectionString, "cfg.ColumnDef");
+        }
 
         // Room for the parts of the journal the server looks into; a look-up per column is two or three pages for each of them.
         Assert.Multiple(
