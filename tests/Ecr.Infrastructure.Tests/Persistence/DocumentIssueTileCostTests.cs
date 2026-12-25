@@ -1,0 +1,164 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/DocumentIssueTileCostTests.cs
+using System.Text.Json;
+using Ecr.Application.Documents.Issues;
+using Ecr.Application.Ports;
+using Ecr.Application.Validation;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>perf-issue-tile: what the counter «With issues» above the list costs for 1,000 documents of one year, and where.</summary>
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "perf-issue-tile")]
+public sealed class DocumentIssueTileCostTests(ITestOutputHelper output)
+{
+    private const int Documents = 1_000;
+    private const int First = 203001;
+    private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task Counter_of_a_thousand_documents()
+    {
+        var own = SqlServerFixture.WithOwnDatabase("_issuetile");
+        await own.InitializeAsync();
+        try
+        {
+            var f = await PurgeKit.ArrangeAsync(own, First);
+            await using var db = own.CreateContext();
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = 1 WHERE Id = {f.Document.TemplateVersionId}");
+            for (var m = 1; m < 12; m++)
+            {
+                await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(First + m));
+            }
+
+            var column = new ColumnDef(
+                f.Document.TableDefId, EcrCode.Create("ZYEAR"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Z" }), 91, CellDataType.Calculated);
+            db.ColumnDefs.Add(column);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(f.Document.TableDefId, column.Id, f.MethodologyId, column.Code, "{}"));
+            var documents = Enumerable.Range(0, Documents).Select(i => new Document(f.Document.ProjectId, $"TILE{i:D4}", 1, T0)).ToList();
+            db.Documents.AddRange(documents);
+            await db.SaveChangesAsync();
+            var ids = documents.Select(d => d.Id).ToList();
+
+            // By the remainder of 4: 0 - checked and clean, 1 - findings of the check, 2 - formula errors too, 3 - a late row after an approval.
+            await SaveCheckAsync(db, f, []);
+            var findings = new List<ValidationMessage>(
+                Enumerable.Range(1, 20).Select(i => new ValidationMessage(ValidationSeverity.Error, "CAP", "synthetic", f.Document.TableDefId, $"R{i}", "C1", false)));
+            await SaveCheckAsync(db, f, findings, First + 1);
+            foreach (var (group, from) in new[] { (0, First), (1, First + 1), (2, First + 1), (3, First) })
+            {
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO wf.ValidationResult (DocumentId, PeriodKey, RunAt, ErrorCount, WarningCount, InfoCount, MessagesJson)
+                    SELECT d.Id, {First} + m.n, v.RunAt, v.ErrorCount, v.WarningCount, v.InfoCount, v.MessagesJson
+                      FROM (SELECT x.Id, ROW_NUMBER() OVER (ORDER BY x.Id) - 1 AS n FROM doc.Document AS x
+                             WHERE x.ProjectId = {f.Document.ProjectId} AND x.Id <> {f.Document.DocumentId}) AS d
+                      CROSS JOIN (SELECT TOP (12) ROW_NUMBER() OVER (ORDER BY object_id) - 1 AS n FROM sys.objects) AS m
+                      JOIN wf.ValidationResult AS v ON v.DocumentId = {f.Document.DocumentId} AND v.PeriodKey = {from}
+                     WHERE d.n % 4 = {group};
+                    """);
+            }
+
+            foreach (var (id, i) in ids.Select((id, i) => (id, i)))
+            {
+                if (i % 4 == 2)
+                {
+                    db.FormulaErrors.AddRange(Enumerable.Range(0, 12).SelectMany(m => Enumerable.Range(1, 5).Select(c => new FormulaError(
+                        id, First + m, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], "R1", 1000 + (i * 10) + c, 1,
+                        FormulaError.ErrorKind, "#DIV/0", null, null, null, null, null, T0))));
+                }
+                else if (i % 4 == 3)
+                {
+                    var month = new PeriodKey(First);
+                    db.TableInstances.Add(new TableInstance(month, 50_000_000 + (i * 1000L), id, f.Document.TableDefId, T0));
+                    db.TableRows.AddRange(Enumerable.Range(1, 5).Select(r => new TableRow(
+                        month, 50_000_000 + (i * 1000L) + r, 50_000_000 + (i * 1000L), RowKey.Create($"R{r}"), r, T0)));
+                    var state = new ApprovalState(id, f.Document.SheetDefId, First);
+                    state.Submit(1, T0);
+                    db.ApprovalStates.Add(state);
+                }
+
+                if (i % 100 == 99)
+                {
+                    await db.SaveChangesAsync();
+                    db.ChangeTracker.Clear();
+                }
+            }
+
+            await db.ApprovalStates.Where(a => a.PeriodKey == First).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedRowMark, 0L));
+            await db.Database.ExecuteSqlRawAsync("EXEC sys.sp_updatestats;");
+
+            var all = await MeasureAsync(own, ids, "all");
+            Assert.Equal(750, all.Found);
+            var clean = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 0)], "clean");
+            var found = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 1)], "findings");
+            var errors = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 2)], "formula errors");
+            var late = await MeasureAsync(own, [.. ids.Where((_, i) => i % 4 == 3)], "late rows");
+            output.WriteLine($"1000 documents {all}; 250 clean {clean}; 250 findings {found}; 250 formula errors {errors}; 250 late rows {late}");
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    private static async Task SaveCheckAsync(EcrDbContext db, PurgeStand f, List<ValidationMessage> findings, int period = First)
+    {
+        await new ValidationResultStore(db).SaveAsync(
+            new ValidationSummary(f.Document.DocumentId, period, T0, findings.Count, 0, 0, JsonSerializer.Serialize(findings))
+            {
+                IssueCounts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId }),
+            },
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<(int Found, long Pages, long Cpu)> MeasureAsync(SqlServerFixture own, List<long> ids, string name)
+    {
+        await using var db = own.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        var rule = new NoRule();
+        _ = await DocumentIssueCounts.WithIssuesJsonAsync(db, rule, null, [], ids, IssueMonths.Year(First / 100), CancellationToken.None);
+        var before = await SessionAsync(db);
+        var json = await DocumentIssueCounts.WithIssuesJsonAsync(db, rule, null, [], ids, IssueMonths.Year(First / 100), CancellationToken.None);
+        var after = await SessionAsync(db);
+        var statements = await db.Database.SqlQueryRaw<Statement>("""
+            SELECT TOP (12) qs.last_logical_reads AS Pages, qs.last_worker_time / 1000 AS Cpu,
+                   REPLACE(REPLACE(SUBSTRING(t.text, qs.statement_start_offset / 2 + 1, 90), NCHAR(13), N' '), NCHAR(10), N' ') AS Text
+              FROM sys.dm_exec_query_stats AS qs
+             CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS t
+             WHERE t.text LIKE N'%@issueDocuments%' AND t.text NOT LIKE N'%dm_exec_query_stats%' AND qs.last_execution_time > DATEADD(SECOND, -20, GETDATE())
+             ORDER BY qs.last_logical_reads DESC
+            """).ToListAsync();
+        output.WriteLine($"-- {name}, {ids.Count} documents");
+        statements.ForEach(s => output.WriteLine($"{s.Pages,8} pages {s.Cpu,5} ms  {s.Text}"));
+        return (JsonSerializer.Deserialize<List<long>>(json)!.Count, after.Pages - before.Pages, after.Cpu - before.Cpu);
+    }
+
+    private static Task<Session> SessionAsync(EcrDbContext db)
+        => db.Database.SqlQueryRaw<Session>(
+            "SELECT logical_reads AS Pages, CAST(cpu_time AS bigint) AS Cpu FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+
+    private sealed record Session(long Pages, long Cpu);
+
+    private sealed record Statement(long Pages, long Cpu, string Text);
+
+    private sealed class NoRule : IRowExclusion
+    {
+        public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+            int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<int, RowExclusionRule>>(versions.ToDictionary(v => v.MethodologyVersionId, _ => RowExclusionRule.None));
+    }
+}
