@@ -95,6 +95,9 @@ public sealed class SharedNumberKindsTests
     [InlineData("AVERAGE([M1], [M2])", "Total")]
     [InlineData("COUNT([M1], [M2])", "Total")]
     [InlineData("MAX([M1], [M2]) - MIN([M1], [M2])", "Total")]
+    [InlineData("SUM([M1], [M2]) / COUNT([M1], [M2])", "Total")]
+    [InlineData("([M1] - [M2]) / ([M1] + [M2]) * 100", "Total")]
+    [InlineData("[M1] / IF([M2] = 0, 1, [M2])", "OfMonths")]
     [InlineData("MAX([M1], [M2], 5)", "OfMonths")]
     [InlineData("IF([M1] + [M2] > 0, 500, 0)", "OfMonths")]
     [InlineData("IFERROR([M1] + [M2], 0)", "OfMonths")]
@@ -109,6 +112,22 @@ public sealed class SharedNumberKindsTests
         Assert.NotNull(new Ecr.Expressions.Parsing.Parser().Parse(text, ExpressionDialect.Template).Expression);
 
         Assert.Equal(kind, SharedNumberKinds.Of(version, dependencies).Kind(FormulaF).ToString());
+    }
+
+    /// <summary>What makes a total is listed by name, so a function somebody adds later makes none until it is looked at.</summary>
+    [Fact]
+    public void Only_these_functions_make_a_total()
+    {
+        var found = Ecr.Expressions.Functions.FunctionRegistry.Names.Concat(["CASE", "AND", "OR"])
+            .Where(name => new[] { $"{name}([M1], [M2])", $"{name}([M1] + [M2], 2)", $"{name}([M1] + [M2], 'kg', 't')", $"{name}([M1] + [M2])" }
+                .Any(text =>
+                {
+                    var (version, dependencies) = Version("two months", text);
+                    return SharedNumberKinds.Of(version, dependencies).Kind(FormulaF) == SharedNumberKind.Total;
+                }))
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(["AVERAGE", "CONVERT", "COUNT", "MAX", "MIN", "ROUND", "SUM"], found);
     }
 
     /// <summary>What has to be unchanged since the approval so that a number of months may follow them.</summary>
@@ -229,7 +248,7 @@ public sealed class SharedNumberKindsTests
         table.Columns.Single(c => c.Id == M2).SetMonth(true, 2);
         AddFormula(table, FormulaF, F, text ?? (expression.Length > 0 ? expression : Sum(table, dependencies)));
         AddFormula(table, FormulaG, G, "[M1] + [M2]");
-        table.Formulas.Single(f => f.Id == FormulaG).SetAllowManualOverride(true);
+        table.Formulas.Single(f => f.Id == FormulaG).SetAllowManualOverride(reads == "a total and a typed value");
         AddFormula(table, FormulaH, H, "[B]");
         AddFormula(table, FormulaOfMonth, M1, "[A]");
 
