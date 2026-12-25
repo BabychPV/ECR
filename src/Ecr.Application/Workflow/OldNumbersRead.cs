@@ -64,7 +64,8 @@ public sealed class OldNumbersRead(
 
     /// <summary>The formulas that a submission has calculated anew after the change, by month, with the months that hold the change.</summary>
     private readonly Dictionary<(int FormulaId, int Month), long> _renewed = [];
-    private IReadOnlyDictionary<(int SheetDefId, int Month), DateTime> _submitted = new Dictionary<(int SheetDefId, int Month), DateTime>();
+    private IReadOnlyDictionary<(int SheetDefId, int Month), SubmissionMoments> _submitted =
+        new Dictionary<(int SheetDefId, int Month), SubmissionMoments>();
     private string[] _codes = [];
     private ILookup<int, Node>? _formulasByTable;
     private ILookup<int, FormulaDependency>? _reads;
@@ -144,7 +145,7 @@ public sealed class OldNumbersRead(
             {
                 var source = (read.Formula.FormulaId, read.Month);
                 if (old.ContainsKey(source)
-                    || (_renewed.ContainsKey(source) && !(isOld && SubmittedSince(sheet, _submitted[(read.Formula.SheetDefId, read.Month)]))))
+                    || (_renewed.ContainsKey(source) && !(isOld && SubmittedSince(sheet, _submitted[(read.Formula.SheetDefId, read.Month)].SubmittedAt))))
                 {
                     next.Enqueue(read);
                 }
@@ -219,7 +220,7 @@ public sealed class OldNumbersRead(
         var reading = _codes.Length == 0
             ? new Dictionary<int, DateTime>()
             : await versions.ListFormulasReadingRegistriesAsync(templateVersionId, _codes, ct).ConfigureAwait(false);
-        _submitted = workflow is null ? _submitted : await workflow.GetSubmittedAtAsync(documentId, _months, ct).ConfigureAwait(false);
+        _submitted = workflow is null ? _submitted : await workflow.GetSubmissionMomentsAsync(documentId, _months, ct).ConfigureAwait(false);
         var sheetOfTable = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (t.Id, SheetDefId: s.Id))).ToDictionary(t => t.Id, t => t.SheetDefId);
 
         var old = new Dictionary<(int FormulaId, int Month), long>();
@@ -272,7 +273,7 @@ public sealed class OldNumbersRead(
                 return;
             }
 
-            DateTime? renewedAt = since is { } at && SubmittedSince((formula.SheetDefId, month), at) ? _submitted[(formula.SheetDefId, month)] : null;
+            DateTime? renewedAt = since is { } at && SubmittedSince((formula.SheetDefId, month), at) ? _submitted[(formula.SheetDefId, month)].SubmittedAt : null;
             var found = renewedAt is null ? old : _renewed;
             var before = found.GetValueOrDefault((formula.FormulaId, month));
             if ((before | months) != before)
@@ -283,8 +284,8 @@ public sealed class OldNumbersRead(
         }
     }
 
-    /// <summary>The one rule: the submission of the sheet in the month has calculated its formulas after that moment.</summary>
-    private bool SubmittedSince((int SheetDefId, int Month) sheet, DateTime at) => _submitted.TryGetValue(sheet, out var submittedAt) && submittedAt >= at;
+    /// <summary>The one rule: the submission of the sheet in the month began to calculate its formulas after that moment.</summary>
+    private bool SubmittedSince((int SheetDefId, int Month) sheet, DateTime at) => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at;
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
     private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)

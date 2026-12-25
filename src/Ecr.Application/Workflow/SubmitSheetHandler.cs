@@ -463,6 +463,9 @@ public sealed class SubmitSheetHandler(
         // під блокуванням копії писалися б комірки оригіналу без його блокування.
         // ✎ C-1 (D-475): прогін повертає комірки аркуша з помилкою формули — вони блокують подання нижче, разом із
         // валідацією (як PERMIT-SPLIT). Нуль нових звернень: це результат того самого прогону.
+        // A change that comes while the submission calculates, checks and stores isn't in these numbers: the sheets that read them compare with
+        // this moment, not with the later one of the submission (OldNumbersRead).
+        var readAt = clock.UtcNow;
         var formulaErrorCells = await recalculation
             .RecalculateSheetForSubmitAsync(documentId, sheetDefId, key, ct, sheetCopyId)
             .ConfigureAwait(false);
@@ -799,7 +802,7 @@ public sealed class SubmitSheetHandler(
         await uow.ExecuteInTransactionAsync(
             innerCt => SubmitCoreAsync(
                 documentId, sheetDefId, periodKey, key, userId, templateVersionId, instances, headerFieldCodes,
-                shownWarnings, sheetCopyId, innerCt),
+                shownWarnings, sheetCopyId, readAt, innerCt),
             ct).ConfigureAwait(false);
     }
 
@@ -828,6 +831,7 @@ public sealed class SubmitSheetHandler(
         IReadOnlyDictionary<int, string> headerFieldCodes,
         List<Validation.ValidationMessage> acknowledgedWarnings,
         long? sheetCopyId,
+        DateTime readAt,
         CancellationToken ct)
     {
         var state = await workflow.GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
@@ -866,7 +870,8 @@ public sealed class SubmitSheetHandler(
                 ContentHash: Hash(payload),
                 SubmittedAt: now,
                 SubmittedByUserId: userId,
-                SheetCopyId: sheetCopyId),
+                SheetCopyId: sheetCopyId,
+                ReadAt: readAt),
             ct).ConfigureAwait(false);
 
         // ⛔ Подання СТАВИТЬ аркуш на перший крок маршруту (`ФВ-5.17`).

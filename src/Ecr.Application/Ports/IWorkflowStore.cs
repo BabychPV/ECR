@@ -62,15 +62,16 @@ public interface IWorkflowStore
     }
 
     /// <summary>
-    /// When the sheets of a document were submitted last, by sheet and month; one command, nothing is tracked, so it may be asked before a lock.
-    /// A sheet with a copy that was never submitted is left out; with several, the oldest moment counts.
+    /// The last submission of the sheets of a document, by sheet and month; nothing is tracked, so it may be asked before a lock.
+    /// A sheet is left out while its original or one of its copies has not been submitted, also when that part has no state row yet.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKeys">Months.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), DateTime>> GetSubmittedAtAsync(
+    public Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> GetSubmissionMomentsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
-        => Task.FromResult<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), DateTime>>(new Dictionary<(int SheetDefId, int PeriodKey), DateTime>());
+        => Task.FromResult<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>>(
+            new Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>());
 
     /// <summary>
     /// ✎ integ-calc-trigger-batch (D-118, пакет): те саме, що <see cref="GetSheetsAsync(long, PeriodKey, CancellationToken)"/>,
@@ -490,6 +491,7 @@ public static class WorkflowStoreCopies
 /// <param name="SubmittedAt">Момент подання.</param>
 /// <param name="SubmittedByUserId">Хто подав.</param>
 /// <param name="SheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
+/// <param name="ReadAt">Moment before the submission calculated the sheet (<see cref="SubmissionReadAt"/>); written only, not read back here.</param>
 public sealed record SubmissionSnapshotRecord(
     long DocumentId,
     int SheetDefId,
@@ -502,7 +504,8 @@ public sealed record SubmissionSnapshotRecord(
     string ContentHash,
     DateTime SubmittedAt,
     int SubmittedByUserId,
-    long? SheetCopyId = null);
+    long? SheetCopyId = null,
+    DateTime? ReadAt = null);
 
 /// <summary>Рядок журналу переходів разом із кодом аркуша й іменем виконавця.</summary>
 /// <param name="SheetCode">Код аркуша.</param>

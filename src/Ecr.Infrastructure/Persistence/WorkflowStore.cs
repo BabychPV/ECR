@@ -636,7 +636,7 @@ public sealed class WorkflowStore(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), DateTime>> GetSubmittedAtAsync(
+    public async Task<IReadOnlyDictionary<(int SheetDefId, int PeriodKey), SubmissionMoments>> GetSubmissionMomentsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
@@ -645,12 +645,39 @@ public sealed class WorkflowStore(
             .AsNoTracking()
             .ExceptWorkflowNone(db)
             .Where(s => s.DocumentId == documentId && keys.Contains(s.PeriodKey))
-            .Select(s => new { s.SheetDefId, s.PeriodKey, s.SubmittedAt })
+            .Select(s => new
+            {
+                s.SheetDefId,
+                s.PeriodKey,
+                s.SheetCopyId,
+                s.SubmittedAt,
+                Facts = db.SubmissionSnapshots
+                    .Where(p => p.DocumentId == s.DocumentId && p.SheetDefId == s.SheetDefId && p.PeriodKey == s.PeriodKey
+                                && p.SheetCopyId == s.SheetCopyId && p.SubmittedAt == s.SubmittedAt)
+                    .OrderByDescending(p => p.Id)
+                    .Select(p => p.MethodologyVersionsJson)
+                    .FirstOrDefault(),
+            })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // A sheet that was never touched has no row yet, so the parts of a sheet come from the document, not from the rows found.
+        var copies = (await db.DocumentSheets.AsNoTracking()
+                .Where(d => d.DocumentId == documentId && d.CopyOfId != null && d.IsIncluded)
+                .Select(d => new { d.SheetDefId, d.Id })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(d => d.SheetDefId, d => (long?)d.Id);
         return rows.GroupBy(s => (s.SheetDefId, s.PeriodKey))
-            .Where(g => g.All(s => s.SubmittedAt is not null))
-            .ToDictionary(g => g.Key, g => DateTime.SpecifyKind(g.Min(s => s.SubmittedAt!.Value), DateTimeKind.Utc));
+            .Where(g => copies[g.Key.SheetDefId].Prepend(null).All(part => g.Any(s => s.SheetCopyId == part))
+                        && g.All(s => s.SubmittedAt is not null))
+            .ToDictionary(
+                g => g.Key,
+                g => new SubmissionMoments(
+                    g.Min(s => SubmissionReadAt.Parse(s.Facts) ?? Utc(s.SubmittedAt!.Value)),
+                    g.Max(s => Utc(s.SubmittedAt!.Value))));
+
+        static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
     }
 
     /// <inheritdoc />
@@ -835,7 +862,7 @@ public sealed class WorkflowStore(
             snapshot.SheetDefId,
             snapshot.PeriodKey,
             snapshot.TemplateVersionId,
-            snapshot.MethodologyVersionsJson ?? NoMethodologies,
+            snapshot.MethodologyVersionsJson ?? (snapshot.ReadAt is { } readAt ? SubmissionReadAt.Write(readAt) : NoMethodologies),
             snapshot.NumericMode,
             snapshot.CalendarMode,
             snapshot.PayloadJson,

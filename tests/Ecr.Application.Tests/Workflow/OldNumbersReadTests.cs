@@ -29,7 +29,7 @@ public sealed class OldNumbersReadTests
     private readonly ITemplateVersionStore _versions = Substitute.For<ITemplateVersionStore>();
     private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
     private readonly IWorkflowStore _workflow = Substitute.For<IWorkflowStore>();
-    private readonly Dictionary<(int SheetDefId, int PeriodKey), DateTime> _submitted = [];
+    private readonly Dictionary<(int SheetDefId, int PeriodKey), SubmissionMoments> _submitted = [];
     private readonly Dictionary<int, CalculationFreshness> _months = [];
     private readonly List<FormulaDependency> _reads = [];
     private readonly TemplateVersionSnapshot _snapshot;
@@ -45,7 +45,7 @@ public sealed class OldNumbersReadTests
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, DateTime> { [_a.Formula] = Found });
-        _workflow.GetSubmittedAtAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(_ => _submitted);
+        _workflow.GetSubmissionMomentsAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(_ => _submitted);
         _methodologies.GetCalculationFreshnessAsync(Document, March, null, Arg.Any<CancellationToken>())
             .Returns(_ => _months.GetValueOrDefault(March) ?? Fresh());
         _methodologies.GetCalculationFreshnessManyAsync(
@@ -155,7 +155,7 @@ public sealed class OldNumbersReadTests
             Arg.Is<IReadOnlyCollection<int>?>(t => t == null), Arg.Any<CancellationToken>());
         await _versions.DidNotReceiveWithAnyArgs().ListFormulasReadingRegistriesAsync(default, default!, default);
         await _periods.DidNotReceiveWithAnyArgs().FindPeriodStatesAsync(default, default!, default);
-        await _workflow.DidNotReceiveWithAnyArgs().GetSubmittedAtAsync(default, default!, default);
+        await _workflow.DidNotReceiveWithAnyArgs().GetSubmissionMomentsAsync(default, default!, default);
     }
 
     /// <summary>C reads B, B reads A, the registry of A changes at <see cref="Found"/>. A submission calculates only its own sheet.</summary>
@@ -166,22 +166,46 @@ public sealed class OldNumbersReadTests
         Reads(_c, _b, Cell);
         _months[March] = Changed();
 
-        _submitted[(_a.Sheet, March)] = Found.AddMinutes(-1);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-1));
         Assert.Equal([March], await BehindAsync(_b.Sheet));
 
-        _submitted[(_a.Sheet, March)] = Found.AddMinutes(5);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
         Assert.Empty(await BehindAsync(_b.Sheet));
         Assert.Equal([March], await BehindAsync(_c.Sheet));
 
         // B was submitted between the change and the submission of A: it holds the old number of A.
-        _submitted[(_b.Sheet, March)] = Found.AddMinutes(4);
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(4));
         Assert.Equal([March], await BehindAsync(_c.Sheet));
         var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
         Assert.Equal([_a.Formula], causes.Formulas);
 
-        _submitted[(_b.Sheet, March)] = Found.AddMinutes(6);
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
         Assert.Empty(await BehindAsync(_c.Sheet));
         Assert.Same(OldNumbersRead.Causes.None, await Question().CausesAsync(_b.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>The registry of A changes while A is being submitted: the submission is later than the change, its numbers are not.</summary>
+    [Fact]
+    public async Task A_change_during_the_submission_leaves_its_numbers_old()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Changed();
+
+        _submitted[(_a.Sheet, March)] = new(Found.AddMinutes(-1), Found.AddMinutes(1));
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>A began to calculate after the change and was done at +5; B began in between and could read only the old number of A.</summary>
+    [Fact]
+    public async Task What_was_calculated_during_the_submission_of_its_source_is_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Changed();
+
+        _submitted[(_a.Sheet, March)] = new(Found.AddMinutes(1), Found.AddMinutes(5));
+        _submitted[(_b.Sheet, March)] = new(Found.AddMinutes(3), Found.AddMinutes(6));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
     }
 
     [Fact]
@@ -197,17 +221,19 @@ public sealed class OldNumbersReadTests
     public async Task Job_lost_after_the_submission_of_the_sheet_itself_is_a_cause_for_the_approval_only()
     {
         _months[March] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
-        _submitted[(_a.Sheet, March)] = Found.AddMinutes(-1);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-1));
         Assert.Equal((_a.Sheet, March, Found), Assert.Single((await OwnCausesAsync()).Lost));
         Assert.Empty(await BehindAsync(_a.Sheet));
 
-        _submitted[(_a.Sheet, March)] = Found.AddMinutes(1);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(1));
         Assert.Same(OldNumbersRead.Causes.None, await OwnCausesAsync());
 
         Task<OldNumbersRead.Causes> OwnCausesAsync()
             => new OldNumbersRead(_methodologies, _versions, _snapshot, Version, Document, March, _periods, asked: _months[March], workflow: _workflow)
                 .CausesAsync(_a.Sheet, CancellationToken.None);
     }
+
+    private static SubmissionMoments At(DateTime at) => new(at, at);
 
     private static CalculationFreshness Fresh() => new(null, null);
 
