@@ -166,6 +166,10 @@ public sealed partial class MonthMirrorRowsApiTests
         await PutAsync(s, Oct, s.RowKey, "M10", 5m).ConfigureAwait(false);
         await using (var db = s.Builder.CreateContext())
         {
+            // A formula may name a row only in a table where nobody adds rows; otherwise it gives #REF and cannot be published.
+            var table = s.Doc.TableDefId;
+            Assert.Equal(1, await db.TableDefs.Where(t => t.Id == table)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.RowMode, TableRowMode.Fixed)).ConfigureAwait(false));
             var registry = new RegistryDef(EcrCode.Create($"LR{Guid.NewGuid():N}"[..12].ToUpperInvariant()), Name("Registry"), isTemporal: false);
             db.RegistryDefs.Add(registry);
             var total = new RowDef(s.Doc.TableDefId, RowKey.Create(TotalRow), 90, Name("Total"), RowKind.Item);
