@@ -81,21 +81,18 @@ public static partial class DocumentSources
     }
 
     internal static async Task<(List<int> Queued, List<int> Failed)> EnqueueAfterCommitAsync(
-        IBackgroundJobScheduler jobs,
-        IReadOnlyList<(int Year, string Target, RegistryImpactRecalculationRequest Request)> pending,
-        int userId,
+        IReadOnlyList<(int Year, ChangeRecalculation Recalculation)> pending,
         string templateCode,
         ILogger logger,
         CancellationToken ct)
     {
         var queued = new List<int>();
         var failed = new List<int>();
-        foreach (var (year, target, request) in pending)
+        foreach (var (year, recalculation) in pending)
         {
             try
             {
-                await jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(target, request, ct, createdByUserId: userId)
-                    .ConfigureAwait(false);
+                await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
                 queued.Add(year);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -110,7 +107,7 @@ public static partial class DocumentSources
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Джерело {TemplateCode}: стан змінено й закомічено, але задачу перерахунку залежних за {Year} рік не поставлено; адміністратор перераховує залежні вручну.")]
+        Message = "Джерело {TemplateCode}: стан змінено й закомічено, але задачу перерахунку залежних за {Year} рік не поставлено; її ще раз поставить диспетчер, до того залежні місяці не подати й не затвердити.")]
     private static partial void LogEnqueueFailed(ILogger logger, Exception exception, string templateCode, int year);
 
     internal static async Task<DocumentSourceDto> ViewAsync(IDocumentSourceStore store, int templateId, CancellationToken ct)
@@ -160,7 +157,11 @@ public sealed class SwitchDocumentSourceStateHandler(
     IClock clock,
     // B179 L2 perf: скидання кешу воріт хука джерела цього процесу (інші — за TTL); без нього (ручна збірка) — нічого.
     ISourceBindingGateInvalidation? gate = null,
-    ILogger<SwitchDocumentSourceStateHandler>? logger = null)
+    ILogger<SwitchDocumentSourceStateHandler>? logger = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Право.</summary>
     public const string Permission = "Calculation.ManageSourceBinding";
@@ -193,10 +194,11 @@ public sealed class SwitchDocumentSourceStateHandler(
         var queued = new List<int>();
         var enlist = jobs.EnlistsInCallerTransaction;
         var templateCode = id.ToString(CultureInfo.InvariantCulture);
-        var pending = new List<(int Year, string Target, RegistryImpactRecalculationRequest Request)>();
+        var pending = new List<(int Year, ChangeRecalculation Recalculation)>();
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             pending.Clear();
+            var requests = new List<(int Year, string Target, RegistryImpactRecalculationRequest Request)>();
             queued.Clear();
             var source = await store.LockAsync(id, innerCt).ConfigureAwait(false)
                           ?? throw DocumentSources.NotFound(id);
@@ -235,7 +237,8 @@ public sealed class SwitchDocumentSourceStateHandler(
             foreach (var year in await store.SourceYearsAsync(id, innerCt).ConfigureAwait(false))
             {
                 // Споживачі — з графа залежностей (пряме посилання), увесь рік, усі проєкти.
-                var pendingJob = (
+                requests.Add((
+                    year,
                     RegistryImpactRecalculationTarget.ForDirectSourceChange(id, year, month: null, sourceProjectId: null),
                     new RegistryImpactRecalculationRequest(
                         0,
@@ -245,17 +248,7 @@ public sealed class SwitchDocumentSourceStateHandler(
                             $"{source.Code}: source state {DocumentSources.StateName(old)} -> {DocumentSources.StateName(target)}"),
                         year,
                         SourceTemplateId: id,
-                        SettingsChanged: true));
-                pending.Add((year, pendingJob.Item1, pendingJob.Item2));
-
-                // ✎ D-557: черга в базі приєднується до транзакції; Quartz — ні (див. нижче, після коміту).
-                if (enlist)
-                {
-                    await jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-                            pendingJob.Item1, pendingJob.Item2, innerCt, createdByUserId: userId)
-                        .ConfigureAwait(false);
-                }
-
+                        SettingsChanged: true)));
                 queued.Add(year);
             }
 
@@ -276,6 +269,21 @@ public sealed class SwitchDocumentSourceStateHandler(
                     userId,
                     currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
+
+            // ✎ D-557: черга в базі приєднується до транзакції; Quartz — ні (див. нижче, після коміту). A year on its own: one that is
+            // not queued stays stored, the others are closed.
+            foreach (var (year, jobTarget, jobRequest) in requests)
+            {
+                var recalculation = new ChangeRecalculation(jobs, outbox);
+                await recalculation
+                    .BeforeCommitAsync(
+                        RecalcIntents.ForSourceState(jobTarget, jobRequest, userId),
+                        token => jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+                            jobTarget, jobRequest, token, createdByUserId: userId),
+                        innerCt)
+                    .ConfigureAwait(false);
+                pending.Add((year, recalculation));
+            }
         }, ct).ConfigureAwait(false);
 
         // ⛔ D-557 (D-3 стенда Land): задача Quartz стартує негайно, а її запис прогресу (`itg.JobProgress`, Queued) лежить
@@ -287,7 +295,7 @@ public sealed class SwitchDocumentSourceStateHandler(
         if (!enlist)
         {
             var enqueued = await DocumentSources.EnqueueAfterCommitAsync(
-                    jobs, pending, userId, templateCode, logger ?? (ILogger)NullLogger.Instance, ct)
+                    pending, templateCode, logger ?? (ILogger)NullLogger.Instance, ct)
                 .ConfigureAwait(false);
             queuedYears = enqueued.Queued;
             failedYears = enqueued.Failed;
