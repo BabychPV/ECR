@@ -15,4 +15,10 @@ For the administrator: a source is read once per month of data, whoever asks. Th
 source read longer counts as not answering) and `Integration:SourceRefresh:MaxHoldMinutes` (120: after that nobody waits for a refresh, even
 when no worker runs). No migration, no new rights.
 
+Rows that ask the source for a value of their own time window:
+
+- When the job of the table is reading the windows, the refresh waits for it instead of reading the same rows beside it, up to
+  `MaxReadingMinutes`. When two readings still meet and the source has answered them differently, the row is read once more.
+- A row whose start and end were cleared holds nothing, and an earlier failure of it is not named any more.
+
 Known limit: a value that a row asks for its own time window is read again only when the window changed or was not complete yet.
