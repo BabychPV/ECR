@@ -1846,8 +1846,8 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- маршрутизації (не-місячний проєкт, копія аркуша) orv не читають (умова в ON). Ціна: +9 таблиць; не вміщається в ліміт 250 -
         -- orv замінює заглушка NULL (лишається матеріалізоване значення власника).
         -- With a condition (@rvPred = 1) the set also reads the condition's cells: +10 tables (rpt.fn_OwnerConditionSql).
-        -- The NULL stand-in never reaches a report: it needs @n + @extra > 223, and then both branches together count more than 250 below, so
-        -- the table gets no view and is named (50422).
+        -- The NULL stand-in never reaches a report: with month routing every column is read by the one apply pc (@plainCnt = @n, so @n goes out of
+        -- the sum), and what is left does not grow with the number of columns.
         SET @orvOn = CASE WHEN @orvPack <> N'' AND @rvIds <> N''
                                 AND @n + @extra + CASE WHEN @rvPred = 0 THEN 7 + 9 ELSE 8 + 19 END <= 250 THEN 1 ELSE 0 END;
         IF @orvOn = 1

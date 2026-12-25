@@ -483,40 +483,34 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     }
 
     /// <summary>
-    /// The view of a version counts its tables, one for an entered column of a year. Where the results of the owner months would not fit, the
-    /// table gets no view and is named: never a view whose calculated columns are empty. Calculated columns alone always fit.
+    /// The view of a version leaves the results of the owner months out (empty numbers) where its query would have too many tables. The number
+    /// of columns must not bring it there: all are read together, so also a table of more than 250 has the results.
     /// </summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
-    [InlineData(218, true)]
-    [InlineData(230, true)]
-    [InlineData(243, true)]
-    [InlineData(0, false)]
-    public async Task A_version_view_without_room_for_the_owner_results_is_refused_and_not_empty(int entered, bool refused)
+    [InlineData(230, 12, false)]
+    [InlineData(243, 12, true)]
+    [InlineData(0, 243, true)]
+    [InlineData(300, 300, true)]
+    public async Task A_version_view_has_the_results_of_the_owner_months_whatever_its_width(int entered, int calculated, bool condition)
     {
-        WideColumn Column(int i, CellDataType type) => new(YearCode((i / 12) + 1, (i % 12) + 1), type, (byte)((i % 12) + 1));
-        var columns = Enumerable.Range(0, entered).Select(i => Column(i, CellDataType.Decimal))
-            .Concat(Enumerable.Range(entered, refused ? 12 : 243).Select(i => Column(i, CellDataType.Calculated))).ToList();
+        var columns = Enumerable.Range(0, entered + calculated).Select(i => new WideColumn(
+            YearCode((i / 12) + 1, (i % 12) + 1), i < entered ? CellDataType.Decimal : CellDataType.Calculated, (byte)((i % 12) + 1))).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
         var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
         await SetLayoutAsync(v.VersionId, 1);
         await BindAsync(v, columns);
-        var stable = Sanitize($"v_{tpl}_S_T");
-        Task Generate() => ExecuteAsync($"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 1");
-
-        if (refused)
+        if (condition)
         {
-            Assert.Equal(50422, (await Assert.ThrowsAsync<SqlException>(Generate)).Number);
-            Assert.False(await ExistsAsync(stable + "_v1"));
-        }
-        else
-        {
-            await Generate();
-            Assert.Contains("LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey", await DefinitionAsync(stable + "_v1"), StringComparison.Ordinal);
+            await ExecuteAsync($"UPDATE cfg.CalculationBinding SET MatchJson = N'{{\"{v.Cols[columns[0].Code]}\":\"1\"}}' WHERE TableDefId = {v.TableId}");
         }
 
-        await StableOnlyAsync(v, routing: 1);
-        Assert.Contains("CalculationResult", await DefinitionAsync(stable), StringComparison.Ordinal);
+        await GenerateAsync(v.VersionId, routing: true);
+
+        Assert.Contains(
+            "LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey",
+            await DefinitionAsync(Sanitize($"v_{tpl}_S_T") + "_v1"),
+            StringComparison.Ordinal);
     }
 
     /// <summary>Too little of it is numbers, and only they go in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
