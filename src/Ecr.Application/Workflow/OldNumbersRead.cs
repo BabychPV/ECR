@@ -505,7 +505,13 @@ public sealed class OldNumbersRead(
 
     /// <summary>An approved sheet keeps its numbers, and one the document does not have holds none.</summary>
     private bool LeftOut(CalculationFreshness? month, int sheetDefId)
-        => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || month.IncludedSheets?.Contains(sheetDefId) == false);
+        => month is not null && sheetDefId != readerCopy?.SheetDefId && (month.ApprovedSheets.Contains(sheetDefId) || NotInDocument(sheetDefId));
+
+    /// <summary>
+    /// The document does not have the sheet. Asked of this month alone: a document has the same sheets in every month, and a month on another template
+    /// version names them by the ids of that version.
+    /// </summary>
+    private bool NotInDocument(int sheetDefId) => _here?.IncludedSheets?.Contains(sheetDefId) == false;
 
     /// <summary>
     /// A number an approved first month keeps for the whole year, and a recalculation writes all the same: it is made of months, and one of them is open
@@ -516,7 +522,7 @@ public sealed class OldNumbersRead(
         => _yearMonths.Count > 0 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
            && _known.GetValueOrDefault(month) is { } first
            && first.ApprovedSheets.Contains(formula.SheetDefId)
-           && first.IncludedSheets?.Contains(formula.SheetDefId) != false
+           && !NotInDocument(formula.SheetDefId)
            && _yearMonths.Exists(m => _known.GetValueOrDefault(m)?.ApprovedSheets.Contains(formula.SheetDefId) != true)
            && (_kinds ??= SharedNumberKinds.Of(snapshot, _dependencies)).Kind(formula.FormulaId) is SharedNumberKind.Total or SharedNumberKind.OfMonths;
 

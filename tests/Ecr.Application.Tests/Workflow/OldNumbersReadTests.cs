@@ -700,8 +700,8 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
-    /// The same with the list of the sheets the document has. The move "from month" writes the sheets of the new version into that one list, which every
-    /// month gets. So a month before the move is asked with a list that names none of its own sheets, and they are in the document all the same.
+    /// The same with the list of the sheets the document has. Every month names them by the ids of its own version, so the list of the month that is read has
+    /// none of the sheets of the reader, and they are in the document all the same. Which of them it does not have, the month of the reader says.
     /// </summary>
     /// <param name="readerIsMoved">
     /// The reader stands on the new version and the month it reads on the old one; otherwise the other way round.
@@ -713,16 +713,18 @@ public sealed class OldNumbersReadTests
     {
         const int ofAnotherVersion = 9000;
         var read = readerIsMoved ? March - 1 : March + 1;
-        int[] sheetsOfNewVersion = readerIsMoved ? [_a.Sheet, _b.Sheet, _c.Sheet, _d.Sheet] : [9001, 9002, 9003, 9004];
         Reads(_b, _a, CrossPeriod, readerIsMoved ? (short)-1 : (short)1);
-        _months[March] = Fresh() with { IncludedSheets = sheetsOfNewVersion };
+        _months[March] = Fresh() with { IncludedSheets = [_a.Sheet, _b.Sheet] };
         _months[read] = Fresh() with
         {
-            IncludedSheets = sheetsOfNewVersion,
+            IncludedSheets = [9001, 9002],
             LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
         };
 
         Assert.Equal([read], await BehindAsync(_b.Sheet));
+
+        _months[March] = Fresh() with { IncludedSheets = [_b.Sheet] };
+        Assert.Empty(await BehindAsync(_b.Sheet));
     }
 
     /// <summary>

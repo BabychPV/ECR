@@ -730,7 +730,10 @@ public sealed record CalculationFreshness(
     /// <summary>Approved sheets of the month: no run calculates them any more, so nothing asked of them could be cleared.</summary>
     public IReadOnlyCollection<int> ApprovedSheets { get; init; } = [];
 
-    /// <summary>The sheets the document has; <c>null</c> - it keeps no list of them.</summary>
+    /// <summary>
+    /// The sheets the document has, by the ids of the template version of the month, as <see cref="ApprovedSheets"/>; <c>null</c> - it keeps no list of
+    /// them.
+    /// </summary>
     public IReadOnlyCollection<int>? IncludedSheets { get; init; }
 
     /// <summary>
