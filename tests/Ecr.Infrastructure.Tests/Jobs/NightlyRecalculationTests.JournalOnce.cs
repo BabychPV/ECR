@@ -80,6 +80,43 @@ public sealed partial class NightlyRecalculationTests
         Assert.Equal(queued, children.Count);
     }
 
+    /// <summary>
+    /// The statement that is the same for all documents fails: it is not asked again for each of them (after a timeout every one would wait
+    /// for the next timeout). Nothing is known, so all are recalculated.
+    /// </summary>
+    [Fact]
+    public async Task Failed_shared_changes_are_not_asked_again_for_each_document()
+    {
+        var arranged = await ArrangeAsync();
+        var baseline = QuietSlot.AddDays(360);
+        await CurrentRunsAsync(arranged, baseline);
+        await AddDocumentsAsync(arranged, 2);
+        var failing = new FailingQuestion(int.MaxValue, SharedQuestion);
+
+        var children = await NightWithAsync(arranged, baseline.AddDays(1), failing);
+
+        Assert.Equal(1, failing.Asked);
+        Assert.Equal(3, children.Count);
+    }
+
+    /// <summary>The question about the documents fails once: each is asked alone, with the shared changes that have been read already.</summary>
+    [Fact]
+    public async Task Documents_asked_alone_share_the_changes_that_were_read()
+    {
+        var arranged = await ArrangeAsync();
+        var baseline = QuietSlot.AddDays(380);
+        await CurrentRunsAsync(arranged, baseline);
+        await AddDocumentsAsync(arranged, 2);
+        var failing = new FailingQuestion(1);
+
+        Assert.Empty(await NightWithAsync(arranged, baseline.AddDays(1), failing));
+
+        Assert.Equal(4, failing.Asked);
+        Assert.Equal(1, failing.SharedAsked);
+    }
+
+    private const string SharedQuestion = "ecr:nightly-changed-globals";
+
     /// <summary>Current runs of the whole project for both months: every document of it has something to compare with.</summary>
     private static async Task CurrentRunsAsync(Arranged arranged, DateTime at)
     {
@@ -142,15 +179,22 @@ public sealed partial class NightlyRecalculationTests
         }
     }
 
-    /// <summary>The question about the documents fails the first times.</summary>
-    private sealed class FailingQuestion(int failures) : DbCommandInterceptor
+    /// <summary>A question, normally the one about the documents, fails the first times.</summary>
+    private sealed class FailingQuestion(int failures, string question = "ecr:nightly-changed-documents") : DbCommandInterceptor
     {
         public int Asked { get; private set; }
+
+        public int SharedAsked { get; private set; }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("ecr:nightly-changed-documents", StringComparison.Ordinal) && ++Asked <= failures)
+            if (command.CommandText.Contains(SharedQuestion, StringComparison.Ordinal))
+            {
+                SharedAsked++;
+            }
+
+            if (command.CommandText.Contains(question, StringComparison.Ordinal) && ++Asked <= failures)
             {
                 throw new InvalidOperationException("The question fails.");
             }
