@@ -453,9 +453,9 @@ public sealed partial class RecalculationJob(
         }
 
         await EnsureNotArchivedAsync(first, ct).ConfigureAwait(false);
-        await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
+        var chainStartedAt = await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
         using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
-        _inProcess = new InProcessChainScope(clock.UtcNow, supersededRuns);
+        _inProcess = new InProcessChainScope(chainStartedAt, supersededRuns);
         try
         {
             await RunInProcessStepsAsync(payload, progress, shared, jobId, queued, ct).ConfigureAwait(false);
@@ -761,12 +761,7 @@ public sealed partial class RecalculationJob(
         // nullable для прогону, якому немає чого рахувати (див. нижче).
         // Review MED-1(b): the steps of an in-process chain start where the chain started (after its one registry wait), as
         // every month of main's year job did - the runs' registry moment matches the job cache's snapshots.
-        if (chainScope is null)
-        {
-            await AwaitRegistryWritersAsync(ct).ConfigureAwait(false);
-        }
-
-        var stepStartedAt = clock.UtcNow;
+        var stepStartedAt = chainScope is null ? await AwaitRegistryWritersAsync(ct).ConfigureAwait(false) : clock.UtcNow;
         var startedAt = chainScope?.StartedAt ?? stepStartedAt;
         var periodRuns = new SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)>();
         Domain.Entities.Calculations.CalculationRun? yearRun = null;
@@ -961,9 +956,10 @@ public sealed partial class RecalculationJob(
 
                 // perf-chain-only-months-that-read-changes: read before the inputs, so a setup changed while the step runs is another one next time.
                 _setup = null;
+                _projectOf = (request.DocumentId, projectId);
                 if (LaterMonths != UnreadChanges.Off && (request.Year ?? request.PeriodKey / 100) is { } setupYear)
                 {
-                    _ = await SetupAsync(request.DocumentId, setupYear, ct).ConfigureAwait(false);
+                    _ = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
                 }
             }
 
@@ -1133,6 +1129,27 @@ public sealed partial class RecalculationJob(
                     refusedMonths = RefusedPlannedMonths(request, refused);
                 }
 
+                if (request.DocumentId > 0 && periods.Count > 0)
+                {
+                    // Before the first input is read, after the last wait for another job: the rows of the runs first, then the saves that
+                    // did not see them (JournalOrder). A save that came during a wait is read and marks the month all the same: one mark
+                    // too many is allowed here, a missing one is not.
+                    foreach (var period in periods)
+                    {
+                        await RunForAsync(period).ConfigureAwait(false);
+                    }
+
+                    if (!await JournalOrder.WrittenAsync(db, request.DocumentId, ct).ConfigureAwait(false))
+                    {
+                        await DropRunsAsync(periodRuns, ct).ConfigureAwait(false);
+                        throw new JobDeferredException(
+                            RecalculationDocumentLock.DeferDelay,
+                            "A change of the document is still being saved; recalculation deferred.",
+                            JournalOrder.Resource(request.DocumentId))
+                        { ExhaustedKey = JobDeferral.SaveStillOpenKey };
+                    }
+                }
+
                 IReadOnlyList<int> methodologyScope = periods;
 
                 // ⛔ RC15 (P2-A): перерахунок УСЬОГО документа пропускає ЗАТВЕРДЖЕНІ аркуші: ні їхні комірки
@@ -1141,10 +1158,10 @@ public sealed partial class RecalculationJob(
                 // ✎ B79 (слово людини 16.11): подані аркуші перераховує КОЖЕН прогін, і нічний теж; пропуск — лише затверджені.
                 // ✎ F13 p218: і для області аркуша — період із затвердженим оригіналом тепер допускається заради його
                 // копій-чернеток, а методології оригіналу (його прив'язки) мусять лишитися пропущеними.
-                var skippedSheets = request.IncludeApproved
-                    ? new Dictionary<int, HashSet<int>>()
-                    : chainScope?.ApprovedSheets
-                      ?? await ApprovedSheetsAsync(docRequest, request.PeriodKey, ct).ConfigureAwait(false);
+                // An in-process chain has read both, or neither.
+                var (skippedSheets, approvedMonths) = chainScope is { ApprovedSheets: { } sheetsOfChain, ApprovedStatePeriods: { } monthsOfChain }
+                    ? (sheetsOfChain, monthsOfChain)
+                    : await ApprovalsAsync(docRequest, ct).ConfigureAwait(false);
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedSheets = skippedSheets;
@@ -1161,9 +1178,7 @@ public sealed partial class RecalculationJob(
 
                 // ✎ W15z M7 (огляд b11 №3): періоди з будь-яким затвердженим станом (оригінал чи копія) — їхні числа прогін
                 // не переписує, тож межа входів періоду не вища за межу попереднього актуального прогону.
-                var approvedStatePeriods = request.DocumentId > 0
-                    ? chainScope?.ApprovedStatePeriods ?? await ApprovedStatePeriodsAsync(documentId, ct).ConfigureAwait(false)
-                    : [];
+                var approvedStatePeriods = request.DocumentId > 0 ? approvedMonths : [];
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedStatePeriods = approvedStatePeriods;
@@ -1456,7 +1471,7 @@ public sealed partial class RecalculationJob(
             // актуальності однією транзакцією (ФВ-9.11) — на кожен період.
             //
             // ⛔ D2-03: стан аркушів і періоду ПЕРЕЧИТУЄТЬСЯ в транзакції перемикання. Рішення
-            // «що рахувати» (`ApprovedSheetsAsync`, `RefusedPeriodsAsync`) ухвалено на старті
+            // «що рахувати» (`ApprovalsAsync`, `RefusedPeriodsAsync`) ухвалено на старті
             // документа, а методологічна фаза триває хвилини: подання аркуша чи закриття
             // періоду в цьому вікні інакше мовчки підмінило б числа поданого/затвердженого
             // аркуша (живе посилання, `SubmitSheetHandler`) або записало б у закритий період.
@@ -1655,7 +1670,7 @@ public sealed partial class RecalculationJob(
                                     {
                                         monthChanges[period] = await RecordMonthChangesAsync(
                                                 run.Id, request.DocumentId, period, previousRunIds.GetValueOrDefault(period), profile, StepResultsAsync,
-                                                carryOvers.GetValueOrDefault(period), setup, token)
+                                                guards, goneResults, carryOvers.GetValueOrDefault(period), setup, token)
                                             .ConfigureAwait(false);
                                     }
 
@@ -3523,7 +3538,7 @@ public sealed partial class RecalculationJob(
                 ? blockedSet
                 : new HashSet<(int Period, int SheetDefId)>();
             // Review MED-1(b): a step of an in-process chain with nothing to log skips the read - no approved state in its
-            // periods (the chain's skip decision, ApprovedStatePeriodsAsync), no blocked reader, no changed submitted sheet.
+            // periods (the chain's skip decision, ApprovalsAsync), no blocked reader, no changed submitted sheet.
             if (approvedPeriodsOfChain is not null && documentId == request.DocumentId && blocked.Count == 0
                 && changes.PeriodsOf(documentId).Count == 0 && !periods.Any(approvedPeriodsOfChain.Contains))
             {
@@ -4250,7 +4265,7 @@ public sealed partial class RecalculationJob(
     /// </summary>
     /// <param name="instances">Екземпляри таблиць документа в скоупі.</param>
     /// <param name="isActive">Чи екземпляр перераховується цим прогоном.</param>
-    /// <param name="approvedSheets">Затверджені аркуші за періодами (<see cref="ApprovedSheetsAsync"/>): їх не перераховує жоден прогін.</param>
+    /// <param name="approvedSheets">Затверджені аркуші за періодами (<see cref="ApprovalsAsync"/>): їх не перераховує жоден прогін.</param>
     /// <param name="methodologiesOf">Methodologies of an instance: those of the approval for an approved month, the present ones otherwise.</param>
     /// <param name="touchedByPeriod">Зачеплені методології за періодами; доповнюється на місці.</param>
     /// <param name="blockedReaders">
@@ -5195,7 +5210,7 @@ public sealed partial class RecalculationJob(
 
         // ⛔ RC15 (P2-A): для області аркуша (`SheetDefId`) період відхиляється, коли поданий САМ цей аркуш; для
         // УСЬОГО документа — лише коли ВСІ аркуші, що мають таблиці в періоді, пропущені (рахувати
-        // нічого). Частково пропущені періоди лишаються в скоупі: такі аркуші пропускає `ApprovedSheetsAsync`.
+        // нічого). Частково пропущені періоди лишаються в скоупі: такі аркуші пропускає `ApprovalsAsync`.
         // ✎ B79: «пропущений» — лише ЗАТВЕРДЖЕНИЙ; період, де все подано, рахується (і нічним розкладом теж).
         // ✎ F13 p218 (P2, правило людини 07.11 «пропускати лише погоджені, решту перераховувати; подані — з позначкою»):
         // «рахувати нічого» — це КОЖЕН екземплярний скоуп (аркуш × копія, RS) періоду пропущений, а не лише оригінал.
@@ -5284,7 +5299,7 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// Екземплярні скоупи (період, аркуш, копія; <c>0</c> — оригінал), які прогін ПРОПУСКАЄ: лише затверджені.
-    /// Те саме правило, що <see cref="ApprovedSheetsAsync"/>, але з копіями (RS): стан копії свій.
+    /// Те саме правило, що <see cref="ApprovalsAsync"/>, але з копіями (RS): стан копії свій.
     /// </summary>
     /// <remarks>
     /// ⛔ B79 (слово людини 16.11: «якщо документ поданий або інші статуси окрім погоджений ми маємо перераховувати його
@@ -5436,39 +5451,39 @@ public sealed partial class RecalculationJob(
     /// <summary>Source-state reads of this instance (<see cref="SourceStatesAsync"/>) — tests: once per press, not per month.</summary>
     internal int SourceStateReads { get; private set; }
 
-    /// <summary>✎ W15z M7: періоди документа з будь-яким затвердженим станом аркуша (оригінал чи копія).</summary>
-    private async Task<HashSet<int>> ApprovedStatePeriodsAsync(long documentId, CancellationToken ct)
-        => [.. await db.ApprovalStates.AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.Status == Domain.Enums.DocumentStatus.Approved)
-            .Select(s => s.PeriodKey)
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false)];
-
-    /// <summary>Аркуші документа за періодами, які прогін ПРОПУСКАЄ: лише затверджені (ФВ-9.17, ✎ B79).</summary>
+    /// <summary>What is approved in the document, in one command: both questions are asked in every step.</summary>
     /// <param name="request">Завдання.</param>
-    /// <param name="periodKey">Період; <c>null</c> — усі.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ключ періоду → аркуші, що там затверджені.</returns>
-    private async Task<Dictionary<int, HashSet<int>>> ApprovedSheetsAsync(
-        RecalculationRequest request, int? periodKey, CancellationToken ct)
+    /// <returns>
+    /// Skipped: ключ періоду → аркуші, які прогін ПРОПУСКАЄ: лише затверджені (ФВ-9.17, ✎ B79), of the named month or of all.
+    /// StateMonths (✎ W15z M7): періоди документа з будь-яким затвердженим станом аркуша (оригінал чи копія).
+    /// </returns>
+    private async Task<(Dictionary<int, HashSet<int>> Skipped, HashSet<int> StateMonths)> ApprovalsAsync(
+        RecalculationRequest request, CancellationToken ct)
     {
+        var approved = db.ApprovalStates
+            .AsNoTracking()
+            .Where(s => s.DocumentId == request.DocumentId && s.Status == Domain.Enums.DocumentStatus.Approved);
+        var months = approved.Select(s => new { s.PeriodKey, SheetDefId = 0 }).Distinct();
+
         // RS: стан копії не робить затвердженим аркуш-оригінал; копії мають власні ворота у фазі формул (EnterSheetsAsync).
         // ✎ B79: поданий аркуш перераховує будь-який прогін (кнопка, тригери, нічний розклад); пропуск — лише затверджені.
-        var rows = await db.ApprovalStates
-            .AsNoTracking()
-            .OriginalOnly()
-            .ExceptWorkflowNone(db) // ✎ B138: версія без погодження нічого не пропускає
-            .Where(s => s.DocumentId == request.DocumentId
-                        && (periodKey == null || s.PeriodKey == periodKey)
-                        && s.Status == Domain.Enums.DocumentStatus.Approved)
-            .Select(s => new { s.PeriodKey, s.SheetDefId })
+        var rows = await (request.IncludeApproved
+                ? months
+                : approved
+                    .OriginalOnly()
+                    .ExceptWorkflowNone(db) // ✎ B138: версія без погодження нічого не пропускає
+                    .Where(s => request.PeriodKey == null || s.PeriodKey == request.PeriodKey)
+                    .Select(s => new { s.PeriodKey, s.SheetDefId })
+                    .Concat(months))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return rows
-            .GroupBy(row => row.PeriodKey)
-            .ToDictionary(group => group.Key, group => group.Select(row => row.SheetDefId).ToHashSet());
+        return (
+            rows.Where(row => row.SheetDefId != 0)
+                .GroupBy(row => row.PeriodKey)
+                .ToDictionary(group => group.Key, group => group.Select(row => row.SheetDefId).ToHashSet()),
+            [.. rows.Where(row => row.SheetDefId == 0).Select(row => row.PeriodKey)]);
     }
 
     /// <summary>
@@ -5480,9 +5495,6 @@ public sealed partial class RecalculationJob(
 
     /// <summary>Ресурс у <see cref="JobDeferredException"/> відкладення через запис довідника (Z5-01).</summary>
     internal const string RegistryWriterResource = "cfg.RegistryDef";
-
-    private static readonly string SetRegistryWriterWait =
-        string.Create(CultureInfo.InvariantCulture, $"SET LOCK_TIMEOUT {RegistryWriterWaitMs};");
 
     private const string ResetRegistryWriterWait = "SET LOCK_TIMEOUT -1;";
 
@@ -5537,62 +5549,126 @@ public sealed partial class RecalculationJob(
     /// скидає сеанс; уже відкрите — <c>SET LOCK_TIMEOUT -1</c>), щоб решта операторів задачі не отримала
     /// 1222.
     /// </para>
+    /// <para>
+    /// fx-mark-order N-2: one registry can be changed while another is waited for, so the start is not "after the last wait" but the moment at
+    /// which all of them were free together (<see cref="AllRegistriesFreeAsync"/>).
+    /// </para>
     /// </remarks>
-    private async Task AwaitRegistryWritersAsync(CancellationToken ct)
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The start of the run: what is changed in a registry later than this marks the month.</returns>
+    private async Task<DateTime> AwaitRegistryWritersAsync(CancellationToken ct)
     {
         if (!db.Database.IsSqlServer())
         {
-            return;
+            return clock.UtcNow;
         }
 
-        var openedHere = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
-        if (openedHere)
-        {
-            await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
-        }
-
+        // One connection for all steps: the limit of a wait is a setting of the session.
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
-            await db.Database
-                .ExecuteSqlRawAsync(SetRegistryWriterWait, ct)
-                .ConfigureAwait(false);
+            // The change a registry had open when the run came: waited for one registry at a time, and nothing is held meanwhile.
+            long? began = null;
+            long passed = 0;
+            while (true)
+            {
+                if (await AllRegistriesFreeAsync(ct).ConfigureAwait(false) is { } start)
+                {
+                    return start;
+                }
 
-            _ = await db.Database
-                .SqlQuery<int>($"""
-                    SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
-                    FROM cfg.RegistryUse AS u
-                    JOIN cfg.RegistryDef AS rd WITH (READCOMMITTEDLOCK, FORCESEEK) ON rd.Id = u.RegistryDefId
-                    WHERE u.SourceKind IN ({Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource},
-                                           {Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource})
-                    """)
+                if (began is null)
+                {
+                    var from = Stopwatch.GetTimestamp();
+                    if (!await RegistriesWrittenAsync(RegistryWriterWaitMs, ct).ConfigureAwait(false))
+                    {
+                        throw new JobDeferredException(
+                            RecalculationDocumentLock.DeferDelay,
+                            "Registry data write is still in progress; recalculation deferred.",
+                            RegistryWriterResource);
+                    }
 
-                // `MAX` повертає рівно один рядок; `OrderBy` + `Take` — межа архітектурного правила 6 і EF 10102,
-                // як у `PartitionCheckJob`.
-                .OrderBy(v => v)
-                .Take(1)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-        }
-        catch (Microsoft.Data.SqlClient.SqlException ex) when (LockWaitGuard.IsLockWaitTimeout(ex))
-        {
-            throw new JobDeferredException(
-                RecalculationDocumentLock.DeferDelay,
-                "Registry data write is still in progress; recalculation deferred.",
-                RegistryWriterResource);
+                    began = from;
+                    passed = Stopwatch.GetTimestamp();
+                    continue;
+                }
+
+                var left = RegistryWriterWaitMs - (int)Stopwatch.GetElapsedTime(passed).TotalMilliseconds;
+                if (left <= 0 || !await RegistriesWrittenAsync(left, ct).ConfigureAwait(false))
+                {
+                    // Every registry has been free since the wait began, so what is open now began later and gets a later moment. A run that
+                    // starts at the beginning of the wait is right about all that is before it, and what is open marks the month.
+                    return clock.UtcNow - Stopwatch.GetElapsedTime(began.Value);
+                }
+            }
         }
         finally
         {
-            if (openedHere)
-            {
-                await db.Database.CloseConnectionAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                await db.Database
-                    .ExecuteSqlRawAsync(ResetRegistryWriterWait, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// The moment at which nobody was changing any registry the calculations read; <c>null</c> - somebody is. A registry checked by itself
+    /// says nothing about the ones checked before it, so all are held together, shared, for as long as the moment is taken: a change commits
+    /// before it and is read, or begins after it and marks the month (its moment is taken under the lock of its registry).
+    /// </summary>
+    /// <remarks>⛔ Without any wait: whoever holds one lock and waits for another can meet a save with two registries in a deadlock.</remarks>
+    private async Task<DateTime?> AllRegistriesFreeAsync(CancellationToken ct)
+        => await db.Database.CreateExecutionStrategy()
+            .ExecuteAsync(
+                async token =>
+                {
+                    await using var hold = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, token)
+                        .ConfigureAwait(false);
+                    DateTime? moment = await ReadRegistriesAsync("REPEATABLEREAD", 0, token).ConfigureAwait(false) ? clock.UtcNow : null;
+                    await hold.CommitAsync(token).ConfigureAwait(false);
+                    return moment;
+                },
+                ct)
+            .ConfigureAwait(false);
+
+    /// <summary>Waits until every registry was free once, each by itself; <c>false</c> - one was not in time.</summary>
+    private Task<bool> RegistriesWrittenAsync(int waitMs, CancellationToken ct) => ReadRegistriesAsync("READCOMMITTEDLOCK", waitMs, ct);
+
+    private async Task<bool> ReadRegistriesAsync(string locks, int waitMs, CancellationToken ct)
+    {
+        try
+        {
+            // LOCK_TIMEOUT takes no variable. Everything written into the text is a constant of the program or a number.
+            var text = string.Create(
+                CultureInfo.InvariantCulture,
+                $"""
+                SET LOCK_TIMEOUT {waitMs};
+                SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
+                FROM cfg.RegistryUse AS u
+                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId
+                WHERE u.SourceKind IN ({Domain.Entities.Configuration.RegistryUse.TemplateFormulaSource},
+                                       {Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource});
+                SET LOCK_TIMEOUT -1;
+                """);
+            _ = await db.Database
+                .SqlQueryRaw<int>(text)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (LockWaitGuard.IsLockWaitTimeout(ex))
+        {
+            await db.Database.ExecuteSqlRawAsync(ResetRegistryWriterWait, CancellationToken.None).ConfigureAwait(false);
+            return false;
+        }
+    }
+
+    /// <summary>Removes the runs of this step that have calculated nothing: a run put off leaves no trace.</summary>
+    private async Task DropRunsAsync(
+        SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> periodRuns, CancellationToken ct)
+    {
+        var unused = periodRuns.Values.Select(entry => entry.Run).ToList();
+        periodRuns.Clear();
+        await CalculationIssueRunCleanup.DeleteForRunsAsync(db, [.. unused.Select(run => run.Id)], ct).ConfigureAwait(false);
+        db.CalculationRuns.RemoveRange(unused);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Бере ексклюзивний лок документа на весь час задачі.</summary>

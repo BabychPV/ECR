@@ -155,7 +155,7 @@ public sealed class RecalculationJobYearRunResultsVisibilityTests(SqlServerFixtu
 
     private static List<string> Shape(IReadOnlyList<CalculationResultRow> rows)
         => [.. rows
-            .Select(r => $"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}")
+            .Select(r => FormattableString.Invariant($"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}"))
             .Order(StringComparer.Ordinal)];
 
     /// <summary>

@@ -21,7 +21,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// МУТАЦІЇ (локально, scratchpad\m11): (1) знімок без табличного блокування (<c>IDENT_CURRENT</c> одразу) — червона «правка в
 /// польоті»; (2) <c>EffectiveInputsWatermark</c> ігнорує <c>partial</c> — червоні «затверджений оригінал/копія»;
-/// (3) <c>ApprovedStatePeriodsAsync</c> лише оригінали — червона «копія»; (4) межа попереднього не читається (<c>null</c>) — червоні
+/// (3) <c>ApprovalsAsync</c> лише оригінали — червона «копія»; (4) межа попереднього не читається (<c>null</c>) — червоні
 /// «затверджений …» (очікують W1).
 /// </remarks>
 [Collection("SqlServer")]

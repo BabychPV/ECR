@@ -46,12 +46,7 @@ public sealed partial class CalculationResultStore
             return [];
         }
 
-        var periodKey = await db.CalculationRuns
-            .AsNoTracking()
-            .Where(r => r.Id == calculationRunId)
-            .Select(r => r.PeriodKey)
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false) ?? 0;
+        var periodKey = (await WrittenRunAsync(calculationRunId, ct).ConfigureAwait(false))?.PeriodKey ?? 0;
 
         // The same "what is current now" selection as in ReadCurrentAsync and the carry-over; the new run itself is not current yet.
         // No current one - an empty array: every number of the new run then "was added".

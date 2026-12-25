@@ -951,7 +951,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         await using var db = f.Builder.CreateContext();
         var rows = await new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)))
             .ReadResultsAsync(f.SubjectId, periodKey, 100, default);
-        return [.. rows.Select(r => $"{r.SourceRowKey}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.SourceRowKey}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
     }
 
     private ServiceProvider Provider(Fixture f, IBackgroundJobScheduler jobs, int? userId = null)

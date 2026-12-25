@@ -540,7 +540,7 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         var onlyA = await store.ReadExportAsync(209706, a.SubjectId, 100, default);
         Assert.Equal(
             [$"{a.Code}|EF1|Y|14|Open", $"{a.Code}|EF2|Y|2|Open"],
-            onlyA.Select(r => $"{r.SubjectCode}|{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}|{r.PeriodStatus}").ToList());
+            onlyA.Select(r => FormattableString.Invariant($"{r.SubjectCode}|{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}|{r.PeriodStatus}")).ToList());
         Assert.All(onlyA, r => Assert.Equal(a.UnitCode, r.UnitCode));
 
         var all = await store.ReadExportAsync(209706, null, 100, default);
@@ -775,7 +775,7 @@ public sealed class CalcSubjectCompositionSqlTests(SqlServerFixture sql)
         await using var db = f.Builder.CreateContext();
         var rows = await new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)))
             .ReadResultsAsync(f.SubjectId, periodKey, 100, default);
-        return [.. rows.Select(r => $"{r.SourceRowKey}|{r.Value:0.####}").Order(StringComparer.Ordinal)];
+        return [.. rows.Select(r => FormattableString.Invariant($"{r.SourceRowKey}|{r.Value:0.####}")).Order(StringComparer.Ordinal)];
     }
 
     private ServiceProvider Provider(FakeTableSource source, IBackgroundJobScheduler jobs)
