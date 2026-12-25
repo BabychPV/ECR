@@ -24,11 +24,11 @@ internal static class ArchivedSourceDocuments
     /// A month may be on both sides: while a year is being given back its live part is incomplete, and a move that failed leaves an old copy in the
     /// archive. The last completed run of the project tells, as for the page of a table; a month without a live table needs no run.
     /// </remarks>
-    public static Task<List<Instance>> InstancesAsync(
+    public static async Task<List<Instance>> InstancesAsync(
         EcrDbContext db, IReadOnlyCollection<int> tableDefIds, int? projectId, (int From, int To)? years, CancellationToken ct)
     {
         var (from, to) = years is { } y ? (y.From * 100, (y.To * 100) + 99) : (0, int.MaxValue);
-        return db.Database
+        var instances = await db.Database
             .SqlQuery<Instance>($"""
                 SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey, CAST(CASE WHEN p.PeriodKind = {(byte)Domain.Enums.PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly,
                        i.ModifiedAt, d.ModifiedAt AS DocumentModifiedAt
@@ -44,19 +44,25 @@ internal static class ArchivedSourceDocuments
                              WHERE r.ProjectId = p.Id AND r.Status = N'Completed' AND r.FromPeriodKey <= i.PeriodKey AND r.ToPeriodKey >= i.PeriodKey
                              ORDER BY r.StartedAt DESC, r.Id DESC) = {Domain.Entities.Integration.ArchiveRun.ToArchive})
                 """)
-            .ToListAsync(ct);
+            .ToListAsync(ct).ConfigureAwait(false);
+        return instances.ConvertAll(i => i with
+        {
+            ModifiedAt = DateTime.SpecifyKind(i.ModifiedAt, DateTimeKind.Utc),
+            DocumentModifiedAt = DateTime.SpecifyKind(i.DocumentModifiedAt, DateTimeKind.Utc),
+        });
     }
 
     /// <summary>The rows of the tables that are not deleted.</summary>
-    public static Task<List<Row>> RowsAsync(EcrDbContext db, IReadOnlyCollection<Instance> instances, CancellationToken ct)
-        => db.Database
+    public static async Task<List<Row>> RowsAsync(EcrDbContext db, IReadOnlyCollection<Instance> instances, CancellationToken ct)
+        => (await db.Database
             .SqlQuery<Row>($"""
                 SELECT r.Id, r.PeriodKey, r.TableInstanceId, r.RowKey, r.ModifiedAt
                   FROM OPENJSON({Keys(instances)}) WITH (PeriodKey int '$[0]', Id bigint '$[1]') AS k
                   JOIN arc.TableRow AS r ON r.PeriodKey = k.PeriodKey AND r.TableInstanceId = k.Id
                  WHERE r.IsDeleted = 0
                 """)
-            .ToListAsync(ct);
+            .ToListAsync(ct).ConfigureAwait(false))
+            .ConvertAll(r => r with { ModifiedAt = DateTime.SpecifyKind(r.ModifiedAt, DateTimeKind.Utc) });
 
     /// <summary>The numbers of the columns in the rows of the tables.</summary>
     /// <remarks>
