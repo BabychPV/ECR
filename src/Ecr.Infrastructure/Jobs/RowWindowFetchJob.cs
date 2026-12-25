@@ -472,6 +472,15 @@ public sealed partial class RowWindowFetchJob(
             // (ні значення, ні провенансу відмови): вимкнено — не збій; чинне значення лишається, увімкнення перечитає.
             if (entities.TryGetValue(source.SourceEntityId, out var sourceEntity) && !sourceEntity.IsActive)
             {
+                // A failure of the source the row had before ends here: nobody asks that one for the row any more, and a refresh would wait for it
+                // or name it at every press.
+                if (current is { Status: RowWindowValueStatus.SourceError } && current.SourceEntityId != source.SourceEntityId)
+                {
+                    var former = Item.NotApplicable(row.Key, current, span);
+                    former.Previous = current;
+                    items.Add(former);
+                }
+
                 continue;
             }
 
