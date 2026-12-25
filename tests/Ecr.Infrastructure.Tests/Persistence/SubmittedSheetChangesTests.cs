@@ -243,6 +243,65 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             => Scope(doc) with { ColumnDefIds = [.. doc.ColumnDefIds, .. Enumerable.Range(1, 58).Select(i => int.MaxValue - i)] };
     }
 
+    /// <summary>
+    /// The tables are found from the records of the document, not from the columns of the sheet: a sheet with thousands of columns, those of
+    /// earlier versions among them, reads as much as a narrow one, however much the journal holds of other documents.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(300)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task The_columns_of_the_sheet_cost_no_page_when_its_row_records_are_counted(int records)
+    {
+        const int narrow = 60;
+        const int wide = 5_000;
+        var (doc, db) = await ArrangeAsync();
+        await using var _ = db;
+        var (neighbour, other) = await ArrangeAsync();
+        await using var __ = other;
+        await WriteRowRecordsAsync(neighbour, 2_000);
+        if (records > 0)
+        {
+            await WriteRowRecordsAsync(doc, records);
+        }
+
+        var store = new AuditReader(db);
+        long firstMark, firstCount, secondMark, secondCount;
+        try
+        {
+            // The handful of columns of a test database is read whole; the server is told of as many as a real one has.
+            await ExecuteAsync("UPDATE STATISTICS cfg.ColumnDef WITH ROWCOUNT = 150000, PAGECOUNT = 5500;");
+            await ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
+            (firstMark, firstCount) = await PagesAsync(narrow);
+            (secondMark, secondCount) = await PagesAsync(wide);
+        }
+        finally
+        {
+            await ServerRowCounts.RestoreAsync(sql.ConnectionString, "cfg.ColumnDef");
+        }
+
+        // Room for the parts of the journal the server looks into; a look-up per column is two or three pages for each of them.
+        Assert.Multiple(
+            () => Assert.InRange(firstMark, 1, 1_000),
+            () => Assert.InRange(secondMark - firstMark, -200, 200),
+            () => Assert.InRange(secondCount - firstCount, -200, 200));
+
+        async Task<(long Mark, long Count)> PagesAsync(int columns)
+        {
+            var scope = Scope(doc) with
+            {
+                ColumnDefIds = [.. doc.ColumnDefIds, .. Enumerable.Range(1, columns - doc.ColumnDefIds.Count).Select(i => int.MaxValue - i)],
+            };
+            var (mark, count) = (await PagesOfTheMarkAsync(), await PagesOfTheMarkAsync(ofTheCount: true));
+            Assert.Equal(records, (await store.ReadMarkAsync(scope, 0, CancellationToken.None)).TableRowRecords);
+            Assert.Equal(records, await store.CountRowRecordsAsync(scope, CancellationToken.None));
+            return ((await PagesOfTheMarkAsync()).Pages - mark.Pages, (await PagesOfTheMarkAsync(ofTheCount: true)).Pages - count.Pages);
+        }
+    }
+
     [Theory]
     [InlineData(6, 20)]
     [InlineData(1, 7)]
@@ -522,8 +581,11 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
                       FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 
-    /// <summary>Pages read by the statements of the mark since the plans were cleared, how many plans it has and how often it ran.</summary>
-    private async Task<(long Pages, int Plans, long Runs)> PagesOfTheMarkAsync()
+    /// <summary>
+    /// Pages read by the statements of the mark (or of the count of the row records) since the plans were cleared, how many plans it has and
+    /// how often it ran.
+    /// </summary>
+    private async Task<(long Pages, int Plans, long Runs)> PagesOfTheMarkAsync(bool ofTheCount = false)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -545,10 +607,11 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
 
             SELECT ISNULL(SUM(s.Pages), 0), COUNT(DISTINCT s.plan_handle), ISNULL(SUM(s.Runs), 0)
               FROM @stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS st
-             WHERE CHARINDEX(N'aud.RowChange', st.text) > 0 AND CHARINDEX(N'@known', st.text) > 0
+             WHERE CHARINDEX(N'aud.RowChange', st.text) > 0 AND SIGN(CHARINDEX(N'@known', st.text)) = @mark
                AND CHARINDEX(N'dm_exec_query_stats', st.text) = 0;
             """,
             connection);
+        command.Parameters.AddWithValue("@mark", ofTheCount ? 0 : 1);
         await using var reader = await command.ExecuteReaderAsync();
         await reader.ReadAsync();
         return (reader.GetInt64(0), reader.GetInt32(1), reader.GetInt64(2));

@@ -179,13 +179,28 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         """;
 
     /// <summary>
-    /// The tables of the sheet by the month their rows are kept in, found once. The plan is kept, and one made for a sheet without records of
-    /// rows looked for the tables again for every record.
+    /// The tables of the sheet that have a record of a row since the submission, by the month their rows are kept in, with the number of the
+    /// records: from the records of the document to their tables, and from those to the columns of the sheet. A sheet without such records asks
+    /// for no table; asked by its columns, one with thousands of them cost a look-up for each. The hints keep this order: the plan is kept, and
+    /// the one made for a sheet without records looked for the tables again for every record.
     /// </summary>
     private const string TablesOfTheSheet = """
-        DECLARE @tables TABLE (PeriodKey int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (PeriodKey, TableDefId));
-        INSERT INTO @tables (PeriodKey, TableDefId)
-        SELECT DISTINCT o.p, d.TableDefId FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c;
+        DECLARE @touched TABLE (PeriodKey int NOT NULL, TableDefId int NOT NULL, N bigint NOT NULL, PRIMARY KEY (PeriodKey, TableDefId));
+        DECLARE @tables TABLE (PeriodKey int NOT NULL, TableDefId int NOT NULL, N bigint NOT NULL, PRIMARY KEY (PeriodKey, TableDefId));
+        INSERT INTO @touched (PeriodKey, TableDefId, N)
+        SELECT e.PeriodKey, e.TableDefId, COUNT_BIG(*)
+          FROM (SELECT DISTINCT CAST([value] AS int) AS PeriodKey FROM OPENJSON(@periods)) AS m
+         INNER LOOP JOIN aud.RowChange AS e WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+            ON e.DocumentId = @documentId AND e.PeriodKey = m.PeriodKey AND e.ChangedAt > @since
+         GROUP BY e.PeriodKey, e.TableDefId
+        OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
+        IF @@ROWCOUNT > 0
+            INSERT INTO @tables (PeriodKey, TableDefId, N)
+            SELECT DISTINCT t.PeriodKey, t.TableDefId, t.N
+              FROM @touched AS t
+             INNER LOOP JOIN cfg.ColumnDef AS d WITH (FORCESEEK (UQ_ColumnDef_ForFk (TableDefId))) ON d.TableDefId = t.TableDefId
+             INNER HASH JOIN OPENJSON(@columns) WITH (p int, c int) AS o ON o.p = t.PeriodKey AND o.c = d.Id
+            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
 
         """;
 
@@ -214,15 +229,10 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.Parameters.Add("@period", SqlDbType.Int).Value = scope.PeriodKey;
         command.Parameters.Add("@known", SqlDbType.BigInt).Value = knownResultNote;
         command.Parameters.Add("@action", SqlDbType.TinyInt).Value = (byte)ApprovalAction.SourceRefreshed;
-        command.Parameters.Add("@periods", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(PeriodsOf(scope));
+        AddPeriods(scope, command);
 
         // The rows first: a record written in between makes the mark older than the sheet, never newer.
         command.CommandText = TablesOfTheSheet + $"""
-            DECLARE @rowRecords bigint;
-            SELECT @rowRecords = COUNT_BIG(*)
-              FROM {RowRecordsOfTheTables}
-            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
-
             SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
                      WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
                        AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
@@ -230,7 +240,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
                    ISNULL(SUM(CASE WHEN w.Word = N'{SourceRefreshWords.Results}' AND w.Id > @known THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToAdd}' THEN w.N END), 0),
                    ISNULL(MAX(CASE WHEN w.Word = N'{SourceRefreshWords.RowsWaitToRemove}' THEN w.N END), 0),
-                   @rowRecords
+                   (SELECT ISNULL(SUM(t.N), 0) FROM @tables AS t)
               FROM (SELECT e.Id, LEFT(e.Reason, CHARINDEX(N'=', e.Reason + N'=') - 1) AS Word,
                            TRY_CAST(SUBSTRING(e.Reason, CHARINDEX(N'=', e.Reason + N'=') + 1, 20) AS int) AS N
                       FROM wf.ApprovalEvent AS e
@@ -339,12 +349,16 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         await using var command = connection.CreateCommand();
         AddScope(scope, command);
         AddColumns(scope, command);
+        AddPeriods(scope, command);
         command.CommandText = (prelude ?? Prelude(scope)) + text;
         return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
     private static IEnumerable<int> PeriodsOf(SubmittedSheetScope scope)
         => (scope.SharedColumns ?? []).Select(o => o.PeriodKey).Prepend(scope.PeriodKey).Distinct();
+
+    private static void AddPeriods(SubmittedSheetScope scope, SqlCommand command)
+        => command.Parameters.Add("@periods", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(PeriodsOf(scope));
 
     private static void AddScope(SubmittedSheetScope scope, SqlCommand command)
     {
