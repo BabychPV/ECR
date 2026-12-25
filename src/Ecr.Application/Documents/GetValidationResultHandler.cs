@@ -141,7 +141,7 @@ public sealed class GetValidationResultHandler(
         var freshness = await Issues.SheetMonthState
             .FreshnessManyAsync(methodologies, documentId, months, tableDefIds: null, ct).ConfigureAwait(false);
         var asked = months.Where(m => freshness.TryGetValue(m, out var f) && MustAskSheets(f)).ToList();
-        var sheets = new Issues.SheetsOfYear(methodologies, documentId, asked);
+        var sheets = new Issues.SheetsOfYear(methodologies, access, documentId, asked);
         if (asked.Count == 0)
         {
             return new YearFacts(freshness, new Dictionary<int, IReadOnlyList<TableInstanceRef>>(), null, sheets);

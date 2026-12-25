@@ -7,11 +7,29 @@ namespace Ecr.Application.Documents.Issues;
 /// ⛔ Of one request that only reads: the answers are those of the first question. It holds one answer for each set of tables, so at most one for a sheet.
 /// </remarks>
 /// <param name="methodologies">Methodologies.</param>
+/// <param name="access">Access decisions.</param>
 /// <param name="documentId">Document.</param>
 /// <param name="months">The months whose sheets are asked; any other month is asked by itself.</param>
-public sealed class SheetsOfYear(IMethodologyStore methodologies, long documentId, IReadOnlyCollection<int> months)
+public sealed class SheetsOfYear(
+    IMethodologyStore methodologies, Security.IAccessDecisionService access, long documentId, IReadOnlyCollection<int> months)
 {
     private readonly Dictionary<string, IReadOnlyDictionary<int, CalculationFreshness>> _byTables = new(StringComparer.Ordinal);
+    private (int? Id, bool Asked) _project;
+
+    /// <summary>
+    /// The project of the document, for the text of a refusal: whether the person is told to recalculate. The right to see the document and its month is
+    /// not decided by it, that is asked anew each time.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<int?> ProjectIdAsync(CancellationToken ct)
+    {
+        if (!_project.Asked)
+        {
+            _project = (await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false), true);
+        }
+
+        return _project.Id;
+    }
 
     /// <summary><see cref="SheetMonthState.FreshnessAsync"/> of the month.</summary>
     /// <param name="periodKey">Month.</param>
