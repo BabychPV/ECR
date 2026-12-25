@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/RequiredInputsSubmittedQueryShapeTests.cs
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
@@ -46,9 +47,20 @@ public sealed class RequiredInputsSubmittedQueryShapeTests(SqlServerFixture sql)
             .ListAsync(f.Document.DocumentId, f.Period, null, CancellationToken.None);
 
         Assert.Empty(rows);
-        var text = Assert.Single(recorder.Texts);
-        Assert.Contains("ApprovalState", text, StringComparison.Ordinal);
-        Assert.Contains("PeriodKey", text[text.IndexOf("ApprovalState", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Equal(2, recorder.Texts.Count);
+
+        // 1. The list itself: the state of the sheet in this month decides whether missing inputs are returned.
+        var list = Assert.Single(recorder.Texts, t => !t.Contains("@lateDocuments", StringComparison.Ordinal));
+        Assert.Contains("CalculationIssue", list, StringComparison.Ordinal);
+        Assert.Contains("ApprovalState", list, StringComparison.Ordinal);
+        Assert.Contains("PeriodKey", list[list.IndexOf("ApprovalState", StringComparison.Ordinal)..], StringComparison.Ordinal);
+
+        // 2. The results of the year of an approved first month (LateRowYearResults, OutdatedYearResults): it looks into the issues at one
+        // place, to leave out a column that has an entry of a held number. An issue is never returned from there, so no missing input either.
+        var ofYear = Assert.Single(recorder.Texts, t => t.Contains("@lateDocuments", StringComparison.Ordinal));
+        Assert.Single(Regex.Matches(ofYear, "CalculationIssue"));
+        Assert.Matches(
+            $@"NOT EXISTS \(SELECT 1 FROM calc\.CalculationIssue h\s+WHERE [^()]*h\.Kind = N'{CalculationIssue.YearResultHeldKind}'[^()]*\)", ofYear);
     }
 
     [Theory]

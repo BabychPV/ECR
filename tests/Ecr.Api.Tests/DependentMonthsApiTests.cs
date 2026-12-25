@@ -294,6 +294,91 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 
+    // ── fx-missed-month-looks-current: an approved month whose formula reads a value of the month before it (an opening stock) ──
+
+    /// <summary>
+    /// November takes over the value of October, as the opening stock of a balance does, and November is approved. A person changes October
+    /// in the product: either that is refused, or November is out of date. Its own number must not change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    public async Task An_approved_month_that_takes_over_a_value_never_looks_current_after_it_changed()
+    {
+        const int Next = View + 1;
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(Next)).ConfigureAwait(true);
+        await TakeOverAsync(s).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(true);
+        await RecalculateAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(5m, await NumberOfAsync(s, Next).ConfigureAwait(true));
+        Assert.False(await OutOfDateAsync(s, Next).ConfigureAwait(true));
+        await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
+
+        using var edit = await PatchAsync(client, s, ("M10", 7m)).ConfigureAwait(true);
+        if (edit.StatusCode == HttpStatusCode.Forbidden)
+        {
+            Assert.Equal([(View, 5m)], await StoredAsync(s, "M10").ConfigureAwait(true));
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        await RecalculateAsync(app, s).ConfigureAwait(true);
+        Assert.Equal([(View, 7m)], await StoredAsync(s, "M10").ConfigureAwait(true));
+        Assert.Equal(5m, await NumberOfAsync(s, Next).ConfigureAwait(true));
+        Assert.True(
+            await OutOfDateAsync(s, Next).ConfigureAwait(true),
+            "October was changed to 7 without a refusal, approved November still takes over 5 and looks current");
+    }
+
+    /// <summary>November = October, as an opening stock; a year sheet.</summary>
+    private static async Task TakeOverAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes["M10"]}]", ExpressionDialect.Template);
+        formula.AssignColumn(s.ColumnIds["M11"]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["M10"],
+            filterJson: null, periodOffset: null, sortOrder: 0));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        // A year sheet: every month keeps its own column, computed ones too.
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {s.Doc.TemplateVersionId}")
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The number of November in the instance of a month.</summary>
+    private static async Task<decimal?> NumberOfAsync(Scenario s, int period)
+        => (await StoredAsync(s, "M11").ConfigureAwait(false)).Where(v => v.Period == period).Select(v => (decimal?)v.Value).SingleOrDefault();
+
+    /// <summary>Waits until the worker of the host has done what the edit queued, in every month.</summary>
+    private static async Task RecalculateAsync(EcrApiFactory app, Scenario s)
+    {
+        foreach (var month in Enumerable.Range(1, 12))
+        {
+            await DocumentRecalculationWait.UntilSettledAsync(app, s.Doc.DocumentId, (Year * 100) + month).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<bool> OutOfDateAsync(Scenario s, int period)
+    {
+        await using var db = s.Builder.CreateContext();
+        var store = new Ecr.Infrastructure.Persistence.DocumentCalcStatusStore(db);
+        return (await store.StaleMonthsAsync(s.Doc.DocumentId, s.Doc.ProjectId, period, year: null, CancellationToken.None)
+                   .ConfigureAwait(false)).Count > 0
+               || (await store.ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false))
+                   .Any(m => m.PeriodKey == period)
+               || await db.FormulaErrors.AsNoTracking()
+                   .AnyAsync(e => e.DocumentId == s.Doc.DocumentId && e.PeriodKey == period
+                                  && e.ErrorCode == Ecr.Domain.Entities.Calculations.FormulaError.ApprovedCode)
+                   .ConfigureAwait(false);
+    }
+
     // ── fx-shared-value-edit-in-approved-month: one approved month of the sheet blocks ANY shared value ──
 
     /// <summary>
@@ -930,6 +1015,42 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
 
         Assert.True(response.StatusCode == HttpStatusCode.Conflict, body);
         Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonthsHidden", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reader sheet", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(readerCode, body, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// fx-delete-row-hidden-and-visible: months the person sees and months they do not see show the value. The first refusal says
+    /// both, or returning the visible ones earns a second refusal.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Row_shown_by_visible_and_hidden_months_is_refused_saying_both_at_once()
+    {
+        const string NewKey = "NEWROW5";
+        var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
+        var (readerId, readerCode, _) = s.ReaderSheet!.Value;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var role = await db.RoleAssignments.Where(a => a.UserId == s.WriterId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Sheet, readerId, GrantLevel.Write, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, Fuel)).ConfigureAwait(true);
+        await SetStatusAsync(s, 3, DocumentStatus.Approved, readerId, null, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+        await SetStatusAsync(s, 4, DocumentStatus.Approved, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+
+        using var response = await client.DeleteAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}/rows/{NewKey}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, body);
+        Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden", body, StringComparison.Ordinal);
+        Assert.Contains($"04.{Year}", body, StringComparison.Ordinal);
+        Assert.DoesNotContain($"03.{Year}", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Reader sheet", body, StringComparison.Ordinal);
         Assert.DoesNotContain(readerCode, body, StringComparison.Ordinal);
     }

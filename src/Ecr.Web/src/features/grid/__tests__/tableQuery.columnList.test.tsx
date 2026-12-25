@@ -59,6 +59,16 @@ describe('«+ Filter» offers only the columns without a condition', () => {
     expect(offered()).toEqual(['Region', 'Region code', 'Permit', 'Amount']);
   });
 
+  it('a wide table: fifty columns are offered and the line says of how many; a narrow search has no line', async () => {
+    await openList(table(Object.fromEntries(Array.from({ length: 53 }, (_, n) => [`Gas ${String(n + 1)}`, 'Decimal']))), []);
+    expect(offered()).toHaveLength(50);
+    expect(document.querySelector('[data-list-part]')?.textContent).toContain('common.listPart (shown=50, total=53)');
+
+    searchFor('gas 53');
+    expect(offered()).toEqual(['Gas 53']);
+    expect(document.querySelector('[data-list-part]')).toBeNull();
+  });
+
   it('another table: a text and a number column, several conditions; a sort alone hides nothing', async () => {
     await openList(Pumps, [name, amount('ge', '1')], [{ col: 'DAY', dir: 'asc' }]);
     expect(offered()).toEqual(['Day']);

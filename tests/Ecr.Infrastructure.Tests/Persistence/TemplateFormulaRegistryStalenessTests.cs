@@ -258,7 +258,8 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         await AddFormulaAsync(document, registry);
         if (run)
         {
-            await RunAsync(document, wholeProject: false);
+            // Every test edits the registry after this run. In the same millisecond the two moments would be equal, and that is no change.
+            await RunAsync(document, wholeProject: false, DateTime.UtcNow.AddMinutes(-1));
         }
 
         await using var db = _builder.CreateContext();
@@ -281,11 +282,15 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         return document;
     }
 
-    /// <summary>A current run that gave no methodology result; its start is the clock of the database, as the edit is later.</summary>
-    private async Task RunAsync(TestDocument document, bool wholeProject)
+    /// <summary>
+    /// A current run that gave no methodology result. ⛔ Its start is the clock of the application, as in <c>RecalculationJob</c>, because
+    /// that is the clock of the edit (<c>UnitOfWork</c>): the clock of the server was up to 5 ms behind it, and a run after the edit
+    /// looked older than the edit. <c>startedAt</c> is for a run that has to be older than what follows.
+    /// </summary>
+    private async Task RunAsync(TestDocument document, bool wholeProject, DateTime? startedAt = null)
     {
         await using var db = _builder.CreateContext();
-        var now = DateTime.UtcNow;
+        var now = startedAt ?? DateTime.UtcNow;
         await db.CalculationRuns
             .Where(r => r.DocumentId == document.DocumentId && r.Status == CalculationRun.CurrentStatus)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
@@ -295,8 +300,6 @@ public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixtu
         run.MakeCurrent();
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync(
-            $"UPDATE calc.CalculationRun SET StartedAt = SYSUTCDATETIME() WHERE Id = {run.Id}");
     }
 
     private async Task<IReadOnlyList<long>> ImpactAsync(RegistryDef registry)

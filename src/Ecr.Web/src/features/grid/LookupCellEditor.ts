@@ -82,7 +82,7 @@ function currentEntryId(value: unknown): number | null {
 export function lookupCellDisplay(
   value: unknown,
   entries: readonly RegistryEntryDto[],
-  unlisted?: ReadonlyMap<number, string>,
+  unlisted?: Pick<ReadonlyMap<number, string>, 'get'>,
 ): string {
   const id = currentEntryId(value);
   if (id === null) return '';

@@ -32,6 +32,14 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     private const string LateRowRule = "EXISTS (SELECT 1 FROM rpt.fn_LateRow(";
 
+    /// <summary>Where a month lies, by the log of transfers: a join and a condition of each part.</summary>
+    private static readonly string[] ArchivedMonthLines = ["LEFT JOIN rpt.fn_ArchivedMonths() AS am ", "AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey"];
+
+    /// <summary>The condition of the archive part now, and the one before it.</summary>
+    private const string ArchivePart = "AND am.PeriodKey = ti.PeriodKey";
+
+    private const string ArchivePartBefore = "AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
+
     private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
 
     private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_viewwork");
@@ -102,13 +110,19 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
             var withRule = 0;
             var withLateRows = 0;
+            var withSheetFirst = 0;
             foreach (var (name, text) in golden.Views)
             {
-                // Two meant differences: the rows by month of a monthly version take each month only from its own sheet, and the first
-                // month leaves out the rows added after its approval. Golden knows no such conditions; without them the texts are the same.
-                var lines = current.Views[name].Split('\n');
+                // Three meant differences: where a month lies follows the log of transfers; the rows by month of a monthly version take each
+                // month only from its own sheet; the first month leaves out the rows added after its approval. Golden knows none of them;
+                // without them the texts are the same.
+                var followsLog = current.Views[name];
+                var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
+                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal);
+                Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
+                var lines = bare.Split('\n');
                 var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));
-                withLateRows += now.Length == current.Views[name].Length ? 0 : 1;
+                withLateRows += now.Length == bare.Length ? 0 : 1;
                 var rule = name.EndsWith("_m", StringComparison.Ordinal) ? now.IndexOf(OwnSheetRule, StringComparison.Ordinal) : -1;
                 if (rule >= 0)
                 {
@@ -116,11 +130,20 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                     now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
                 }
 
+                // Where a join hint fixes the order, the sheet is joined before the rows: the same lines in another place.
+                if (now.Contains(" HASH JOIN ", StringComparison.Ordinal) || now.Contains(" LOOP JOIN ", StringComparison.Ordinal))
+                {
+                    withSheetFirst += string.Equals(text, now, StringComparison.Ordinal) ? 0 : 1;
+                    Assert.Equal(text.Split('\n').Order(StringComparer.Ordinal), now.Split('\n').Order(StringComparer.Ordinal));
+                    continue;
+                }
+
                 Assert.True(string.Equals(text, now, StringComparison.Ordinal), $"view {name} differs (routing {routing})");
             }
 
             Assert.True(withRule > 0, "no view by month of a monthly version");
             Assert.True(withLateRows > 0, "no view of a monthly version leaves out the late rows");
+            Assert.True(withSheetFirst > 0, "no view joins the sheet before the rows");
 
             Assert.Equal(golden.Slots, current.Slots);
         }
@@ -257,6 +280,11 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     [InlineData("PROCEDURE rpt.usp_GenerateStableViews")]
     [InlineData("PROCEDURE rpt.usp_GenerateMonthView")]
     [InlineData("FUNCTION rpt.fn_ViewBranchSources")]
+    [InlineData("FUNCTION rpt.fn_ViewRowBytes")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockPack")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockRefs")]
+    [InlineData("FUNCTION rpt.fn_ViewBlockLists")]
+    [InlineData("FUNCTION rpt.fn_BlockViewName")]
     public async Task An_update_with_another_generator_builds_the_views_again(string generator)
     {
         var a = await CreateTemplateAsync("UG", [

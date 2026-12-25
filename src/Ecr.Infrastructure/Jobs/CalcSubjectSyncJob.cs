@@ -17,9 +17,6 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
     /// <summary>Через скільки повторити синк, коли джерело синхронізує інший інстанс.</summary>
     public static readonly TimeSpan BusyDelay = TimeSpan.FromSeconds(30);
 
-    /// <summary>Межа <c>JobProgress.Message</c>.</summary>
-    public const int MaxProgressMessageLength = 400;
-
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
@@ -49,13 +46,32 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
     public static string ProgressMessage(CalcSubjectSyncResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        var message = string.Create(
-            CultureInfo.InvariantCulture,
-            $"sync: {result.RowsRead} read, {result.RowsUpserted} upserted, {result.RowsDeleted} deleted, "
-            + $"{result.SkippedDeletes} deletes skipped, {result.DroppedSlots} slots dropped, {result.ApprovedConflicts} approved conflicts, "
-            + $"{result.RowsWithoutId} without id; periods queued: {string.Join(',', result.EnqueuedPeriods)}");
-        return message.Length <= MaxProgressMessageLength ? message : message[..(MaxProgressMessageLength - 1)] + "…";
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["read"] = Text(result.RowsRead),
+            ["written"] = Text(result.RowsUpserted),
+            ["deleted"] = Text(result.RowsDeleted),
+            ["kept"] = Text(result.SkippedDeletes),
+            ["dropped"] = Text(result.DroppedSlots),
+            ["approved"] = Text(result.ApprovedConflicts),
+            ["withoutId"] = Text(result.RowsWithoutId),
+        };
+        if (result.EnqueuedPeriods.Count == 0)
+        {
+            return JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(DoneKey, parameters));
+        }
+
+        parameters["periods"] = string.Join(',', result.EnqueuedPeriods.Select(Text));
+        return JobProgressMessageCodec.EncodeWithinLimit(new JobProgressMessageEnvelope(DoneQueuedKey, parameters), "periods");
     }
+
+    /// <summary>Summary of a synchronisation: no month has to be calculated again.</summary>
+    public const string DoneKey = "jobs.calcSubjectSync.done";
+
+    /// <summary>The same with the months queued for the calculation (<c>{periods}</c>).</summary>
+    public const string DoneQueuedKey = "jobs.calcSubjectSync.doneQueued";
+
+    private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static CalcSubjectSyncRequest Parse(object? payload)
     {

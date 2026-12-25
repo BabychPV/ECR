@@ -154,6 +154,63 @@ public sealed class DocumentReadScopeTests
         Assert.Equal([Col1b, Col2a], scope.HiddenColumnIds());
     }
 
+    /// <summary>One closed table or column is enough: the sheet is seen, but not as a whole.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public void A_sheet_with_something_closed_is_not_seen_as_a_whole()
+    {
+        var open = Scope(Reader());
+        var sheet = Assert.IsType<int>(open.SheetDefIdOfTableCode(open.TableCodes().Order(StringComparer.Ordinal).First()));
+
+        Assert.True(open.SeesWholeSheet(sheet));
+        Assert.False(open.SeesWholeSheet(99_999));
+        var withoutColumn = Scope(Reader().Deny(ResourceKind.Column, Col1b));
+        Assert.Equal((true, false), (withoutColumn.CanReadSheet(sheet), withoutColumn.SeesWholeSheet(sheet)));
+    }
+
+    /// <summary>A column closed in January only: a change made in January, or in a month nobody knows, is not seen from November as a whole.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-approve-outdated")]
+    public void A_change_of_another_month_is_seen_as_a_whole_only_when_that_month_is()
+    {
+        var january = PeriodKey.Create(2026, 1);
+        var open = Reader().Build();
+        var closed = new AccessProfile
+        {
+            CacheKey = open.CacheKey,
+            UserId = open.UserId,
+            SecurityStamp = open.SecurityStamp,
+            Permissions = open.Permissions,
+            Grants = open.Grants,
+            Denies = open.Denies,
+            RoleIds = open.RoleIds,
+            OwnerScopedProjectIds = open.OwnerScopedProjectIds,
+            Scoped = new Dictionary<int, ScopedProjectAccess>
+            {
+                [Project] = new ScopedProjectAccess(open.Grants, open.Denies, open.RoleIds, open.Permissions)
+                {
+                    Narrowed =
+                    [
+                        new NarrowedAccess(
+                            null, january, january, new Dictionary<string, GrantLevel>(), new HashSet<string> { $"{ResourceKind.Column}:{Col1b}" },
+                            new HashSet<int>(), new HashSet<string>()),
+                    ],
+                },
+            },
+        };
+
+        (bool Own, bool January, bool February, bool Unknown) Sees(AccessProfile profile)
+        {
+            var november = DocumentReadScope.For(profile, Project, Snapshot).InPeriod(PeriodKey.Create(2026, 11));
+            return (november.SeesWholeSheet(SheetA), november.SeesWholeSheet(SheetA, january.Value), november.SeesWholeSheet(SheetA, 202602), november.SeesWholeSheet(SheetA, null));
+        }
+
+        Assert.Equal((true, true, true, true), Sees(open));
+        Assert.Equal((true, false, true, false), Sees(closed));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Невідома_знімку_колонка_чи_таблиця_невидима()

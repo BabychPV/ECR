@@ -103,6 +103,10 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             throw CannotBuild(ex);
         }
+        catch (SqlException ex) when (ex.Number is RowTooWideToPlan or RowTooWideToKeep)
+        {
+            throw RowTooWide();
+        }
     }
 
     /// <inheritdoc />
@@ -233,6 +237,10 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             throw CannotBuild(ex);
         }
+        catch (SqlException ex) when (ex.Number is RowTooWideToPlan or RowTooWideToKeep)
+        {
+            throw RowTooWide();
+        }
     }
 
     /// <summary>Текст процедури — про обʼєкти бази (імʼя вʼюхи, колонки), даних у ньому немає: віддаємо як причину.</summary>
@@ -244,6 +252,18 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
             ["messageKey"] = "err.ECR-RDS-0422.cannotBuild",
             ["reason"] = ex.Message,
         });
+
+    /// <summary>SQL Server 8618: no plan, the row to group or to sort is wider than 8,060 bytes.</summary>
+    private const int RowTooWideToPlan = 8618;
+
+    /// <summary>SQL Server 511: the same limit met by a row at run time.</summary>
+    private const int RowTooWideToKeep = 511;
+
+    /// <summary>The columns taken together do not fit into one row. A person gets what to do, not the text of the server.</summary>
+    private static BusinessRuleException RowTooWide() => new(
+        ErrorCodes.ReportDatasetInvalid,
+        "The columns of the report data set do not fit into one row.",
+        new Dictionary<string, object?> { ["messageKey"] = "err.ECR-RDS-0422.rowTooWide" });
 
     /// <inheritdoc />
     public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewsAsync(int? registryDefId, CancellationToken ct)

@@ -30,8 +30,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// екземплярі (як у Land до перенесення) і кілька сторонніх документів, що роздувають <c>doc.CellValue</c>: на
 /// порожній базі скан і пошук однакові, і замір нічого б не довів.
 /// </remarks>
-[Collection("SqlServer")]
-public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IDisposable
+[Collection(SqlServerLargeCollection.Name)]
+public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>, IAsyncLifetime, IDisposable
 {
     private const int ViewMonth = 10;
 
@@ -48,6 +48,13 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
     private readonly MemoryCache _memory = new(new MemoryCacheOptions());
 
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
+
+    /// <summary>Documents of up to 73,000 cells each: their cells are removed at the end of the test.</summary>
+    private readonly List<long> _large = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, _large);
 
     public void Dispose() => _memory.Dispose();
 
@@ -104,6 +111,7 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
             rowCount: Rows,
             layoutKind: TableLayoutKind.MonthsInColumns,
             monthColumns: 12);
+        _large.Add(doc.DocumentId);
 
         var columnIds = new List<int>(doc.ColumnDefIds);
         var monthOf = new List<int>();
@@ -220,6 +228,7 @@ public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql,
             rowCount: Rows,
             layoutKind: TableLayoutKind.MonthsInColumns,
             monthColumns: 12);
+        _large.Add(noise.DocumentId);
         var records = new List<CellRecord>();
         var all = new Dictionary<PeriodKey, IReadOnlyList<long>> { [noise.PeriodKey] = noise.RowIds };
         for (var month = 1; month <= 12; month++)

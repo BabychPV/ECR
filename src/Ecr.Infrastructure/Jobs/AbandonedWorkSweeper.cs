@@ -30,7 +30,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// рівно один раз.
 /// </para>
 /// </remarks>
-public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore progress, ILogger? logger = null)
+/// <param name="db">Context.</param>
+/// <param name="progress">Progress of jobs.</param>
+/// <param name="logger">Log; <c>null</c> - none.</param>
+/// <param name="lost">Keeps the recalculations of the closed jobs; <c>null</c> (tests) - they are lost.</param>
+public sealed class AbandonedWorkSweeper(
+    EcrDbContext db, IJobProgressStore progress, ILogger? logger = null, LostRecalculations? lost = null)
 {
     /// <summary>Catalogue key of the reason for jobs abandoned in the middle of work.</summary>
     public const string AbandonedJobKey = "jobs.abandoned";
@@ -170,6 +175,19 @@ public sealed class AbandonedWorkSweeper(EcrDbContext db, IJobProgressStore prog
         string jobReason, DateTime utcNow, bool purge, CancellationToken ct,
         (string MachineName, string Role, string InstanceId)? startingInstance = null)
     {
+        // ⛔ Before their rows are closed: a lost recalculation must hold its months without a gap.
+        if (lost is not null)
+        {
+            if (startingInstance is { } self)
+            {
+                await lost.StoreAsync(
+                        JobProgressStore.OfPreviousProcesses(db, self.MachineName, self.Role, self.InstanceId), ending: false, ct)
+                    .ConfigureAwait(false);
+            }
+
+            await lost.StoreAsync(JobProgressStore.Stale(db, utcNow), ending: false, ct).ConfigureAwait(false);
+        }
+
         // ⚠ Задачі — ПЕРШИМИ: живість прогонів нижче визначається саме за
         // активними задачами, і покинута задача, ще не закрита, тримала б
         // «живим» і свій покинутий прогін.

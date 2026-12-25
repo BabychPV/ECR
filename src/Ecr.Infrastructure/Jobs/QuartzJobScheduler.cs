@@ -98,6 +98,9 @@ public sealed partial class QuartzJobScheduler(
     /// </remarks>
     public const string RecurringKey = "ecr.recurring";
 
+    /// <summary>In the context of a running job: its row stays open when it is interrupted (<see cref="InterruptAllAsync(bool, CancellationToken)"/>).</summary>
+    public const string StaysOpenKey = "ecr.staysOpen";
+
     /// <summary>
     /// Скільки тіл задач злиття, що впали остаточно, тримає процес для ручного перезапуску
     /// (огляд O1, косметика) — далі найстаріше забувається.
@@ -420,7 +423,7 @@ public sealed partial class QuartzJobScheduler(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ D-577 (Q2, live — Quartz): відкладення в пам'яті — задача стартує не раніше <paramref name="delay"/> після ПЕРШОЇ
+    /// ✎ D-577 (Q2, черга в пам'яті): відкладення в пам'яті — задача стартує не раніше <paramref name="delay"/> після ПЕРШОЇ
     /// постановки; наступні постановки на ту саму ціль, поки вона чекає, повертають її (злиття, <see cref="CoalesceAsync{TJob}"/>),
     /// тож масова вставка чи імпорт дає одну задачу, а вікно не подовжується. Постановка під час виконання — одна
     /// перепостановка після завершення (як без відкладення). Доти Quartz ставив одразу (типова реалізація порту).
@@ -543,11 +546,11 @@ public sealed partial class QuartzJobScheduler(
         // ✎ PERF-06b (D-572, live Quartz): перерахунок документа зливає місяці правки джерела (sourceMonths) об'єднанням —
         // спершу в задачу цілі, що чекає й зареєстрована (QuartzPayloadMerges, межа — взяття адаптером), як черга в базі.
         // A source change carries the confirmation of approved months too: a later one goes into the job that waits.
-        var merges = typeof(TJob) == typeof(IRecalculationJob) || typeof(TJob) == typeof(IRegistryImpactRecalculationJob);
-        var json = merges ? JsonSerializer.Serialize(payload, PayloadOptions) : null;
+        var merge = MergeOf(typeof(TJob));
+        var json = merge is not null ? JsonSerializer.Serialize(payload, PayloadOptions) : null;
         // ✎ Огляд M4/M5: і решта полів злиття (ланка джерел, звільнення погоджувача, «пропустити, якщо актуально») — як у базі.
-        if (merges && QuartzPayloadMerges.MergeOpen(
-                instance.SchedulerName, prefix, json!, QuartzRecalculationMerge.Merge, out var merged, out var revision) is { } open)
+        if (merge is not null && QuartzPayloadMerges.MergeOpen(
+                instance.SchedulerName, prefix, json!, merge, out var merged, out var revision) is { } open)
         {
             await StartNowIfDelayedAsync(instance, open, delay, ct).ConfigureAwait(false);
             await PersistMergeAsync(open, merged, revision, delay, ct).ConfigureAwait(false);
@@ -594,7 +597,7 @@ public sealed partial class QuartzJobScheduler(
 
             // ✎ PERF-06b: тіло перерахунку — відкрите для злиття наступних постановок, поки адаптер його не взяв (огляд M4/M5:
             // будь-яке, не лише з місяцями, — злиття полів ланки й звільнень, QuartzRecalculationMerge).
-            if (merges)
+            if (merge is not null)
             {
                 QuartzPayloadMerges.Open(instance.SchedulerName, prefix, json!, created);
             }
@@ -611,19 +614,21 @@ public sealed partial class QuartzJobScheduler(
         }
 
         // The body is passed in, not held here: the listener keeps the merged one together with the mark, so both go away at once.
-        async Task<string> Requeue(string finished, string? body, int? author, CancellationToken token)
-            => await CoalesceAsync<TJob>(instance, prefix, BodyOf(body, payload), author, finished, token).ConfigureAwait(false);
+        async Task<string> Requeue(string finished, string? body, int? author, TimeSpan pause, CancellationToken token)
+            => await CoalesceAsync<TJob>(instance, prefix, BodyOf(body, payload), author, finished, token, pause).ConfigureAwait(false);
 
         // ⛔ N-5: замикання, що тримає this, пережило б scope запиту (див. <paramref name="scopes"/>).
-        async Task<string> RequeueInOwnScope(string finished, string? body, int? author, CancellationToken token)
+        async Task<string> RequeueInOwnScope(string finished, string? body, int? author, TimeSpan pause, CancellationToken token)
         {
             using var scope = scopes!.CreateScope();
             return await scope.ServiceProvider.GetRequiredService<QuartzJobScheduler>()
-                .CoalesceAsync<TJob>(instance, prefix, BodyOf(body, payload), author, finished, token)
+                .CoalesceAsync<TJob>(instance, prefix, BodyOf(body, payload), author, finished, token, pause)
                 .ConfigureAwait(false);
         }
 
-        var requeue = new PendingRequeue(scopes is null ? Requeue : RequeueInOwnScope, json, createdByUserId);
+        // A job that queues itself again after a row being changed has to pause: at once it would only meet the same edit, over and over.
+        var pauseAfter = typeof(TJob) == typeof(ISourceEventSyncJob) || typeof(TJob) == typeof(IMaterializeCollectedDataJob) ? delay : default;
+        var requeue = new PendingRequeue(scopes is null ? Requeue : RequeueInOwnScope, json, createdByUserId, merge, pauseAfter);
 
         // ⚠ Слухач бачить лише задачі, що стартували ПІСЛЯ його реєстрації (а реєструється
         // він на кожній постановці). «Не жива» при виконуваній — стартувала раніше: беремо
@@ -643,8 +648,25 @@ public sealed partial class QuartzJobScheduler(
         }
 
         // Виконувана вже завершилась — постановка йде новою.
-        return await CoalesceAsync<TJob>(instance, prefix, payload, createdByUserId, running, ct).ConfigureAwait(false);
+        return await CoalesceAsync<TJob>(instance, prefix, payload, createdByUserId, running, ct, pauseAfter).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The rule that makes one body of two requests for the same target, the same as in the queue in the database; <c>null</c> - the type has
+    /// none, and the request that waits stays as it is.
+    /// </summary>
+    private static Func<string, string, string>? MergeOf(Type job)
+    {
+        if (job == typeof(IRecalculationJob) || job == typeof(IRegistryImpactRecalculationJob))
+        {
+            return QuartzRecalculationMerge.Merge;
+        }
+
+        return job == typeof(ISourceEventSyncJob) ? MergeEvents : null;
+    }
+
+    private static string MergeEvents(string waiting, string added)
+        => JsonSerializer.Serialize(SourceEventSyncRequest.Parse(waiting).MergedWith(SourceEventSyncRequest.Parse(added)), PayloadOptions);
 
     private static object? BodyOf(string? merged, object? payload)
         => merged is null ? payload : JsonSerializer.Deserialize<JsonElement>(merged);
@@ -962,16 +984,22 @@ public sealed partial class QuartzJobScheduler(
     /// <param name="Enqueue">Queues it: the finished job, the body, the person.</param>
     /// <param name="Body">Merged body; <c>null</c> - the type has no merge rules, the last payload is queued.</param>
     /// <param name="Author">Who asked first: the body starts from that request.</param>
+    /// <param name="Merge">The rule of the type for two bodies.</param>
+    /// <param name="Pause">How long the job waits after the run; the shortest of all requests.</param>
     private sealed record PendingRequeue(
-        Func<string, string?, int?, CancellationToken, Task<string>> Enqueue, string? Body, int? Author)
+        Func<string, string?, int?, TimeSpan, CancellationToken, Task<string>> Enqueue, string? Body, int? Author,
+        Func<string, string, string>? Merge, TimeSpan Pause)
     {
-        public Task<string> RunAsync(string finishedJobId, CancellationToken ct) => Enqueue(finishedJobId, Body, Author, ct);
+        public Task<string> RunAsync(string finishedJobId, CancellationToken ct) => Enqueue(finishedJobId, Body, Author, Pause, ct);
 
         /// <summary>This request after <paramref name="earlier"/>, by the rules of a job that waits.</summary>
         public PendingRequeue After(PendingRequeue earlier)
-            => Body is null || earlier.Body is null
-                ? this
-                : this with { Body = QuartzRecalculationMerge.Merge(earlier.Body, Body), Author = earlier.Author };
+        {
+            var pause = Pause < earlier.Pause ? Pause : earlier.Pause;
+            return Body is null || earlier.Body is null || Merge is null
+                ? this with { Pause = pause }
+                : this with { Body = Merge(earlier.Body, Body), Author = earlier.Author, Pause = pause };
+        }
     }
 
     /// <summary>How many merged bodies this scheduler holds for the jobs that run or wait for their next attempt.</summary>
@@ -1002,6 +1030,21 @@ public sealed partial class QuartzJobScheduler(
             {
                 LogCoalescedRequeueFailed(log, jobId, ex);
             }
+        }
+    }
+
+    /// <summary>A job of formulas was cancelled before it ran: the months that read the edit are marked (<see cref="FailedFormulaJobMarks"/>).</summary>
+    private async Task MarkReadersOfRemovedAsync(string jobId, string? body)
+    {
+        if (scopes is null)
+        {
+            return;
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService(typeof(FailedFormulaJobMarks)) is FailedFormulaJobMarks marks)
+        {
+            await marks.OnNotDoneAsync(jobId, body, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -1306,9 +1349,13 @@ public sealed partial class QuartzJobScheduler(
         // DeleteJob тут зняв би крон-тригер до рестарту. Зняття розкладу —
         // окремий метод (UnscheduleAsync).
         var jobKey = new JobKey(jobId);
-        if (!IsRecurring(await instance.GetJobDetail(jobKey, ct).ConfigureAwait(false)))
+        var detail = await instance.GetJobDetail(jobKey, ct).ConfigureAwait(false);
+        if (!IsRecurring(detail))
         {
+            var waited = !executingHere && detail is not null && FailedFormulaJobMarks.IsCandidate(detail.JobDataMap.GetString(JobCodeKey))
+                         && (await instance.GetTriggersOfJob(jobKey, ct).ConfigureAwait(false)).Count > 0;
             await instance.DeleteJob(jobKey, ct).ConfigureAwait(false);
+            var body = waited ? QuartzPayloadMerges.Peek(jobId) ?? detail!.JobDataMap.GetString(PayloadKey) : null;
             QuartzDocumentFifo.Forget(instance.SchedulerName, jobId);
 
             // Знята з черги задача злиття більше не приймає масивів — наступна постановка стане новою.
@@ -1327,6 +1374,11 @@ public sealed partial class QuartzJobScheduler(
             if (!executingHere)
             {
                 await RequeueOfRemovedAsync(instance, jobId).ConfigureAwait(false);
+            }
+
+            if (waited)
+            {
+                await MarkReadersOfRemovedAsync(jobId, body).ConfigureAwait(false);
             }
         }
 
@@ -1396,6 +1448,10 @@ public sealed partial class QuartzJobScheduler(
     /// <summary>
     /// Надсилає скасування КОЖНІЙ задачі, що зараз виконується в цьому процесі (U8).
     /// </summary>
+    /// <param name="recalculationsStored">
+    /// Whether the recalculations of this process are stored for the next one. <c>false</c> - the storing failed: the row of an interrupted
+    /// recalculation stays open. It is all that is left of the work, and the next start finds it as it finds one of a process that crashed.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки задач отримали сигнал.</returns>
     /// <remarks>
@@ -1406,7 +1462,7 @@ public sealed partial class QuartzJobScheduler(
     /// скасуванням задача встигає вийти через свою гілку
     /// <c>OperationCanceledException</c> і записати <c>Cancelled</c>.
     /// </remarks>
-    public async Task<int> InterruptAllAsync(CancellationToken ct)
+    public async Task<int> InterruptAllAsync(bool recalculationsStored, CancellationToken ct)
     {
         if (schedulerFactory is null)
         {
@@ -1423,6 +1479,11 @@ public sealed partial class QuartzJobScheduler(
 
         foreach (var executing in await instance.GetCurrentlyExecutingJobs(ct).ConfigureAwait(false))
         {
+            if (!recalculationsStored && LostRecalculations.IsRecalculation(executing.JobDetail.JobDataMap.GetString(JobCodeKey)))
+            {
+                executing.Put(StaysOpenKey, true);
+            }
+
             if (await instance.Interrupt(executing.JobDetail.Key, ct).ConfigureAwait(false))
             {
                 interrupted++;
@@ -1753,6 +1814,16 @@ internal static class QuartzPayloadMerges
         }
     }
 
+    /// <summary>What the job is asked for now; <c>null</c> - it has ended, or its type has no rule of merging.</summary>
+    /// <param name="jobId">Job.</param>
+    public static string? BodyOf(string jobId)
+    {
+        lock (Gate)
+        {
+            return ByJob.GetValueOrDefault(jobId)?.Payload;
+        }
+    }
+
     /// <summary>Задача знову чекає (відкладення, ретрай): приймає злиття, якщо ціль вільна.</summary>
     public static void Reopen(string jobId)
     {
@@ -1763,6 +1834,15 @@ internal static class QuartzPayloadMerges
                 entry.Taken = false;
                 OpenByTarget[entry.Target] = jobId;
             }
+        }
+    }
+
+    /// <summary>Merged body of the job; <c>null</c> - it has none.</summary>
+    public static string? Peek(string jobId)
+    {
+        lock (Gate)
+        {
+            return ByJob.TryGetValue(jobId, out var entry) ? entry.Payload : null;
         }
     }
 

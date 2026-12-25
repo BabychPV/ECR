@@ -4,6 +4,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
@@ -14,7 +15,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>Without <c>IsDeleted = 0</c> of the column or the table - <see cref="Прибрана_місячна_колонка_чи_таблиця_не_робить_таблицю_джерелом"/> is red.</remarks>
 [Collection("SqlServer")]
-public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
+public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     /// <summary>The list of source tables is read down from the template by seeks and names the tables of the shared rule.</summary>
     /// <remarks>MUTATION: <c>c.IsMonthColumn = 1</c> or <c>d.IsDeleted = 0</c> dropped from the statement - red.</remarks>
@@ -53,6 +54,110 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
             read.SelectMany(t => t.Value.Select(id => (TemplateId: t.Key, Id: id))).Order());
         Assert.Equal([source.TableDefId, second.TableDefId], read[source.TemplateId].Order());
     }
+
+    /// <summary>
+    /// The list of the sources costs the same pages when a template that is not a source gets many tables with months: submit, approval and
+    /// the panel of issues ask for it, and the month columns of every template were read each time.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "source-template-list")]
+    public async Task The_list_of_sources_does_not_read_the_tables_of_other_templates()
+    {
+        var ct = CancellationToken.None;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var source = await builder.BuildAsync(monthColumns: 1, ct: ct);
+        var other = await builder.BuildAsync(monthColumns: 12, ct: ct);
+        await using var db = sql.CreateContext();
+        await db.Templates.Where(t => t.Id == source.TemplateId)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true), ct);
+        await db.Database.OpenConnectionAsync(ct);
+
+        var before = await PagesOfListAsync(db, source.TemplateId, ct);
+        for (var i = 0; i < 60; i++)
+        {
+            await builder.AddTableAsync(other, TableLayoutKind.MonthsInColumns, monthColumns: 12, ct: ct);
+        }
+
+        var after = await PagesOfListAsync(db, source.TemplateId, ct);
+        output.WriteLine($"pages of the list: {before} before, {after} after 60 tables of a template that is not a source");
+
+        // Less than one page per table: a few pages move with the statistics of a filled database, reading the tables costs over two each.
+        Assert.True(after < before + 60, $"pages of the list: {before} before, {after} after 60 tables of a template that is not a source");
+    }
+
+    /// <summary>The list of the sources follows the shared rule for every template: one document per project and a table that can be read.</summary>
+    /// <remarks>MUTATION: <c>s.IsDeleted = 0</c>, <c>c.IsMonthColumn = 1</c> or <c>SingleDocumentPerProject = 1</c> dropped - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "source-template-list")]
+    public async Task The_list_of_sources_equals_the_shared_rule_for_every_template()
+    {
+        var ct = CancellationToken.None;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var single = await builder.BuildAsync(monthColumns: 2, ct: ct);
+        var withoutMonths = await builder.BuildAsync(ct: ct);
+        var deletedSheet = await builder.BuildAsync(monthColumns: 1, ct: ct);
+        var deletedTable = await builder.BuildAsync(monthColumns: 1, ct: ct);
+        var deletedColumn = await builder.BuildAsync(monthColumns: 1, ct: ct);
+        var many = await builder.BuildAsync(monthColumns: 1, ct: ct);
+        var monthsInRows = await builder.BuildAsync(layoutKind: TableLayoutKind.PerPeriodInstance, ct: ct);
+        var both = await builder.BuildAsync(layoutKind: TableLayoutKind.PerPeriodInstance, monthColumns: 1, ct: ct);
+        await using var db = sql.CreateContext();
+        int[] ones = [single.TemplateId, withoutMonths.TemplateId, deletedSheet.TemplateId, deletedTable.TemplateId, deletedColumn.TemplateId,
+            monthsInRows.TemplateId, both.TemplateId];
+        await db.Templates.Where(t => ones.Contains(t.Id)).ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true), ct);
+        await db.SheetDefs.Where(s => s.Id == deletedSheet.SheetDefId).ExecuteUpdateAsync(x => x.SetProperty(s => s.IsDeleted, true), ct);
+        await db.TableDefs.Where(d => d.Id == deletedTable.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(d => d.IsDeleted, true), ct);
+        await db.ColumnDefs.Where(c => c.TableDefId == deletedColumn.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(c => c.IsDeleted, true), ct);
+
+        // A table that holds its months in rows: the shared rule decides whether it is a source, and the list has to follow it.
+        var marked = await db.RowDefs.Where(r => r.TableDefId == monthsInRows.TableDefId || r.TableDefId == both.TableDefId)
+            .ExecuteUpdateAsync(x => x.SetProperty(r => r.MonthNumber, (byte?)1), ct);
+        Assert.True(marked >= 2, "both tables have a row with a month");
+
+        var readable = SourceLinks.ReadableTableIds(db);
+        var expected = await db.Templates
+            .Where(t => db.FormulaDependencies.Any(d => d.SourceTemplateId == t.Id)
+                        || (t.SingleDocumentPerProject
+                            && (from v in db.TemplateVersions
+                                where v.TemplateId == t.Id
+                                join s in db.SheetDefs on v.Id equals s.TemplateVersionId
+                                where !s.IsDeleted
+                                join d in db.TableDefs on s.Id equals d.SheetDefId
+                                where readable.Contains(d.Id)
+                                select d.Id).Any()))
+            .OrderBy(t => t.Id)
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        var found = (await SourceLinks.LoadAsync(db, ct)).ConvertAll(l => l.SourceTemplateId);
+
+        Assert.Equal(expected, found);
+        Assert.Equal([single.TemplateId, both.TemplateId], found.Intersect([.. ones, many.TemplateId]));
+        Assert.Contains(many.TemplateId, (await SourceLinks.LoadAsync(db, ct, [many.TemplateId])).ConvertAll(l => l.SourceTemplateId));
+    }
+
+    /// <summary>
+    /// Pages of one read of the list, the lowest of five: a read that also makes a plan or its statistics costs more, and a high number
+    /// before the change would hide a growth.
+    /// </summary>
+    private static async Task<long> PagesOfListAsync(EcrDbContext db, int source, CancellationToken ct)
+    {
+        var lowest = long.MaxValue;
+        for (var i = 0; i < 5; i++)
+        {
+            var before = await SessionPagesAsync(db, ct);
+            var links = await SourceLinks.LoadAsync(db, ct);
+            lowest = Math.Min(lowest, await SessionPagesAsync(db, ct) - before);
+            Assert.Contains(links, l => l.SourceTemplateId == source);
+        }
+
+        return lowest;
+    }
+
+    private static async Task<long> SessionPagesAsync(EcrDbContext db, CancellationToken ct)
+        => (await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync(ct)).Single();
 
     /// <summary>
     /// The source list (expression check, editor, publish) reads the table list and the readable ids as two plain queries: only

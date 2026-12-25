@@ -26,6 +26,12 @@ public sealed class FormulaError : Entity<long>
     /// </summary>
     public const string ApprovedCode = "#APPROVED";
 
+    /// <summary>
+    /// As <see cref="ApprovedCode"/>, but the month had no number when it was approved (a row or a value came later): nothing was approved that
+    /// could stay, so the cell is empty and says why.
+    /// </summary>
+    public const string NotCalculatedCode = "#NOTCALCULATED";
+
     /// <summary>Стеля ключа рядка.</summary>
     public const int MaxRowKeyLength = 100;
 
@@ -36,6 +42,10 @@ public sealed class FormulaError : Entity<long>
     public const int MaxInputsLength = 2000;
 
     private FormulaError() { }
+
+    /// <summary>Whether a code is a mark of an approved month: a warning, never an error.</summary>
+    /// <param name="errorCode">Code of an entry.</param>
+    public static bool IsMark(string? errorCode) => errorCode is ApprovedCode or NotCalculatedCode;
 
     /// <summary>Створює стан помилки комірки.</summary>
     /// <param name="documentId">Документ.</param>

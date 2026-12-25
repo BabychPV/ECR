@@ -6,7 +6,7 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import { coerce } from '../edits';
 import { listEditorPiece } from '../gridPieces';
-import { lookupIdOfText, unitIdOfCode } from '../pastedIdentifier';
+import { entryTextsOf, unitTextsOf } from '../pastedIdentifier';
 
 /** `EditorBase.render` is typed as a UNION (`VNode | VNode[] | string | void`) — the editor here always returns exactly a `VNode`, so the test narrows it once here rather than in every call. */
 function renderOf(instance: EditorBase): VNode {
@@ -286,18 +286,20 @@ describe('C1-03: пошук запису довідника й одиниці з
   const entries = (count: number): RegistryEntryDto[] =>
     Array.from({ length: count }, (_, i) => ({ id: i + 1, code: `K${String(i)}`, display: `Name ${String(i)}` }) as RegistryEntryDto);
 
-  it('правило збігу: код раніше за назву, без регістру, перший запис виграє, невідоме — null', () => {
+  it('правило збігу: код і назва рівноцінні, спершу точний регістр; два записи — обидва, невідоме — жодного', () => {
     const list = [
       { id: 1, code: 'KZ', display: 'Казахстан' },
       { id: 2, code: 'kz', display: 'Дубль' },
       { id: 3, code: 'X', display: 'KZ' },
     ] as RegistryEntryDto[];
 
-    expect(lookupIdOfText(' kz ', list)).toBe(1);
-    expect(lookupIdOfText('казахстан', list)).toBe(1);
-    expect(lookupIdOfText('дубль', list)).toBe(2);
-    expect(lookupIdOfText('нема', list)).toBeNull();
-    expect(lookupIdOfText('  ', list)).toBeNull();
+    // ⛔ Was 1, the first of three, without a word: which one was meant is not in the text.
+    expect(entryTextsOf(list).find('Kz')).toEqual([1, 2, 3]);
+    expect(entryTextsOf(list).find('kz')).toEqual([2]);
+    expect(entryTextsOf(list).optionsOf([1, 2, 3])).toBe('Казахстан, Дубль, X');
+    expect(entryTextsOf(list).find('казахстан')).toEqual([1]);
+    expect(entryTextsOf(list).find('дубль')).toEqual([2]);
+    expect(entryTextsOf(list).find('нема')).toEqual([]);
   });
 
   it('показ «143 — назва»: голий код з Excel збігається за частиною до « — », лише якщо вона єдина', () => {
@@ -309,17 +311,17 @@ describe('C1-03: пошук запису довідника й одиниці з
     ] as RegistryEntryDto[];
     const single = list.slice(0, 3);
 
-    expect(lookupIdOfText(' 143 ', single)).toBe(1);
-    expect(lookupIdOfText('200', single)).toBeNull(); // two entries with the same left part — ambiguous
-    expect(lookupIdOfText('143 — aluminium oxide', single)).toBe(1); // exact display
-    expect(lookupIdOfText('E143', single)).toBe(1); // exact code
-    expect(lookupIdOfText('143', list)).toBe(4); // exact code before the left part of the display
+    expect(entryTextsOf(single).find('143')).toEqual([1]);
+    expect(entryTextsOf(single).find('200')).toEqual([2, 3]); // two entries with the same left part — ambiguous
+    expect(entryTextsOf(single).find('143 — aluminium oxide')).toEqual([1]); // exact display
+    expect(entryTextsOf(single).find('E143')).toEqual([1]); // exact code
+    expect(entryTextsOf(list).find('143')).toEqual([4]); // exact code before the left part of the display
   });
 
   it('2000 вставлених комірок по довіднику з 1000 записів не читають його 2000 разів', () => {
     const { list, reads } = counted(entries(1000));
 
-    for (let i = 0; i < 2000; i += 1) expect(lookupIdOfText(`k${String(i % 1000)}`, list)).toBe((i % 1000) + 1);
+    for (let i = 0; i < 2000; i += 1) expect(entryTextsOf(list).find(`k${String(i % 1000)}`)).toEqual([(i % 1000) + 1]);
 
     // ⛔ Mutation: return `entries.find(...)` — millions of reads.
     expect(reads()).toBeLessThan(10_000);
@@ -329,7 +331,7 @@ describe('C1-03: пошук запису довідника й одиниці з
     const units = Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, code: `u${String(i)}` }));
     const { list, reads } = counted(units as never[]);
 
-    for (let i = 0; i < 2000; i += 1) expect(unitIdOfCode(`U${String(i % 1000)}`, list as never)).toBe((i % 1000) + 1);
+    for (let i = 0; i < 2000; i += 1) expect(unitTextsOf(list as never).find(`U${String(i % 1000)}`)).toEqual([(i % 1000) + 1]);
 
     expect(reads()).toBeLessThan(10_000);
   });

@@ -89,6 +89,27 @@ public sealed class ReportViewsJobScopeTests(SqlServerFixture sql)
         Assert.Equal(1, generator.StableRuns());
     }
 
+    /// <summary>The views of one version failed, the stable ones are new: the data sets read them, so they are made again; the job still fails.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_data_sets_are_made_again_when_the_views_of_a_version_failed()
+    {
+        var (templateId, version) = await ArrangeDraftAsync($"F{_tag}", "1");
+        await PublishAsync(version, new ReportViewStatus(), Substitute.For<IBackgroundJobScheduler>());
+        var generator = Substitute.For<IReportViewGenerator>();
+        generator.GenerateVersionViewsAsync(version, Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("too wide")));
+        var datasets = Substitute.For<IReportDatasetViewGenerator>();
+
+        await using var db = sql.CreateContext();
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new ReportViewsJob(db, generator, new ReportViewStatus(), datasets)
+            .ExecuteAsync(new ReportViewsTask(templateId), Substitute.For<IJobProgress>(), CancellationToken.None));
+
+        Assert.Equal("too wide", failure.Message);
+        await generator.Received(1).GenerateStableViewsAsync(templateId, version, Arg.Any<CancellationToken>());
+        await datasets.Received(1).GenerateAsync(null, Arg.Any<CancellationToken>());
+    }
+
     // ── підготовка ───────────────────────────────────────────────────────────
 
     /// <summary>Записувач викликів генератора: повна генерація версії рахується і як <c>_vN</c>, і як стабільні.</summary>

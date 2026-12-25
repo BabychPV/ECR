@@ -136,7 +136,7 @@ export function registryFieldsByColumn(
   registry: Pick<RegistryDefDto, 'fields'>,
   planned: readonly PlannedField[],
 ): Record<string, number | null> {
-  const byCode = new Map(registry.fields.map((field) => [field.code.toUpperCase(), field.id]));
+  const byCode = new Map(registry.fields.filter((field) => field.isRetired !== true).map((field) => [field.code.toUpperCase(), field.id]));
 
   return Object.fromEntries(planned.map((item) => [item.column, byCode.get(item.field.code.toUpperCase()) ?? null]));
 }

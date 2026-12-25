@@ -156,15 +156,15 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     }
 
     /// <summary>
-    /// fx-recalc-owner-readers-cut (review M2), a record of TODAY's display, not a requirement: a reader month whose pass
-    /// did not run keeps the old number and is NOT listed as out of date - the check looks at the month's own edits only.
-    /// The display is fixed by a separate card; that card turns the last assertion around.
+    /// fx-recalc-owner-readers-cut (review M2): a reader month whose pass did not run keeps the old number. It was not listed as out of date,
+    /// because only the month's own edits were looked at; since fx-missed-month-looks-current the run that changed the number says so.
     /// </summary>
     [Fact]
-    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
-    public async Task A_reader_month_whose_pass_did_not_run_looks_current_with_the_old_number()
+    [Trait("Requirement", Missed)]
+    public async Task A_reader_month_whose_pass_did_not_run_is_out_of_date_with_the_old_number()
     {
         var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
         await SetInputAsync(world, month: 2, 10m);
@@ -192,6 +192,36 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Equal([Period(1), Period(3)], await StaleMonthsAsync(world));
+    }
+
+    /// <summary>
+    /// A recalculation of the year with the queue in memory: every month starts when the year started. March is calculated after February and
+    /// reads its new number, so it is up to date; January was calculated before February and waits for its pass.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", Missed)]
+    public async Task A_recalculation_of_the_year_leaves_no_later_month_out_of_date()
+    {
+        var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
+        await using (var harness = NewHarness())
+        {
+            await harness.RefreshRegistryAsync();
+            await SetInputAsync(world, month: 2, 10m);
+            await harness.RunAsync(world, periodKey: null);
+            await harness.RunPassesAsync(world);
+        }
+
+        Assert.Empty(await StaleMonthsAsync(world));
+        await SetInputAsync(world, month: 2, 30m);
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: null);
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
+        Assert.DoesNotContain(Period(3), await StaleMonthsAsync(world));
+        await later.RunPassesAsync(world);
         Assert.Empty(await StaleMonthsAsync(world));
     }
 
@@ -272,6 +302,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     public async Task An_approved_month_whose_methodology_reads_a_changed_month_is_marked()
     {
         var world = await ArrangeAsync();
+        await RecordReadsAsync(world);
         await using var harness = NewHarness();
         await harness.RefreshRegistryAsync();
         await SetInputAsync(world, month: 2, 10m);
@@ -357,12 +388,19 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     // ── fx-approved-month-mark: two states are compared, nothing is written ──────────
     // The mark of March: a value of an earlier month that its methodology may read is not the one it was at the approval.
 
-    /// <summary>A run that only changes methodology numbers (here: an input changed past the journal) marks nothing.</summary>
+    /// <summary>
+    /// A run that changes a methodology number (here: an input changed past the journal) marks the approved months that read it, January
+    /// too: its script takes the number of February. A run that changes nothing marks nothing.
+    /// </summary>
+    /// <remarks>
+    /// The test said "marks nothing" before fx-approved-month-later-input: the numbers of a run were not known to the mark, so an approved month
+    /// looked current next to a number that was another one now.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task A_recalculation_marks_no_approved_month_by_its_own_numbers()
+    public async Task A_recalculation_that_changes_a_number_marks_the_approved_months_that_read_it()
     {
         var world = await ArrangeAsync();
         await using var harness = NewHarness();
@@ -374,20 +412,24 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await ApproveAsync(world, 3);
 
         await harness.RunAsync(world, periodKey: Period(2));
+        Assert.Empty(await MarkedAsync(world));
         await SetInputAsync(world, month: 2, 20m);
         await harness.RunAsync(world, periodKey: Period(2));
 
-        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal([Period(1), Period(3)], await MarkedAsync(world));
     }
 
-    /// <summary>No run is needed, so a failed or cancelled one loses nothing; a month before the change is not named.</summary>
+    /// <summary>
+    /// No run is needed, so a failed or cancelled one loses nothing. January is named too since fx-approved-month-later-input: its script reads
+    /// February; an earlier month that does not read it stays unnamed (Work_in_a_later_month_marks_an_approved_one_only_if_it_may_read_it).
+    /// </summary>
     [Theory]
     [InlineData(TemplateLayout.YearWithMonthColumns)]
     [InlineData(TemplateLayout.PerMonthCopies)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task A_changed_value_marks_the_later_approved_month_without_any_run(TemplateLayout layout)
+    public async Task A_changed_value_marks_the_approved_months_that_read_it_without_any_run(TemplateLayout layout)
     {
         var world = await ArrangeAsync(layout: layout);
         await ApproveAsync(world, 1);
@@ -395,7 +437,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
 
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
 
-        Assert.Equal([Period(3)], await MarkedAsync(world));
+        Assert.Equal([Period(1), Period(3)], await MarkedAsync(world));
     }
 
     /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
@@ -508,6 +550,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     /// Ten people have the document open while the open month is edited: one comparison for all of them. A change of an earlier
     /// month costs one more, however many wait for it.
     /// </summary>
+    /// <remarks>
+    /// The first edit costs one of its own: with an empty journal nobody looked which later months the approved sheet reads. The nine edits
+    /// after it cost none, because it does not read March.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -526,11 +572,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             Assert.All(await TenAsync(), Assert.Empty);
         }
 
-        Assert.Equal(1, cache.Kept);
+        Assert.Equal(2, cache.Kept);
 
         await JournalAsync(world, month: 1, "10", "11", minutes: 11);
         Assert.All(await TenAsync(), marked => Assert.Equal([Period(2)], marked));
-        Assert.Equal(2, cache.Kept);
+        Assert.Equal(3, cache.Kept);
     }
 
     /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
@@ -546,13 +592,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Empty(await MarkedAsync(world, cache));
         Assert.Equal(1, cache.Kept);
 
+        // The first record ever: only now it is looked which later months the approved sheet reads.
         await JournalAsync(world, month: 3, "10", "11", minutes: 1);
         Assert.Empty(await MarkedAsync(world, cache));
-        Assert.Equal(1, cache.Kept);
-
-        await JournalAsync(world, month: 1, "10", "11", minutes: 2);
-        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
         Assert.Equal(2, cache.Kept);
+
+        await JournalAsync(world, month: 3, "11", "12", minutes: 2);
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
+
+        await JournalAsync(world, month: 1, "10", "11", minutes: 3);
+        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
+        Assert.Equal(3, cache.Kept);
     }
 
     /// <summary>A value changed before the approval is part of what was approved.</summary>
@@ -746,6 +797,19 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         return [.. marked.Select(m => m.PeriodKey).Order()];
     }
 
+    /// <summary>
+    /// What a publication records of the two scripts: the source reads the IN and the reader the X of any month. Without it a script counts as
+    /// reading every column, its own result of the year too.
+    /// </summary>
+    private static async Task RecordReadsAsync(World world)
+    {
+        foreach (var (output, field) in new[] { ("M02", "IN"), ("Z", "X") })
+        {
+            await ReadsAsync(world, output, MethodologyReadField.RecordedMarker, otherMonths: false);
+            await ReadsAsync(world, output, field, otherMonths: true);
+        }
+    }
+
     /// <summary>Records a field read of the methodology bound with <paramref name="output"/>, as publication does.</summary>
     private static async Task ReadsAsync(World world, string output, string field, bool otherMonths)
     {
@@ -759,12 +823,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await db.SaveChangesAsync();
     }
 
-    private static async Task ApproveAsync(World world, int month)
+    private static async Task ApproveAsync(World world, int month, DateTime? at = null)
     {
         await using var db = world.Builder.CreateContext();
         var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month));
-        state.Submit(userId: 5, Now);
-        state.Approve(userId: 6, Now);
+        state.Submit(userId: 5, at ?? Now);
+        state.Approve(userId: 6, at ?? Now);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
     }
@@ -940,9 +1004,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     /// компілятор (<c>CompiledScript.ReadTables</c>), як і матеріалізація публікації.
     /// </summary>
     private static async Task<(int MethodologyId, int VersionId)> PublishAsync(
-        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string text, string output, int columnId)
+        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string text, string output, int columnId,
+        Func<string, CompiledScript?>? library = null)
     {
-        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
+        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, library));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
 
         await using var db = builder.CreateContext();
@@ -973,12 +1038,26 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
 
     private Harness NewHarness() => new(sql.ConnectionString, Now);
 
+    /// <summary>Every look at the clock is a little later than the one before, as in a real run.</summary>
+    private sealed class RunningClock(TestClock clock) : Ecr.Domain.Abstractions.IClock
+    {
+        public DateTime UtcNow
+        {
+            get
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(10));
+                return clock.UtcNow;
+            }
+        }
+    }
+
     /// <summary>Справжній контейнер; планувальник записує coalesced-проходи замість Quartz.</summary>
     private sealed class Harness : IAsyncDisposable
     {
         private readonly ServiceProvider _provider;
+        private readonly TestClock _clock;
 
-        public Harness(string connectionString, DateTime now)
+        public Harness(string connectionString, DateTime now, bool running = false)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = connectionString })
@@ -1002,7 +1081,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             services.AddEcrCalculations();
             services.AddEcrApplication();
             services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
-            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(now));
+            _clock = new TestClock(now);
+            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
         }
@@ -1027,6 +1107,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                     TriggeredByUserId: 7),
                 new NoOpProgress(),
                 CancellationToken.None);
+        }
+
+        /// <summary>What the job of an edit does for the months that read a month column which was typed.</summary>
+        public async Task MarkReadersOfEditAsync(World world, int month)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var marks = scope.ServiceProvider.GetRequiredService<ReaderMonthMarks>();
+            using (marks.FollowFormulas([Period(month)]))
+            {
+                await marks.OnMonthInputsAsync(
+                    [(world.Doc.DocumentId, Period(month), world.InputColumns[month])], CancellationToken.None);
+            }
         }
 
         /// <summary>What the calculation status of the document says about a month: (month, can be recalculated, why not).</summary>
@@ -1061,6 +1153,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                 {
                     await using var scope = _provider.CreateAsyncScope();
                     var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
+                    _clock.Advance(TimeSpan.FromSeconds(1)); // One after the other, as in the queue: a run counts from its start.
                     await job.ExecuteAsync(request, new NoOpProgress(), CancellationToken.None);
                 }
             }

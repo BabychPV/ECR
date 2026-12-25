@@ -339,10 +339,10 @@ test.beforeAll(async ({ browser }) => {
     });
     await prepare('assignments', async () => {
       const api = `/api/v1/documents/${String(world.documentId)}/edit-assignments`;
-      const found = await ok<{ userId: number }[]>(await admin.request.get(`${api}/candidates?q=${encodeURIComponent('E2E operator')}`), 'candidates');
+      const found = await ok<{ items: { userId: number }[] }>(await admin.request.get(`${api}/candidates?q=${encodeURIComponent('E2E operator')}`), 'candidates');
       for (const m of [4, 5]) {
         await ok(
-          await admin.request.post(api, { data: { slice: { monthNumber: m }, recipientUserIds: found.slice(0, 1).map((f) => f.userId), isExclusive: true } }),
+          await admin.request.post(api, { data: { slice: { monthNumber: m }, recipientUserIds: found.items.slice(0, 1).map((f) => f.userId), isExclusive: true } }),
           `assignment ${String(m)}`,
         );
       }

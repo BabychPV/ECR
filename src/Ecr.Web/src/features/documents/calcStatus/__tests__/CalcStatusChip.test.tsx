@@ -305,10 +305,10 @@ describe('previousMonthsAfter, previousShown', () => {
 
   it('a month is passed when the run is no longer on it or before it; the same answer changes nothing', () => {
     const first = after(NoPreviousMonths, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 100);
-    expect(first.months).toEqual([{ periodKey: 202611, passedAt: null }, { periodKey: 202612, passedAt: null }]);
+    expect(first.months).toEqual([{ periodKey: 202611, passedAt: null, jobId: 'j1' }, { periodKey: 202612, passedAt: null, jobId: 'j1' }]);
     expect(after(first, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 200)).toBe(first);
     const last = after(first, [job({ currentPeriodKey: 202612, stepDone: 11, stepTotal: 12 })], 300);
-    expect(last.months).toEqual([{ periodKey: 202611, passedAt: 300 }, { periodKey: 202612, passedAt: null }]);
+    expect(last.months).toEqual([{ periodKey: 202611, passedAt: 300, jobId: null }, { periodKey: 202612, passedAt: null, jobId: 'j1' }]);
     const ended = after(last, [], 400);
     expect(after(ended, [], 500)).toBe(ended);
     expect(ended.months.map((month) => month.passedAt)).toEqual([300, 400]);
@@ -327,7 +327,7 @@ describe('previousMonthsAfter, previousShown', () => {
 
   it('old while any visible table of the page was read before the month was passed: another sheet from the cache too', () => {
     const ended = after(after(NoPreviousMonths, [job({ currentPeriodKey: 202612 })], 100), [], 400);
-    expect(previousShown(ended, [table(399)])).toEqual({ months: [202612], ahead: false, problem: null });
+    expect(previousShown(ended, [table(399)])).toEqual({ months: [202612], ahead: false, failed: false, problem: null });
     expect(previousShown(ended, [table(400)])).toBeNull();
     expect(previousShown(ended, [table(400), table(50)])?.months).toEqual([202612]);
     expect(previousShown(ended, [table(50, 97)])).toBeNull();

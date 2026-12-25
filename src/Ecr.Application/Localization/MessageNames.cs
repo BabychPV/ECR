@@ -23,6 +23,9 @@ public static class MessageNames
     /// <summary>Name of the column, beside <c>columnDefId</c> or <c>columnCode</c>.</summary>
     public const string ColumnName = "columnName";
 
+    /// <summary>Name of the column a value is written to, beside <c>targetColumn</c>.</summary>
+    public const string TargetColumnName = "targetColumnName";
+
     /// <summary>List of sheets by name, beside <c>sheets</c> (the same list by code).</summary>
     public const string SheetNames = "sheetNames";
 
@@ -41,6 +44,7 @@ public static class MessageNames
         ["tableCode"] = TableName,
         ["columnDefId"] = ColumnName,
         ["columnCode"] = ColumnName,
+        ["targetColumn"] = TargetColumnName,
         ["sheets"] = SheetNames,
         ["months"] = SheetMonths,
         ["headerFieldCodes"] = HeaderFieldNames,

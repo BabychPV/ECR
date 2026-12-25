@@ -1,4 +1,5 @@
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
@@ -67,6 +68,9 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+            // First in the transaction, before any write: the retirement of a field locks the registry and then reads the rules.
+            await RefuseRetiredFlagsAsync(config, ct).ConfigureAwait(false);
             CalcSubject subject;
             if (subjectId is { } id)
             {
@@ -114,6 +118,50 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             await tx.CommitAsync(ct).ConfigureAwait(false);
             return sid;
         });
+    }
+
+    /// <summary>
+    /// Refuses a permit rule that reads a retired field. Under the lock of the registry of the permit header, the one a
+    /// retirement takes: whichever of the two comes second sees the other.
+    /// </summary>
+    private async Task RefuseRetiredFlagsAsync(CalcSubjectStreamDto config, CancellationToken ct)
+    {
+        if (config.PermitRules.Count == 0 || string.IsNullOrWhiteSpace(config.PermitTypeCode))
+        {
+            return;
+        }
+
+        var header = await db.PermitTypeDefs.AsNoTracking()
+            .Where(t => t.Code == config.PermitTypeCode)
+            .Select(t => (int?)t.HeaderRegistryDefId)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (header is not { } registryId)
+        {
+            return;
+        }
+
+        _ = await db.Database
+            .SqlQuery<int>($"SELECT DefinitionVersion AS Value FROM cfg.RegistryDef WITH (UPDLOCK, HOLDLOCK) WHERE Id = {registryId}")
+            .SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var flags = config.PermitRules.Select(r => r.PermitFlagField).ToList();
+        var retired = await (
+                from field in db.RegistryFieldDefs.AsNoTracking()
+                where field.RegistryDefId == registryId && field.RetiredAt != null && flags.Contains(field.Code)
+                join registry in db.RegistryDefs.AsNoTracking() on field.RegistryDefId equals registry.Id
+                select new { Field = field.Code, Registry = registry.Code })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (retired is not null)
+        {
+            throw new BusinessRuleException(
+                "ECR-REG-0422",
+                $"A permit rule of stream {config.Code} reads the retired field {retired.Field} of registry {retired.Registry}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REG-0422.streamReadsRetired",
+                    ["fieldCode"] = retired.Field,
+                    ["registryCode"] = retired.Registry,
+                });
+        }
     }
 
     private async Task DeletePartsAsync(int id, CancellationToken ct)

@@ -38,5 +38,10 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             ct => admin.PutAsJsonAsync(
                 new Uri($"/api/v1/document-sources/{s.SourceTemplateId}/source-state", UriKind.Relative), new { sourceState = "any" }, ct))
             .ConfigureAwait(true);
+
+        await using var after = s.Builder.CreateContext();
+        Assert.Equal(
+            DocumentSourceState.Any,
+            await after.Templates.Where(t => t.Id == s.SourceTemplateId).Select(t => t.SourceState).SingleAsync().ConfigureAwait(true));
     }
 }

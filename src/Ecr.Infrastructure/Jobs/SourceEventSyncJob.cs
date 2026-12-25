@@ -73,7 +73,13 @@ public sealed partial class SourceEventSyncJob(
     IRecalcOutbox? outbox = null,
 
     // Values held back by an approved month: those of events the source has no longer are settled here.
-    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : ISourceEventSyncJob
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
+
+    // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) - only the journal tells.
+    IBackgroundJobScheduler? jobs = null,
+
+    // fx-common-column-freshness: a removed row of a year took values that other months read; without it they are not marked.
+    ReaderMonthMarks? readerMonths = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -100,6 +106,9 @@ public sealed partial class SourceEventSyncJob(
     // D-465: зв'язки, зняті цим мапінгом без рядка (передача братньому шаблону, зниклі без рядка) — їхні значення
     // атрибутів знімаються разом із записом значень мапінгу.
     private readonly List<long> _droppedLinkIds = [];
+
+    // Of ONE run: a row was changed at every attempt, and the values of its event are not written.
+    private readonly HashSet<SourceEventBusyRows> _busy = [];
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "source-event-sync";
@@ -134,6 +143,7 @@ public sealed partial class SourceEventSyncJob(
 
         // Прогін, його автор і підтвердження масового видалення — для журналу складу видалених (Б1) і ліміту (Б3).
         _runId = Guid.NewGuid().ToString("N");
+        _busy.Clear();
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
@@ -305,6 +315,30 @@ public sealed partial class SourceEventSyncJob(
         }
 
         await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
+
+        // Queued before this job ends: whoever waits for the events of these documents (a refresh) sees a live job all the time. It has the target
+        // of the ordinary run, so that two runs never write the same links, and it names the documents, so that the others do not wait for it. A
+        // repeat never removes in bulk: what a person has confirmed was for this run.
+        SourceEventRepeat? left = null;
+        if (_busy.Count > 0 && jobs is not null)
+        {
+            var again = await jobs
+                .EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(
+                    SourceEventSyncTarget.Of(entity.Id),
+                    request with
+                    {
+                        ConfirmRemoval = false, ConfirmedRemovals = null, ChangedSinceUtc = null, Repeat = request.Repeat + 1, Busy = [.. _busy], Left = null,
+                    },
+                    MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct, createdByUserId: null)
+                .ConfigureAwait(false);
+            left = new SourceEventRepeat(again, [.. _busy]);
+        }
+
+        // The repeat may fail before a refresh looks again: this job tells whose values it still owes, else its good end would mean "done".
+        if (progress is IJobIdentity self && (left is not null || request != new SourceEventSyncRequest(request.SourceEntityId)))
+        {
+            await SourceJobLookup.LeaveAsync(db, self.JobId, request, left, ct).ConfigureAwait(false);
+        }
 
         if (totals.Removed > 0 || totals.RemovalSkipped > 0)
         {
@@ -923,6 +957,7 @@ public sealed partial class SourceEventSyncJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var linkByEventId = links.ToDictionary(l => l.SourceEventId, StringComparer.OrdinalIgnoreCase);
+        var elsewhere = await TakeOverRowsAsync(map, read.Events, sibling.OtherIds, instances, links, linkByEventId, ct).ConfigureAwait(false);
 
         var plan = SourceEventSyncPlanner.Plan(new SourceEventSyncInput(
             from,
@@ -1046,8 +1081,12 @@ public sealed partial class SourceEventSyncJob(
             // його веде братній мапінг.
             foreach (var handed in plan.HandedOff ?? [])
             {
-                Drop(linkByEventId[handed.SourceEventId], links, linkByEventId, removed);
-                totals.HandedOff++;
+                var link = linkByEventId[handed.SourceEventId];
+                if (HandOver(map, link, elsewhere, events))
+                {
+                    Drop(link, links, linkByEventId, removed);
+                    totals.HandedOff++;
+                }
             }
 
             // Одна подія в кількох шаблонах з різними значеннями: беремо перший за порядком, а розбіжність — у журнал.
@@ -1075,6 +1114,8 @@ public sealed partial class SourceEventSyncJob(
                 linkByEventId[lost.SourceEventId].MarkMissing(now);
                 totals.Missing++;
             }
+
+            SeparateSharedKeys(map, links, periods, events);
 
             // ✎ Аудит 31.10 (G7, D-465): зв'язки, зняті без рядка (`Drop`), і ЇХНІ значення атрибутів — одним комітом.
             // Доти значення знімав пізніший крок (`WriteAttributeValuesAsync`), і збій між ними лишав сирітки
@@ -1420,6 +1461,7 @@ public sealed partial class SourceEventSyncJob(
                 }
 
                 var locked = new Dictionary<int, bool>();
+                var emptied = new HashSet<(long DocumentId, int PeriodKey, int ColumnDefId)>();
 
                 foreach (var item in physical)
                 {
@@ -1460,8 +1502,15 @@ public sealed partial class SourceEventSyncJob(
                         continue;
                     }
 
-                    await JournalAndDeleteAsync(connection, tx, map, item, innerCt).ConfigureAwait(false);
+                    var columns = await JournalAndDeleteAsync(connection, tx, map, item, innerCt).ConfigureAwait(false);
+                    emptied.UnionWith(columns.Select(column => (map.DocumentId, periodKey, column)));
                     deleted.Add(item);
+                }
+
+                // The journal of a removed row is of its month only. Its common columns belonged to the whole year.
+                if (readerMonths is not null)
+                {
+                    await readerMonths.OnInputsWrittenAsync(emptied, innerCt).ConfigureAwait(false);
                 }
 
                 // ⛔ F2-04: постановка перерахунку — останнім оператором транзакції, за кожен зачеплений період
@@ -1817,7 +1866,8 @@ public sealed partial class SourceEventSyncJob(
     /// Жорстке видалення рядка, комірок і зв'язку (ключ <c>UQ_TableRow_Key</c> не знає IsDeleted: м'яке видалення
     /// блокувало б повернення події) з записом складу видаленого в <c>aud.StructureChange</c> ДО видалення.
     /// </summary>
-    private async Task JournalAndDeleteAsync(
+    /// <returns>Columns that had a value in the row.</returns>
+    private async Task<List<int>> JournalAndDeleteAsync(
         Microsoft.Data.SqlClient.SqlConnection connection,
         Microsoft.Data.SqlClient.SqlTransaction tx,
         SourceEventMap map,
@@ -1831,6 +1881,7 @@ public sealed partial class SourceEventSyncJob(
 
         long? rowId = null;
         var cells = new List<object>();
+        var columnIds = new List<int>();
 
         await using (var read = connection.CreateCommand())
         {
@@ -1856,6 +1907,7 @@ public sealed partial class SourceEventSyncJob(
                     continue;
                 }
 
+                columnIds.Add(reader.GetInt32(1));
                 cells.Add(new
                 {
                     column = reader.GetInt32(1),
@@ -1970,6 +2022,8 @@ public sealed partial class SourceEventSyncJob(
         delete.Parameters.Add("@origin", System.Data.SqlDbType.NVarChar, 32).Value = CellChangeOrigins.Integration;
         delete.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
         await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        return columnIds;
     }
 
     [LoggerMessage(
@@ -2138,6 +2192,11 @@ public sealed partial class SourceEventSyncJob(
         // Write.
         outcome ??= new RowOutcome();
         var periodKey = new PeriodKey(item.Target!.PeriodKey);
+
+        if (outcome.WriteConflict)
+        {
+            _busy.Add(new SourceEventBusyRows(map.DocumentId, periodKey.Value));
+        }
 
         if (outcome.WriteConflict || outcome.Awaiting || outcome.Failure is not null)
         {

@@ -352,6 +352,7 @@ public static class DependencyInjection
 
         // ✎ D-442: блокування аркуша під затвердження й новий зріз після правки погоджувача.
         services.AddScoped<Workflow.ApprovalSnapshotRefresh>();
+        services.AddScoped<Workflow.OutOfDateApproval>();
         services.AddScoped<Workflow.ApproveSheetHandler>();
         services.AddScoped<Workflow.ReopenDocumentHandler>();
         services.AddScoped<Workflow.RecalculateApprovedDependentsHandler>(); // B80 N5: явний перерахунок затверджених залежних (адміністратор)
@@ -445,6 +446,8 @@ public static class DependencyInjection
         services.AddScoped<Registries.GetRegistryTargetHandler>();
         services.AddScoped<Registries.GetSystemRegistryCodesHandler>(); // no-hardcode PR9
         services.AddScoped<Registries.SaveRegistryDefinitionHandler>();
+        services.AddScoped<Registries.Retirement.RegistryFieldRetirementHandler>();
+        services.AddScoped<Registries.Retirement.RegistryFieldReaders>();
         services.AddScoped<Registries.GetRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.SaveRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.PublishRegistryDefinitionHandler>();
@@ -599,6 +602,7 @@ public static class DependencyInjection
         services.AddScoped<Documents.GetCalculationIssuesHandler>();
         services.AddScoped<Documents.Waiting.WaitingIssues>();
         services.AddScoped<Documents.Waiting.LeaveAsApprovedHandler>();
+        services.AddScoped<Documents.Waiting.GetWaitingValuesHandler>();
         services.AddScoped<Documents.GetCalculationStepsHandler>();
         services.AddScoped<Documents.RowStatusVisibility>(); // ✎ R3 F2: narrowed readers of row statuses
         services.AddScoped<Documents.GetRowCalculationStatusHandler>(); // ✎ R3 F2 (AC-8)

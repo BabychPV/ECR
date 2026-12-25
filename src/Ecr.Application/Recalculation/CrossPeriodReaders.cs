@@ -376,8 +376,5 @@ public static class CrossPeriodReaders
     /// УМОВОЮ, колонок якої в графі немає (<c>RecalculationReadScope</c>), — тож його будить будь-яка колонка його
     /// таблиці (зайвий перерахунок дешевший за пропущений).
     /// </summary>
-    private static bool ReadsColumn(FormulaDependency dependency, int columnDefId)
-        => dependency.ColumnDefId is null
-           || dependency.ColumnDefId == columnDefId
-           || (dependency.RowKey is null && dependency.FilterJson is not null);
+    private static bool ReadsColumn(FormulaDependency dependency, int columnDefId) => dependency.ReadsColumn(columnDefId);
 }

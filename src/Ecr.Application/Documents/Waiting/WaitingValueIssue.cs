@@ -20,12 +20,14 @@ public sealed record WaitingSheetState(DocumentStatus Status, DateTime? Approved
 /// <param name="IsShared">Whether a value belongs to every period of its year; otherwise to the period of its instance.</param>
 /// <param name="PeriodsOfYear">Periods of the project in the year of a period, whatever their kind.</param>
 /// <param name="ApprovedOf">What stands in the cell now, as stored text (<see cref="WaitingValueText"/>).</param>
+/// <param name="CanSeePeriod">The document in a period.</param>
 public sealed record WaitingValueSight(
     Func<int, int, int, bool> CanSeeCell,
     Func<int, int, bool> CanSeeSheet,
     Func<WaitingCellValue, bool> IsShared,
     Func<int, IReadOnlyCollection<int>> PeriodsOfYear,
-    Func<WaitingCellValue, string?> ApprovedOf);
+    Func<WaitingCellValue, string?> ApprovedOf,
+    Func<int, bool> CanSeePeriod);
 
 /// <summary>A sheet, or its copy, approved for a period.</summary>
 /// <param name="SheetDefId">Sheet.</param>
@@ -46,9 +48,10 @@ public readonly record struct WaitingBlockingPeriod(int SheetDefId, long? CopyId
 /// What the person sees: <c>source.approved</c>, the cells with the values of the source, and the cells with what is approved and when. The
 /// decision is sent with it, so nothing that came meanwhile is hidden unseen.
 /// </param>
+/// <param name="Hidden">How many values of the same kind stand in tables and columns the reader may not see, in periods the reader sees.</param>
 public sealed record WaitingValueIssue(
     IReadOnlyList<WaitingBlockingPeriod> Blocking, IReadOnlyCollection<WaitingBlockingPeriod> Held, WaitingValueState State, bool Left,
-    IReadOnlyList<WaitingCellValue> Values, string Stamp)
+    IReadOnlyList<WaitingCellValue> Values, string Stamp, int Hidden)
 {
     private const char PartEnd = (char)31;
     private const char ValueEnd = (char)30;
@@ -72,13 +75,15 @@ public sealed record WaitingValueIssue(
         ArgumentNullException.ThrowIfNull(sight);
 
         var known = new Dictionary<string, Blockers>(StringComparer.Ordinal);
+        var hidden = new Dictionary<(string Blocking, WaitingValueState State, bool Left), int>();
         var groups = new Dictionary<(string Blocking, WaitingValueState State, bool Left), (Blockers Of, HashSet<WaitingBlockingPeriod> Held, List<WaitingCellValue> Values)>();
         foreach (var value in values)
         {
             // A value without a month belongs to every period of the year, so whoever sees one of them sees it, not only the period where
             // the cell is stored; a value of a period belongs to that period alone.
             IReadOnlyCollection<int> periods = sight.IsShared(value) ? sight.PeriodsOfYear(value.PeriodKey) : [value.PeriodKey];
-            if (!periods.Any(p => sight.CanSeeCell(value.TableDefId, value.ColumnDefId, p)))
+            var seen = periods.Any(p => sight.CanSeeCell(value.TableDefId, value.ColumnDefId, p));
+            if (!seen && !periods.Any(sight.CanSeePeriod))
             {
                 continue;
             }
@@ -96,6 +101,12 @@ public sealed record WaitingValueIssue(
             var left = state == WaitingValueState.Waiting && value.LeftAt is not null
                        && string.Equals(value.LeftApproved, sight.ApprovedOf(value), StringComparison.Ordinal);
             var key = (blockers.Key, state, left);
+            if (!seen)
+            {
+                hidden[key] = hidden.GetValueOrDefault(key) + 1;
+                continue;
+            }
+
             if (!groups.TryGetValue(key, out var group))
             {
                 groups[key] = group = (blockers, [], []);
@@ -120,7 +131,7 @@ public sealed record WaitingValueIssue(
                     var stamp = string.Create(
                         CultureInfo.InvariantCulture,
                         $"{Hash(sorted, v => v.Value, null)}.{Hash(sorted, sight.ApprovedOf, approvedAt)}");
-                    return new WaitingValueIssue(g.Value.Of.Visible, g.Value.Held, g.Key.State, g.Key.Left, sorted, stamp);
+                    return new WaitingValueIssue(g.Value.Of.Visible, g.Value.Held, g.Key.State, g.Key.Left, sorted, stamp, hidden.GetValueOrDefault(g.Key));
                 }),
         ];
     }

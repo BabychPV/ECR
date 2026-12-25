@@ -168,6 +168,31 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
     }
 
     /// <summary>
+    /// 1,000 consumers of one edit are asked for in five portions: the round trips of the parent job are at most five times those of one
+    /// portion, and every consumer gets its one job. The two numbers are in the output of the test.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "perf-cascade-enqueue-list")]
+    [Trait("AC", "AC-0")]
+    public async Task One_edit_for_1000_consumers_costs_no_more_than_five_portions()
+    {
+        var portion = await ParentOfOneEditAsync(Consumers);
+        var all = await ParentOfOneEditAsync(5 * Consumers);
+        output.WriteLine($"parent round trips of one edit: {Consumers} consumers {portion}, {5 * Consumers} consumers {all}");
+        Assert.True(all <= 5 * portion, $"{Consumers} consumers {portion} round trips, {5 * Consumers} consumers {all}");
+    }
+
+    private async Task<int> ParentOfOneEditAsync(int consumers)
+    {
+        var world = await ArrangeAsync("month", consumers);
+        await EditSourceAsync(world, 3, DbScheduler);
+        var (commands, calls) = await RunParentAsync(world);
+        Assert.Equal(consumers, calls);
+        Assert.Equal(consumers, (await CascadeRowsAsync(world)).Count);
+        return commands;
+    }
+
+    /// <summary>
     /// Стеля звернень батьківської задачі Quartz на одну правку: ✎ PERF-06b — пакетна постановка й на Quartz (live InProcess),
     /// незалежно від ребра (до пакетування за «рік» було 9612).
     /// </summary>
@@ -181,7 +206,7 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
 
     private Func<Host, IBackgroundJobScheduler> DbScheduler => host => Scheduler(host);
 
-    private async Task<World> ArrangeAsync(string edge)
+    private async Task<World> ArrangeAsync(string edge, int count = Consumers)
     {
         var world = new SourceDependencyWorld(Sql);
         var (registryId, code) = world.Link();
@@ -195,7 +220,7 @@ public sealed class SourceCascadePerfTests(SqlServerFixture sql, ITestOutputHelp
         {
             var loader = new BulkCellLoader(Sql.ConnectionString, 1000);
             var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-            for (var i = 1; i < Consumers; i++)
+            for (var i = 1; i < count; i++)
             {
                 var document = new Document(source.ProjectId, $"P6BD{tag}{i}", 1, Now, first.TemplateId);
                 db.Documents.Add(document);

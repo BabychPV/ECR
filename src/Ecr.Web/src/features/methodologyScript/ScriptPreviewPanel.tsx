@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Select, Stack, Text } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type JSX } from 'react';
 import { apiFetch } from '@/api/client';
 import { scriptKeys } from './scriptQueryKeys';
@@ -11,6 +11,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { showApiError } from '@/shared/ui/notify';
+import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { previewMethodologyScript } from './api';
 import { ScriptPreviewTable } from './ScriptPreviewTable';
 import { ScriptProblemsList } from './ScriptProblemsList';
@@ -71,6 +72,8 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
         ...(debounced === '' ? {} : { q: debounced }),
         ...(templateCode === null ? {} : { templateCode }),
       }),
+    // The list and the line about its length stay while the next search is on its way.
+    placeholderData: keepPreviousData,
   });
 
   const documentOptions = useMemo(
@@ -148,7 +151,7 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
         <Select
           label={t('methodologyScript.preview.document')}
           placeholder={t('methodologyScript.preview.documentPlaceholder')}
-          data={documentOptions}
+          data={[...documentOptions, ...truncatedOption(documents.data)]}
           value={documentId}
           searchable
           clearable

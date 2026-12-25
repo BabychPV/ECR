@@ -10,7 +10,7 @@ import { captureEdit, coerce } from '../edits';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid, gridColumns } from '../DocumentGrid';
 import { listEditorPiece } from '../gridPieces';
-import { lookupIdOfText, unitIdOfCode } from '../pastedIdentifier';
+import { entryTextsOf, unitTextsOf } from '../pastedIdentifier';
 import { unitCellDisplay } from '../UnitCellEditor';
 import { PickerChangeWindowMs } from '../DateCellEditor';
 
@@ -141,13 +141,13 @@ describe('R-01: комірка Unit', () => {
   });
 
   it('код одиниці й запису довідника з Excel розпізнається лише ТОЧНО', () => {
-    expect(unitIdOfCode(' KG ', Units)).toBe(21);
-    expect(unitIdOfCode('kilo', Units)).toBeNull();
+    expect(unitTextsOf(Units).find('KG')).toEqual([21]);
+    expect(unitTextsOf(Units).find('kilo')).toEqual([]);
 
     const entries = [{ id: 5, code: 'KZ', display: 'Казахстан', parentEntryId: null, validFrom: null, validTo: null }];
-    expect(lookupIdOfText('kz', entries)).toBe(5);
-    expect(lookupIdOfText('казахстан', entries)).toBe(5);
-    expect(lookupIdOfText('Казах', entries)).toBeNull();
+    expect(entryTextsOf(entries).find('kz')).toEqual([5]);
+    expect(entryTextsOf(entries).find('казахстан')).toEqual([5]);
+    expect(entryTextsOf(entries).find('Казах')).toEqual([]);
   });
 });
 

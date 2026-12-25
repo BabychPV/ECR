@@ -24,6 +24,33 @@ public static class SubmitBlockChecks
     /// <summary>Ключ каталогу відмови «результати методологій застаріли».</summary>
     public const string StaleMethodologyMessageKey = "err.ECR-SUB-4221.staleMethodologyResults";
 
+    /// <summary>Refusal "the month was never calculated"; the person may recalculate the sheet.</summary>
+    public const string NeverCalculatedMessageKey = "err.ECR-SUB-4221.neverCalculated";
+
+    /// <summary>The same for a person who may not recalculate: the text says whom to ask.</summary>
+    public const string NeverCalculatedNoRightMessageKey = "err.ECR-SUB-4221.neverCalculatedNoRight";
+
+    /// <summary>
+    /// Refusal "the sheet reads results of a sheet that is behind", with the name of that one. A calculation goes on to the readers, never
+    /// to the sources, so "recalculate" on the sheet itself would end in the same refusal.
+    /// </summary>
+    public const string StaleSourceSheetMessageKey = "err.ECR-SUB-4221.staleSourceSheet";
+
+    /// <summary>The same when no single visible sheet helps: the whole document has to be calculated.</summary>
+    public const string StaleSourcesMessageKey = "err.ECR-SUB-4221.staleSources";
+
+    /// <summary>The same for a person who may not calculate the whole document: the text says whom to ask.</summary>
+    public const string StaleSourcesNoRightMessageKey = "err.ECR-SUB-4221.staleSourcesNoRight";
+
+    /// <summary>
+    /// Whether the message says that the numbers of a sheet don't hold its inputs (out of date, or never calculated). A recalculation
+    /// clears both, so a stored one is always replaced by what is true now.
+    /// </summary>
+    /// <param name="messageKey">Key of the message.</param>
+    public static bool IsAboutFreshness(string? messageKey)
+        => messageKey is StaleMethodologyMessageKey or NeverCalculatedMessageKey or NeverCalculatedNoRightMessageKey
+            or StaleSourceSheetMessageKey or StaleSourcesMessageKey or StaleSourcesNoRightMessageKey;
+
     /// <summary>Осиротілі рядки (ФВ-8.13), відмова подання; <c>null</c> — немає.</summary>
     /// <remarks>
     /// ⛔ S6 (ФВ-6.6): блокують УСІ сироти документа, але відмова називає лише рядки таблиць, які читач бачить; коли видимих
@@ -113,21 +140,30 @@ public static class SubmitBlockChecks
         int periodKey,
         CancellationToken ct)
     {
-        if (boundMethodologyIds.Count == 0)
+        // At most two sources: from the second on only the whole document helps.
+        var found = await FreshnessOfSheetAsync(
+            methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, documentId, periodKey,
+            mostSources: 2, ct).ConfigureAwait(false);
+        if (found is null)
         {
             return null;
         }
 
-        // ⛔ Не лише таблиці аркуша, а їхнє ЗАМИКАННЯ за графом формул (див. `FreshnessTablesAsync`).
-        var freshnessTables = await FreshnessTablesAsync(
-            versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, ct).ConfigureAwait(false);
-        // ✎ P-1204-ISSUES-ONE-SOURCE: свіжість — лише через SheetMonthState (одна функція для подання, «Перевірити», Issues, чипа).
-        var freshness = await Documents.Issues.SheetMonthState
-            .FreshnessAsync(methodologies, documentId, periodKey, freshnessTables, ct)
-            .ConfigureAwait(false);
+        var (freshness, behind, freshnessTables) = found;
+        if (behind.Count > 0)
+        {
+            // Calculating the source calculates the one methodology that reads it. Another one of this sheet may read something else.
+            var oneIsEnough = behind.Count == 1
+                              && (freshness is { IsStale: false, NeverCalculated: false } || boundMethodologyIds.Count == 1);
+            return await StaleSourcesAsync(access, profile, oneIsEnough ? behind[0].Sheet : null, documentId, new(periodKey), ct)
+                .ConfigureAwait(false);
+        }
+
         if (!freshness.IsStale)
         {
-            return null;
+            return freshness.NeverCalculated
+                ? await NeverCalculatedAsync(access, profile, documentId, ct).ConfigureAwait(false)
+                : null;
         }
 
         // ⛔ S6 (ФВ-6.6): `inputsChangedAt` — час правки, яка могла лежати в прихованій таблиці замикання. Читач, що не бачить
@@ -149,6 +185,199 @@ public static class SubmitBlockChecks
             });
     }
 
+    /// <summary>Whether the numbers of a sheet hold its inputs.</summary>
+    /// <param name="Own">The sheet itself.</param>
+    /// <param name="Behind">Sheets whose results it reads and which don't hold their own inputs.</param>
+    /// <param name="Tables">The tables its numbers depend on; <c>null</c> - the whole document.</param>
+    internal sealed record SheetFreshness(CalculationFreshness Own, IReadOnlyList<SourceBehind> Behind, IReadOnlyCollection<int>? Tables)
+    {
+        /// <summary>The numbers don't hold the inputs, or there are none.</summary>
+        public bool IsBehind => Own.IsStale || Own.NeverCalculated || Behind.Count > 0;
+
+        /// <summary>The methodologies of the sheet and all whose results they read.</summary>
+        public IReadOnlyCollection<int> Methodologies { get; init; } = [];
+
+        /// <summary>The tables those others write to.</summary>
+        public IReadOnlyCollection<int> SourceTables { get; init; } = [];
+    }
+
+    /// <summary>A sheet whose results are read and don't hold its inputs.</summary>
+    /// <param name="Sheet">Sheet.</param>
+    /// <param name="Of">Its freshness.</param>
+    /// <param name="Tables">The tables its numbers depend on; <c>null</c> - the whole document.</param>
+    internal sealed record SourceBehind(SheetDef Sheet, CalculationFreshness Of, IReadOnlyCollection<int>? Tables);
+
+    /// <summary>
+    /// The one answer about a sheet for the submission, "Check" and the approval; <c>null</c> - no methodology writes to it, or it is
+    /// approved: nobody can calculate it, its numbers stay as they were approved.
+    /// </summary>
+    internal static async Task<SheetFreshness?> FreshnessOfSheetAsync(
+        IMethodologyStore methodologies,
+        ITemplateVersionStore versions,
+        IScriptRuntimeStore? scriptRuntime,
+        TemplateVersionSnapshot snapshot,
+        int templateVersionId,
+        IReadOnlyCollection<int> sheetTableIds,
+        IReadOnlyList<int> boundMethodologyIds,
+        long documentId,
+        int periodKey,
+        int mostSources,
+        CancellationToken ct)
+    {
+        if (boundMethodologyIds.Count == 0)
+        {
+            return null;
+        }
+
+        // ⛔ Не лише таблиці аркуша, а їхнє ЗАМИКАННЯ за графом формул (див. `FreshnessTablesAsync`).
+        var (freshnessTables, sources) = await FreshnessTablesAsync(
+            versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, ct).ConfigureAwait(false);
+        // ✎ P-1204-ISSUES-ONE-SOURCE: свіжість — лише через SheetMonthState (одна функція для подання, «Перевірити», Issues, чипа).
+        // One sheet asks: the last run may have calculated another one only.
+        var ofMonth = await Documents.Issues.SheetMonthState
+            .FreshnessAsync(methodologies, documentId, periodKey, freshnessTables, ct)
+            .ConfigureAwait(false);
+        if (snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => sheetTableIds.Contains(t.Id))) is not { } sheet)
+        {
+            return new SheetFreshness(ofMonth, [], freshnessTables);
+        }
+
+        if (ofMonth.ApprovedSheets.Contains(sheet.Id))
+        {
+            return null;
+        }
+
+        var own = ofMonth.OfSheet(sheet.Id);
+        var behind = await SourcesBehindAsync(
+            methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, boundMethodologyIds, sources, ofMonth,
+            sheetIsBehind: own.IsStale || own.NeverCalculated, documentId, periodKey, mostSources, ct).ConfigureAwait(false);
+        return new SheetFreshness(own, behind, freshnessTables)
+        {
+            Methodologies = [.. boundMethodologyIds.Union(sources.Methodologies)],
+            SourceTables = sources.Tables,
+        };
+    }
+
+    /// <summary>
+    /// The sheets whose results the sheet reads, directly or through others, and which are out of date or never calculated: its number
+    /// is made, or would be made, of an old one.
+    /// </summary>
+    /// <remarks>
+    /// When the sheet itself is not behind, only the sheets that may be by what the month says are asked with their own inputs. When it
+    /// is, its own inputs may be those of the source, so every source is asked.
+    /// </remarks>
+    private static async Task<List<SourceBehind>> SourcesBehindAsync(
+        IMethodologyStore methodologies,
+        ITemplateVersionStore versions,
+        IScriptRuntimeStore? scriptRuntime,
+        TemplateVersionSnapshot snapshot,
+        int templateVersionId,
+        int sheetDefId,
+        IReadOnlyCollection<int> boundMethodologyIds,
+        (IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables) sources,
+        CalculationFreshness ofMonth,
+        bool sheetIsBehind,
+        long documentId,
+        int periodKey,
+        int most,
+        CancellationToken ct)
+    {
+        var behind = new List<SourceBehind>();
+        if (sources.Methodologies.Count == 0)
+        {
+            return behind;
+        }
+
+        // All sheets are asked in a fixed number of commands: a person approves and submits a sheet that reads fifty others, too.
+        var asked = snapshot.Sheets
+            .Where(s => s.Id != sheetDefId && !ofMonth.ApprovedSheets.Contains(s.Id)
+                        && ofMonth.IncludedSheets?.Contains(s.Id) != false // Nobody can calculate a sheet the document doesn't have.
+                        && (sheetIsBehind || ofMonth.IsBehind(s.Id)))
+            .Select(s => (Sheet: s, Tables: s.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToList()))
+            .Where(s => s.Tables.Exists(sources.Tables.Contains))
+            .ToList();
+        if (asked.Count == 0 || scriptRuntime is null)
+        {
+            return behind;
+        }
+
+        var reads = await ScriptFreshnessScope.ReadsOfAsync(scriptRuntime, [.. sources.Methodologies.Union(boundMethodologyIds)], ct).ConfigureAwait(false);
+        var formulas = new FormulaScope(versions, snapshot, templateVersionId);
+        var inputs = new Dictionary<int, IReadOnlyCollection<int>?>();
+        foreach (var (source, tables) in asked)
+        {
+            int[] read = [.. sources.Methodologies.Where(m => reads.Tables[m].Any(tables.Contains))];
+            if (read.Length > 0)
+            {
+                var scope = new HashSet<int>(tables);
+                ScriptFreshnessScope.Extend(reads, snapshot, scope, read);
+                inputs[source.Id] = await formulas.CloseAsync(scope, ct).ConfigureAwait(false);
+            }
+        }
+
+        var found = await Documents.Issues.SheetMonthState
+            .FreshnessOfSheetsAsync(methodologies, ofMonth, documentId, periodKey, inputs, ct).ConfigureAwait(false);
+        foreach (var (source, _) in asked)
+        {
+            if (found.TryGetValue(source.Id, out var ofSource) && (ofSource.IsStale || ofSource.NeverCalculated))
+            {
+                behind.Add(new SourceBehind(source, ofSource, inputs[source.Id]));
+                if (behind.Count == most)
+                {
+                    break;
+                }
+            }
+        }
+
+        return behind;
+    }
+
+    /// <summary>The refusal says what the person can do so that the next submission goes through; a sheet they may not see isn't named.</summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="source">The one sheet whose calculation is enough; <c>null</c> - there is none.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="ct">Cancellation.</param>
+    private static async Task<BusinessRuleException> StaleSourcesAsync(
+        IAccessDecisionService access, AccessProfile profile, SheetDef? source, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        Dictionary<string, object?> details;
+        if (source is not null
+            && (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).CanReadSheet(source.Id)
+            && await Documents.RecalculateDocumentHandler.MayRecalculateSheetAsync(access, profile, documentId, ct).ConfigureAwait(false))
+        {
+            details = new() { ["messageKey"] = StaleSourceSheetMessageKey, ["sheetCode"] = source.Code, ["sheetName"] = source.NameL10n };
+        }
+        else
+        {
+            var mayCalculateAll = await Documents.RecalculateDocumentHandler
+                .MayRecalculateWholeAsync(access, profile, documentId, periodKey, ct).ConfigureAwait(false);
+            details = new() { ["messageKey"] = mayCalculateAll ? StaleSourcesMessageKey : StaleSourcesNoRightMessageKey };
+        }
+
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked, "The sheet cannot be submitted: it reads results of another sheet that are out of date.", details);
+    }
+
+    /// <summary>
+    /// fx-submit-never-calculated: without a run nothing is "changed after it", so a month nobody calculated went through with empty
+    /// numbers whenever no recalculation was queued by itself.
+    /// </summary>
+    private static async Task<BusinessRuleException> NeverCalculatedAsync(
+        IAccessDecisionService access, AccessProfile profile, long documentId, CancellationToken ct)
+    {
+        var mayRecalculate = await Documents.RecalculateDocumentHandler
+            .MayRecalculateSheetAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        return new BusinessRuleException(
+            ErrorCodes.SubmitBlocked,
+            "The sheet cannot be submitted: this month was never calculated.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = mayRecalculate ? NeverCalculatedMessageKey : NeverCalculatedNoRightMessageKey,
+            });
+    }
+
     /// <summary>
     /// Таблиці, за якими питаємо свіжість результатів методологій аркуша: самі таблиці аркуша, їхні міжтабличні читання за
     /// графом формул і таблиці, які читають скрипти методологій. <c>null</c> — перевірка по всьому документу.
@@ -158,7 +387,7 @@ public static class SubmitBlockChecks
     /// каскадного перерахунку, — другого графа тут немає. Граф версії порожній, а формули в замиканні Є — версія без
     /// наповненого графа: перевірка йде по всьому документу (<c>null</c>).
     /// </remarks>
-    private static async Task<IReadOnlyCollection<int>?> FreshnessTablesAsync(
+    private static async Task<(IReadOnlyCollection<int>? Tables, (IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables) Sources)> FreshnessTablesAsync(
         ITemplateVersionStore versions,
         IScriptRuntimeStore? scriptRuntime,
         TemplateVersionSnapshot snapshot,
@@ -170,51 +399,55 @@ public static class SubmitBlockChecks
         var scope = new HashSet<int>(sheetTableIds);
 
         // ✎ MS (§13.1, §13.9): методологія-скрипт аркуша читає й ІНШІ таблиці і результати інших методологій.
-        await ScriptFreshnessScope.ExtendAsync(scriptRuntime, snapshot, scope, boundMethodologyIds, ct).ConfigureAwait(false);
+        var sources = await ScriptFreshnessScope.ExtendAsync(scriptRuntime, snapshot, scope, boundMethodologyIds, ct).ConfigureAwait(false);
 
-        var tableByFormula = snapshot.Sheets
+        return (await new FormulaScope(versions, snapshot, templateVersionId).CloseAsync(scope, ct).ConfigureAwait(false), sources);
+    }
+
+    /// <summary>Adds the tables the formulas of a set of tables read, step by step; the graph is read once for all sets.</summary>
+    private sealed class FormulaScope(ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId)
+    {
+        private readonly Dictionary<int, int> tableByFormula = snapshot.Sheets
             .SelectMany(s => s.Tables)
             .Where(t => !t.IsDeleted)
             .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted).Select(f => (FormulaId: f.Id, TableId: t.Id)))
             .ToDictionary(p => p.FormulaId, p => p.TableId);
 
-        IReadOnlyList<FormulaDependency>? dependencies = null;
+        private IReadOnlyList<FormulaDependency>? dependencies;
 
-        while (true)
+        /// <summary>The closed set; <c>null</c> - not known, the whole document.</summary>
+        public async Task<IReadOnlyCollection<int>?> CloseAsync(HashSet<int> scope, CancellationToken ct)
         {
-            var targets = tableByFormula
-                .Where(p => scope.Contains(p.Value))
-                .Select(p => p.Key)
-                .ToList();
-            if (targets.Count == 0)
+            while (true)
             {
-                break;
+                var targets = tableByFormula.Where(p => scope.Contains(p.Value)).Select(p => p.Key).ToList();
+                if (targets.Count == 0)
+                {
+                    break;
+                }
+
+                // Граф читається лише тоді, коли в замиканні взагалі є формули.
+                dependencies ??= await versions.ListFormulaDependenciesAsync(templateVersionId, ct).ConfigureAwait(false) ?? [];
+                if (dependencies.Count == 0)
+                {
+                    return null;
+                }
+
+                var reads = Recalculation.RecalculationReadScope.Compute(dependencies, targets, tableByFormula, targetsWithUnknownReads: []);
+                if (reads.TableDefIds is null)
+                {
+                    return null;
+                }
+
+                var before = scope.Count;
+                scope.UnionWith(reads.TableDefIds);
+                if (scope.Count == before)
+                {
+                    break;
+                }
             }
 
-            // Граф читається лише тоді, коли в замиканні взагалі є формули.
-            dependencies ??= await versions
-                .ListFormulaDependenciesAsync(templateVersionId, ct)
-                .ConfigureAwait(false) ?? [];
-            if (dependencies.Count == 0)
-            {
-                return null;
-            }
-
-            var reads = Recalculation.RecalculationReadScope.Compute(
-                dependencies, targets, tableByFormula, targetsWithUnknownReads: []);
-            if (reads.TableDefIds is null)
-            {
-                return null;
-            }
-
-            var before = scope.Count;
-            scope.UnionWith(reads.TableDefIds);
-            if (scope.Count == before)
-            {
-                break;
-            }
+            return [.. scope.Order()];
         }
-
-        return [.. scope.Order()];
     }
 }

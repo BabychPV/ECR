@@ -193,6 +193,11 @@ public sealed partial class DenyLeakGuardTests
             (1, "D-PS: the labels of the same fields"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | деталь fields | emptyFields.Select(f => f.Code).ToList()"] =
             (1, "D-PS: the same codes as a list"),
+        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetCode | source.Code"] =
+            (1, "the sheet that has to be calculated first: named only after CanReadSheet of the month, otherwise the text has no name"),
+        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetName | source.NameL10n"] = (1, "the name of the same sheet"),
+        ["src/Ecr.Application/Workflow/OutOfDateApproval.cs | текст | r.Code"] =
+            (1, "code of a registry, not of a table or column; it goes into the hash of the facts only"),
         ["src/Ecr.Application/Documents/SlicePermissionMaps.cs | текст | code"] =
             (2, "перф зрізу: ключ «рядок:колонка» причин/підтверджень, винесений з GetTableSliceHandler; лише колонки, що пройшли CanReadColumn (S6)"),
         ["src/Ecr.Application/Documents/CellStyleAccessPolicy.cs | текст | cell.ColumnCode"] =

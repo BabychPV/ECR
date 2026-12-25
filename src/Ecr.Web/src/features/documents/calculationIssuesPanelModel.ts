@@ -1,7 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { SourceIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
-import { isApprovedNumber } from '@/features/grid/calcError';
+import { isApprovedNumber, isNotCalculated } from '@/features/grid/calcError';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { localized } from '@/shared/i18n/localized';
 import type { UnmatchedRows } from './useUnmatchedRows';
@@ -47,6 +47,8 @@ export type IssueCauseKind =
   | 'blocked'
   /** A number of an approved month that would be another one today: a warning, the number stays. */
   | 'approvedNumber'
+  /** An empty cell of an approved month: the number would come today, but it did not exist when the month was approved. */
+  | 'notCalculated'
   | 'unmatched'
   | 'rejected'
   | 'missingInputs'
@@ -54,6 +56,10 @@ export type IssueCauseKind =
   /** One value for the whole year was not renewed: an approved month shows it. */
   | 'yearHeld'
   | 'yearHeldMethodology'
+  /** Rows added after the first month was approved have no result of the year. */
+  | 'yearMissing'
+  /** One value for the whole year stays, because an approved month shows it, and data of another month changed after its calculation. */
+  | 'yearOutdated'
   | 'inactive';
 
 /** Where "Show cells/rows" leads: the first cell of the cause in the grid. */
@@ -258,7 +264,10 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
   for (const error of rows.formulaErrors) {
     const table = index.get(tableKey(error.tableCode, error.sheetCopyId ?? null));
     let cause: Building;
-    if (isApprovedNumber(error)) {
+    if (isNotCalculated(error)) {
+      cause = causeOf('notCalculated', 'notCalculated', 'cells', null);
+      cause.count += 1;
+    } else if (isApprovedNumber(error)) {
       cause = causeOf('approvedNumber', 'approvedNumber', 'cells', null);
       cause.count += 1;
     } else if (error.kind !== 'Error') {
@@ -301,7 +310,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     for (const earlier of [false, true]) {
       const held = group.held.filter((column) => column.earlierMethodology === earlier);
       if (held.length === 0) continue;
-      const kind: IssueCauseKind = earlier ? 'yearHeldMethodology' : 'yearHeld';
+      const kind: IssueCauseKind = group.missingYear ? 'yearMissing' : group.outdatedYear ? 'yearOutdated' : earlier ? 'yearHeldMethodology' : 'yearHeld';
       const cause = causeOf(`columns:${kind}`, kind, 'issues', null);
       cause.count += held.length;
       cause.tables.add(group.sheetName.length > 0 ? `${group.sheetName} · ${group.tableName}` : group.tableName);
@@ -367,9 +376,12 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     missingInputs: 9,
     rejected: 10,
     unmatched: 11,
+    yearMissing: 12,
     yearHeld: 12,
     yearHeldMethodology: 12,
+    yearOutdated: 12,
     approvedNumber: 12,
+    notCalculated: 12,
     inactive: 13,
   };
 

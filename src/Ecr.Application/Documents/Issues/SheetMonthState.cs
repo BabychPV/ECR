@@ -95,6 +95,47 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         return store.GetCalculationFreshnessAsync(documentId, periodKey, tableDefIds, ct);
     }
 
+    /// <summary>
+    /// <see cref="FreshnessAsync"/> and <see cref="CalculationFreshness.OfSheet"/> for several sheets of the month, each with the tables its
+    /// numbers depend on: one command, and one more when some sheet depends on the whole document.
+    /// </summary>
+    /// <param name="store">Methodologies.</param>
+    /// <param name="ofMonth">The same month, asked with any tables.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="tablesOfSheets">Sheet and its tables; <c>null</c> - the whole document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyDictionary<int, CalculationFreshness>> FreshnessOfSheetsAsync(
+        IMethodologyStore store, CalculationFreshness ofMonth, long documentId, int periodKey,
+        IReadOnlyDictionary<int, IReadOnlyCollection<int>?> tablesOfSheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(ofMonth);
+        ArgumentNullException.ThrowIfNull(tablesOfSheets);
+        var known = tablesOfSheets.Values.Where(t => t is not null).SelectMany(t => t!).Distinct().Order().ToList();
+
+        // Since when: the oldest moment a sheet of the month was calculated at.
+        var since = (ofMonth.Sheets?.Entries.Values.Select(m => m.At) ?? []).Append(ofMonth.RunStartedAt).Min();
+        var last = known.Count == 0 || since is null
+            ? new Dictionary<int, DateTime>()
+            : await store.GetLastInputByTableAsync(documentId, periodKey, since.Value, known, ct).ConfigureAwait(false);
+        var whole = tablesOfSheets.Values.Any(t => t is null)
+            ? await FreshnessAsync(store, documentId, periodKey, null, ct).ConfigureAwait(false)
+            : null;
+        return tablesOfSheets.ToDictionary(s => s.Key, s => (s.Value is null ? whole! : Of(s.Value)).OfSheet(s.Key));
+
+        CalculationFreshness Of(IReadOnlyCollection<int> tables)
+        {
+            var at = tables.Where(last.ContainsKey).Select(t => (DateTime?)last[t]).Max();
+            return ofMonth with
+            {
+                LastInputAt = at,
+                InputsChangedAt = ofMonth.CalculatedAt is not null && at > ofMonth.RunStartedAt ? at : null,
+                ChangedRegistries = [],
+            };
+        }
+    }
+
     /// <summary>Свіжість набору місяців — одним пакетом.</summary>
     /// <param name="store">Сховище методологій.</param>
     /// <param name="documentId">Документ.</param>
@@ -280,7 +321,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         ArgumentNullException.ThrowIfNull(cache);
 
         var result = stored
-            .Where(m => m.MessageKey != Workflow.SubmitBlockChecks.StaleMethodologyMessageKey && !IsOutdatedNote(m)
+            .Where(m => !Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey) && !IsOutdatedNote(m)
                         && !(liveGates is not null && IsTransientGate(m)))
             .ToList();
         result.AddRange(liveStale);
@@ -309,6 +350,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="bindings">Bindings of these tables that the caller has read for several months; <c>null</c> - they are read here.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesAsync(
         StaleCheckDependencies deps,
         TemplateVersionSnapshot snapshot,
@@ -316,14 +358,15 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         IReadOnlySet<int> presentTables,
         long documentId,
         int periodKey,
-        CancellationToken ct)
+        CancellationToken ct,
+        ResultBindings? bindings = null)
     {
         ArgumentNullException.ThrowIfNull(deps);
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(presentTables);
 
         // R4: an approved sheet is asked about the methodologies it was approved with, like its grid. One command for all sheets.
-        var ofMonth = await ResultBindings
+        var ofMonth = bindings ?? await ResultBindings
             .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
             .ConfigureAwait(false);
 
@@ -464,7 +507,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     public static void DropCoveredOverdueWarning(List<ValidationMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        if (messages.Exists(m => m.MessageKey == Workflow.SubmitBlockChecks.StaleMethodologyMessageKey))
+        if (messages.Exists(m => Workflow.SubmitBlockChecks.IsAboutFreshness(m.MessageKey)))
         {
             messages.RemoveAll(m => m.MessageKey == Workflow.SourceCascadePendingCheck.OverdueMessageKey);
         }

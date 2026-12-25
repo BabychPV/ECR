@@ -76,6 +76,20 @@ public static class CellChangeOrigins
     /// </summary>
     public const string CalculationSettings = "CalculationSettings";
 
+    /// <summary>
+    /// A value kept under another month (a common column of the year, a month column a script reads for other months) changed: the results
+    /// of this month are out of date until its next calculation. Written with the edit, like <see cref="CalculationSettings"/>.
+    /// </summary>
+    public const string ReadByOtherMonth = "ReadByOtherMonth";
+
+    /// <summary>
+    /// The job that works out the formulas of an edit was lost (failed for good, cancelled): the formulas of this sheet in this month still
+    /// have the numbers of before the edit. One entry of <c>aud.RowChange</c> without a row, with or without a run of the month, for an approved
+    /// month too. The next calculation of the month takes it away; another edit does not, it works out only its own rows.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
+    public const string FormulasNotWorkedOut = "FormulasNotWorkedOut";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 

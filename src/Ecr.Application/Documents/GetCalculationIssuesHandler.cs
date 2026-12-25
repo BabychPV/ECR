@@ -413,7 +413,7 @@ public sealed class GetCalculationIssuesHandler(
         // An entry about a column is only for a reader of the column; a column that no longer exists holds nothing.
         var visible = rows
             .Where(r => readable.CanReadTable(r.TableDefId)
-                        && (r.Kind != ICalculationIssueStore.YearResultHeld || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
+                        && (r.Kind is not (ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultMissing or ICalculationIssueStore.YearResultOutdated) || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
             .ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
@@ -534,7 +534,7 @@ public sealed class GetCalculationIssuesHandler(
         var rootKeys = roots.Select(r => RootKey(r.Row)).ToHashSet();
         var dependents = visible
             .Where(v => v.Row.Kind != Domain.Entities.Calculations.FormulaError.ErrorKind
-                        && v.Row.ErrorCode != Domain.Entities.Calculations.FormulaError.ApprovedCode)
+                        && !Domain.Entities.Calculations.FormulaError.IsMark(v.Row.ErrorCode))
             .GroupBy(v => SourceKey(v.Row))
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -546,7 +546,7 @@ public sealed class GetCalculationIssuesHandler(
 
         // fx-approved-month-mark: each marked number is an entry of its own (the person has to find it); after the errors, so the limit drops marks first.
         entries.AddRange(visible
-            .Where(v => v.Row.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)
+            .Where(v => Domain.Entities.Calculations.FormulaError.IsMark(v.Row.ErrorCode))
             .Select(v => (v, 0)));
 
         // ⚠ Payload: стеля записів (коренів мало; записів «невидимих джерел» — не більше джерел).

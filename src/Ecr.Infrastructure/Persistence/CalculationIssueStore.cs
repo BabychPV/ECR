@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// 28.10). The delete runs immediately (in the caller's transaction), the new rows are only added to the context - the
 /// caller saves them with the same <c>SaveChanges</c> as the switch of the run's currency.
 /// </remarks>
-public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalculationIssueStore
+public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExclusion? exclusion = null) : ICalculationIssueStore
 {
     /// <inheritdoc />
     public async Task<int> ReplaceAsync(
@@ -197,7 +197,8 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
     /// </remarks>
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
-        => await WithHeldColumnsAsync(documentId, periodKey, await (
+    {
+        var stored = await WithHeldColumnsAsync(documentId, periodKey, await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
@@ -214,6 +215,16 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                     i.CalculationRunId))
             .ToListAsync(ct)
             .ConfigureAwait(false), ct).ConfigureAwait(false);
+
+        // A copy of a sheet has rows and results of its own month.
+        return sheetCopyId is null
+            ? [.. stored, .. await OfApprovedFirstMonthAsync((await LateRowYearResults.ListAsync(db, exclusion, documentId, [periodKey], ct).ConfigureAwait(false))[periodKey]).ConfigureAwait(false)]
+            : stored;
+
+        // No command more unless there is such an entry.
+        Task<IReadOnlyList<CalculationIssueRow>> OfApprovedFirstMonthAsync(IEnumerable<CalculationIssueRow> entries)
+            => WithHeldColumnsAsync(documentId, periodKey, [.. entries], ct);
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -263,8 +274,18 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             result[period] = await WithHeldColumnsAsync(documentId, period, ofPeriod, ct).ConfigureAwait(false);
         }
 
+        if (sheetCopyId is null)
+        {
+            foreach (var late in await LateRowYearResults.ListAsync(db, exclusion, documentId, keys, ct).ConfigureAwait(false))
+            {
+                result[late.Key] = [.. result[late.Key], .. await WithHeldColumnsAsync(documentId, late.Key, [.. late], ct).ConfigureAwait(false)];
+            }
+        }
+
         return result;
     }
+
+    private static bool IsApprovedValue(string? kind) => kind is ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultOutdated;
 
     private static bool IsSummary(string? kind) => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld;
 
@@ -274,7 +295,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
     private async Task<IReadOnlyList<CalculationIssueRow>> WithHeldColumnsAsync(
         long documentId, int periodKey, IReadOnlyList<CalculationIssueRow> rows, CancellationToken ct)
     {
-        var tables = rows.Where(r => r.Kind == ICalculationIssueStore.YearResultHeld).Select(r => r.TableDefId).Distinct().ToList();
+        var tables = rows.Where(r => IsApprovedValue(r.Kind)).Select(r => r.TableDefId).Distinct().ToList();
         if (tables.Count == 0)
         {
             return rows;
@@ -298,7 +319,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             .ToHashSet();
         return
         [
-            .. rows.Select(r => r.Kind == ICalculationIssueStore.YearResultHeld
+            .. rows.Select(r => IsApprovedValue(r.Kind)
                                 && columns.TryGetValue((r.TableDefId, r.StepCode?.ToUpperInvariant() ?? string.Empty), out var of)
                 ? r with { HeldColumn = of.Column, ErrorCode = StillApproved(r.ErrorCode, of.SheetDefId) }
                 : r),

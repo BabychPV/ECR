@@ -1,5 +1,6 @@
 // src/Ecr.Application/Ports/IMethodologyStore.cs
 
+using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
@@ -453,6 +454,16 @@ public interface IMethodologyStore
     public Task<CalculationFreshness> GetCalculationFreshnessAsync(
         long documentId, int periodKey, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct);
 
+    /// <summary>The last change of the inputs in each of the tables, as <see cref="GetCalculationFreshnessAsync"/> counts them; one command.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="since">Later changes only, UTC.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Table and moment, UTC; a table without a change is not in it.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> GetLastInputByTableAsync(
+        long documentId, int periodKey, DateTime since, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE: <see cref="GetCalculationFreshnessAsync"/> для набору періодів документа (рік річної
     /// розкладки) — те саме правило; реалізація в базі — двома запитами на весь набір, а не по запиту на місяць.
@@ -485,8 +496,8 @@ public interface IMethodologyStore
     /// <summary>Журнал публікацій версій методології, найновіші першими (F-16).</summary>
     /// <param name="methodologyId">Методологія.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Записи журналу.</returns>
-    public Task<IReadOnlyList<MethodologyPublicationEntry>> ListPublicationsAsync(
+    /// <returns>Записи журналу, не більше сталої межі, і скільки їх усього.</returns>
+    public Task<MethodologyPublicationsDto> ListPublicationsAsync(
         int methodologyId, CancellationToken ct);
 
     /// <summary>
@@ -689,6 +700,63 @@ public sealed record CalculationFreshness(
     /// <summary>Довідники, змінені після прогону; ніколи не <c>null</c>.</summary>
     public IReadOnlyList<string> ChangedRegistryCodes => ChangedRegistries ?? [];
 
+    /// <summary>
+    /// No current run covers the month (or the sheet, after <see cref="OfSheet"/>), so nothing can be out of date and yet no number holds
+    /// what was entered. A run that ended without a number for the document counts as a calculation: <see cref="CalculatedAt"/> is empty
+    /// then, and this is <c>false</c>.
+    /// </summary>
+    public bool NeverCalculated { get; init; }
+
+    /// <summary>Start of the last current run of the month, also of one that ended without a number for the document.</summary>
+    public DateTime? RunStartedAt { get; init; }
+
+    /// <summary>Last change of the inputs, not older than the oldest moment of <see cref="Sheets"/>; <c>null</c> - none since then.</summary>
+    public DateTime? LastInputAt { get; init; }
+
+    /// <summary>The run was partial: since when the numbers of each sheet hold what was entered.</summary>
+    public SheetMoments? Sheets { get; init; }
+
+    /// <summary>Approved sheets of the month: no run calculates them any more, so nothing asked of them could be cleared.</summary>
+    public IReadOnlyCollection<int> ApprovedSheets { get; init; } = [];
+
+    /// <summary>The sheets the document has; <c>null</c> - it keeps no list of them.</summary>
+    public IReadOnlyCollection<int>? IncludedSheets { get; init; }
+
+    /// <summary>
+    /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
+    /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
+    /// </summary>
+    public bool MayHaveSheetBehind
+        => NeverCalculated || IsStale
+           || (Sheets is { } sheets ? sheets.Entries.Keys.Any(IsBehind) : LastInputAt > RunStartedAt);
+
+    /// <summary>A sheet with methodologies that isn't approved and has inputs newer than its numbers, or no numbers at all.</summary>
+    /// <param name="sheetDefId">Sheet; one the last run knows nothing about isn't behind.</param>
+    public bool IsBehind(int sheetDefId)
+        => Sheets is { } sheets && sheets.Entries.TryGetValue(sheetDefId, out var moment) && !ApprovedSheets.Contains(sheetDefId)
+           && (!moment.Calculated || LastInputAt > (moment.At ?? RunStartedAt));
+
+    /// <summary>
+    /// The same for one sheet with methodologies: the last run answers for it only if it calculated it, and a change after a run without
+    /// numbers counts too.
+    /// </summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    public CalculationFreshness OfSheet(int sheetDefId)
+    {
+        if (NeverCalculated || IsStale)
+        {
+            return this;
+        }
+
+        var (calculated, at) = Sheets?.Of(sheetDefId) ?? new SheetMoments.Moment(true, null);
+        if (!calculated)
+        {
+            return this with { NeverCalculated = true, CalculatedAt = null };
+        }
+
+        return LastInputAt > (at ?? RunStartedAt) ? this with { InputsChangedAt = LastInputAt } : this;
+    }
+
     /// <summary>Чи змінилися входи після розрахунку — числа застарілі.</summary>
     public bool IsStale => InputsChangedAt is not null;
 }
@@ -700,6 +768,11 @@ public sealed record CalculationFreshness(
 /// <param name="MethodologyNameL10n">Назва методології мовами каталогу; <c>null</c> — не прочитана (UAT 08.11 b3: людині — назва, не код).</param>
 public sealed record MethodologyVersionLabel(
     int MethodologyVersionId, string MethodologyCode, string Version, Ecr.Domain.ValueObjects.LocalizedText? MethodologyNameL10n = null);
+
+/// <summary>The publications of the versions of a methodology, the newest first.</summary>
+/// <param name="Items">The publications.</param>
+/// <param name="Part">Only the newest are here, of how many; <c>null</c> - all.</param>
+public sealed record MethodologyPublicationsDto(IReadOnlyList<MethodologyPublicationEntry> Items, Common.ListPart? Part = null);
 
 /// <summary>Одна публікація версії методології з журналу <c>aud.PublicationEvent</c> (F-16).</summary>
 /// <param name="Id">Запис журналу.</param>

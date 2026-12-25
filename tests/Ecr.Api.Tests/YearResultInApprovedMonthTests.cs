@@ -227,12 +227,13 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
 
     /// <param name="services">Replaced services.</param>
     /// <param name="keepRuns">Replaced runs stay in the table, so that runs can be counted; otherwise they are removed at once.</param>
-    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool keepRuns = false)
+    /// <param name="revisionWindow">How long revisions are kept in memory; not given - the setting of the product.</param>
+    private EcrApiFactory Boot(Action<IServiceCollection>? services = null, bool keepRuns = false, TimeSpan? revisionWindow = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            var app = new EcrApiFactory(sql)
+            var app = new EcrApiFactory(sql, revisionWindow: revisionWindow)
             {
                 ExtraServices = services,
                 Settings = keepRuns
@@ -262,7 +263,8 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
     /// <param name="place">Where the column of the whole year is.</param>
     /// <param name="withReader">Another methodology reads the shared result: in the run of January and in the run of May.</param>
     /// <param name="rowMode">Whether people add rows.</param>
-    private async Task<World> ArrangeAsync(SharedColumn place, bool withReader = false, TableRowMode rowMode = TableRowMode.Fixed)
+    /// <param name="withStatus">The table has a STATUS, and the result of the year counts only its rows with ON.</param>
+    private async Task<World> ArrangeAsync(SharedColumn place, bool withReader = false, TableRowMode rowMode = TableRowMode.Fixed, bool withStatus = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -305,6 +307,11 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             db.ColumnDefs.AddRange(readers);
         }
 
+        if (withStatus)
+        {
+            db.ColumnDefs.Add(new ColumnDef(doc.TableDefId, EcrCode.Create("STATUS"), Name("STATUS"), 5, CellDataType.String));
+        }
+
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
             $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}");
@@ -316,7 +323,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             db,
             place == SharedColumn.InYearTable
                 ? $"rows from {target};\ntable Src = {source};\noutput Z: kg = Sum(Src.IN[5]) * 2;"
-                : $"rows from {source};\noutput Z: kg = row.IN[5] * 2;",
+                : $"rows from {source}{(withStatus ? " active when row.STATUS == \"ON\"" : string.Empty)};\noutput Z: kg = row.IN[5] * 2;",
             "Z", shared);
         if (withReader)
         {
