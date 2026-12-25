@@ -1767,14 +1767,20 @@ export function useSheetActions({
         : (refreshReason ?? (ownRecalcPending ? t('document.notices.submitWaitsRecalc') : neverCalculatedReason));
   const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !ownRecalcPending;
 
-  // A calculation has ended, whoever started it: the target is asked again whether the sheet still has none.
+  // A calculation has ended, whoever started it: every sheet that still counts as never calculated is asked again, also one of another tab
+  // (its answer would be taken from the cache).
   const calculatedState = `${String(ownRecalcPending)}/${calcStatus.data?.calculatedAt ?? ''}`;
   const seenCalculatedState = useRef(calculatedState);
   useEffect(() => {
     if (seenCalculatedState.current === calculatedState) return;
     seenCalculatedState.current = calculatedState;
-    if (neverCalculated && !ownRecalcPending) void queryClient.invalidateQueries({ queryKey: ['submission-target', documentId, sheetDefId] });
-  }, [calculatedState, neverCalculated, ownRecalcPending, queryClient, documentId, sheetDefId]);
+    if (ownRecalcPending) return;
+    void queryClient.invalidateQueries({
+      queryKey: ['submission-target', documentId],
+      predicate: ({ state: { data } }) =>
+        ((data as Partial<SubmissionTarget> | null | undefined)?.periods ?? []).some((period) => period.neverCalculated),
+    });
+  }, [calculatedState, ownRecalcPending, queryClient, documentId]);
   const recalcBusy = recalculate.isPending || recalcRunning || settled.settling;
 
   /*
