@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents.CellSources;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Documents;
@@ -10,10 +11,13 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -67,6 +71,36 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
 
         await PatchAsync(app, client, w, value: null, seen: "100", reason: null);
         Assert.Equal((OfMarch, null), await StoredAsync(w, 3));
+        Assert.Equal((null, null), await StoredAsync(w, 7));
+    }
+
+    /// <summary>
+    /// The collection writes a new number of March after the return to PI has read the old one and before it takes its locks. The collection
+    /// leaves the cell alone, a person still holds it, so nobody but the return can bring the new number into the cell.
+    /// </summary>
+    /// <remarks>
+    /// The order is set by the catalogue of the values: the collection runs to its end inside the first read of the return.
+    /// Mutation: take the call of <c>ReconcileSourceRestoresAsync</c> out of <c>PatchCellsHandler.RouteForeignOwnersAsync</c>
+    /// (<c>PatchCellsHandler.MonthRouting.cs</c>) - March keeps 42.5, the number the return had read first.
+    /// </remarks>
+    [Fact]
+    public async Task March_returned_to_PI_from_July_takes_the_number_collected_meanwhile()
+    {
+        var w = await ArrangeAsync();
+        var collection = new Meanwhile();
+        using var app = Boot(w, collection);
+        using var client = await SignInAsync(app, w.User);
+        await PatchAsync(app, client, w, value: "100", seen: null, reason: "meter was out of order");
+
+        await PatchAsync(
+            app, client, w, value: null, seen: "100", reason: null,
+            beforeSend: () => collection.Next = () => CollectMarchAsync(app, w, hours: 3, value: 17m));
+
+        Assert.Equal(1, collection.Ran);
+        await using var db = w.Builder.CreateContext();
+        var (binding, march) = (w.Bound[3].Binding, w.Instances[3]);
+        Assert.Equal(51m, await db.CellSourceValues.Where(v => v.BindingId == binding && v.TableInstanceId == march).Select(v => v.Value).SingleAsync());
+        Assert.Equal((51m, null), await StoredAsync(w, 3));
         Assert.Equal((null, null), await StoredAsync(w, 7));
     }
 
@@ -125,10 +159,12 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
     private static string Cell(World w, int month) => $"{w.RowKey}:{w.Bound[month].Code}";
 
     /// <summary>Changes the cell of March while July is open.</summary>
-    private static async Task PatchAsync(EcrApiFactory app, HttpClient client, World w, string? value, string? seen, string? reason)
+    private static async Task PatchAsync(
+        EcrApiFactory app, HttpClient client, World w, string? value, string? seen, string? reason, Action? beforeSend = null)
     {
         var version = (await SliceAsync(client, w, 7)).GetProperty("rows").EnumerateArray()
             .Single(r => r.GetProperty("rowKey").GetString() == w.RowKey).GetProperty("rowVersion").GetString();
+        beforeSend?.Invoke();
         using var response = await client.PatchAsJsonAsync(Uri(w, "cells"), new
         {
             tableInstanceId = w.Instances[7],
@@ -184,8 +220,45 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
     private static Uri Uri(World w, string tail)
         => new($"/api/v1/documents/{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/{tail}", UriKind.Relative);
 
-    private EcrApiFactory Boot(World w)
-        => new(sql) { LayoutRegistry = new OneYearVersion(w.Doc.TemplateVersionId, w.Doc.SheetDefId) };
+    private EcrApiFactory Boot(World w, Meanwhile? collection = null)
+        => new(sql)
+        {
+            LayoutRegistry = new OneYearVersion(w.Doc.TemplateVersionId, w.Doc.SheetDefId),
+            ExtraServices = collection is null
+                ? null
+                : services => services.AddScoped<ICellSourceCatalog>(
+                    sp => new CatalogWithCollection(ActivatorUtilities.CreateInstance<CellSourceCatalog>(sp), collection)),
+        };
+
+    /// <summary>New points of March and the job of the collection for them, outside the request that waits for it.</summary>
+    private static Task CollectMarchAsync(EcrApiFactory app, World w, int hours, decimal value)
+    {
+        using var apart = ExecutionContext.SuppressFlow();
+        return Task.Run(async () =>
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+            var binding = w.Bound[3].Binding;
+            var tag = await (
+                    from b in db.CellSourceBindings
+                    where b.Id == binding
+                    join m in db.EntityFieldMaps on b.EntityFieldMapId equals m.Id
+                    select new { m.SourceEntityId, m.SourceField })
+                .SingleAsync();
+            var from = new DateTime(Year, 3, 1, 0, 0, 0, DateTimeKind.Utc).AddHours(-5);
+            var store = new CollectionStore(db, new TestClock(Now));
+            var run = await store.StartRunAsync(tag.SourceEntityId, from, from.AddDays(31), false, null, CancellationToken.None);
+            await store.UpsertRawPointsAsync(
+                run, tag.SourceEntityId,
+                [.. Enumerable.Range(1, hours).Select(h => new SourceDataPoint(tag.SourceField, from.AddHours(h), value, null, null, "Good"))],
+                CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<IMaterializeCollectedDataJob>().ExecuteAsync(
+                new MaterializeTask(
+                    tag.SourceEntityId, w.Doc.ProjectId, w.Doc.DocumentId, w.Instances[3], Period(3), from, from.AddDays(31)),
+                Substitute.For<IJobProgress>(),
+                CancellationToken.None);
+        });
+    }
 
     private static async Task<HttpClient> SignInAsync(EcrApiFactory app, string userName)
     {
@@ -279,6 +352,50 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
     private static int Period(int month) => (Year * 100) + month;
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    /// <summary>What happens once between the first read of the values of PI and the rest of the request.</summary>
+    private sealed class Meanwhile
+    {
+        public Func<Task>? Next { get; set; }
+
+        public int Ran { get; private set; }
+
+        public async Task RunAsync()
+        {
+            if (Next is { } next)
+            {
+                Next = null;
+                await next();
+                Ran++;
+            }
+        }
+    }
+
+    private sealed class CatalogWithCollection(ICellSourceCatalog inner, Meanwhile collection) : ICellSourceCatalog
+    {
+        public async Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadRoutedValuesAsync(
+            long documentId, int tableDefId, IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+        {
+            var values = await inner.ReadRoutedValuesAsync(documentId, tableDefId, ownerPeriods, ct);
+            await collection.RunAsync();
+            return values;
+        }
+
+        public Task<CellSourceBindingSet> ForVersionAsync(int templateVersionId, CancellationToken ct) => inner.ForVersionAsync(templateVersionId, ct);
+
+        public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(long tableInstanceId, int periodKey, CancellationToken ct)
+            => inner.ReadValuesAsync(tableInstanceId, periodKey, ct);
+
+        public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(
+            long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct)
+            => inner.LockValuesAsync(tableInstanceId, periodKey, bindingIds, ct);
+
+        public Task<IReadOnlyDictionary<int, decimal?>> LockRoutedValuesAsync(
+            long documentId, int tableDefId, IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+            => inner.LockRoutedValuesAsync(documentId, tableDefId, ownerPeriods, ct);
+
+        public Task InvalidateTableAsync(int tableDefId, CancellationToken ct) => inner.InvalidateTableAsync(tableDefId, ct);
+    }
 
     /// <summary>One version with a sheet of the whole year: the real registry reads the versions of all tests in the shared database.</summary>
     private sealed class OneYearVersion(int versionId, int sheetId) : ITemplateLayoutRegistry
