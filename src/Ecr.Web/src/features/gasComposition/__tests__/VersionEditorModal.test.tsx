@@ -9,10 +9,10 @@ import type { GasComponent, GasVersion } from '../api';
 import { VersionEditorModal, type VersionEditorTarget } from '../VersionEditorModal';
 
 /**
- * Gas composition version editor (D-NEW): live Σ, confirmation of Σ outside 100 ± 0.5, a "Previous" column with change marks and
+ * Gas composition version editor (D-NEW): live Σ, a sum off 100 % is a finding and not a refusal, a "Previous" column with change marks and
  * `decimal` values as full-precision strings — an unchanged FLERT value goes to the server as the same string.
  *
- * ⛔ Proof: remove `(!off || accept)` from `canSave` → "Σ outside tolerance…" is red (the button is available without confirmation);
+ * ⛔ Proof: add `!off` to `canSave` → "a sum off 100 %…" is red (the button is not available);
  * return `Number(...)` into `parse` → "unchanged values…" is red (`0.0169820827685202` → `0.0169820827685202` only
  * by chance; `97.1234567890123456` is rounded to `97.12345678901235`).
  */
@@ -85,7 +85,7 @@ describe('D-NEW: редактор версії складу газу', () => {
     expect(input('CN1_2')).toBeTruthy();
   });
 
-  it('Σ поза допуском блокує збереження до підтвердження, а підтвердження шле acceptSumDeviation', async () => {
+  it('a sum off 100 % is a finding: the text says so and the version is saved without a confirmation', async () => {
     const calls: unknown[] = [];
     vi.stubGlobal(
       'fetch',
@@ -99,23 +99,25 @@ describe('D-NEW: редактор версії складу газу', () => {
     const previous = version(1, '2022-01-01', null, [['Methane', '97'], ['Ethane', '3']]);
     const onSaved = show({ kind: 'new', caseName: '370 Winter', copyFrom: previous });
 
-    expect(screen.getByTestId('gas-sum').textContent).toContain('100');
-    expect(saveButton().disabled).toBe(false);
-
     fireEvent.change(input('Methane'), { target: { value: '90' } });
     expect(screen.getByTestId('gas-sum').textContent).toContain('93');
-    expect(saveButton().disabled).toBe(true);
-
-    fireEvent.click(screen.getByRole('checkbox', { name: /93/ }));
     expect(saveButton().disabled).toBe(false);
+    expect(screen.queryByRole('checkbox', { name: /93/ })).toBeNull();
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(calls[0]).toMatchObject({ caseName: '370 Winter', acceptSumDeviation: true });
+    expect(calls[0]).toMatchObject({ caseName: '370 Winter' });
     expect((calls[0] as { components: unknown[] }).components).toEqual([
       { code: 'Methane', molPct: '90' },
       { code: 'Ethane', molPct: '3' },
     ]);
+  });
+
+  it('a version without components is saved without a confirmation too', () => {
+    const previous = version(1, '2022-01-01', null, []);
+    show({ kind: 'new', caseName: '370 Winter', copyFrom: previous });
+
+    expect(saveButton().disabled).toBe(false);
   });
 
   it('колонка «Попередня» і позначка зміненого компонента', () => {
