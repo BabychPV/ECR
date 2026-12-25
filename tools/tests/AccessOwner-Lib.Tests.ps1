@@ -58,7 +58,7 @@ Describe 'AccessOwner library' {
                 if ($Path -eq '/api/v1/documents/96/owner') { $w.Owner = $Body.newOwnerUserId; return & $ok $null }
                 if ($Path -eq '/api/v1/me') { return & $ok ([pscustomobject]@{ userId = $w.Me }) }
                 if ($Path -match 'candidates') {
-                    return & $ok @($w.Users | ForEach-Object { [pscustomobject]@{ userId = $_.id; displayName = $_.displayName } })
+                    return & $ok ([pscustomobject]@{ items = @($w.Users | ForEach-Object { [pscustomobject]@{ userId = $_.id; displayName = $_.displayName } }); part = $null })
                 }
                 if ($Path -eq '/api/v1/documents/96/edit-assignments' -and $Method -eq 'GET') { return & $ok ([pscustomobject]@{ assignments = $w.Assignments.ToArray() }) }
                 if ($Path -eq '/api/v1/documents/96/edit-assignments') {
