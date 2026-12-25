@@ -125,13 +125,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
-    /// Up to 2,000 records of a month are compared row by row: rows that were added and deleted again are no change. Above it the month is
-    /// marked without a comparison, but only if the approved sheet reads the table: a mark too many, never silence.
+    /// Up to 10,000 records are compared row by row: rows that were added and deleted again are no change. Above it the month is marked without a
+    /// comparison, but only if the approved sheet reads the table: a mark too many, never silence.
     /// </summary>
     [Theory]
-    [InlineData(2_000, true, false)]
-    [InlineData(2_002, true, true)]
-    [InlineData(2_002, false, false)]
+    [InlineData(10_000, true, false)]
+    [InlineData(10_002, true, true)]
+    [InlineData(10_002, false, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedRows)]
@@ -155,13 +155,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", ApprovedRows)]
-    public async Task One_deleted_row_among_1998_undone_records_marks_the_month(int milliseconds)
+    public async Task One_deleted_row_among_9998_undone_records_marks_the_month(int milliseconds)
     {
         var world = await ArrangeAsync();
         var source = await AddSheetAsync(world);
         await ReadOtherSheetAsync(world, source);
         await ApproveAsync(world, 2);
-        await UndoneRowsAsync(world, source, month: 2, records: 1_998);
+        await UndoneRowsAsync(world, source, month: 2, records: 9_998);
         Assert.Empty(await MarkedAsync(world));
 
         await RowJournalAsync(world, source, 2, RowChangeAction.Deleted, Now.AddMinutes(1).AddMilliseconds(milliseconds));
@@ -193,8 +193,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
-    /// The price of the mark for a document with 10,000 row changes since the approval, in logical reads of the whole answer: all in one month
-    /// (named without a comparison), and 2,000 in each of five months (all compared). The next answer comes from the kept one.
+    /// The price of the mark for a document with 10,000 row changes since the approval, in logical reads of the whole answer: all of them are
+    /// compared, in one month or in five. That is also what one more added row costs. The next answer comes from the kept one.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -223,7 +223,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             output.WriteLine(text);
             measured.Add(text);
             Assert.True(next <= emptyNext + 400, text);
-            Assert.True(first <= (months == 1 ? 10_000 : 200_000), text);
+            Assert.True(first <= 200_000, text);
         }
 
         Assert.Equal(2, measured.Count);
@@ -231,15 +231,17 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>One record of the row journal; without a sheet it is of the table of the approved one.</summary>
     private static async Task RowJournalAsync(
-        World world, OtherSheet? sheet, int month, RowChangeAction action, DateTime at, long? row = null, string origin = CellChangeOrigins.UserEdit)
+        World world, OtherSheet? sheet, int month, RowChangeAction action, DateTime at, long? row = null, string origin = CellChangeOrigins.UserEdit,
+        string? rowKey = null)
     {
         var id = row ?? sheet?.Rows[month] ?? world.Rows[month];
+        var key = rowKey ?? (id == 0 ? string.Empty : "r" + id.ToString(CultureInfo.InvariantCulture));
         var (code, kind) = (sheet?.TableCode ?? world.TableCode, (byte)action);
         await using var db = world.Builder.CreateContext();
         Assert.Equal(1, await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
-             SELECT {at}, {world.Doc.DocumentId}, {Period(month)}, 1, t.Id, {id}, {(id == 0 ? string.Empty : "r" + id.ToString(CultureInfo.InvariantCulture))},
+             SELECT {at}, {world.Doc.DocumentId}, {Period(month)}, 1, t.Id, {id}, {key},
                     {kind}, 7, {origin}
                FROM cfg.TableDef AS t WHERE t.Code = {code}
              """));
@@ -255,7 +257,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             $"""
              INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
              SELECT TOP ({records}) DATEADD(millisecond, n.N, CONVERT(datetime2(3), {start})), {world.Doc.DocumentId}, {Period(month)}, 1, t.Id,
-                    900000000 + n.N / 2, N'r', 1 + n.N % 2, 7, N'Import'
+                    900000000 + n.N / 2, CONCAT(N'u', n.N / 2), 1 + n.N % 2, 7, N'Import'
                FROM cfg.TableDef AS t
               CROSS JOIN (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS N
                             FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n

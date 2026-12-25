@@ -246,13 +246,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await db.SaveChangesAsync();
     }
 
-    private static async Task JournalOtherAsync(World world, OtherSheet sheet, int month, string before, string after, int minutes)
+    private static async Task JournalOtherAsync(
+        World world, OtherSheet sheet, int month, string? before, string after, int minutes, long? row = null)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-             VALUES ({Now.AddMinutes(minutes)}, {Period(month)}, {world.Doc.DocumentId}, {sheet.Rows[month]}, N'r', {sheet.ColumnDefId},
+             VALUES ({Now.AddMinutes(minutes)}, {Period(month)}, {world.Doc.DocumentId}, {row ?? sheet.Rows[month]}, N'r', {sheet.ColumnDefId},
                      {before}, {after}, 7, N'Import')
              """);
     }

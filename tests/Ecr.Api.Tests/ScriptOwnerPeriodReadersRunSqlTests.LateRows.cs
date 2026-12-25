@@ -1,0 +1,271 @@
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// Rows added to a year after a month was approved (<c>LateRowRule</c>). The year keeps its rows in the first month, so a row added in the open
+/// June is recorded in January too; the approved months neither show nor count it, and ordinary work must not mark them.
+/// </summary>
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
+{
+    private const string LateRows = "approved-month-late-row";
+
+    /// <summary>What the state of the sheet with the rows is in the approved month of the sheet that reads them.</summary>
+    public enum ReadSheet
+    {
+        /// <summary>Still open: the added row shows in the month.</summary>
+        Open,
+
+        /// <summary>Approved before the row was added: the month does not get it.</summary>
+        ApprovedBeforeTheRow,
+
+        /// <summary>Approved after the row was added, with it.</summary>
+        ApprovedWithTheRow,
+    }
+
+    /// <summary>
+    /// January and February are approved, a row is added in the open March: records in January and in March. Its deletion marks nothing either,
+    /// the deletion of a row that February had does.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_row_added_to_the_year_after_the_approval_marks_no_approved_month()
+    {
+        var world = await ArrangeAsync();
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 1);
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 2);
+        var (first, mirror) = (await NewRowIdAsync(world), await NewRowIdAsync(world));
+
+        await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Added, Now.AddMinutes(1), first, rowKey: "LATE");
+        await RowJournalAsync(world, sheet: null, 3, RowChangeAction.Added, Now.AddMinutes(1), mirror, rowKey: "LATE");
+        Assert.Empty(await MarkedAsync(world));
+
+        await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Deleted, Now.AddMinutes(2), first, rowKey: "LATE");
+        Assert.Empty(await MarkedAsync(world));
+
+        await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Deleted, Now.AddMinutes(3));
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+    }
+
+    /// <summary>The approved sheet reads another one: what counts is whether THAT sheet shows the row in the month.</summary>
+    [Theory]
+    [InlineData(ReadSheet.Open, true)]
+    [InlineData(ReadSheet.ApprovedBeforeTheRow, false)]
+    [InlineData(ReadSheet.ApprovedWithTheRow, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_row_added_on_a_read_sheet_marks_the_month_only_if_that_sheet_shows_it_there(ReadSheet state, bool marked)
+    {
+        var world = await ArrangeAsync();
+        var source = await AddSheetAsync(world);
+        await ReadOtherSheetAsync(world, source);
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 2);
+        if (state == ReadSheet.ApprovedBeforeTheRow)
+        {
+            await ApproveWithMarkAsync(world, source.SheetDefId, 2);
+        }
+
+        var row = await NewRowIdAsync(world);
+        if (state == ReadSheet.ApprovedWithTheRow)
+        {
+            await ApproveWithMarkAsync(world, source.SheetDefId, 2);
+        }
+
+        await RowJournalAsync(world, source, 1, RowChangeAction.Added, Now.AddMinutes(1), row);
+
+        Assert.Equal(marked ? [Period(2)] : [], await MarkedAsync(world));
+    }
+
+    /// <summary>With a table per month a row recorded in January is a row of January: an approved February that sums January has another number today.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_row_added_to_an_earlier_month_of_its_own_marks_the_month()
+    {
+        var world = await ArrangeAsync(layout: TemplateLayout.PerMonthCopies);
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 2);
+
+        await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Added, Now.AddMinutes(1), await NewRowIdAsync(world));
+
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// An event of the source goes and comes back: its row is deleted and added again under the same key with a new id. An open sheet shows what it
+    /// showed. An approved one had the row and does not get the new one.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_row_that_came_back_under_its_key_is_no_change_where_it_shows(bool sourceApproved, bool marked)
+    {
+        var world = await ArrangeAsync();
+        var source = await AddSheetAsync(world);
+        await ReadOtherSheetAsync(world, source);
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 2);
+        if (sourceApproved)
+        {
+            await ApproveWithMarkAsync(world, source.SheetDefId, 2);
+        }
+
+        await RowJournalAsync(world, source, 1, RowChangeAction.Deleted, Now.AddMinutes(1), rowKey: "EVENT", origin: CellChangeOrigins.Integration);
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+        await RowJournalAsync(
+            world, source, 1, RowChangeAction.Added, Now.AddMinutes(2), await NewRowIdAsync(world), CellChangeOrigins.Integration, "EVENT");
+
+        Assert.Equal(marked ? [Period(2)] : [], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// A value of the whole year comes with the added row and is recorded in January like the row. It marks nothing; the same value of a row that
+    /// February has does, and so does one of a row the first month got again under another id: February still has it.
+    /// </summary>
+    [Theory]
+    [InlineData("late", false)]
+    [InlineData("of the approval", true)]
+    [InlineData("added again", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_value_of_the_year_marks_the_month_only_if_the_month_has_the_row(string row, bool marked)
+    {
+        var world = await ArrangeAsync();
+        var source = await AddSheetAsync(world);
+        await ReadOtherSheetAsync(world, source);
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 2);
+        await ApproveWithMarkAsync(world, source.SheetDefId, 2);
+        var id = row switch
+        {
+            "late" => await NewRowIdAsync(world),
+            "added again" => await AddAgainAsync(world, source, 1),
+            _ => source.Rows[1],
+        };
+
+        await JournalOtherAsync(world, source, 1, before: null, "5", minutes: 1, id);
+
+        Assert.Equal(marked ? [Period(2)] : [], await MarkedAsync(world));
+    }
+
+    /// <summary>A value typed for February into a row that was added later: somebody changed February, and the approved March reads it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_value_typed_into_a_late_row_for_a_month_that_is_read_marks_the_approved_one()
+    {
+        var world = await ArrangeAsync();
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 3);
+        var row = await NewRowIdAsync(world);
+        await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Added, Now.AddMinutes(1), row);
+        Assert.Empty(await MarkedAsync(world));
+
+        await JournalAsync(world, month: 2, before: null, "5", minutes: 2, row);
+
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+    }
+
+    /// <summary>
+    /// Rows are entered in February while January is approved and may read March alone: the answer is made once and kept. A row of March makes it anew.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task Rows_of_a_later_month_nobody_reads_do_not_throw_the_kept_answer_away()
+    {
+        var world = await ArrangeReadingAsync("row.IN[3]");
+        await ApproveAsync(world, 1);
+        await RowJournalAsync(world, sheet: null, 2, RowChangeAction.Added, Now.AddMinutes(1), row: 910_000_001);
+        using var cache = new CountingCache();
+        Assert.Empty(await MarkedAsync(world, cache));
+
+        await RowJournalAsync(world, sheet: null, 2, RowChangeAction.Added, Now.AddMinutes(2), row: 910_000_002);
+        await RowJournalAsync(world, sheet: null, 2, RowChangeAction.Deleted, Now.AddMinutes(3));
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(1, cache.Kept);
+
+        await RowJournalAsync(world, sheet: null, 3, RowChangeAction.Added, Now.AddMinutes(4), row: 910_000_003);
+        Assert.Equal([Period(1)], await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
+    }
+
+    /// <summary>
+    /// January reads March, and March is approved too, on a sheet that reads no other one. A row or a value of March still makes the answer anew.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    public async Task A_change_in_the_last_approved_month_reaches_the_kept_answer_of_an_earlier_one(bool row)
+    {
+        var world = await ArrangeReadingAsync("row.IN[3]");
+        await ApproveAsync(world, 1);
+        await ApproveAsync(world, 3);
+        await JournalAsync(world, month: 2, "10", "11", minutes: 1);
+        using var cache = new CountingCache();
+        Assert.DoesNotContain(Period(1), await MarkedAsync(world, cache));
+
+        if (row)
+        {
+            await RowJournalAsync(world, sheet: null, 3, RowChangeAction.Added, Now.AddMinutes(2), row: 910_000_004);
+        }
+        else
+        {
+            await JournalAsync(world, month: 3, "10", "11", minutes: 2);
+        }
+
+        Assert.Contains(Period(1), await MarkedAsync(world));
+        Assert.Contains(Period(1), await MarkedAsync(world, cache));
+    }
+
+    /// <summary>Approves the month as the handler does: with the newest row id of the moment.</summary>
+    private static async Task ApproveWithMarkAsync(World world, int sheetDefId, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var content = await new ApprovedContentStore(db).CaptureAsync(sheetDefId, CancellationToken.None);
+        var state = new ApprovalState(world.Doc.DocumentId, sheetDefId, Period(month));
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    private static async Task<long> NewRowIdAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        return await new BulkCellLoader(db.Database.GetConnectionString()!, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+    }
+
+    /// <summary>The row of the month under a new id and its old key.</summary>
+    private static async Task<long> AddAgainAsync(World world, OtherSheet sheet, int month)
+    {
+        var id = await NewRowIdAsync(world);
+        await using var db = world.Builder.CreateContext();
+        var old = await db.TableRows.AsNoTracking().SingleAsync(r => r.PeriodKeyValue == Period(month) && r.Id == sheet.Rows[month]);
+        await db.TableRows.Where(r => r.PeriodKeyValue == Period(month) && r.Id == sheet.Rows[month]).ExecuteDeleteAsync();
+        db.TableRows.Add(new TableRow(Key(month), id, old.TableInstanceId, RowKey.Create(old.RowKeyValue), old.Ordinal, Now));
+        await db.SaveChangesAsync();
+        return id;
+    }
+}
