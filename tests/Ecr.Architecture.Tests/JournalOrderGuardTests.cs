@@ -43,7 +43,7 @@ public sealed class JournalOrderGuardTests
     [Trait("Requirement", "fx-mark-order")]
     public void Every_writer_of_the_journal_puts_its_entries_in_order()
     {
-        var root = RepositoryRoot();
+        var root = SourceTree.Root;
         var writers = Folders
             .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*", SearchOption.AllDirectories))
             .Where(file => Path.GetExtension(file) is ".cs" or ".sql" or ".ps1" or ".py")
@@ -77,15 +77,4 @@ public sealed class JournalOrderGuardTests
     private static string WithoutComments(string text) => Comment.Replace(text, string.Empty);
 
     private static int WithoutOrder(string text) => Insert.Count(text) - Ordered.Count(text);
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Ecr.sln")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("The root of the repository was not found.");
-    }
 }
