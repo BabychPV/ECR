@@ -243,7 +243,7 @@ public static class SubmitBlockChecks
 
         var own = ofMonth.OfSheet(sheet.Id);
         var behind = await SourcesBehindAsync(
-            methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, sources, ofMonth,
+            methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, boundMethodologyIds, sources, ofMonth,
             sheetIsBehind: own.IsStale || own.NeverCalculated, documentId, periodKey, mostSources, ct).ConfigureAwait(false);
         return new SheetFreshness(own, behind, freshnessTables);
     }
@@ -263,6 +263,7 @@ public static class SubmitBlockChecks
         TemplateVersionSnapshot snapshot,
         int templateVersionId,
         int sheetDefId,
+        IReadOnlyCollection<int> boundMethodologyIds,
         (IReadOnlyCollection<int> Methodologies, IReadOnlyCollection<int> Tables) sources,
         CalculationFreshness ofMonth,
         bool sheetIsBehind,
@@ -277,31 +278,40 @@ public static class SubmitBlockChecks
             return behind;
         }
 
-        foreach (var source in snapshot.Sheets.Where(
-                     s => s.Id != sheetDefId && !ofMonth.ApprovedSheets.Contains(s.Id)
-                          && ofMonth.IncludedSheets?.Contains(s.Id) != false // Nobody can calculate a sheet the document doesn't have.
-                          && (sheetIsBehind || ofMonth.IsBehind(s.Id))))
+        // All sheets are asked in a fixed number of commands: a person approves and submits a sheet that reads fifty others, too.
+        var asked = snapshot.Sheets
+            .Where(s => s.Id != sheetDefId && !ofMonth.ApprovedSheets.Contains(s.Id)
+                        && ofMonth.IncludedSheets?.Contains(s.Id) != false // Nobody can calculate a sheet the document doesn't have.
+                        && (sheetIsBehind || ofMonth.IsBehind(s.Id)))
+            .Select(s => (Sheet: s, Tables: s.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToList()))
+            .Where(s => s.Tables.Exists(sources.Tables.Contains))
+            .ToList();
+        if (asked.Count == 0 || scriptRuntime is null)
         {
-            var tables = source.Tables.Where(t => !t.IsDeleted).Select(t => t.Id).ToList();
-            if (!tables.Exists(sources.Tables.Contains))
-            {
-                continue;
-            }
+            return behind;
+        }
 
-            var bound = await methodologies.GetMethodologyIdsBoundToTablesAsync(tables, ct).ConfigureAwait(false) ?? [];
-            int[] read = [.. bound.Intersect(sources.Methodologies)];
-            if (read.Length == 0)
+        var reads = await ScriptFreshnessScope.ReadsOfAsync(scriptRuntime, [.. sources.Methodologies.Union(boundMethodologyIds)], ct).ConfigureAwait(false);
+        var formulas = new FormulaScope(versions, snapshot, templateVersionId);
+        var inputs = new Dictionary<int, IReadOnlyCollection<int>?>();
+        foreach (var (source, tables) in asked)
+        {
+            int[] read = [.. sources.Methodologies.Where(m => reads.Tables[m].Any(tables.Contains))];
+            if (read.Length > 0)
             {
-                continue;
+                var scope = new HashSet<int>(tables);
+                ScriptFreshnessScope.Extend(reads, snapshot, scope, read);
+                inputs[source.Id] = await formulas.CloseAsync(scope, ct).ConfigureAwait(false);
             }
+        }
 
-            var (inputs, _) = await FreshnessTablesAsync(versions, scriptRuntime, snapshot, templateVersionId, tables, read, ct).ConfigureAwait(false);
-            var ofSource = (await Documents.Issues.SheetMonthState
-                .FreshnessAsync(methodologies, documentId, periodKey, inputs, ct)
-                .ConfigureAwait(false)).OfSheet(source.Id);
-            if (ofSource.IsStale || ofSource.NeverCalculated)
+        var found = await Documents.Issues.SheetMonthState
+            .FreshnessOfSheetsAsync(methodologies, ofMonth, documentId, periodKey, inputs, ct).ConfigureAwait(false);
+        foreach (var (source, _) in asked)
+        {
+            if (found.TryGetValue(source.Id, out var ofSource) && (ofSource.IsStale || ofSource.NeverCalculated))
             {
-                behind.Add(new SourceBehind(source, ofSource, inputs));
+                behind.Add(new SourceBehind(source, ofSource, inputs[source.Id]));
                 if (behind.Count == most)
                 {
                     break;
@@ -381,49 +391,53 @@ public static class SubmitBlockChecks
         // ✎ MS (§13.1, §13.9): методологія-скрипт аркуша читає й ІНШІ таблиці і результати інших методологій.
         var sources = await ScriptFreshnessScope.ExtendAsync(scriptRuntime, snapshot, scope, boundMethodologyIds, ct).ConfigureAwait(false);
 
-        var tableByFormula = snapshot.Sheets
+        return (await new FormulaScope(versions, snapshot, templateVersionId).CloseAsync(scope, ct).ConfigureAwait(false), sources);
+    }
+
+    /// <summary>Adds the tables the formulas of a set of tables read, step by step; the graph is read once for all sets.</summary>
+    private sealed class FormulaScope(ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId)
+    {
+        private readonly Dictionary<int, int> tableByFormula = snapshot.Sheets
             .SelectMany(s => s.Tables)
             .Where(t => !t.IsDeleted)
             .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted).Select(f => (FormulaId: f.Id, TableId: t.Id)))
             .ToDictionary(p => p.FormulaId, p => p.TableId);
 
-        IReadOnlyList<FormulaDependency>? dependencies = null;
+        private IReadOnlyList<FormulaDependency>? dependencies;
 
-        while (true)
+        /// <summary>The closed set; <c>null</c> - not known, the whole document.</summary>
+        public async Task<IReadOnlyCollection<int>?> CloseAsync(HashSet<int> scope, CancellationToken ct)
         {
-            var targets = tableByFormula
-                .Where(p => scope.Contains(p.Value))
-                .Select(p => p.Key)
-                .ToList();
-            if (targets.Count == 0)
+            while (true)
             {
-                break;
+                var targets = tableByFormula.Where(p => scope.Contains(p.Value)).Select(p => p.Key).ToList();
+                if (targets.Count == 0)
+                {
+                    break;
+                }
+
+                // Граф читається лише тоді, коли в замиканні взагалі є формули.
+                dependencies ??= await versions.ListFormulaDependenciesAsync(templateVersionId, ct).ConfigureAwait(false) ?? [];
+                if (dependencies.Count == 0)
+                {
+                    return null;
+                }
+
+                var reads = Recalculation.RecalculationReadScope.Compute(dependencies, targets, tableByFormula, targetsWithUnknownReads: []);
+                if (reads.TableDefIds is null)
+                {
+                    return null;
+                }
+
+                var before = scope.Count;
+                scope.UnionWith(reads.TableDefIds);
+                if (scope.Count == before)
+                {
+                    break;
+                }
             }
 
-            // Граф читається лише тоді, коли в замиканні взагалі є формули.
-            dependencies ??= await versions
-                .ListFormulaDependenciesAsync(templateVersionId, ct)
-                .ConfigureAwait(false) ?? [];
-            if (dependencies.Count == 0)
-            {
-                return (null, sources);
-            }
-
-            var reads = Recalculation.RecalculationReadScope.Compute(
-                dependencies, targets, tableByFormula, targetsWithUnknownReads: []);
-            if (reads.TableDefIds is null)
-            {
-                return (null, sources);
-            }
-
-            var before = scope.Count;
-            scope.UnionWith(reads.TableDefIds);
-            if (scope.Count == before)
-            {
-                break;
-            }
+            return [.. scope.Order()];
         }
-
-        return ([.. scope.Order()], sources);
     }
 }
