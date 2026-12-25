@@ -67,14 +67,14 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
                 command.Parameters.Add($"@o{i}", SqlDbType.NVarChar, OriginLength).Value = c.Origin;
                 command.Parameters.Add($"@x{i}", SqlDbType.NVarChar, CorrelationIdLength).Value =
                     (object?)c.CorrelationId ?? DBNull.Value;
-                months[i] = $"(@d{i}, @p{i})";
+                months[i] = $"(@d{i}, @p{i}, @t{i})";
                 values[i] = $"(@t{i}, @d{i}, @p{i}, @ti{i}, @td{i}, @r{i}, @k{i}, @a{i}, @u{i}, @o{i}, @x{i})";
             }
 
             // A row changes the inputs as a cell does: never journaled before the start of a run that has not read it (JournalOrder).
             command.CommandText = $"""
                 SET NOCOUNT ON;
-                {JournalOrder.Enter($"SELECT DocumentId, PeriodKey FROM (VALUES {string.Join(", ", months)}) AS v (DocumentId, PeriodKey)")}
+                {JournalOrder.Enter($"SELECT DocumentId, PeriodKey, ChangedAt FROM (VALUES {string.Join(", ", months)}) AS v (DocumentId, PeriodKey, ChangedAt)")}
                 INSERT INTO aud.RowChange
                     (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
                      ChangedByUserId, Origin, CorrelationId)

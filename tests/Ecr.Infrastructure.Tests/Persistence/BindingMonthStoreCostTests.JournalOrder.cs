@@ -51,16 +51,26 @@ public sealed partial class BindingMonthStoreCostTests
             await OtherYearsPortionAsync(chain, 99);
             await NameTemplatesAsync();
             var thousand = await OrderPricesAsync(chain);
+            await EveryDocumentRunsAsync(chain);
+            var running = await OrderPricesAsync(chain);
 
             foreach (var (name, price) in one)
             {
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{name}: 1 document {price.Commands} round trips, {price.Pages} pages; 1,000 documents {thousand[name].Commands} round trips, {thousand[name].Pages} pages"));
+                    $"{name}: 1 document {price.Commands} round trips, {price.Pages} pages; 1,000 documents {thousand[name].Commands} round trips, {thousand[name].Pages} pages; 1,000 of them running {running[name].Commands} round trips, {running[name].Pages} pages"));
             }
 
             Assert.All(one, p => Assert.Equal(p.Value.Commands, thousand[p.Key].Commands));
-            Assert.All(one, p => Assert.InRange(thousand[p.Key].Pages, 1, p.Value.Pages + (4 * MonthsOfOrder * DeeperIndexes)));
+            Assert.All(one, p => Assert.InRange(thousand[p.Key].Pages, 1, Most(p.Key, p.Value.Pages, 4)));
+
+            // A run that began before the change does not matter to it: a night in which every document is calculated costs a save nothing.
+            Assert.All(one, p => Assert.Equal(p.Value.Commands, running[p.Key].Commands));
+            Assert.All(one, p => Assert.InRange(running[p.Key].Pages, 1, Most(p.Key, thousand[p.Key].Pages, 1)));
+
+            // What the insert of 1,000 entries reads depends on how full the pages of the journal are, by a third more or less.
+            static long Most(string name, long pages, int times)
+                => name.Contains("1,000 cells", StringComparison.Ordinal) ? pages * 3 / 2 : pages + (times * MonthsOfOrder * DeeperIndexes);
         }
         finally
         {
@@ -93,6 +103,10 @@ public sealed partial class BindingMonthStoreCostTests
                 [Cell(CellChangeOrigins.UserEdit)], CancellationToken.None)));
             await PriceAsync("recalculation: journal of one cell", () => InTransactionAsync(() => new AuditWriter(db).WriteCellChangesAsync(
                 [Cell(CellChangeOrigins.Recalculation)], CancellationToken.None)));
+            await PriceAsync("edit: journal of 1,000 cells", () => InTransactionAsync(() => new AuditWriter(db).WriteCellChangesAsync(
+                Cells(CellChangeOrigins.UserEdit), CancellationToken.None)));
+            await PriceAsync("recalculation: journal of 1,000 cells", () => InTransactionAsync(() => new AuditWriter(db).WriteCellChangesAsync(
+                Cells(CellChangeOrigins.Recalculation), CancellationToken.None)));
             await PriceAsync("edit: journal of one row", () => InTransactionAsync(() => new RowChangeAudit(db).WriteRowChangesAsync(
                 [new RowChangeRecord(
                     clock.UtcNow, document, period.Value, chain.TableInstanceId, chain.TableDefId, 1, "R", RowChangeAction.Added, 1,
@@ -107,8 +121,10 @@ public sealed partial class BindingMonthStoreCostTests
 
         return prices;
 
-        CellChangeRecord Cell(string origin) => new(
-            clock.UtcNow, new CellAddress(period, 1, chain.ColumnDefIds[^1]), document, "R", null, "1", 1, origin, false, null);
+        List<CellChangeRecord> Cells(string origin) => [.. Enumerable.Range(1, 1_000).Select(row => Cell(origin, row))];
+
+        CellChangeRecord Cell(string origin, long row = 1) => new(
+            clock.UtcNow, new CellAddress(period, row, chain.ColumnDefIds[^1]), document, "R", null, "1", 1, origin, false, null);
 
         async Task InTransactionAsync(Func<Task> act)
         {
@@ -125,6 +141,19 @@ public sealed partial class BindingMonthStoreCostTests
             var commands = counter.Count;
             prices[name] = (commands, await OrderPagesAsync(db) - pages);
         }
+    }
+
+    /// <summary>A night: every document of the project has a run that is going on.</summary>
+    private async Task EveryDocumentRunsAsync(TestDocument chain)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        Assert.True(await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt)
+            SELECT d.ProjectId, {chain.PeriodKey.Value}, d.Id, N'Running', DATEADD(SECOND, -1, SYSUTCDATETIME())
+              FROM doc.Document AS d
+             WHERE d.ProjectId = {chain.ProjectId};
+            """) >= 1_000);
     }
 
     private static Task<long> OrderPagesAsync(EcrDbContext db)

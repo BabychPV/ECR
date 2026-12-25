@@ -189,7 +189,7 @@ public sealed class AuditWriter(
             // The same for a run (JournalOrder): a changed input is never journaled before the start of a run that has not read it.
             var inputs = chunk.Any(c => !CellChangeOrigins.IsNotInput(c.Origin));
             var enter = inputs
-                ? JournalOrder.Enter($"SELECT DocumentId, PeriodKey FROM @changes WHERE Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})")
+                ? JournalOrder.Enter($"SELECT DocumentId, PeriodKey, ChangedAt FROM @changes WHERE Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})")
                 : string.Empty;
             var at = inputs
                 ? $"CASE WHEN c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}) THEN c.ChangedAt ELSE {JournalOrder.Moment("c.ChangedAt", "c.DocumentId", "c.PeriodKey")} END"

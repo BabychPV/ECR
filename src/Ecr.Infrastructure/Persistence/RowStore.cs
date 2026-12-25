@@ -1563,7 +1563,7 @@ public sealed class RowStore(
 
                 SELECT COUNT(*) AS Value FROM @added;
                 """,
-                "@at", "SELECT @document AS DocumentId, @period AS PeriodKey WHERE EXISTS (SELECT 1 FROM @added)", "@document", "@period"))
+                "@at", "SELECT @document AS DocumentId, @period AS PeriodKey, @at AS ChangedAt WHERE EXISTS (SELECT 1 FROM @added)", "@document", "@period"))
             .ToListAsync(ct)
             .ConfigureAwait(false)).Single();
         if (added > 0)

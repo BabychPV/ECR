@@ -1971,7 +1971,7 @@ public sealed partial class SourceEventSyncJob(
         await using var delete = connection.CreateCommand();
         delete.Transaction = tx;
         delete.CommandText = $"""
-            {JournalOrder.Enter("SELECT @document AS DocumentId, @period AS PeriodKey")}
+            {JournalOrder.Enter("SELECT @document AS DocumentId, @period AS PeriodKey, @now AS ChangedAt")}
             -- ⛔ D-11: позначки «ручне замість формули» (D-461) рядка — без FK на рядок, як і стилі.
             DELETE o
               FROM doc.CellFormulaOverride AS o

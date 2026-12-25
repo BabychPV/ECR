@@ -80,7 +80,7 @@ public static class OutOfDateMarks
         // A mark tells about a change that is not in the journal by itself (a setting, a published version): never earlier than the start of a run that
         // has not read it. A moment that the caller names is meant as it is: a run that is already there may take the mark away.
         FormattableString InOrder(FormattableString sql) => JournalOrder.Ordered(
-            sql, "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
+            sql, "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
             "m.d", "m.p");
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {

@@ -567,7 +567,7 @@ public sealed partial class UnlockedMonthRecalculation(
                   FROM @rows AS v
                 OPTION (RECOMPILE);
                 """,
-                    "@now", "SELECT x.d AS DocumentId, x.p AS PeriodKey FROM @tables AS x", "mark.d", "mark.p"),
+                    "@now", "SELECT x.d AS DocumentId, x.p AS PeriodKey, @now AS ChangedAt FROM @tables AS x", "mark.d", "mark.p"),
                 ct)
             .ConfigureAwait(false);
         if (journalled > 0)

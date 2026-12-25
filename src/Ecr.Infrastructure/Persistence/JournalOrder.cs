@@ -23,9 +23,18 @@ namespace Ecr.Infrastructure.Persistence;
 /// is committed and the run reads it; a change that takes it afterwards sees the run and is journalled later than its start.
 /// </para>
 /// <para>
+/// What this promises is that no missing change goes without a mark. The other way round it may be one mark too many: a change that came
+/// while the run was waiting (see the limits of <see cref="WrittenAsync"/> and of the wait for registries) sees the run, is journalled later
+/// than its start, and is read all the same. The month then says "out of date" until the next run, with the right number.
+/// </para>
+/// <para>
 /// ⛔ The run asks for nothing, it only looks (<c>APPLOCK_TEST</c>): a person's save never waits for a run here, and two saves never wait
 /// for each other. ⛔ Runs of the whole year are looked at, not of the month alone: a chain in one process gives all its months the start of
 /// the chain and may read the cells of the year with its first month, when the later months have no row yet.
+/// </para>
+/// <para>
+/// ⛔ A run of a whole project in one piece (no scheduler, so no document of its own) does not look at the locks. Where there is a scheduler, the
+/// project is a run per document, and each of them looks.
 /// </para>
 /// </remarks>
 internal static class JournalOrder
@@ -39,7 +48,8 @@ internal static class JournalOrder
         => string.Create(CultureInfo.InvariantCulture, $"{Prefix}{documentId}");
 
     /// <summary>For <see cref="Enter"/>: no document is entered, and the moments given stay as they are.</summary>
-    internal const string NoMonths = "SELECT CAST(NULL AS bigint) AS DocumentId, CAST(NULL AS int) AS PeriodKey WHERE 1 = 0";
+    internal const string NoMonths =
+        "SELECT CAST(NULL AS bigint) AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS datetime2(3)) AS ChangedAt WHERE 1 = 0";
 
     private const string Prefix = "ecr:journal:";
 
@@ -50,11 +60,15 @@ internal static class JournalOrder
     /// <remarks>
     /// Without a transaction there is nothing to hold: the entry is visible with its statement, and what it tells about is committed.
     /// Shared locks do not refuse each other and nobody asks for an exclusive one, so the zero wait is no limit, and there is no deadlock.
+    /// Of the runs that are going on only those are read that began at or after the change: a night with a run in every document costs a save
+    /// nothing, although their index has no document.
     /// </remarks>
-    /// <param name="months">Query with the columns <c>DocumentId</c>, <c>PeriodKey</c>; rows may repeat.</param>
+    /// <param name="months">Query with the columns <c>DocumentId</c>, <c>PeriodKey</c>, <c>ChangedAt</c>; rows may repeat.</param>
     internal static string Enter(string months) => $"""
-        DECLARE @joRuns TABLE (DocumentId bigint NOT NULL, [Year] int NOT NULL, StartedAt datetime2(3) NULL, PRIMARY KEY (DocumentId, [Year]));
-        INSERT @joRuns (DocumentId, [Year]) SELECT DISTINCT q.DocumentId, q.PeriodKey / 100 FROM ({months}) AS q;
+        DECLARE @joRuns TABLE (DocumentId bigint NOT NULL, [Year] int NOT NULL, ChangedAt datetime2(3) NOT NULL, StartedAt datetime2(3) NULL,
+                               PRIMARY KEY (DocumentId, [Year]));
+        INSERT @joRuns (DocumentId, [Year], ChangedAt)
+        SELECT q.DocumentId, q.PeriodKey / 100, MIN(q.ChangedAt) FROM ({months}) AS q GROUP BY q.DocumentId, q.PeriodKey / 100;
         IF @@TRANCOUNT > 0
         BEGIN
             DECLARE @joDocument bigint = (SELECT MIN(DocumentId) FROM @joRuns), @joName nvarchar(255), @joHeld int;
@@ -83,8 +97,8 @@ internal static class JournalOrder
                                        AND r.Status = N'{CalculationRun.CurrentStatus}'
                                      UNION ALL
                                     SELECT r.StartedAt
-                                      FROM calc.CalculationRun AS r WITH (INDEX (IX_CalculationRun_Running))
-                                     WHERE r.Status = N'Running' AND r.ProjectId = d.ProjectId AND r.PeriodKey / 100 = j.[Year]
+                                      FROM calc.CalculationRun AS r WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+                                     WHERE r.Status = N'Running' AND r.StartedAt >= j.ChangedAt AND r.ProjectId = d.ProjectId AND r.PeriodKey / 100 = j.[Year]
                                        AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS s)
           FROM @joRuns AS j
           JOIN doc.Document AS d ON d.Id = j.DocumentId;
