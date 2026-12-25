@@ -32,6 +32,9 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     private const string LateRowRule = "EXISTS (SELECT 1 FROM rpt.fn_LateRow(";
 
+    /// <summary>A later month keeps a row of a year table only where the page shows it (fx-year-table-stale-copy-in-wide-view).</summary>
+    private const string LeftoverRule = "(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ";
+
     /// <summary>Where a month lies, by the log of transfers: a join and a condition of each part.</summary>
     private static readonly string[] ArchivedMonthLines = ["LEFT JOIN rpt.fn_ArchivedMonths() AS am ", "AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey"];
 
@@ -118,7 +121,8 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 // without them the texts are the same.
                 var followsLog = current.Views[name];
                 var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
-                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal);
+                    .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal)
+                    .Replace(LeftoverRule, string.Empty, StringComparison.Ordinal);
                 Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
                 var lines = bare.Split('\n');
                 var now = string.Join('\n', lines.Where(l => !l.Contains(LateRowRule, StringComparison.Ordinal)));
