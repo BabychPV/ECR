@@ -176,9 +176,9 @@ public sealed class JobsHealthStaleTests(SqlServerFixture sql)
 
         var jobId = $"deferred-{Guid.NewGuid():N}";
         var failedAt = at.AddHours(-1);
+        await ForgetDeferredAsync();
         await using (var db = sql.CreateContext())
         {
-            await db.JobProgresses.Where(p => p.JobCode == "Ecr.Test.DeferredJob").ExecuteDeleteAsync();
             var store = new JobProgressStore(db);
             await store.StartAsync(jobId, "Ecr.Test.DeferredJob", failedAt, CancellationToken.None);
             await store.ReportAsync(
@@ -189,15 +189,29 @@ public sealed class JobsHealthStaleTests(SqlServerFixture sql)
             await store.FinishAsync(jobId, "Failed", "deferred", failedAt, CancellationToken.None);
         }
 
-        var degraded = await CheckAtAsync(at);
-        Assert.Equal(HealthStatus.Degraded, degraded.Status);
-        Assert.Equal(1, degraded.Data["deferralExhausted"]);
-        Assert.Contains("1", degraded.Description, StringComparison.Ordinal);
+        try
+        {
+            var degraded = await CheckAtAsync(at);
+            Assert.Equal(HealthStatus.Degraded, degraded.Status);
+            Assert.Equal(1, degraded.Data["deferralExhausted"]);
+            Assert.Contains("1", degraded.Description, StringComparison.Ordinal);
 
-        // Через добу — поза вікном: зелений сам (прибирання чужих завислих — перед перевіркою).
-        var later = at.Add(JobsHealthCheck.DeferralExhaustedWindow);
-        await SweepAtAsync(later);
-        Assert.Equal(HealthStatus.Healthy, (await CheckAtAsync(later)).Status);
+            // Через добу — поза вікном: зелений сам (прибирання чужих завислих — перед перевіркою).
+            var later = at.Add(JobsHealthCheck.DeferralExhaustedWindow);
+            await SweepAtAsync(later);
+            Assert.Equal(HealthStatus.Healthy, (await CheckAtAsync(later)).Status);
+        }
+        finally
+        {
+            // Its time is ahead of the other tests: left here, the row makes their check yellow.
+            await ForgetDeferredAsync();
+        }
+    }
+
+    private async Task ForgetDeferredAsync()
+    {
+        await using var db = sql.CreateContext();
+        await db.JobProgresses.Where(p => p.JobCode == "Ecr.Test.DeferredJob").ExecuteDeleteAsync();
     }
 
     private async Task<Infrastructure.Jobs.SweepOutcome> SweepAtAsync(DateTime at)

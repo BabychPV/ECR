@@ -81,7 +81,7 @@ public sealed class JournalOrderGuardTests
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")))
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Ecr.sln")))
         {
             directory = directory.Parent;
         }
