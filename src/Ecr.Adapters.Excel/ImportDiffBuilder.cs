@@ -109,9 +109,10 @@ public sealed class ImportDiffBuilder
         // the cell (`ExcelExporter.WriteFormulas`) just like a column one - the same rule `V-10` below. Before that
         // Excel recalculated its cached value after an input edit, and `Deny(CalculatedCell)` rejected the whole
         // workbook. Formulas with a manual value (D-461) are not included here - they are handled by the `replacesFormula` branch.
+        var rowKeys = new Ecr.Application.Recalculation.FormulaRowKeys();
         var formulaCells = table.Formulas
             .Where(f => !f.IsDeleted && f.Scope != FormulaScope.Column && f.ColumnDefId is not null && !f.AllowManualOverride)
-            .Select(f => (RowKey: Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, f), ColumnDefId: f.ColumnDefId!.Value))
+            .Select(f => (RowKey: rowKeys.Of(table, f), ColumnDefId: f.ColumnDefId!.Value))
             .Where(t => t.RowKey is not null)
             .ToHashSet();
 
@@ -131,7 +132,7 @@ public sealed class ImportDiffBuilder
             => IsCalculated(column) || (resultColumns.Contains(column.Id) && resultRows.Contains(rowKey));
         var systemFormulaCells = systemFormulas
             .Where(f => f.Scope != FormulaScope.Column)
-            .Select(f => (RowKey: Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, f), ColumnDefId: f.ColumnDefId!.Value))
+            .Select(f => (RowKey: rowKeys.Of(table, f), ColumnDefId: f.ColumnDefId!.Value))
             .Where(t => t.RowKey is not null)
             .ToHashSet();
 

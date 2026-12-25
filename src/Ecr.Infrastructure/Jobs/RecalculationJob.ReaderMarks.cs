@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -17,13 +18,14 @@ public sealed partial class RecalculationJob
     /// </summary>
     /// <param name="request">Request of the job.</param>
     /// <param name="period">Month of the run.</param>
+    /// <param name="runId">The run.</param>
     /// <param name="guards">What the run calculated.</param>
     /// <param name="formulas">Columns whose formulas the run changed.</param>
     /// <param name="changedResults">The changed results; asked for only if other months can read a calculated column.</param>
     /// <param name="year">The year in memory the run is a step of.</param>
     /// <param name="ct">Cancellation token.</param>
     private async Task MarkReaderMonthsAsync(
-        RecalculationRequest request, int period, IReadOnlyList<SheetGuard> guards,
+        RecalculationRequest request, int period, long runId, IReadOnlyList<SheetGuard> guards,
         HashSet<(int TableDefId, int ColumnDefId)> formulas,
         Func<Task<IReadOnlyList<ChangedResultScope>>> changedResults, ReaderMonthMarks.YearInMemory? year, CancellationToken ct)
     {
@@ -37,8 +39,9 @@ public sealed partial class RecalculationJob
         var results = await readerMonths.AreResultsReadAsync(request.DocumentId, period, document.TemplateVersionId, ct).ConfigureAwait(false)
             ? await changedResults().ConfigureAwait(false)
             : [];
+        var calculated = await ColumnsOfAsync(period, guards, results, ct).ConfigureAwait(false);
         HashSet<(int TableDefId, int ColumnDefId)> changed =
-            [.. formulas, .. await ColumnsOfAsync(period, guards, results, ct).ConfigureAwait(false)];
+            [.. formulas, .. calculated.Select(c => (c.TableDefId, c.ColumnDefId))];
         if (changed.Count == 0)
         {
             return;
@@ -59,8 +62,13 @@ public sealed partial class RecalculationJob
             own.UnionWith(ofTable.Where(c => !elsewhere.Contains(c)));
         }
 
-        await readerMonths
-            .OnRunChangedAsync(request.DocumentId, period, own, lease?.Current?.JobId, year, ct)
+        var read = await readerMonths.OnRunChangedAsync(request.DocumentId, period, own, lease?.Current?.JobId, year, ct).ConfigureAwait(false);
+
+        // An approved month among the readers gets no entry: it compares the numbers of its approval with those of today.
+        await MonthNumbers
+            .WriteAsync(
+                db, clock.UtcNow, request.DocumentId, document.TemplateVersionId, period, runId, request.TriggeredByUserId,
+                [.. calculated.Where(c => read.Contains(c.ColumnDefId))], ct)
             .ConfigureAwait(false);
     }
 
@@ -69,7 +77,7 @@ public sealed partial class RecalculationJob
         => chain is null ? null : new(chain.StartedAt, new HashSet<int>(request.ChainDone ?? []) { period });
 
     /// <summary>The columns that show the changed results.</summary>
-    private async Task<List<(int TableDefId, int ColumnDefId)>> ColumnsOfAsync(
+    private async Task<List<MonthNumbers.ResultColumn>> ColumnsOfAsync(
         int period, IReadOnlyList<SheetGuard> guards, IReadOnlyList<ChangedResultScope> changed, CancellationToken ct)
     {
         if (changed.Count == 0)
@@ -104,7 +112,7 @@ public sealed partial class RecalculationJob
             .. asked
                 .SelectMany(a => columns[(a.Instance, a.MethodologyId)]
                     .Where(b => a.OutputCode is null || string.Equals(b.OutputCode, a.OutputCode, StringComparison.OrdinalIgnoreCase)))
-                .Select(b => (b.TableDefId, b.ColumnDefId))
+                .Select(b => new MonthNumbers.ResultColumn(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode))
                 .Distinct(),
         ];
     }

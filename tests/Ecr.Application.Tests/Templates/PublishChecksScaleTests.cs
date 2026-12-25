@@ -1,6 +1,7 @@
-using System.Diagnostics;
+using System.Reflection;
 using Ecr.Application.Ports;
 using Ecr.Application.Templates;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Expressions;
@@ -19,7 +20,7 @@ namespace Ecr.Application.Tests.Templates;
 /// </summary>
 /// <remarks>
 /// Мутації: повернути перебір <c>table.Formulas</c> × <c>FormulaOutputs.Produces</c> у <c>PublishChecks.DependsOn</c>
-/// або пошук <c>SelectMany(...).FirstOrDefault</c> на кожен id — тест зростання часу червоний; переставити кандидатів не в
+/// або пошук <c>SelectMany(...).FirstOrDefault</c> на кожен id — тест кількості читань червоний; переставити кандидатів не в
 /// порядку <c>TableDef.Formulas</c> чи загубити самопосилання — тест порядку червоний.
 /// </remarks>
 public sealed class PublishChecksScaleTests(ITestOutputHelper output)
@@ -98,43 +99,104 @@ public sealed class PublishChecksScaleTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Four times the formulas of one table (<c>[F{c-1}]</c> of the same row) take about four times as long; a step that goes through all
-    /// formulas for each of them takes sixteen times. The two sizes are compared with each other, so a slow machine changes nothing.
-    /// Measured on a busy one: 4.5 to 8.1 now, 14.7 and 17.4 with a quadratic step (the two mutations above).
+    /// Four times the formulas of one table (<c>[F{c-1}]</c> of the same row) read exactly four times as many rows, columns and formulas of the
+    /// template; a step that goes through all of them for each formula reads sixteen times as many. Counted, not timed: the time of the same
+    /// code grew 4.5 to 12.4 times, by the machine it ran on.
+    /// </summary>
+    /// <remarks>
+    /// The one thing the count does not see is <c>Formulas.Where(...)</c> itself: LINQ reads a <see cref="List{T}"/> past its interface. What
+    /// such a loop does for each formula (the key of its row) is counted.
+    /// </remarks>
+    [Theory]
+    [InlineData(nameof(PublishChecks.Run))]
+    [InlineData(nameof(PublishChecks.Dependencies))]
+    [InlineData(nameof(PublishChecks.CheckGroupLookupFormulas))]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void Publishing_reads_the_template_in_proportion_to_its_formulas(string step)
+    {
+        var (small, large) = (ReadsOf(rowCount: 50), ReadsOf(rowCount: 200));
+        output.WriteLine($"{step}: {small} elements for 500 formulas, {large} for 2,000");
+
+        Assert.True(small.Rows + small.Formulas > 0, "Nothing is counted.");
+        Assert.Equal((4 * small.Rows, 4 * small.Formulas), large);
+
+        (long Rows, long Formulas) ReadsOf(int rowCount)
+        {
+            var version = Chains(rowCount);
+            var table = version.Sheets[0].Tables[0];
+            var rows = CountedList.Into<RowDef>(table, "_rows");
+            var formulas = CountedList.Into<FormulaDef>(table, "_formulas");
+            Assert.Empty(step switch
+            {
+                nameof(PublishChecks.Run) => Run(version),
+                nameof(PublishChecks.Dependencies) => DependenciesOf(version),
+                _ => PublishChecks.CheckGroupLookupFormulas(version, new HashSet<int> { GroupRegistry }, _engine),
+            });
+            return (rows.Reads, formulas.Reads);
+        }
+
+        // Each formula reads one cell: the result is there, and nothing is wrong with it.
+        IReadOnlyList<ExpressionDiagnostic> DependenciesOf(TemplateVersion version)
+        {
+            Assert.Equal(version.Sheets[0].Tables[0].Formulas.Count, PublishChecks.Dependencies(version, _engine).Count);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The row a formula stands in: the first row of its id gives the key, a row that is not there gives none, and two rows of one key both
+    /// give it. Edges, order and messages were written down on the code that searched the rows for each formula.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
-    public void Публікація_20000_формул_не_квадратична()
+    public void The_first_row_of_an_id_gives_the_key_of_a_formula()
     {
-        const int rounds = 3;
-        const double limit = 11;
-        var (small, large) = (Chains(rowCount: 500), Chains(rowCount: 2_000));
+        var version = OddRows("[A] + 1");
+        var formulas = version.Sheets[0].Tables[0].Formulas;
+        var place = formulas.Select((f, i) => (f.Id, i)).ToDictionary(x => x.Id, x => x.i);
 
-        // The sizes take turns, so that a busy moment of the machine hits both; the best of the rounds counts. The first one is the warm-up.
-        Measure(small);
-        var (ofSmall, ofLarge) = (TimeSpan.MaxValue, TimeSpan.MaxValue);
-        for (var i = 0; i < rounds; i++)
+        var edges = PublishChecks.Dependencies(version, _engine).Select(d => $"{place[d.FormulaDefId!.Value]}:{d.RowKey ?? "-"}").ToList();
+        Assert.Empty(Run(version));
+        var order = formulas.OrderBy(f => f.EvaluationOrder).Select(f => place[f.Id]).ToList();
+        var said = Run(OddRows("[F] + [Nowhere]")).Select(d => $"{d.Code} {d.MessageKey} {string.Join(",", d.MessageParams?.Values ?? [])}").ToList();
+
+        Assert.Equal(["0:one", "1:one", "2:same", "3:same", "4:-", "5:-", "6:same", "7:one"], edges);
+        Assert.Equal([5, 6, 7, 4, 2, 3, 0, 1], order);
+        Assert.Equal(
+            [.. Enumerable.Repeat("ECR-TMPL-4222 expr.ref.unknownColumn Nowhere,T", 3), $"ECR-TMPL-4221 expr.cycleSelf {formulas[7].Id}"], said);
+    }
+
+    /// <summary>
+    /// Rows by position: 0 and 1 have one id, 2 and 3 have one key, 4 is not in the table any more. Column G (declared first) reads F of its
+    /// row, F has the formula given. Nothing in the product makes such a table; the check reads what it is given.
+    /// </summary>
+    private static TemplateVersion OddRows(string formulaOfF)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var table = builder.Table(builder.Sheet("S"), "T");
+        builder.Column(table, "A");
+        var (first, second) = (builder.Column(table, "F"), builder.Column(table, "G"));
+        string[] keys = ["one", "two", "same", "twin", "gone"];
+        var rows = keys.Select((key, i) => builder.Row(table, key, i + 1)).ToList();
+        typeof(Entity<int>).GetProperty(nameof(RowDef.Id))!.SetValue(rows[1], rows[0].Id);
+        typeof(RowDef).GetProperty(nameof(RowDef.RowKeyValue))!.SetValue(rows[3], rows[2].RowKeyValue);
+        foreach (var row in rows)
         {
-            ofSmall = Min(ofSmall, Measure(small));
-            ofLarge = Min(ofLarge, Measure(large));
-            output.WriteLine($"best of {i + 1}: 5,000 formulas {ofSmall.TotalMilliseconds:F0} ms, 20,000 formulas {ofLarge.TotalMilliseconds:F0} ms");
+            builder.Formula(table, "[F] * 2", FormulaScope.Cell, second, row);
         }
 
-        var growth = ofLarge / ofSmall;
-        Assert.True(growth < limit, $"Four times the formulas take {growth:F1} times as long (limit {limit}): a step is quadratic.");
+        // One formula for one cell: the rows of one id and of one key get one.
+        foreach (var row in new[] { rows[4], rows[3], rows[1] })
+        {
+            builder.Formula(table, formulaOfF, FormulaScope.Cell, first, row);
+        }
 
-        static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+        ((List<RowDef>)typeof(TableDef).GetField("_rows", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(table)!).Remove(rows[4]);
+        return builder.Version();
     }
 
-    private TimeSpan Measure(TemplateVersion version)
-    {
-        GC.Collect();
-        var watch = Stopwatch.StartNew();
-        var diagnostics = Run(version);
-        watch.Stop();
-        Assert.Empty(diagnostics);
-        return watch.Elapsed;
-    }
+    /// <summary>The registry of the group column in <see cref="Chains"/>.</summary>
+    private const int GroupRegistry = 77;
 
     /// <summary>One table with ten formulas in a row, each of them reads the cell before it.</summary>
     private static TemplateVersion Chains(int rowCount)
@@ -143,6 +205,7 @@ public sealed class PublishChecksScaleTests(ITestOutputHelper output)
         var builder = new TemplateBuilder { TemplateVersionId = 1 };
         var table = builder.Table(builder.Sheet("S"), "T");
         var columns = Enumerable.Range(0, formulaColumns + 1).Select(c => builder.Column(table, $"F{c}")).ToList();
+        builder.Column(table, "G", CellDataType.Lookup).SetLookup(GroupRegistry);
         for (var r = 1; r <= rowCount; r++)
         {
             var row = builder.Row(table, $"R{r}", r);

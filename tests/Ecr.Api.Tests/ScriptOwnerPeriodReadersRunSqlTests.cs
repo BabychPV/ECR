@@ -388,12 +388,19 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     // ── fx-approved-month-mark: two states are compared, nothing is written ──────────
     // The mark of March: a value of an earlier month that its methodology may read is not the one it was at the approval.
 
-    /// <summary>A run that only changes methodology numbers (here: an input changed past the journal) marks nothing.</summary>
+    /// <summary>
+    /// A run that changes a methodology number (here: an input changed past the journal) marks the approved months that read it, January
+    /// too: its script takes the number of February. A run that changes nothing marks nothing.
+    /// </summary>
+    /// <remarks>
+    /// The test said "marks nothing" before fx-approved-month-later-input: the numbers of a run were not known to the mark, so an approved month
+    /// looked current next to a number that was another one now.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task A_recalculation_marks_no_approved_month_by_its_own_numbers()
+    public async Task A_recalculation_that_changes_a_number_marks_the_approved_months_that_read_it()
     {
         var world = await ArrangeAsync();
         await using var harness = NewHarness();
@@ -405,20 +412,24 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await ApproveAsync(world, 3);
 
         await harness.RunAsync(world, periodKey: Period(2));
+        Assert.Empty(await MarkedAsync(world));
         await SetInputAsync(world, month: 2, 20m);
         await harness.RunAsync(world, periodKey: Period(2));
 
-        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal([Period(1), Period(3)], await MarkedAsync(world));
     }
 
-    /// <summary>No run is needed, so a failed or cancelled one loses nothing; a month before the change is not named.</summary>
+    /// <summary>
+    /// No run is needed, so a failed or cancelled one loses nothing. January is named too since fx-approved-month-later-input: its script reads
+    /// February; an earlier month that does not read it stays unnamed (Work_in_a_later_month_marks_an_approved_one_only_if_it_may_read_it).
+    /// </summary>
     [Theory]
     [InlineData(TemplateLayout.YearWithMonthColumns)]
     [InlineData(TemplateLayout.PerMonthCopies)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task A_changed_value_marks_the_later_approved_month_without_any_run(TemplateLayout layout)
+    public async Task A_changed_value_marks_the_approved_months_that_read_it_without_any_run(TemplateLayout layout)
     {
         var world = await ArrangeAsync(layout: layout);
         await ApproveAsync(world, 1);
@@ -426,7 +437,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
 
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
 
-        Assert.Equal([Period(3)], await MarkedAsync(world));
+        Assert.Equal([Period(1), Period(3)], await MarkedAsync(world));
     }
 
     /// <summary>The approved sheet of the month is a copy: it is marked by its own approval.</summary>
@@ -539,6 +550,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     /// Ten people have the document open while the open month is edited: one comparison for all of them. A change of an earlier
     /// month costs one more, however many wait for it.
     /// </summary>
+    /// <remarks>
+    /// The first edit costs one of its own: with an empty journal nobody looked which later months the approved sheet reads. The nine edits
+    /// after it cost none, because it does not read March.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -557,11 +572,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             Assert.All(await TenAsync(), Assert.Empty);
         }
 
-        Assert.Equal(1, cache.Kept);
+        Assert.Equal(2, cache.Kept);
 
         await JournalAsync(world, month: 1, "10", "11", minutes: 11);
         Assert.All(await TenAsync(), marked => Assert.Equal([Period(2)], marked));
-        Assert.Equal(2, cache.Kept);
+        Assert.Equal(3, cache.Kept);
     }
 
     /// <summary>Data entry in a month after the last approved one cannot change the answer, so the kept one stays.</summary>
@@ -577,13 +592,18 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Empty(await MarkedAsync(world, cache));
         Assert.Equal(1, cache.Kept);
 
+        // The first record ever: only now it is looked which later months the approved sheet reads.
         await JournalAsync(world, month: 3, "10", "11", minutes: 1);
         Assert.Empty(await MarkedAsync(world, cache));
-        Assert.Equal(1, cache.Kept);
-
-        await JournalAsync(world, month: 1, "10", "11", minutes: 2);
-        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
         Assert.Equal(2, cache.Kept);
+
+        await JournalAsync(world, month: 3, "11", "12", minutes: 2);
+        Assert.Empty(await MarkedAsync(world, cache));
+        Assert.Equal(2, cache.Kept);
+
+        await JournalAsync(world, month: 1, "10", "11", minutes: 3);
+        Assert.Equal([Period(2)], await MarkedAsync(world, cache));
+        Assert.Equal(3, cache.Kept);
     }
 
     /// <summary>A value changed before the approval is part of what was approved.</summary>
@@ -803,12 +823,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         await db.SaveChangesAsync();
     }
 
-    private static async Task ApproveAsync(World world, int month)
+    private static async Task ApproveAsync(World world, int month, DateTime? at = null)
     {
         await using var db = world.Builder.CreateContext();
         var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(month));
-        state.Submit(userId: 5, Now);
-        state.Approve(userId: 6, Now);
+        state.Submit(userId: 5, at ?? Now);
+        state.Approve(userId: 6, at ?? Now);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync();
     }
