@@ -4830,6 +4830,7 @@ public sealed partial class RecalculationJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         await VanishedResultsAsync(
+                runId,
                 period,
                 guards,
                 [

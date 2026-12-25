@@ -36,6 +36,7 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>Marks the submitted months that showed a number the new run does not have, because nothing works it out any more.</summary>
+    /// <param name="runId">New run, not the present one yet.</param>
     /// <param name="period">Month of the run.</param>
     /// <param name="guards">What the run works out, by document.</param>
     /// <param name="submitted">The submitted sheets of the year.</param>
@@ -47,23 +48,33 @@ public sealed partial class RecalculationJob
     /// any more, so the next calculation finds none and gives no second mark.
     /// </remarks>
     private async Task VanishedResultsAsync(
-        int period, IReadOnlyList<SheetGuard> guards, IReadOnlyCollection<SubmittedMonth> submitted, SubmittedSheetChanges changes,
+        long runId, int period, IReadOnlyList<SheetGuard> guards, IReadOnlyCollection<SubmittedMonth> submitted, SubmittedSheetChanges changes,
         ChangedNumbers numbers, CancellationToken ct)
     {
         foreach (var guard in guards.Where(g => submitted.Any(s => s.DocumentId == g.DocumentId)))
         {
             var runsNow = await PresentRunsAsync(guard.DocumentId, period, ct).ConfigureAwait(false);
             var calculated = guard.Bindings.Select(b => b.MethodologyId).Distinct().ToList();
-            var gone = (await (
+            var stored = await (
                         from r in db.CalculationResults.AsNoTracking()
                         join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
-                        where r.PeriodKey == period && r.DocumentId == guard.DocumentId && runsNow.Contains(r.CalculationRunId)
+                        where r.PeriodKey == period && r.DocumentId == guard.DocumentId && (r.CalculationRunId == runId || runsNow.Contains(r.CalculationRunId))
                               && r.TableInstanceId != null && !calculated.Contains(v.MethodologyId)
-                        select new { Instance = r.TableInstanceId!.Value, v.MethodologyId, r.OutputCode, Row = r.SourceRowKey, r.SubstanceEntryId, r.Kind })
+                        select new
+                        {
+                            IsNew = r.CalculationRunId == runId,
+                            Of = new { Instance = r.TableInstanceId!.Value, v.MethodologyId, r.OutputCode, Row = r.SourceRowKey, r.SubstanceEntryId, r.Kind },
+                        })
                     .Distinct()
                     .ToListAsync(ct)
-                    .ConfigureAwait(false))
-                .FindAll(r => !guard.Plan.CarriesOver(period, r.Instance, r.MethodologyId));
+                    .ConfigureAwait(false);
+
+            // What an approved month holds is in the new run already, whatever its binding is now (HeldYearResultsAsync).
+            var kept = stored.Where(r => r.IsNew).Select(r => r.Of).ToHashSet();
+            var gone = stored
+                .Where(r => !r.IsNew && !kept.Contains(r.Of) && !guard.Plan.CarriesOver(period, r.Of.Instance, r.Of.MethodologyId))
+                .Select(r => r.Of)
+                .ToList();
             if (gone.Count == 0)
             {
                 continue;
