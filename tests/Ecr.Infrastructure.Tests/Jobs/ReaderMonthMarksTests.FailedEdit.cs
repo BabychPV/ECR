@@ -139,8 +139,8 @@ public sealed partial class ReaderMonthMarksTests
             VALUES ({id}, {typeof(IFormulaRecalculationJob).FullName}, N'Failed', 0, N'Interactive', {s.Doc.DocumentId},
                     SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
             """);
-        var failure = (await status.LastFailuresAsync(s.Doc.DocumentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None)).FirstOrDefault();
-        Assert.Equal(id, failure?.JobId);
+        var failures = await status.LastFailuresAsync(s.Doc.DocumentId, DateTime.UtcNow.AddHours(-1), CancellationToken.None);
+        Assert.Equal(id, failures.Count > 0 ? failures[0].JobId : null);
     }
 
     /// <summary>The column <paramref name="to"/> is calculated from <paramref name="from"/>; the edge is in the graph of the version.</summary>

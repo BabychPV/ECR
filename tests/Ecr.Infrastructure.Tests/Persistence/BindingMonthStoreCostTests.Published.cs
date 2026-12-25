@@ -217,7 +217,7 @@ public sealed partial class BindingMonthStoreCostTests
     }
 
     /// <summary>The lock of a registry as its save and the publication of a reader take it (<c>RegistryStore.LockDefinitionIsStaleAsync</c>).</summary>
-    private static Task LockRegistryAsync(EcrDbContext db, int registryDefId)
+    private static Task<List<int>> LockRegistryAsync(EcrDbContext db, int registryDefId)
         => db.Database.SqlQuery<int>(
             $"SELECT DefinitionVersion AS Value FROM cfg.RegistryDef WITH (UPDLOCK, HOLDLOCK) WHERE Id = {registryDefId}").ToListAsync();
 

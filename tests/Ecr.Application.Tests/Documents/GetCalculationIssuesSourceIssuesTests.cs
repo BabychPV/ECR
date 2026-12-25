@@ -172,7 +172,8 @@ public sealed class GetCalculationIssuesSourceIssuesTests
     [InlineData(ISourceIssueReader.SourceMonthNotApproved, "", "-")]
     public async Task Sources_of_one_month_are_named_as_far_as_the_reader_may_open_them(string kind, string open, string expected)
     {
-        var month = SourceIssueRow.Join([.. new[] { Source, 78, 79 }.Select(id => Changed with { Kind = kind, SourceDocumentId = id })]);
+        long[] sources = [Source, 78, 79];
+        var month = SourceIssueRow.Join([.. sources.Select(id => Changed with { Kind = kind, SourceDocumentId = id })]);
         var handler = Arrange([month], sourceVisible: true, out _, out var access);
         access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
               .Returns(open.Split(',', StringSplitOptions.RemoveEmptyEntries)

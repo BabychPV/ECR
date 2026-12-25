@@ -14,6 +14,9 @@ public sealed partial class MethodologyReadCacheTests
     /// <summary>By seeks it is 94 to 120 pages for two versions with 10 formulas, 3 outputs and 3 rules each.</summary>
     private const long PagesOfTwoVersions = 300;
 
+    private static readonly string[] MethodologyTables =
+        ["Methodology", "MethodologyVersion", "MethodologyFormula", "MethodologyOutput", "MethodologyRule", "MethodologyImport"];
+
     /// <summary>
     /// A run asks for the revisions of its own methodologies. Versions of other methodologies are the configuration of a customer and grow for years:
     /// they are not read. Every calculation job pays this price.
@@ -31,8 +34,7 @@ public sealed partial class MethodologyReadCacheTests
         var own = await AddVersionsAsync(connection, transaction, 2);
         await AddVersionsAsync(connection, transaction, 1000);
         await using (var statistics = Command(connection, transaction, string.Concat(
-                         new[] { "Methodology", "MethodologyVersion", "MethodologyFormula", "MethodologyOutput", "MethodologyRule", "MethodologyImport" }
-                             .Select(t => $"UPDATE STATISTICS calc.{t};"))))
+                         MethodologyTables.Select(t => $"UPDATE STATISTICS calc.{t};"))))
         {
             await statistics.ExecuteNonQueryAsync();
         }

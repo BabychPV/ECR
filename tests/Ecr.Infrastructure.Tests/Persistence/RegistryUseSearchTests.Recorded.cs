@@ -246,6 +246,6 @@ public sealed partial class RegistryUseSearchTests
     private static Task SaveStateAsync(EcrDbContext db, RegistryUseCompletionState state)
         => state.SaveAsync(db, RegistryUseCompletionState.Key, CancellationToken.None);
 
-    private static Task ForgetStateAsync(EcrDbContext db)
+    private static Task<int> ForgetStateAsync(EcrDbContext db)
         => db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {RegistryUseCompletionState.Key}");
 }

@@ -87,7 +87,7 @@ public sealed class CalculationRejectionReasonsRowSearchTests(ITestOutputHelper 
                 table.Id, table.Code, null, i + 1, key, ICalculationIssueStore.MissingInputs, "M", Now, MethodologyId))
             .ToList();
 
-        var read = CountedList<RowDef>.Into(table, "_rows");
+        var read = CountedList.Into<RowDef>(table, "_rows");
         var reasons = await new CalculationRejectionReasons(
                 rows, cells, metadata, periods, methodologies, new RealFormulaEngine(), columnMapper: null)
             .BuildAsync(DocumentId, Period, null, issues, _ => true, (_, _) => true, CancellationToken.None);
