@@ -122,7 +122,7 @@ GO
 -- -----------------------------------------------------------------------------
 -- rpt-shared-value-once: the wide form over a YEAR sheet gives one row a year.
 -- -----------------------------------------------------------------------------
--- A year sheet (cfg.TemplateVersion.Layout = 1, a table with month columns) has an instance of its table in every month, and the wide stable view
+-- A year sheet (cfg.TemplateVersion.Layout = 1, a table with its months in columns or in rows) has an instance of its table in every month, and the wide stable view
 -- repeats its rows, with all their columns, in each of them: a SUM over the data set counted every value twelve times. The "month is a row"
 -- views have had their rule for this since P-1130 AC-20 (rpt.usp_GenerateMonthView); the functions below give the wide form its own, in the
 -- data set only: the stable views stay as they are (D-53), and a monthly template keeps its text.
@@ -137,33 +137,29 @@ RETURN
       JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id AND tv.Layout = 1 AND tv.[Status] IN (1, 2)
       JOIN cfg.SheetDef AS sd ON sd.TemplateVersionId = tv.Id AND sd.Code = @SheetCode
       JOIN cfg.TableDef AS td ON td.SheetDefId = sd.Id AND td.Code = @TableCode
-      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.HasMonths = 1
+      JOIN rpt.fn_YearTables() AS yt ON yt.TableDefId = td.Id AND yt.ReadAs = 0
      WHERE t.Code = @TemplateCode;
 GO
 
 -- Where a row of the wide view stands in its year. IsYear - it is a row of a year sheet and not of a copy of it (a copy has rows and numbers
 -- of its own in every month). IsFirst - of the first month that HAS the table, not simply January: a document whose January was never opened
--- loses nothing. Takes - months whose columns are read from this row, bit (month - 1): its own, and for the first row also those the
--- document has no table for. That is for ENTERED columns: such a value has no other place. A result (formula, methodology) in the first row is
--- the first month's own, also under the name of another month: it is taken from the row of its month or not at all.
+-- loses nothing.
 -- The owner of a value is that of the application (MonthColumnRouter.OwnerOf, read by MonthRoutedCellStore): a month column belongs to its
--- month, any other to the first period of the year, and only in a project that goes by months. Where the owner has no table yet, a typed
--- value that stands in another month stays, as in the stable views.
+-- month, any other to the first period of the year, and only in a project that goes by months. An owner that is empty or has no table yet gives
+-- nothing, whatever another month holds: as on the page and in the stable views (area-f-owner-month-once).
 CREATE OR ALTER FUNCTION rpt.fn_DatasetYearRow (
     @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @TemplateVersion nvarchar(20),
     @DocumentId bigint, @PeriodKey int, @CopyOrdinal smallint)
 RETURNS TABLE
 AS
 RETURN
-    SELECT y.IsYear, CASE WHEN y.IsYear = 0 OR i.FirstKey >= @PeriodKey THEN 1 ELSE 0 END AS IsFirst,
-           CASE WHEN y.IsYear = 0 THEN 4095
-                ELSE POWER(2, @PeriodKey % 100 - 1) | CASE WHEN i.FirstKey >= @PeriodKey THEN 4095 - i.Present ELSE 0 END END AS Takes, i.Present
+    SELECT y.IsYear, CASE WHEN y.IsYear = 0 OR i.FirstKey >= @PeriodKey THEN 1 ELSE 0 END AS IsFirst
       FROM (SELECT CASE WHEN @CopyOrdinal = 1 AND @PeriodKey % 100 BETWEEN 1 AND 12
                              AND EXISTS (SELECT 1 FROM doc.Document AS d JOIN doc.Project AS pr ON pr.Id = d.ProjectId
                                           WHERE d.Id = @DocumentId AND pr.PeriodKind = 0)
                              AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS t
                                           WHERE t.TemplateVersion = @TemplateVersion) THEN 1 ELSE 0 END AS IsYear) AS y
-     CROSS APPLY (SELECT COALESCE(MIN(x.PeriodKey), @PeriodKey) AS FirstKey, COALESCE(SUM(POWER(2, x.PeriodKey % 100 - 1)), 0) AS Present
+     CROSS APPLY (SELECT COALESCE(MIN(x.PeriodKey), @PeriodKey) AS FirstKey
                     FROM (SELECT ti.PeriodKey FROM doc.TableInstance AS ti
                            WHERE ti.DocumentId = @DocumentId AND ti.SheetCopyId IS NULL
                              AND ti.PeriodKey BETWEEN @PeriodKey / 100 * 100 + 1 AND @PeriodKey / 100 * 100 + 12
@@ -289,15 +285,14 @@ GO
 --     month's value in the rows of the other months only when all versions of the table have months in columns. Any other column - from the
 --     first row, the month that keeps the shared values (rpt.fn_DatasetYearRow);
 --   * _Status - the lowest of the months that have a value among the columns taken (draft, rejected, submitted, approved): approved only
---     when all of them are. A shared value counts for the first month, and so does an entered one that stands there for a month without a
---     table; a computed shared one (a total of the year) - for every month of the table with a value. No value at all - the status of the
---     first month; _ValueStatus is NULL then (for a joined table: it gave nothing);
+--     when all of them are. A shared value counts for the first month; a computed one (a total of the year) - for every month of the table
+--     with a value, in the rows a formula writes. No value at all - the status of the first month; _ValueStatus is NULL then (for a joined table: it gave nothing);
 --   * _RecalculatedAfterSubmission - of any month with a value; _ValuePeriodKey - the last month with a value (a permit "in force at the
 --     end of the period" is asked for its last day);
 --   * rows of monthly versions and of copies of a sheet stay as they are;
 --   * _PeriodKey - the first period of the year, also when the table was opened later; see rpt.fn_DatasetYearList for the filters.
--- @Used - text that names the columns taken as <alias>.[Column]; only those are in the result. Bounds of the source go inside: they never cut
--- a year in two (rds.check.yearRowBounds).
+-- @Used - text that names the columns taken as <alias>.[Column]; only those are in the result. Bounds of the source go inside. When they cut a year
+-- in two, its row has the values of the months inside them and what was entered for the whole year, but no total of the year.
 CREATE OR ALTER PROCEDURE rpt.usp_DatasetYearSource
     @TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100), @ObjectId int, @Alias sysname, @Used nvarchar(max),
     @From int, @To int, @Sql nvarchar(max) OUTPUT
@@ -308,40 +303,30 @@ BEGIN
     -- column for every month of every output) the values of a row do not fit into the 8,060 bytes a grouping allows (error 8618), so there all
     -- of them are carried as text: MAX gets the value of ONE row, never compares it with another, and both ways are exact.
     DECLARE @col TABLE (Id int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeName sysname NOT NULL, TypeText nvarchar(60) NOT NULL,
-                        Bytes int NOT NULL, Mo tinyint NOT NULL, Computed bit NOT NULL, TypedIn nvarchar(max) NULL, IsTotal bit NOT NULL,
+                        Bytes int NOT NULL, Mo tinyint NOT NULL, IsTotal bit NOT NULL,
                         Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL, Cond nvarchar(max) NULL, HasValue nvarchar(400) NULL, Blk int NULL, At int NULL);
-    -- Columns of the table by code, once for all: the month - of the newest version, computed or written by a formula - in any version.
-    -- Computed - in all versions; a column that is computed in some only: TypedIn - the versions where it is entered.
-    DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, Computed bit NOT NULL, HasFormula bit NOT NULL,
-                        TypedIn nvarchar(max) COLLATE DATABASE_DEFAULT NULL);
-    INSERT INTO @def (Code, Mo, Computed, HasFormula, TypedIn)
-    SELECT k.Code, MAX(CASE WHEN k.N = 1 THEN k.Mo END), MIN(k.Computed), MAX(CASE WHEN k.Computed = 1 THEN 1 ELSE k.HasFormula END),
-           CASE WHEN MIN(k.Computed) < MAX(k.Computed) THEN N'' END
+    -- Columns of the table by code, once for all: the month - of the newest version. HasFormula - in any version computed, or written by a formula
+    -- in EVERY row; a formula of one cell or of a row makes a total in its own row only (@totalCells, @totalRows below).
+    DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, HasFormula bit NOT NULL);
+    INSERT INTO @def (Code, Mo, HasFormula)
+    SELECT k.Code, MAX(CASE WHEN k.N = 1 THEN k.Mo END), MAX(k.HasFormula)
       FROM (SELECT cd.Code, CASE WHEN cd.IsMonthColumn = 1 AND cd.MonthNumber BETWEEN 1 AND 12 THEN cd.MonthNumber END AS Mo,
-                   CASE WHEN cd.DataType IN (6, 8) THEN 1 ELSE 0 END AS Computed, CASE WHEN f.ColumnDefId IS NULL THEN 0 ELSE 1 END AS HasFormula,
+                   CASE WHEN cd.DataType IN (6, 8) OR f.ColumnDefId IS NOT NULL THEN 1 ELSE 0 END AS HasFormula,
                    ROW_NUMBER() OVER (PARTITION BY cd.Code ORDER BY cd.TableDefId DESC) AS N
               FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
               JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId
-              LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd WHERE fd.IsDeleted = 0) AS f ON f.ColumnDefId = cd.Id
+              LEFT JOIN (SELECT DISTINCT fd.ColumnDefId FROM cfg.FormulaDef AS fd WHERE fd.IsDeleted = 0 AND fd.RowDefId IS NULL) AS f ON f.ColumnDefId = cd.Id
              WHERE cd.IsDeleted = 0) AS k
      GROUP BY k.Code;
-    UPDATE d
-       SET TypedIn = STUFF((SELECT N', N''' + REPLACE(y.TemplateVersion, N'''', N'''''') + N''''
-                              FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
-                              JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType NOT IN (6, 8)
-                             WHERE cd.Code = d.Code COLLATE DATABASE_DEFAULT
-                             ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'')
-      FROM @def AS d
-     WHERE d.TypedIn IS NOT NULL;
-    INSERT INTO @col (Id, Name, TypeName, TypeText, Bytes, Mo, Computed, TypedIn, IsTotal)
+    INSERT INTO @col (Id, Name, TypeName, TypeText, Bytes, Mo, IsTotal)
     SELECT c.column_id, c.name, TYPE_NAME(c.system_type_id),
            TYPE_NAME(c.system_type_id) + CASE WHEN TYPE_NAME(c.system_type_id) IN (N'decimal', N'numeric') THEN CONCAT(N'(', c.[precision], N', ', c.scale, N')')
                                               WHEN TYPE_NAME(c.system_type_id) IN (N'datetime2', N'time', N'datetimeoffset') THEN CONCAT(N'(', c.scale, N')')
                                               ELSE N'' END,
            CASE WHEN TYPE_NAME(c.system_type_id) LIKE N'%char' OR TYPE_NAME(c.system_type_id) LIKE N'%binary' THEN 0 ELSE c.max_length END,
-           COALESCE(d.Mo, 0), COALESCE(d.Computed, 0), d.TypedIn, CASE WHEN COALESCE(d.Mo, 0) = 0 AND d.HasFormula = 1 THEN 1 ELSE 0 END
+           COALESCE(d.Mo, 0), CASE WHEN COALESCE(d.Mo, 0) = 0 AND d.HasFormula = 1 THEN 1 ELSE 0 END
       FROM sys.columns AS c
-     OUTER APPLY (SELECT TOP (1) x.Mo, x.Computed, x.HasFormula, x.TypedIn FROM @def AS x
+     OUTER APPLY (SELECT TOP (1) x.Mo, x.HasFormula FROM @def AS x
                    WHERE x.Code IN (c.name COLLATE DATABASE_DEFAULT,
                                     CASE WHEN c.name LIKE N'%[_]Id' THEN LEFT(c.name, LEN(c.name) - 3) COLLATE DATABASE_DEFAULT END,
                                     CASE WHEN c.name LIKE N'%[_]Text' THEN LEFT(c.name, LEN(c.name) - 5) COLLATE DATABASE_DEFAULT END)
@@ -349,6 +334,8 @@ BEGIN
      WHERE c.object_id = @ObjectId AND c.name NOT LIKE N'[_]%'
        AND CHARINDEX(@Alias + N'.' + QUOTENAME(c.name), @Used) > 0;
     DECLARE @wide bit = CASE WHEN (SELECT SUM(Bytes) FROM @col) > 6000 THEN 1 ELSE 0 END;
+    -- @cut: bounds inside a year (area-f-owner-month-once). The row stays one for the year; the months outside the bounds give it nothing.
+    DECLARE @cut nvarchar(100) = CASE WHEN @From % 100 <> 1 OR @To % 100 <> 12 THEN CONCAT(N' BETWEEN ', COALESCE(@From, 0), N' AND ', COALESCE(@To, 999912)) END;
     UPDATE @col
        SET Pack = CASE WHEN Bytes = 0 THEN N'{0}'
                        WHEN @wide = 1 AND TypeName LIKE N'%date%' THEN N'CONVERT(varchar(60), {0}, 126)'
@@ -360,11 +347,57 @@ BEGIN
                          WHEN @wide = 1 OR TypeName = N'bit' THEN N'CAST({0} AS ' + TypeText + N')' ELSE N'{0}' END,
            HasValue = N'w.' + QUOTENAME(Name) + N' IS NOT NULL',
            Cond = CASE WHEN Mo = 0 THEN N'p.IsFirst = 1'
-                       WHEN Computed = 1 THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(Mo AS nvarchar(3)) + N')'
-                       WHEN TypedIn IS NOT NULL
-                       THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(Mo AS nvarchar(3)) + N' OR (p.Takes & '
-                            + CAST(POWER(2, Mo - 1) AS nvarchar(10)) + N' <> 0 AND w.[_TemplateVersion] IN (' + TypedIn + N')))'
-                       ELSE N'p.Takes & ' + CAST(POWER(2, Mo - 1) AS nvarchar(10)) + N' <> 0' END;
+                       ELSE N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(Mo AS nvarchar(3)) + COALESCE(N' AND w.[_PeriodKey]' + @cut, N'') + N')' END;
+
+    -- A formula of a row without a column writes every column of its row that takes a number (FormulaOutputs.TotalsOfRows): a total in that row
+    -- only. In the rows beside it the same column holds an entered value, which counts for its own month.
+    DECLARE @totalRows nvarchar(max) = STUFF((SELECT N' OR (a.[_TemplateVersion] = N''' + REPLACE(y.TemplateVersion, N'''', N'''''')
+                                                   + N''' AND a.[_RowKey] IN (' + STUFF(k.List, 1, 2, N'') + N'))'
+                                                FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                                               CROSS APPLY (SELECT (SELECT N', N''' + REPLACE(rd.RowKey, N'''', N'''''') + N''''
+                                                                      FROM cfg.RowDef AS rd
+                                                                     WHERE rd.IsDeleted = 0
+                                                                       AND rd.Id IN (SELECT fd.RowDefId FROM cfg.FormulaDef AS fd
+                                                                                      WHERE fd.TableDefId = y.TableDefId AND fd.IsDeleted = 0
+                                                                                        AND fd.ColumnDefId IS NULL AND fd.Scope = 1)
+                                                                     ORDER BY rd.RowKey FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)') AS List) AS k
+                                               WHERE k.List IS NOT NULL
+                                               ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+    -- The same for a formula of one cell: its column in its row.
+    DECLARE @cell TABLE (Id int NOT NULL PRIMARY KEY, Rows nvarchar(max) NOT NULL);
+    INSERT INTO @cell (Id, Rows)
+    SELECT c.Id, c.Rows
+      FROM (SELECT n.Id, STUFF((SELECT N' OR (a.[_TemplateVersion] = N''' + REPLACE(y.TemplateVersion, N'''', N'''''') + N''' AND a.[_RowKey] IN (' + STUFF(k.List, 1, 2, N'') + N'))'
+                                  FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                                 CROSS APPLY (SELECT (SELECT N', N''' + REPLACE(rd.RowKey, N'''', N'''''') + N''''
+                                                        FROM cfg.RowDef AS rd
+                                                       WHERE rd.IsDeleted = 0
+                                                         AND rd.Id IN (SELECT fd.RowDefId FROM cfg.FormulaDef AS fd
+                                                                         JOIN cfg.ColumnDef AS cd ON cd.Id = fd.ColumnDefId AND cd.IsDeleted = 0
+                                                                        WHERE fd.TableDefId = y.TableDefId AND fd.IsDeleted = 0 AND cd.Code = n.Name COLLATE DATABASE_DEFAULT)
+                                                       ORDER BY rd.RowKey FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)') AS List) AS k
+                                 WHERE k.List IS NOT NULL
+                                 ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') AS Rows
+              FROM @col AS n WHERE n.Mo = 0 AND n.IsTotal = 0) AS c
+     WHERE c.Rows IS NOT NULL;
+    -- Columns of numbers a formula of a row writes into.
+    DECLARE @rowTotal TABLE (Id int NOT NULL PRIMARY KEY);
+    IF @totalRows IS NOT NULL
+        INSERT INTO @rowTotal (Id)
+        SELECT n.Id FROM @col AS n
+         WHERE n.Mo = 0 AND n.IsTotal = 0
+           AND n.Name COLLATE DATABASE_DEFAULT IN (
+               SELECT cd.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
+                 JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType IN (1, 2));
+    -- A total of the year adds up all its months: with bounds inside the year it is not the number of the months asked for, so there is none.
+    IF @cut IS NOT NULL
+        UPDATE n
+           SET Cond = CASE WHEN n.IsTotal = 1 THEN N'p.IsFirst = 1 AND p.IsYear = 0'
+                           ELSE N'p.IsFirst = 1 AND NOT (p.IsYear = 1 AND ('
+                                + REPLACE(REPLACE(CONCAT(CASE WHEN t.Id IS NOT NULL THEN @totalRows END, CASE WHEN t.Id IS NOT NULL AND c.Id IS NOT NULL THEN N' OR ' END, c.Rows),
+                                                  N'a.[_TemplateVersion]', N'w.[_TemplateVersion]'), N'a.[_RowKey]', N'w.[_RowKey]') + N'))' END
+          FROM @col AS n LEFT JOIN @rowTotal AS t ON t.Id = n.Id LEFT JOIN @cell AS c ON c.Id = n.Id
+         WHERE n.Mo = 0 AND (n.IsTotal = 1 OR t.Id IS NOT NULL OR c.Id IS NOT NULL);
 
     -- rpt-wide-view-row-size: as text a number takes up to 30 bytes, and the wide view gives the columns side by side on their way INTO the
     -- grouping: a row may be refused all the same. So the numbers are read as blocks from the view beside, where there is one (rpt.fn_BlockViewName) and taken out after the grouping. @group - a block
@@ -388,44 +421,23 @@ BEGIN
         SELECT ROW_NUMBER() OVER (ORDER BY g.Blk, g.Cond), g.Blk, g.Cond FROM (SELECT DISTINCT Blk, Cond FROM @col WHERE Blk IS NOT NULL) AS g;
     END
 
-    -- Has the row of a month a value of that month; has a row a shared value; below: has the first row given an entered one for a month without
-    -- a table; is there a total of the year.
+    -- Has the row of a month a value of that month; has a row a shared value; below: is there a total of the year.
     DECLARE @hasMonth nvarchar(max) = (SELECT N' WHEN ' + CAST(g.Mo AS nvarchar(3)) + N' THEN CASE WHEN '
                                             + STUFF((SELECT N' OR ' + n.HasValue FROM @col AS n WHERE n.Mo = g.Mo
                                                       ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') + N' THEN 1 ELSE 0 END'
                                          FROM (SELECT DISTINCT Mo FROM @col WHERE Mo > 0) AS g ORDER BY g.Mo
                                           FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
-    -- These two are asked of the finished row: a condition over the columns of the wide view is repeated in its plan, and there are hundreds.
-    DECLARE @hasTaken nvarchar(max) = STUFF((SELECT N' OR (a.[_Present] & ' + CAST(POWER(2, g.Mo - 1) AS nvarchar(10)) + N' = 0 AND ('
-                                            + STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n WHERE n.Mo = g.Mo AND n.Computed = 0
-                                                      ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') + N'))'
-                                         FROM (SELECT DISTINCT Mo FROM @col WHERE Mo > 0 AND Computed = 0) AS g ORDER BY g.Mo
-                                          FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+    -- Asked of the finished row: a condition over the columns of the wide view is repeated in its plan, and there are hundreds.
     DECLARE @hasTotal nvarchar(max) = STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n WHERE n.IsTotal = 1
                                               ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
-    -- A formula of a row without a column writes every column of its row that takes a number (FormulaOutputs.TotalsOfRows): a total in that row
-    -- only. In the rows beside it the same column holds an entered value, which counts for its own month.
-    DECLARE @totalRows nvarchar(max) = STUFF((SELECT N' OR (a.[_TemplateVersion] = N''' + REPLACE(y.TemplateVersion, N'''', N'''''')
-                                                   + N''' AND a.[_RowKey] IN (' + STUFF(k.List, 1, 2, N'') + N'))'
-                                                FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
-                                               CROSS APPLY (SELECT (SELECT N', N''' + REPLACE(rd.RowKey, N'''', N'''''') + N''''
-                                                                      FROM cfg.RowDef AS rd
-                                                                     WHERE rd.IsDeleted = 0
-                                                                       AND rd.Id IN (SELECT fd.RowDefId FROM cfg.FormulaDef AS fd
-                                                                                      WHERE fd.TableDefId = y.TableDefId AND fd.IsDeleted = 0
-                                                                                        AND fd.ColumnDefId IS NULL AND fd.Scope = 1)
-                                                                     ORDER BY rd.RowKey FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)') AS List) AS k
-                                               WHERE k.List IS NOT NULL
-                                               ORDER BY y.TemplateVersion FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
-    DECLARE @inTotalRow nvarchar(max) = CASE WHEN @totalRows IS NOT NULL THEN
-                                        STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n
-                                                WHERE n.Mo = 0 AND n.IsTotal = 0
-                                                  AND n.Name COLLATE DATABASE_DEFAULT IN (
-                                                      SELECT cd.Code FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y
-                                                        JOIN cfg.ColumnDef AS cd ON cd.TableDefId = y.TableDefId AND cd.IsDeleted = 0 AND cd.DataType IN (1, 2))
-                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') END;
+    DECLARE @inTotalRow nvarchar(max) = STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n JOIN @rowTotal AS t ON t.Id = n.Id
+                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
     IF @inTotalRow IS NOT NULL
         SET @hasTotal = COALESCE(@hasTotal + N' OR ', N'') + N'((' + @totalRows + N') AND (' + @inTotalRow + N'))';
+    DECLARE @totalCells nvarchar(max) = STUFF((SELECT N' OR (a.' + QUOTENAME(n.Name) + N' IS NOT NULL AND (' + c.Rows + N'))' FROM @col AS n JOIN @cell AS c ON c.Id = n.Id
+                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
+    IF @totalCells IS NOT NULL
+        SET @hasTotal = COALESCE(@hasTotal + N' OR ', N'') + @totalCells;
     DECLARE @hasShared nvarchar(max) = STUFF((SELECT N' OR ' + n.HasValue FROM @col AS n WHERE n.Mo = 0
                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
     -- Service columns: the keys of the row stand in the grouping (so a filter of the report reaches the tables), the others - of the first row.
@@ -466,21 +478,19 @@ BEGIN
     -- o: the document stands before the wide view, like the project and the year. A filter on it does not pass the grouping by itself: a
     -- report for one document calculated all of them.
     SET @Sql = CONCAT(N'(SELECT a.*, CAST(v.S AS tinyint) AS [_ValueStatus], CAST(COALESCE(v.S, a.[_FirstStatus]) AS tinyint) AS [_Status],
-        CAST(CASE WHEN t.Taken = 1 AND a.[_FirstRecalculated] = 1 THEN 1 ELSE a.[_ValueRecalculated] END AS tinyint) AS [_RecalculatedAfterSubmission]
+        a.[_ValueRecalculated] AS [_RecalculatedAfterSubmission]
    FROM rpt.fn_DatasetYearList(', @codes, N') AS l
    JOIN doc.Document AS o ON o.ProjectId = l.ProjectId
   CROSS APPLY (', N'SELECT z.*' + @numbers + N' FROM (', N'SELECT ', STUFF(@svc, 1, 2, N''), N',
         MIN(', @counts, @rank, N' END) AS [_ValueRank],
         ', CASE WHEN @hasTotal IS NULL THEN N'NULL' ELSE N'MIN(CASE WHEN m.PeriodKey IS NOT NULL THEN ' + @rank + N' END)' END, N' AS [_TotalRank],
-        MIN(CASE WHEN p.IsFirst = 1 THEN ', @rank, N' END) AS [_FirstRank], MAX(p.Present) AS [_Present],
-        MAX(CASE WHEN p.IsFirst = 1 THEN w.[_RecalculatedAfterSubmission] END) AS [_FirstRecalculated],
         MAX(CASE WHEN p.IsFirst = 1 THEN w.[_Status] END) AS [_FirstStatus],
         CAST(COALESCE(MAX(', @counts, N'w.[_RecalculatedAfterSubmission] END), MAX(CASE WHEN p.IsFirst = 1 THEN w.[_RecalculatedAfterSubmission] END))
              AS tinyint) AS [_ValueRecalculated],
         COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, @blocks, N'
    FROM rpt.', QUOTENAME(@from1), N' AS w
   CROSS APPLY rpt.fn_DatasetYearRow(', @codes, N', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS p
-  CROSS APPLY (SELECT ', COALESCE(N'CASE w.[_PeriodKey] % 100' + @hasMonth + N' ELSE 0 END', N'0'), N' AS HasMonth, ',
+  CROSS APPLY (SELECT ', COALESCE(N'CASE ' + CASE WHEN @cut IS NULL THEN N'' ELSE N'WHEN NOT w.[_PeriodKey]' + @cut + N' THEN 0 ELSE CASE ' END + N'w.[_PeriodKey] % 100' + @hasMonth + N' ELSE 0 END' + CASE WHEN @cut IS NULL THEN N'' ELSE N' END' END, N'0'), N' AS HasMonth, ',
         COALESCE(N'CASE WHEN ' + @hasShared + N' THEN 1 ELSE 0 END', N'0'), N' AS HasShared) AS h',
         CASE WHEN @hasTotal IS NULL THEN N''
              ELSE CONCAT(N'
@@ -488,14 +498,13 @@ BEGIN
      ON l.IsYear = 1 AND m.DocumentId = w.[_DocumentId] AND m.PeriodKey = w.[_PeriodKey]') END, N'
   WHERE w.[_DocumentId] = o.Id AND w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
   GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]', CASE WHEN @numbers IS NOT NULL THEN N') AS z' END, N') AS a
-  CROSS APPLY (SELECT ', COALESCE(N'CASE WHEN l.IsYear = 1 AND (' + @hasTaken + N') THEN 1 ELSE 0 END', N'0'), N' AS Taken, ',
+  CROSS APPLY (SELECT ',
                     COALESCE(N'CASE WHEN ' + @hasTotal + N' THEN 1 ELSE 0 END', N'0'), N' AS Total) AS t
-  CROSS APPLY (SELECT MIN(r.R) AS R FROM (VALUES (a.[_ValueRank]), (CASE WHEN t.Taken = 1 THEN a.[_FirstRank] END),
-                                                 (CASE WHEN t.Total = 1 THEN a.[_TotalRank] END)) AS r (R)) AS q
+  CROSS APPLY (SELECT MIN(r.R) AS R FROM (VALUES (a.[_ValueRank]), (CASE WHEN t.Total = 1 THEN a.[_TotalRank] END)) AS r (R)) AS q
   CROSS APPLY (SELECT CASE q.R WHEN 0 THEN 0 WHEN 1 THEN 3 WHEN 2 THEN 1 WHEN 3 THEN 2 END AS S) AS v',
         CASE WHEN @From IS NULL AND @To IS NULL THEN N''
              ELSE CONCAT(N'
-  WHERE l.Lo >= ', COALESCE(@From, 0), N' AND l.Hi <= ', COALESCE(@To, 999912)) END, N')');
+  WHERE l.Hi >= ', COALESCE(@From, 0), N' AND l.Lo <= ', COALESCE(@To, 999912)) END, N')');
 END;
 GO
 
@@ -878,14 +887,8 @@ BEGIN
 
         -- rpt-shared-value-once: the wide form over a year sheet gives one row a year (rpt.usp_DatasetYearSource below).
         DECLARE @oneRowAYear bit = CASE WHEN @shape = 0 AND EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@tpl, @sheet, @tbl)) THEN 1 ELSE 0 END;
-        -- Bounds inside a year would drop the whole year without a word (rds.check.yearRowBounds refuses them in the editor): the view that
-        -- was published while the template was monthly stays, and the answer says what to change.
-        IF @oneRowAYear = 1 AND (@from % 100 <> 1 OR @to % 100 <> 12)
-        BEGIN
-            SET @Error = LEFT(CONCAT(N'source ', @ord, N' (rpt.', @view, N'): the table keeps a whole year in one row, so the bounds ', @from, N'..', @to,
-                                     N' would lose a year; set them from January to December, or choose another form of the source'), 2000);
-            BREAK;
-        END
+        -- Bounds inside a year: the row of the year has only the months inside them (rpt.usp_DatasetYearSource). The editor refuses such bounds
+        -- (rds.check.yearRowBounds); a data set that got them while the template was monthly goes on and counts each value once.
         -- Ключ «дозвіл, чинний на кінець періоду» ("asOf":"periodEnd", PLAN.md 14.4) — правило rpt.v_DocumentCellsByPermit:
         -- найпізніша зміна історії дозволу doc.PermitSegment з ValidFrom <= останнього дня місяця (вʼюха «місяць — рядок»:
         -- місяць рядка; інакше — кінець періоду документа doc.Period.PeriodEnd), а без історії — значення ключа як записано.
@@ -1200,6 +1203,16 @@ BEGIN
                         N'_SheetDisplayName', N'_WorkflowMode', N'_RecalculatedAfterSubmission')) < 10
         RETURN;
 
+    -- area-f-owner-month-once: a year sheet has a value once, in the month that owns it; an older copy of it in another month is no second value.
+    DECLARE @once nvarchar(max) = N'', @codes nvarchar(1000) = CONCAT(N'N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''),
+                                                                      N''', N''', REPLACE(@TableCode, N'''', N''''''), N'''');
+    IF EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode))
+        SET @once = CONCAT(N'
+   AND NOT EXISTS (SELECT 1 FROM rpt.fn_DatasetYearTables(', @codes, N') AS y
+                     JOIN doc.Project AS pr ON pr.Id = f.ProjectId
+                    CROSS APPLY rpt.fn_CellOwner(1, 0, pr.PeriodKind, NULL, f.ProjectId, f.PeriodKey, CASE WHEN f.MonthNumber IS NULL THEN 0 ELSE 1 END, f.MonthNumber) AS own
+                    WHERE f.SheetCopyOrdinal = 1 AND y.TemplateVersion = COALESCE(w.[_TemplateVersion], o.[_TemplateVersion]) AND own.PeriodKey <> f.PeriodKey)');
+
     SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS
 ', @marker, N': template ', REPLACE(REPLACE(@TemplateCode, NCHAR(13), N' '), NCHAR(10), N' '), N', sheet ',
@@ -1224,7 +1237,7 @@ SELECT f.ProjectId AS [_ProjectId], f.ProjectCode AS [_ProjectCode], f.DocumentI
                  AND x.[_PeriodKey] / 100 = f.PeriodKey / 100
                ORDER BY x.[_PeriodKey] DESC) AS o
  WHERE (w.[_RowId] IS NOT NULL OR o.[_RowId] IS NOT NULL)
-   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N''';');
+   AND f.SheetCode = N''', REPLACE(@SheetCode, N'''', N''''''), N''' AND f.TableCode = N''', REPLACE(@TableCode, N'''', N''''''), N'''', @once, N';');
 
     IF @existing IS NOT NULL
        AND SUBSTRING(@existing, CHARINDEX(@marker, @existing), LEN(@existing)) COLLATE Latin1_General_BIN2
