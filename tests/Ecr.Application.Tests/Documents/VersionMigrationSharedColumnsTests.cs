@@ -19,20 +19,20 @@ public sealed class VersionMigrationSharedColumnsTests
     private const int A = 101, B = 102, M = 103, K = 104, C = 201;
     private const int FormulaOfB = 1002, FormulaOfC = 2001;
     private const int Methodology = 7, NextMethodology = 8;
-    private static readonly HashSet<int> Nothing = [];
+    private static readonly Func<int, bool> Everything = _ => true;
 
     [Fact]
     public void A_change_is_followed_through_formulas_to_another_sheet()
     {
         var graph = Graph([Reads(FormulaOfB, TableOne, A), Reads(FormulaOfC, TableOne, B)]);
 
-        Assert.Equal([B, C], graph.Downstream([A], Nothing).Order().ToArray());
+        Assert.Equal([B, C], graph.Downstream([A], Everything).Order().ToArray());
         Assert.Equal("S2.T2.C", graph.Find(C)!.Path);
     }
 
     [Fact]
-    public void A_sheet_nobody_recalculates_stops_the_way()
-        => Assert.Empty(Graph([Reads(FormulaOfB, TableOne, A), Reads(FormulaOfC, TableOne, B)]).Downstream([A], new HashSet<int> { SheetOne }));
+    public void A_column_nobody_writes_stops_the_way()
+        => Assert.Empty(Graph([Reads(FormulaOfB, TableOne, A), Reads(FormulaOfC, TableOne, B)]).Downstream([A], c => c != B));
 
     /// <summary>B reads a month, so it and what reads it are totals of the year; also when a formula reads the whole table.</summary>
     [Theory]
@@ -44,7 +44,7 @@ public sealed class VersionMigrationSharedColumnsTests
 
         Assert.True(graph.IsTotal(B));
         Assert.True(graph.IsTotal(C));
-        Assert.Empty(graph.Downstream([A], Nothing));
+        Assert.Empty(graph.Downstream([A], Everything));
     }
 
     /// <summary>S1 is read by one methodology, its result by another one, whose output stands in K.</summary>
@@ -55,7 +55,7 @@ public sealed class VersionMigrationSharedColumnsTests
             [new ReadTableReader("t1", Methodology)], [new MethodologyEdge(NextMethodology, Methodology)], [(K, NextMethodology)]));
 
         Assert.False(graph.IsTotal(K));
-        Assert.Equal([K], graph.Downstream([A], Nothing).ToArray());
+        Assert.Equal([K], graph.Downstream([A], Everything).ToArray());
     }
 
     /// <summary>
@@ -80,6 +80,30 @@ public sealed class VersionMigrationSharedColumnsTests
 
         Assert.Equal(changes ? new[] { new LockedMonth(5, 92, null, 202611) } : [], result.Months.ToArray());
         Assert.Equal(changes ? new[] { ("S2.T2.C", 1) } : Array.Empty<(string, int)>(), result.Columns.ToArray());
+    }
+
+    /// <summary>
+    /// The first month is approved and another one is open: the recalculation still writes C there, so both approved months show another
+    /// number. A static table follows the first month alone, and with every month approved nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(TableLayoutKind.MonthsInColumns, true, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, true, true)]
+    [InlineData(TableLayoutKind.Static, true, false)]
+    [InlineData(TableLayoutKind.MonthsInColumns, false, false)]
+    public void An_approved_first_month_shows_the_new_number_while_another_month_is_open(TableLayoutKind layout, bool anotherOpen, bool changes)
+    {
+        List<VersionMigrationLockedSheet> states = [new(5, 92, 202601, "Approved"), new(5, 92, 202611, "Approved")];
+        if (!anotherOpen)
+        {
+            states.Add(new(5, 92, 202612, "Approved"));
+        }
+
+        var result = LockedMonthChanges.Find(
+            states, Plan(sharedFormula: C), Graph([], layout: layout), [], yearTarget: true, bindingColumns: [], hidden: [], yearSource: true,
+            [202601, 202611, 202612]);
+
+        Assert.Equal(changes ? new[] { 202601, 202611 } : [], result.Months.Select(m => m.PeriodKey).Order().ToArray());
     }
 
     /// <summary>
@@ -142,12 +166,13 @@ public sealed class VersionMigrationSharedColumnsTests
     private static FormulaDependency Reads(int formula, int table, int? column)
         => FormulaDependency.ForFormula(formula, dependsOnKind: 0, table, rowKey: null, column, filterJson: null, periodOffset: null, sortOrder: 1);
 
-    private static SharedColumnGraph Graph(IReadOnlyList<FormulaDependency> dependencies, SharedColumnMethodologies? methodologies = null)
+    private static SharedColumnGraph Graph(IReadOnlyList<FormulaDependency> dependencies, SharedColumnMethodologies? methodologies = null,
+        TableLayoutKind layout = TableLayoutKind.MonthsInColumns)
     {
-        var one = Table(TableOne, "T1", [(A, "A", CellDataType.Decimal), (B, "B", CellDataType.Formula), (M, "M", CellDataType.Decimal), (K, "K", CellDataType.Calculated)]);
+        var one = Table(TableOne, "T1", layout, [(A, "A", CellDataType.Decimal), (B, "B", CellDataType.Formula), (M, "M", CellDataType.Decimal), (K, "K", CellDataType.Calculated)]);
         one.Columns.Single(c => c.Id == M).SetMonth(true, 1);
         AddFormula(one, FormulaOfB, B);
-        var two = Table(TableTwo, "T2", [(C, "C", CellDataType.Formula)]);
+        var two = Table(TableTwo, "T2", layout, [(C, "C", CellDataType.Formula)]);
         AddFormula(two, FormulaOfC, C);
         return new SharedColumnGraph(
             new TemplateVersionSnapshot(
@@ -164,9 +189,9 @@ public sealed class VersionMigrationSharedColumnsTests
         return sheet;
     }
 
-    private static TableDef Table(int id, string code, (int Id, string Code, CellDataType Type)[] columns)
+    private static TableDef Table(int id, string code, TableLayoutKind layout, (int Id, string Code, CellDataType Type)[] columns)
     {
-        var table = new TableDef(1, EcrCode.Create(code), Name(code), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        var table = new TableDef(1, EcrCode.Create(code), Name(code), 1, layout, TableRowMode.Fixed);
         SetId(table, id);
         foreach (var (columnId, columnCode, type) in columns)
         {

@@ -879,7 +879,7 @@ public sealed class RecalculationService(
                     snapshot, instances.Select(i => tables.GetValueOrDefault(i.TableDefId)).OfType<Domain.Entities.Configuration.TableDef>()
                         .Where(HoldsMonthsInRows),
                     openAnchorYear, instance.DocumentId, workflow, periods,
-                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets), ct)
+                    (status, sheet) => SheetWriteRule.Writes(status, sheet, writeSubmitted, writeApproved, approverEditSheets), ct)
                 .ConfigureAwait(false);
 
         List<int> targets;
@@ -1602,7 +1602,7 @@ public sealed class RecalculationService(
                 }
 
                 var state = monthStates!.GetValueOrDefault((sheet.SheetDefId, month));
-                return Writable(state, sheet.SheetDefId, writeSubmitted, writeApproved, approverEditSheets)
+                return SheetWriteRule.Writes(state, sheet.SheetDefId, writeSubmitted, writeApproved, approverEditSheets)
                     ? true
                     : throw StateChanged(instance.DocumentId, month, sheet.SheetDefId);
             }
@@ -2185,7 +2185,7 @@ public sealed class RecalculationService(
         // ✎ B80 N5 (D-554): `writeApproved` — ЯВНИЙ перерахунок затверджених залежних адміністратором з правом
         // `Calculation.RecalculateApprovedDependents` (рішення людини 19.11); без нього затверджений не пишеться ніколи.
         bool Writable(Domain.Enums.DocumentStatus status, int sheetDefId)
-            => RecalculationService.Writable(status, sheetDefId, writeSubmitted, writeApproved, approverEditSheets);
+            => SheetWriteRule.Writes(status, sheetDefId, writeSubmitted, writeApproved, approverEditSheets);
 
         // RS: ключ блокування — (аркуш, копія); копії йдуть після оригіналу свого аркуша за зростанням Id.
         foreach (var sheet in sheets.Distinct().OrderBy(s => s.SheetDefId).ThenBy(s => s.CopyId ?? 0))
@@ -2243,7 +2243,7 @@ public sealed class RecalculationService(
                     }
                 }
 
-                if (Writable(Security.AnnualPeriodRule.AggregateStatus(statuses), sheetDefId))
+                if (SheetWriteRule.WritesYear(statuses, sheetDefId, writeSubmitted, writeApproved, approverEditSheets))
                 {
                     anchorYear.Writable.Add(sheet);
                 }
@@ -2301,13 +2301,6 @@ public sealed class RecalculationService(
     private static IEnumerable<(int Month, Domain.Enums.DocumentStatus Status)> WithStates(
         List<SheetPeriod> sheets, IReadOnlyList<Domain.Enums.DocumentStatus> states)
         => sheets.Zip(states, (sheet, state) => (sheet.PeriodKey, state));
-
-    /// <summary>Whether a pass writes a sheet in this state: an approved one only if an administrator asked for it.</summary>
-    private static bool Writable(
-        Domain.Enums.DocumentStatus status, int sheetDefId, bool writeSubmitted, bool writeApproved, IReadOnlySet<int>? approverEditSheets)
-        => status is not (Domain.Enums.DocumentStatus.Submitted or Domain.Enums.DocumentStatus.Approved)
-           || (status == Domain.Enums.DocumentStatus.Approved && writeApproved)
-           || (status == Domain.Enums.DocumentStatus.Submitted && (writeSubmitted || approverEditSheets?.Contains(sheetDefId) == true));
 
     /// <summary>Whether the table is kept once for the year and holds its months in rows.</summary>
     private bool HoldsMonthsInRows(Domain.Entities.Configuration.TableDef table)
