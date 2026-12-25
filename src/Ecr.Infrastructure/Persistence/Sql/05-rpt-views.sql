@@ -2018,13 +2018,13 @@ CROSS APPLY (SELECT ' + STUFF(@orvStub, 1, 2, N'') + N') AS orv' END;
         -- КОЖНОГО екземпляра документа), тож seek по партиціях виконується для всіх періодів. _PeriodKey береться з ti.PeriodKey (те саме
         -- значення: r.PeriodKey = ti.PeriodKey) - тоді предикат відсікає екземпляри ДО apply, а cr.PeriodKey = ti.PeriodKey - відсічка партицій.
         SET @pkExpr = CASE WHEN @rowApply = N'' THEN N'r.PeriodKey' ELSE N'ti.PeriodKey' END;
-        SET @fromSql = CASE WHEN @rowApply = N'' AND @tiAp = N'' THEN N'FROM doc.TableInstance AS ti
+        SET @fromSql = CASE WHEN @rowApply = N'' AND @tiAp = N'' AND @joins NOT LIKE N'% HASH JOIN %' AND @joins NOT LIKE N'% LOOP JOIN %' THEN N'FROM doc.TableInstance AS ti
 JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
 JOIN doc.Document      AS d ON d.Id = ti.DocumentId
 JOIN doc.Project       AS p ON p.Id = d.ProjectId' + @stateJoin
             ELSE N'FROM doc.TableInstance AS ti
 JOIN doc.Document      AS d ON d.Id = ti.DocumentId
-JOIN doc.Project       AS p ON p.Id = d.ProjectId' + @stateJoin + @tiAp + CASE WHEN @rowApply <> N'' THEN @rowApply ELSE N'
+JOIN doc.Project       AS p ON p.Id = d.ProjectId' + @stateJoin + N'{SHEET}' + @tiAp + CASE WHEN @rowApply <> N'' THEN @rowApply ELSE N'
 JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0' END END;
 
         -- ⛔ RS (копії аркушів, людина 03.11): стан подання — СВОЄЇ копії (SheetCopyId екземпляра), номер у групі і назва
@@ -2044,6 +2044,12 @@ LEFT JOIN (SELECT g.DocumentId,
                   MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
              FROM doc.DocumentSheet AS g WHERE g.SheetDefId = ', CAST(@sheet AS nvarchar(10)), N' GROUP BY g.DocumentId) AS gsn ON gsn.DocumentId = d.Id');
+        -- The sheet of an instance is read before its rows: a join hint in the joins below fixes the order of all joins of the view, and after
+        -- the rows it was read once a row (pages of doc.DocumentSheet each time). Without a hint the order is free and the place is the old one.
+        SET @sheetGroupJoin = N'
+LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin;
+        IF CHARINDEX(N'{SHEET}', @fromSql) > 0
+            SELECT @fromSql = REPLACE(@fromSql, N'{SHEET}', @sheetGroupJoin), @sheetGroupJoin = N'';
         -- ✎ B138 (B75, D-537): _WorkflowMode - режим погодження ЦІЄЇ версії (cfg.TemplateVersion.WorkflowMode: 0 SubmitApprove, 1 None),
         -- константа вʼюхи (опублікована версія незмінна), ОСТАННЬОЮ колонкою. _Status не змінюється (для None лишається 0).
         SET @copyCols = CONCAT(@copyCols, N',
@@ -2065,8 +2071,7 @@ LEFT JOIN (SELECT g.DocumentId,
        CAST(COALESCE(a.Status, 0) AS tinyint) AS _Status,
        r.Id AS _RowId, r.RowKey AS _RowKey, r.Ordinal AS _RowOrdinal', @select, @copyCols, N'
 ', @fromSql, N'
-LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
-LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId', @sheetGroupJoin, @joins, N'
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @sheetGroupJoin, @joins, N'
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
@@ -3506,13 +3511,14 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
        ON ' + @owner + N' AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
         SET @pkExpr = CASE WHEN @rowApply = N'' THEN N'r.PeriodKey' ELSE N'ti.PeriodKey' END;
-        SET @fromSql = CASE WHEN @rowApply = N'' THEN N'FROM doc.TableInstance AS ti
+        SET @fromSql = CASE WHEN @rowApply = N'' AND @joins NOT LIKE N'% HASH JOIN %' AND @joins NOT LIKE N'% LOOP JOIN %' THEN N'FROM doc.TableInstance AS ti
 JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0
 JOIN doc.Document      AS d ON d.Id = ti.DocumentId
 JOIN doc.Project       AS p ON p.Id = d.ProjectId' + @stateJoin
             ELSE N'FROM doc.TableInstance AS ti
 JOIN doc.Document      AS d ON d.Id = ti.DocumentId
-JOIN doc.Project       AS p ON p.Id = d.ProjectId' + @stateJoin + @rowApply END;
+JOIN doc.Project       AS p ON p.Id = d.ProjectId' + @stateJoin + N'{SHEET}' + CASE WHEN @rowApply <> N'' THEN @rowApply ELSE N'
+JOIN doc.TableRow      AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0' END END;
         -- B129 Z2: скоуп рядка (vsc) - лише коли вʼюха має проєктні скоупи (без них текст як до B129).
         IF @spJoin <> N'' OR COALESCE(@rowScope, N'') <> N''
             SET @fromSql = REPLACE(@fromSql, N'JOIN doc.Project       AS p ON p.Id = d.ProjectId',
@@ -3536,6 +3542,12 @@ LEFT JOIN (SELECT g.DocumentId, g.SheetDefId,
                   MAX(CASE WHEN g.CopyOfId IS NULL THEN g.NameOverrideL10n END) AS NameOverride,
                   MAX(CASE WHEN g.CopyOfId IS NOT NULL THEN 1 ELSE 0 END) AS HasCopies
              FROM doc.DocumentSheet AS g GROUP BY g.DocumentId, g.SheetDefId) AS gsn ON gsn.DocumentId = d.Id AND gsn.SheetDefId = ', @sheetCase);
+        -- The sheet of an instance is read before its rows: a join hint in the joins below fixes the order of all joins of the view, and after
+        -- the rows it was read once a row (pages of doc.DocumentSheet each time). Without a hint the order is free and the place is the old one.
+        SET @sheetGroupJoin = N'
+LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId' + @sheetGroupJoin;
+        IF CHARINDEX(N'{SHEET}', @fromSql) > 0
+            SELECT @fromSql = REPLACE(@fromSql, N'{SHEET}', @sheetGroupJoin), @sheetGroupJoin = N'';
 
         SET @selHeadB1 = CONCAT(
 N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
@@ -3555,8 +3567,7 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
        ', @wfCase, N' AS _WorkflowMode,
        ISNULL(ras.Marked, 0) AS _RecalculatedAfterSubmission
 ', @fromSql, N'
-LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id
-LEFT JOIN doc.DocumentSheet AS dsh ON dsh.Id = ti.SheetCopyId', @sheetGroupJoin, @joins, N'
+LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @sheetGroupJoin, @joins, N'
 WHERE ti.TableDefId IN (', @tids, N')',
              -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables (as in the versioned view)
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'

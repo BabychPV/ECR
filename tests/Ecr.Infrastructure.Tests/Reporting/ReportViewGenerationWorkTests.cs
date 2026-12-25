@@ -110,6 +110,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
             var withRule = 0;
             var withLateRows = 0;
+            var withSheetFirst = 0;
             foreach (var (name, text) in golden.Views)
             {
                 // Three meant differences: where a month lies follows the log of transfers; the rows by month of a monthly version take each
@@ -129,11 +130,20 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                     now = now[..now.LastIndexOf("WHERE", rule, StringComparison.Ordinal)].TrimEnd() + ";";
                 }
 
+                // Where a join hint fixes the order, the sheet is joined before the rows: the same lines in another place.
+                if (now.Contains(" HASH JOIN ", StringComparison.Ordinal) || now.Contains(" LOOP JOIN ", StringComparison.Ordinal))
+                {
+                    withSheetFirst += string.Equals(text, now, StringComparison.Ordinal) ? 0 : 1;
+                    Assert.Equal(text.Split('\n').Order(StringComparer.Ordinal), now.Split('\n').Order(StringComparer.Ordinal));
+                    continue;
+                }
+
                 Assert.True(string.Equals(text, now, StringComparison.Ordinal), $"view {name} differs (routing {routing})");
             }
 
             Assert.True(withRule > 0, "no view by month of a monthly version");
             Assert.True(withLateRows > 0, "no view of a monthly version leaves out the late rows");
+            Assert.True(withSheetFirst > 0, "no view joins the sheet before the rows");
 
             Assert.Equal(golden.Slots, current.Slots);
         }
