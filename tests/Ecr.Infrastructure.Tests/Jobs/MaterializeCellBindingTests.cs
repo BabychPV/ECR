@@ -691,7 +691,7 @@ public sealed partial class MaterializeCellBindingTests(SqlServerFixture sql)
             await db.DisposeAsync();
         }
 
-        private async Task<long> InstanceAsync(long documentId, PeriodKey periodKey)
+        public async Task<long> InstanceAsync(long documentId, PeriodKey periodKey)
         {
             var loader = new BulkCellLoader(connectionString, 1000);
             var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
