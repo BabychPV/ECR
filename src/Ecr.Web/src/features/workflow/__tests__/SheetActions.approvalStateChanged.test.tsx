@@ -168,7 +168,7 @@ describe('SheetActions: approval bound to the state the approver saw (audit BL-1
     const client = show(true);
     const invalidate = vi.spyOn(client, 'invalidateQueries');
 
-    fireEvent.click(await screen.findByRole('button', { name: /workflow\.reject\W?$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /workflow\.reject(Period \(|\W?$)/i }));
     const dialog = await changesAreRead(await screen.findByRole('dialog'));
     fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, { target: { value: 'wrong numbers' } });
     const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.reject\W?$/i.test(b.textContent ?? ''));

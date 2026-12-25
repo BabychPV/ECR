@@ -974,7 +974,7 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
     const approve = await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2026)⟧' });
     await waitFor(() => expect(approve.getAttribute('aria-disabled')).toBe('true'));
     expect(describedText(approve)).toContain('workflow.approveSourceNotApproved (period=January 2026, source=January 2026)');
-    expect(screen.getByRole('button', { name: '⟦workflow.reject⟧' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: '⟦workflow.rejectPeriod (period=January 2026)⟧' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('звичайний документ: незатверджене джерело ІНШОГО періоду затвердження не блокує', async () => {
