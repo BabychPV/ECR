@@ -1476,12 +1476,12 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > m.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) AND m.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "{1}")}} END AS RunlessRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut)}} END AS LostTables,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.SheetNameChanged)}} END AS RenamedTables,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.HeaderChangedAt("{0}", "{1}")}} END AS HeaderChangedAt,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}")}} END AS BeforeSheetRunJson
+                       {{OfDocument(filterTables, StaleFormulaRegistries.Json("{0}", "{1}"))}} AS FormulaRegistriesJson,
+                       {{OfDocument(filterTables, $"CASE WHEN m.RunId IS NULL THEN {StaleFormulaRegistries.RunlessJson("{0}", "{1}")} END")}} AS RunlessRegistriesJson,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut))}} AS LostTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "{1}", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "{1}"), "datetime2")}} AS HeaderChangedAt,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "{1}"))}} AS BeforeSheetRunJson
                   FROM (SELECT 1 AS One) AS o
                  OUTER APPLY (
                       SELECT TOP (1)
@@ -1600,12 +1600,12 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                                   JOIN cfg.RegistryUse AS u ON u.SourceKind = 1 AND u.SourceId = mv.MethodologyVersionId) AS used
                           JOIN cfg.RegistryDef AS rd ON rd.Id = used.RegistryDefId
                          WHERE rd.DataChangedAt > x.InputsAsOf) END AS ChangedRegistries,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) AND x.RunId IS NULL THEN {{StaleFormulaRegistries.RunlessJson("{0}", "p.PeriodKey")}} END AS RunlessRegistriesJson,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut)}} END AS LostTables,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.SheetNameChanged)}} END AS RenamedTables,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.HeaderChangedAt("{0}", "p.PeriodKey")}} END AS HeaderChangedAt,
-                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey")}} END AS BeforeSheetRunJson
+                       {{OfDocument(filterTables, StaleFormulaRegistries.Json("{0}", "p.PeriodKey"))}} AS FormulaRegistriesJson,
+                       {{OfDocument(filterTables, $"CASE WHEN x.RunId IS NULL THEN {StaleFormulaRegistries.RunlessJson("{0}", "p.PeriodKey")} END")}} AS RunlessRegistriesJson,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.FormulasNotWorkedOut))}} AS LostTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.MarkedTables("{0}", "p.PeriodKey", Application.Documents.CellChangeOrigins.SheetNameChanged))}} AS RenamedTables,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.HeaderChangedAt("{0}", "p.PeriodKey"), "datetime2")}} AS HeaderChangedAt,
+                       {{OfDocument(filterTables, StaleFormulaRegistries.BeforeSheetRunJson("{0}", "p.PeriodKey"))}} AS BeforeSheetRunJson
                   FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
                        SELECT TOP (1)
@@ -1737,6 +1737,16 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     }
 
     private sealed record TableInputRow(int TableDefId, DateTime At);
+
+    /// <summary>
+    /// A column of the freshness statements that is told of the whole document only. ⛔ Asked for the tables of a sheet it is not in the statement at all:
+    /// behind a condition on a parameter it was never read, but its plan was built and started each time, for a question that is asked for each sheet.
+    /// </summary>
+    /// <param name="filterTables">The statement is asked for some tables.</param>
+    /// <param name="column">SQL of the column.</param>
+    /// <param name="type">Its type.</param>
+    private static string OfDocument(bool filterTables, string column, string type = "nvarchar(max)")
+        => filterTables ? $"CAST(NULL AS {type})" : column;
 
     /// <summary>
     /// The dates of the last cell and the last row changed after the run <c>r</c> began: two lines of a <c>VALUES</c>. Lines the
