@@ -1,5 +1,6 @@
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
 
@@ -69,6 +70,41 @@ public interface IRegistryFieldReaderStore
     public Task<IReadOnlyList<UnapprovedMonth>> ListUnapprovedMonthsAsync(DateTime utcNow, CancellationToken ct);
 
     /// <summary>
+    /// One month of one document, or with <paramref name="year"/> every month of its calendar year, with whether every sheet is
+    /// approved for it. One command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period key of the month.</param>
+    /// <param name="year">All months of the year of <paramref name="periodKey"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<DocumentMonth>> ListDocumentMonthsAsync(
+        long documentId, int periodKey, bool year, CancellationToken ct);
+
+    /// <summary>
+    /// The days on which some edition of some library starts (published or deprecated): an importer can change what it reads on
+    /// each of them.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct);
+
+    /// <summary>Methodologies with a binding to a table of these template versions.</summary>
+    /// <param name="templateVersionIds">Versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlySet<int>> ListBoundMethodologiesAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
+
+    /// <summary>
+    /// The names a person knows these readers by, outermost first: sheet, table and column of a formula; sheet and table of a
+    /// validation rule; the methodology of a version. No codes.
+    /// </summary>
+    /// <param name="formulaIds">Formulas.</param>
+    /// <param name="ruleIds">Validation rules.</param>
+    /// <param name="methodologyVersionIds">Methodology versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<(string Kind, int Id), IReadOnlyList<LocalizedText>>> ListReaderNamesAsync(
+        IReadOnlyCollection<int> formulaIds, IReadOnlyCollection<int> ruleIds, IReadOnlyCollection<int> methodologyVersionIds,
+        CancellationToken ct);
+
+    /// <summary>
     /// Template versions that these months are calculated with, whatever their status, and the newest published version of each
     /// template: version id to the period keys (none for a version that only is the newest).
     /// </summary>
@@ -127,6 +163,11 @@ public interface IRegistryFieldReaderStore
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="Start">First day of the period.</param>
 public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start);
+
+/// <summary>A month of a document.</summary>
+/// <param name="Month">The month.</param>
+/// <param name="Approved">Every included sheet is approved for it.</param>
+public sealed record DocumentMonth(UnapprovedMonth Month, bool Approved);
 
 /// <summary>A field of a permit table that a binding puts on a sheet.</summary>
 /// <param name="Reader">The place, as a person knows it.</param>

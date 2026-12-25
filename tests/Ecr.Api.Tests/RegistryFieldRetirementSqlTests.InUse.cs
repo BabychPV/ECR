@@ -47,7 +47,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
     [InlineData(true)]
     public async Task A_copy_of_a_sheet_keeps_the_month_open_until_it_is_approved_itself(bool copyApproved)
     {
-        var (registry, document) = await UsedVersionAsync(TemplateVersionStatus.Published, approved: true);
+        var (registry, document) = await UsedVersionAsync(TemplateVersionStatus.Deprecated, approved: true);
         await using (var db = Context())
         {
             var original = await db.DocumentSheets.SingleAsync(s => s.DocumentId == document.DocumentId);

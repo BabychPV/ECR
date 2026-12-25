@@ -104,6 +104,14 @@ function respond(): void {
         });
       }
 
+      // The journal of publications says of how many it is a part: an object, not a list.
+      if (path.endsWith('/publications')) {
+        return new Response(JSON.stringify({ items: [], part: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
       // ⚠ The remaining page requests (formulas, units) are irrelevant for this assertion
       // — but the response shape must be an array, otherwise the page would crash
       // not for the reason the test checks.
