@@ -163,6 +163,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =
             "the document of ONE instance by its id, the original or a copy; the marks it asks for are per sheet and month, the original and "
             + "its copies together, because one run calculates all of them (ReaderMonthMarksTests.SheetCopies)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs"] =
+            "which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
             "D-577 (Q2): «чи є в документі методологія» — будь-який екземпляр (оригінал чи копія) у періодах правки з прив'язаною таблицею: копії мають ту саму таблицю шаблону, а перерахунок документа рахує обидві",
         ["src/Ecr.Infrastructure/Jobs/SourceDocumentChangeHook.cs"] =

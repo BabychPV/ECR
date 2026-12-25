@@ -18,10 +18,17 @@ namespace Ecr.Infrastructure.Persistence;
 internal static class StaleFormulaRegistries
 {
     /// <summary>
-    /// Lines "document, moment of the change" of the months WITHOUT a run that the job of <c>RegistryMonthMarks</c> marked (an entry of
-    /// <c>aud.RowChange</c>, origin <c>RegistryChanged</c>) and that no run has calculated since. A seek on the document and the month: the
-    /// answer is stored when the registry changes, nothing is worked out here. It ends with a join: a <c>WHERE</c> may follow.
-    /// An entry of this origin is always the row-less one, so only columns of <c>IX_RowChange_Document</c> are filtered: a filter on
+    /// The origins of the entries that count without a run: a registry changed (<c>RegistryMonthMarks</c>), a job of formulas was lost
+    /// (<c>ReaderMonthMarks</c>). A list for <c>IN (…)</c>.
+    /// </summary>
+    public const string RunlessOrigins =
+        $"N'{Application.Documents.CellChangeOrigins.RegistryChanged}', N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}'";
+
+    /// <summary>
+    /// Lines "document, moment of the change" of the months WITHOUT a run that were marked by an entry of <c>aud.RowChange</c>
+    /// (<see cref="RunlessOrigins"/>) and that no run has calculated since. A seek on the document and the month: the
+    /// answer is stored when it happens, nothing is worked out here. It ends with a join: a <c>WHERE</c> may follow.
+    /// An entry of these origins is always the row-less one, so only columns of <c>IX_RowChange_Document</c> are filtered: a filter on
     /// <c>TableRowId</c> or <c>Action</c> made the card read the whole journal.
     /// </summary>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
@@ -30,7 +37,7 @@ internal static class StaleFormulaRegistries
         SELECT dd.Id AS DocumentId, m.ChangedAt AS At
           FROM {documents}
           JOIN aud.RowChange AS m
-            ON m.DocumentId = dd.Id AND m.PeriodKey = {period} AND m.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}'
+            ON m.DocumentId = dd.Id AND m.PeriodKey = {period} AND m.Origin IN ({RunlessOrigins})
            AND {NoRunSince("m", "dd.ProjectId", "dd.Id", period)}
         """;
 

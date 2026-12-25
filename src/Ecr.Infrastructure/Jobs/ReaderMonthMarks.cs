@@ -48,6 +48,9 @@ public sealed partial class ReaderMonthMarks(
 
     private sealed record UnmarkedSheet(int ProjectId, int PeriodKey, int SheetDefId);
 
+    /// <summary>Makes no run. The job that is about to end without its result still runs while its marks are written.</summary>
+    private static readonly string FormulaJobCode = typeof(IFormulaRecalculationJob).FullName!;
+
     private EditPass? _pass;
 
     /// <summary>Marks the months that read the common columns just written; call it in the transaction of the edit.</summary>
@@ -336,7 +339,7 @@ public sealed partial class ReaderMonthMarks(
                 SELECT m.ProjectId AS ProjectId, m.PeriodKey AS PeriodKey, s.SheetDefId AS SheetDefId
                   FROM (SELECT COUNT(*) AS Waiting
                           FROM itg.JobProgress AS w
-                         WHERE w.State IN ('Queued', 'Running') AND (w.Lane = {6} OR w.Lane IS NULL)
+                         WHERE w.State IN ('Queued', 'Running') AND (w.Lane = {6} OR w.Lane IS NULL) AND ISNULL(w.JobCode, N'') <> {7}
                            AND (w.DocumentId = {2} OR w.DocumentId IS NULL)) AS jobs
                  CROSS JOIN Months AS m
                  CROSS APPLY (SELECT t.SheetDefId
@@ -350,7 +353,7 @@ public sealed partial class ReaderMonthMarks(
                                  AND rc.Origin = {5}) AS s
                 """,
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
-                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc))
+                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc, FormulaJobCode))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

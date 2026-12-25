@@ -1757,7 +1757,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                   FROM doc.Document AS d
                   JOIN aud.RowChange AS m
                     ON m.DocumentId = d.Id AND m.PeriodKey IN (SELECT CAST(j.value AS int) FROM OPENJSON({1}) AS j)
-                   AND m.Origin = N'{{Application.Documents.CellChangeOrigins.RegistryChanged}}'
+                   AND m.Origin IN ({{StaleFormulaRegistries.RunlessOrigins}})
                    AND {{StaleFormulaRegistries.NoRunSince("m", "d.ProjectId", "d.Id", "m.PeriodKey")}}
                  WHERE d.Id = {0}
                 """, documentId, periodsJson))
@@ -1790,7 +1790,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         => new(
             Utc(calculatedAt),
             Utc(changed.Select(c => (DateTime?)c.ChangedAt).Append(inputsChangedAt).Max()),
-            [.. changed.Select(c => c.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
+            [.. changed.Select(c => c.Code).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
