@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs
+using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -110,8 +111,9 @@ public sealed partial class RecalculationJob
         long documentId, IReadOnlyCollection<int> periods, CancellationToken ct, MonthProbe? probe = null)
     {
         var keys = periods.ToList();
-        var projectId = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstAsync(ct)
-            .ConfigureAwait(false);
+        var projectId = _projectOf is { } known && known.Document == documentId
+            ? known.Project
+            : await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstAsync(ct).ConfigureAwait(false);
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(CurrentAsOf(probe))
             .Where(r => r.ProjectId == projectId && r.PeriodKey != null && keys.Contains(r.PeriodKey.Value)
@@ -123,6 +125,9 @@ public sealed partial class RecalculationJob
             .ConfigureAwait(false);
         return runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
     }
+
+    /// <summary>The project of the step's document, as the step itself has read it under the lock; without it one command more each time.</summary>
+    private (long Document, int Project)? _projectOf;
 
     /// <summary>
     /// The columns of the month with other numbers than in its previous run, in the transaction of the switch while that run is still current.
@@ -153,27 +158,27 @@ public sealed partial class RecalculationJob
 
         // Rows added or deleted: which numbers that changes is not known. The mark "another month changed" is no row: it says that the month
         // is to be calculated (MarkedByOtherMonthsAsync), and numbers written with it have their own entries in the journal of the cells.
-        if (await db.Database
-                .SqlQuery<int>($"SELECT TOP (1) 1 AS Value FROM aud.RowChange WHERE DocumentId = {documentId} AND PeriodKey = {period} AND ChangedAt >= {enteredSince} AND NOT (Action = 3 AND Origin = {CellChangeOrigins.ReadByOtherMonth})")
-                .AnyAsync(ct).ConfigureAwait(false))
-        {
-            return null;
-        }
-
+        // Both journals in one command: this is asked in every recalculation of a month.
         var columns = (await db.Database
                 .SqlQuery<int>($"""
-                    SELECT DISTINCT TOP ({MonthNumbersHistory.MaxColumns + 1}) c.ColumnDefId AS Value
-                      FROM aud.CellChange AS c
-                     WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period} AND c.ChangedAt >= {since}
-                       AND ((c.Id > {watermark} AND c.ChangedAt >= {cellsSince}
-                             AND c.Origin IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
-                            OR (c.Id > {inputsWatermark} AND c.ChangedAt >= {enteredSince}
-                                AND c.Origin NOT IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
-                            OR (c.CorrelationId = {CellChangeOrigins.SubmitRecalculationCorrelation} AND c.ChangedAt >= {submitSince}))
+                    SELECT {RowsChanged} AS Value
+                     WHERE EXISTS (SELECT 1 FROM aud.RowChange
+                                    WHERE DocumentId = {documentId} AND PeriodKey = {period} AND ChangedAt >= {enteredSince}
+                                      AND NOT (Action = 3 AND Origin = {CellChangeOrigins.ReadByOtherMonth}))
+                    UNION ALL
+                    SELECT f.Id
+                      FROM (SELECT DISTINCT TOP ({MonthNumbersHistory.MaxColumns + 1}) c.ColumnDefId AS Id
+                              FROM aud.CellChange AS c
+                             WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period} AND c.ChangedAt >= {since}
+                               AND ((c.Id > {watermark} AND c.ChangedAt >= {cellsSince}
+                                     AND c.Origin IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
+                                    OR (c.Id > {inputsWatermark} AND c.ChangedAt >= {enteredSince}
+                                        AND c.Origin NOT IN ({CellChangeOrigins.Recalculation}, {CellChangeOrigins.CalcError}, {CellChangeOrigins.CalcErrorResolved}))
+                                    OR (c.CorrelationId = {CellChangeOrigins.SubmitRecalculationCorrelation} AND c.ChangedAt >= {submitSince}))) AS f
                     """)
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToHashSet();
-        if (columns.Count > MonthNumbersHistory.MaxColumns)
+        if (columns.Contains(RowsChanged) || columns.Count > MonthNumbersHistory.MaxColumns)
         {
             return null;
         }
@@ -208,6 +213,9 @@ public sealed partial class RecalculationJob
         return columns;
     }
 
+    /// <summary>In the list of changed columns: rows were added or deleted. No column has this id.</summary>
+    private const int RowsChanged = -1;
+
     /// <summary>Whether the month <paramref name="reader"/> must follow what <paramref name="owner"/> changed.</summary>
     private async Task<bool> ReadsAChangeAsync(
         long documentId, MonthRun owner, MonthRun? reader, int readerPeriod, Func<int, int, bool> reads, CancellationToken ct)
@@ -239,14 +247,19 @@ public sealed partial class RecalculationJob
     /// version, or the same output now fills another column. Taken once per step, before the inputs are read.
     /// </summary>
     /// <returns><c>null</c> - not known, a fault included: it must not cost the calculation, and every month then counts as changed.</returns>
-    private async Task<string?> SetupAsync(long documentId, int year, CancellationToken ct)
+    /// <param name="documentId">Document.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="month">The one month of the step: the tables of this month are read with the setup; <c>null</c> - of every month of the year.</param>
+    private async Task<string?> SetupAsync(long documentId, int year, CancellationToken ct, int? month = null)
     {
         if (_setup is { } known && known.Document == documentId && known.Year == year)
         {
             return known.Setup;
         }
 
-        var setup = await OrUnknownAsync(() => ReadSetupAsync(documentId, year, ct), documentId, year, ct).ConfigureAwait(false);
+        var read = await OrUnknownAsync(() => ReadSetupAsync(documentId, year, month, ct), documentId, year, ct).ConfigureAwait(false);
+        var setup = read?.Setup;
         if (setup != _readsSetup)
         {
             _readsOfColumns.Clear();
@@ -254,11 +267,13 @@ public sealed partial class RecalculationJob
         }
 
         _setup = (documentId, year, setup);
+        _tablesOfMonths = read?.Tables ?? [];
         return setup;
     }
 
     /// <summary>What the rule asks outside a transaction: a fault (a time limit, a deadlock) is one warning and "not known".</summary>
-    private async Task<string?> OrUnknownAsync(Func<Task<string?>> read, long documentId, int period, CancellationToken ct)
+    private async Task<T?> OrUnknownAsync<T>(Func<Task<T?>> read, long documentId, int period, CancellationToken ct)
+        where T : class
     {
         try
         {
@@ -275,11 +290,20 @@ public sealed partial class RecalculationJob
         }
     }
 
-    private async Task<string?> ReadSetupAsync(long documentId, int year, CancellationToken ct)
+    /// <param name="Setup">Fingerprint of the setup.</param>
+    /// <param name="Tables">The tables: "month:id," for each, by month and id; <c>null</c> - none.</param>
+    private sealed record SetupRow(string Setup, string? Tables);
+
+    /// <param name="Setup">See <see cref="SetupAsync"/>.</param>
+    /// <param name="Tables">The tables of the months that have any.</param>
+    private sealed record MonthsSetup(string Setup, Dictionary<int, List<long>> Tables);
+
+    private async Task<MonthsSetup?> ReadSetupAsync(long documentId, int year, int? month, CancellationToken ct)
     {
         var (from, to) = (year * 100, (year * 100) + 99);
-        return (await db.Database
-                .SqlQuery<string>($"""
+        var (firstMonth, lastMonth) = (month ?? from, month ?? to);
+        var row = (await db.Database
+                .SqlQuery<SetupRow>($"""
                     WITH used AS (
                         SELECT DISTINCT i.TableDefId AS Id
                           FROM doc.TableInstance AS i
@@ -300,30 +324,50 @@ public sealed partial class RecalculationJob
                                  WHERE v.Status <> {(byte)Domain.Enums.TemplateVersionStatus.Draft}
                                    AND v.MethodologyId IN (SELECT b.MethodologyId FROM bound AS b)
                                  ORDER BY v.Id
-                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2) AS Value
+                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2) AS Setup,
+                           (SELECT CONCAT(i.PeriodKey, N':', i.Id, N',') AS [text()]
+                              FROM doc.TableInstance AS i
+                             WHERE i.DocumentId = {documentId}
+                               AND i.PeriodKey IN (SELECT p.PeriodKey FROM doc.Period AS p WHERE p.PeriodKey BETWEEN {firstMonth} AND {lastMonth})
+                             ORDER BY i.PeriodKey, i.Id
+                               FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)') AS Tables
                     """)
                 .ToListAsync(ct).ConfigureAwait(false))
             .FirstOrDefault();
+        return row is null
+            ? null
+            : new MonthsSetup(
+                row.Setup,
+                (row.Tables ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(t => t.Split(':'))
+                    .GroupBy(t => int.Parse(t[0], CultureInfo.InvariantCulture), t => long.Parse(t[1], CultureInfo.InvariantCulture))
+                    .ToDictionary(g => g.Key, g => g.ToList()));
     }
 
     private (long Document, int Year, string? Setup)? _setup;
+
+    /// <summary>The tables read with <see cref="_setup"/>, by month.</summary>
+    private Dictionary<int, List<long>> _tablesOfMonths = [];
 
     /// <summary>The setup <see cref="_readsOfColumns"/> was read under.</summary>
     private string? _readsSetup;
 
     /// <summary>The tables of one month: a copy of a sheet added or removed leaves no row in <c>aud.RowChange</c>.</summary>
     /// <returns><c>null</c> - not known.</returns>
+    /// <remarks>After <see cref="SetupAsync"/> of the same year: a month it has found no table of is asked for by itself.</remarks>
     private Task<string?> TablesOfMonthAsync(long documentId, int period, CancellationToken ct)
-        => OrUnknownAsync(() => ReadTablesOfMonthAsync(documentId, period, ct), documentId, period, ct);
+        => _setup is { } known && known.Document == documentId && _tablesOfMonths.TryGetValue(period, out var ids)
+            ? Task.FromResult<string?>(FingerprintOf(ids))
+            : OrUnknownAsync(() => ReadTablesOfMonthAsync(documentId, period, ct), documentId, period, ct);
 
     private async Task<string?> ReadTablesOfMonthAsync(long documentId, int period, CancellationToken ct)
-    {
-        var ids = await db.TableInstances.AsNoTracking()
+        => FingerprintOf(await db.TableInstances.AsNoTracking()
             .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period)
-            .Select(i => i.Id).ToListAsync(ct).ConfigureAwait(false);
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.ASCII.GetBytes(string.Join(',', ids.Order()))))[..32];
-    }
+            .Select(i => i.Id).ToListAsync(ct).ConfigureAwait(false));
+
+    private static string FingerprintOf(IEnumerable<long> tables)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.ASCII.GetBytes(string.Join(',', tables.Order()))))[..32];
 
     /// <summary>Whether a formula of the document's template versions reads one of <paramref name="changed"/> of another month.</summary>
     private async Task<bool> FormulasReadAsync(
@@ -621,7 +665,10 @@ public sealed partial class RecalculationJob
         long runId, long documentId, int period, long? comparedWith, ModuleProfile profile, Func<Task<IReadOnlyList<ChangedResultScope>>> different,
         IReadOnlyCollection<ResultCarryOver>? carryOver, (string? Setup, string? Tables) setup, CancellationToken ct)
     {
-        var previous = (await CurrentMonthRunsAsync(documentId, [period], ct).ConfigureAwait(false)).GetValueOrDefault(period);
+        // Without a run of the document before this one there is nothing to compare with, whatever has become current meanwhile.
+        var previous = comparedWith is null
+            ? null
+            : (await CurrentMonthRunsAsync(documentId, [period], ct).ConfigureAwait(false)).GetValueOrDefault(period);
         previous = previous is { DocumentId: not null } ? previous : null;
         IReadOnlyCollection<int>? columns = null;
 
