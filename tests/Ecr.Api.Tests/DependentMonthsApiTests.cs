@@ -314,7 +314,6 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 5m))).ConfigureAwait(true);
         await RecalculateAsync(app, s).ConfigureAwait(true);
         Assert.Equal(5m, await NumberOfAsync(s, Next).ConfigureAwait(true));
-        await CurrentRunAsync(s, Next).ConfigureAwait(true);
         Assert.False(await OutOfDateAsync(s, Next).ConfigureAwait(true));
         await SetStatusAsync(s, 11, DocumentStatus.Approved).ConfigureAwait(true);
 
@@ -373,32 +372,11 @@ public sealed partial class DependentMonthsApiTests(SqlServerFixture sql)
         return (await store.StaleMonthsAsync(s.Doc.DocumentId, s.Doc.ProjectId, period, year: null, CancellationToken.None)
                    .ConfigureAwait(false)).Count > 0
                || (await store.ApprovedReadsChangedAsync(s.Doc.DocumentId, CancellationToken.None).ConfigureAwait(false))
-                   .Any(m => m.PeriodKey == period);
-    }
-
-    /// <summary>A current run of the month with one result, started now: a month is out of date only if it was calculated.</summary>
-    private static async Task CurrentRunAsync(Scenario s, int period)
-    {
-        await using var db = s.Builder.CreateContext();
-        var now = DateTime.UtcNow;
-        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        var methodology = new Ecr.Domain.Entities.Calculations.Methodology(
-            EcrCode.Create("OS" + tag), new LocalizedText(new Dictionary<string, string> { ["en"] = "Methodology" }));
-        db.Methodologies.Add(methodology);
-        await db.SaveChangesAsync().ConfigureAwait(false);
-        var version = new Ecr.Domain.Entities.Calculations.MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, now);
-        db.MethodologyVersions.Add(version);
-        var run = new Ecr.Domain.Entities.Calculations.CalculationRun(s.Doc.ProjectId, period, null, now, s.Doc.DocumentId);
-        run.Complete("Succeeded", now, null, null);
-        run.MakeCurrent();
-        db.CalculationRuns.Add(run);
-        await db.SaveChangesAsync().ConfigureAwait(false);
-        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
-        await new Ecr.Infrastructure.Persistence.CalculationResultStore(db, new TestClock(now)).WriteResultsAsync(
-            run.Id,
-            [new CalculationOutput(s.Doc.DocumentId, "R1", [new CalculationOutputValue(version.Id, null, "OUT", 1m, unit)], [])],
-            CancellationToken.None).ConfigureAwait(false);
-        await db.SaveChangesAsync().ConfigureAwait(false);
+                   .Any(m => m.PeriodKey == period)
+               || await db.FormulaErrors.AsNoTracking()
+                   .AnyAsync(e => e.DocumentId == s.Doc.DocumentId && e.PeriodKey == period
+                                  && e.ErrorCode == Ecr.Domain.Entities.Calculations.FormulaError.ApprovedCode)
+                   .ConfigureAwait(false);
     }
 
     // ── fx-shared-value-edit-in-approved-month: one approved month of the sheet blocks ANY shared value ──
