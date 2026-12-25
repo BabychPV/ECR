@@ -257,6 +257,7 @@ describe('«де використано»: назва роду залежног�
   // ⚠ `data` — окремо нижче: у нього немає підпису-імені (X-11).
   const Kinds = [
     'templateColumn',
+    'templateHeaderField',
     'registryField',
     'methodologySubstance',
     'sourceEntity',
