@@ -74,14 +74,18 @@ BEGIN
     -- тож вартість росла квадратично. Через це клон версії писав перев'язки по рядку, а збирач Land — порціями по 200.
     -- (1) Швидкий вихід: усі перевірки вимагають замороженої версії (Status IN (1, 2)) таблиці рядка, старої чи нової;
     --     немає такої серед таблиць inserted ∪ deleted — немає чого перевіряти (чернетки: клон, збирач). Один прохід.
-    IF NOT EXISTS (
-        SELECT 1
-        FROM (SELECT TableDefId FROM inserted UNION SELECT TableDefId FROM deleted) x
-        JOIN cfg.TableDef t ON t.Id = x.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-    )
+    --     By key from the rows of the statement, whatever the statistics say: joined directly, `inserted` was scanned once per table
+    --     of the whole database.
+    SELECT x.TableDefId
+      INTO #TRCD_frozen
+      FROM (SELECT TableDefId FROM inserted UNION SELECT TableDefId FROM deleted) x
+      JOIN cfg.TableDef t ON t.Id = x.TableDefId
+      JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+      JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+     WHERE v.Status IN (1, 2)
+    OPTION (FORCE ORDER, LOOP JOIN);
+
+    IF NOT EXISTS (SELECT 1 FROM #TRCD_frozen)
         RETURN;
 
     -- (2) Інакше — ті самі перевірки над копіями з кластерним індексом за Id (лінійно-логарифмічно, а не квадратично).
@@ -93,11 +97,8 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #TRCD_i i
-        JOIN cfg.TableDef t ON t.Id = i.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)   -- Published, Deprecated
-          AND NOT EXISTS (SELECT 1 FROM #TRCD_d d WHERE d.Id = i.Id)
+        JOIN #TRCD_frozen z ON z.TableDefId = i.TableDefId
+        WHERE NOT EXISTS (SELECT 1 FROM #TRCD_d d WHERE d.Id = i.Id)
     )
     BEGIN
         THROW 50004, N'Додати колонку в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).', 1;
@@ -108,11 +109,8 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #TRCD_d d
-        JOIN cfg.TableDef t ON t.Id = d.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND NOT EXISTS (SELECT 1 FROM #TRCD_i i WHERE i.Id = d.Id)
+        JOIN #TRCD_frozen z ON z.TableDefId = d.TableDefId
+        WHERE NOT EXISTS (SELECT 1 FROM #TRCD_i i WHERE i.Id = d.Id)
     )
     BEGIN
         THROW 50005, N'Видалити колонку опублікованої або виведеної з обігу версії заборонено [ECR-TMPL-0409 structurallyFrozen]. Використайте CloneFrom (ФВ-7.1).', 1;
@@ -123,11 +121,8 @@ BEGIN
         SELECT 1
         FROM #TRCD_i i
         JOIN #TRCD_d d ON d.Id = i.Id
-        JOIN cfg.TableDef t ON t.Id IN (d.TableDefId, i.TableDefId)
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)   -- Published, Deprecated
-          AND (ISNULL(i.Code,N'')       <> ISNULL(d.Code,N'')
+        JOIN #TRCD_frozen z ON z.TableDefId IN (d.TableDefId, i.TableDefId)
+        WHERE (ISNULL(i.Code,N'')       <> ISNULL(d.Code,N'')
             OR i.DataType               <> d.DataType
             -- ⚠ CAST у int ОБОВ'ЯЗКОВИЙ: Precision і Scale — tinyint, а
             -- ISNULL(tinyint, -1) намагається втиснути -1 у tinyint і падає з
@@ -164,14 +159,18 @@ BEGIN
     -- тож вартість росла квадратично. Через це клон версії писав перев'язки по рядку, а збирач Land — порціями по 200.
     -- (1) Швидкий вихід: усі перевірки вимагають замороженої версії (Status IN (1, 2)) таблиці рядка, старої чи нової;
     --     немає такої серед таблиць inserted ∪ deleted — немає чого перевіряти (чернетки: клон, збирач). Один прохід.
-    IF NOT EXISTS (
-        SELECT 1
-        FROM (SELECT TableDefId FROM inserted UNION SELECT TableDefId FROM deleted) x
-        JOIN cfg.TableDef t ON t.Id = x.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-    )
+    --     By key from the rows of the statement, whatever the statistics say: joined directly, `inserted` was scanned once per table
+    --     of the whole database.
+    SELECT x.TableDefId
+      INTO #TRRD_frozen
+      FROM (SELECT TableDefId FROM inserted UNION SELECT TableDefId FROM deleted) x
+      JOIN cfg.TableDef t ON t.Id = x.TableDefId
+      JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+      JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+     WHERE v.Status IN (1, 2)
+    OPTION (FORCE ORDER, LOOP JOIN);
+
+    IF NOT EXISTS (SELECT 1 FROM #TRRD_frozen)
         RETURN;
 
     -- (2) Інакше — ті самі перевірки над копіями з кластерним індексом за Id (лінійно-логарифмічно, а не квадратично).
@@ -183,11 +182,8 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #TRRD_i i
-        JOIN cfg.TableDef t ON t.Id = i.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND NOT EXISTS (SELECT 1 FROM #TRRD_d d WHERE d.Id = i.Id)
+        JOIN #TRRD_frozen z ON z.TableDefId = i.TableDefId
+        WHERE NOT EXISTS (SELECT 1 FROM #TRRD_d d WHERE d.Id = i.Id)
     )
     BEGIN
         THROW 50004, N'Додати рядок в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).', 1;
@@ -197,11 +193,8 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #TRRD_d d
-        JOIN cfg.TableDef t ON t.Id = d.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND NOT EXISTS (SELECT 1 FROM #TRRD_i i WHERE i.Id = d.Id)
+        JOIN #TRRD_frozen z ON z.TableDefId = d.TableDefId
+        WHERE NOT EXISTS (SELECT 1 FROM #TRRD_i i WHERE i.Id = d.Id)
     )
     BEGIN
         THROW 50005, N'Видалити рядок опублікованої або виведеної з обігу версії заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).', 1;
@@ -212,11 +205,8 @@ BEGIN
         SELECT 1
         FROM #TRRD_i i
         JOIN #TRRD_d d ON d.Id = i.Id
-        JOIN cfg.TableDef t ON t.Id IN (d.TableDefId, i.TableDefId)
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND (ISNULL(i.RowKey,N'') <> ISNULL(d.RowKey,N'')
+        JOIN #TRRD_frozen z ON z.TableDefId IN (d.TableDefId, i.TableDefId)
+        WHERE (ISNULL(i.RowKey,N'') <> ISNULL(d.RowKey,N'')
             OR i.RowKind            <> d.RowKind
             OR i.TableDefId         <> d.TableDefId
             OR i.IsDeleted          <> d.IsDeleted
@@ -242,14 +232,18 @@ BEGIN
     -- тож вартість росла квадратично. Через це клон версії писав перев'язки по рядку, а збирач Land — порціями по 200.
     -- (1) Швидкий вихід: усі перевірки вимагають замороженої версії (Status IN (1, 2)) таблиці рядка, старої чи нової;
     --     немає такої серед таблиць inserted ∪ deleted — немає чого перевіряти (чернетки: клон, збирач). Один прохід.
-    IF NOT EXISTS (
-        SELECT 1
-        FROM (SELECT TableDefId FROM inserted UNION SELECT TableDefId FROM deleted) x
-        JOIN cfg.TableDef t ON t.Id = x.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-    )
+    --     By key from the rows of the statement, whatever the statistics say: joined directly, `inserted` was scanned once per table
+    --     of the whole database.
+    SELECT x.TableDefId
+      INTO #TRFD_frozen
+      FROM (SELECT TableDefId FROM inserted UNION SELECT TableDefId FROM deleted) x
+      JOIN cfg.TableDef t ON t.Id = x.TableDefId
+      JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
+      JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
+     WHERE v.Status IN (1, 2)
+    OPTION (FORCE ORDER, LOOP JOIN);
+
+    IF NOT EXISTS (SELECT 1 FROM #TRFD_frozen)
         RETURN;
 
     -- (2) Інакше — ті самі перевірки над копіями з кластерним індексом за Id (лінійно-логарифмічно, а не квадратично).
@@ -262,11 +256,8 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #TRFD_i i
-        JOIN cfg.TableDef t ON t.Id = i.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND NOT EXISTS (SELECT 1 FROM #TRFD_d d WHERE d.Id = i.Id)
+        JOIN #TRFD_frozen z ON z.TableDefId = i.TableDefId
+        WHERE NOT EXISTS (SELECT 1 FROM #TRFD_d d WHERE d.Id = i.Id)
     )
     BEGIN
         THROW 50004, N'Додати формулу в опубліковану або виведену з обігу версію заборонено [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).', 1;
@@ -276,11 +267,8 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #TRFD_d d
-        JOIN cfg.TableDef t ON t.Id = d.TableDefId
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND NOT EXISTS (SELECT 1 FROM #TRFD_i i WHERE i.Id = d.Id)
+        JOIN #TRFD_frozen z ON z.TableDefId = d.TableDefId
+        WHERE NOT EXISTS (SELECT 1 FROM #TRFD_i i WHERE i.Id = d.Id)
     )
     BEGIN
         THROW 50003, N'Зміна або видалення формули в опублікованій або виведеній з обігу версії заборонені [ECR-TMPL-0409 structurallyFrozen] (ФВ-7.1).', 1;
@@ -295,11 +283,8 @@ BEGIN
         SELECT 1
         FROM #TRFD_i i
         JOIN #TRFD_d d ON d.Id = i.Id
-        JOIN cfg.TableDef t ON t.Id IN (d.TableDefId, i.TableDefId)
-        JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-        JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId
-        WHERE v.Status IN (1, 2)
-          AND (i.TableDefId               <> d.TableDefId
+        JOIN #TRFD_frozen z ON z.TableDefId IN (d.TableDefId, i.TableDefId)
+        WHERE (i.TableDefId               <> d.TableDefId
             OR i.Scope                    <> d.Scope
             OR ISNULL(i.ColumnDefId, -1)  <> ISNULL(d.ColumnDefId, -1)
             OR ISNULL(i.RowDefId, -1)     <> ISNULL(d.RowDefId, -1)
