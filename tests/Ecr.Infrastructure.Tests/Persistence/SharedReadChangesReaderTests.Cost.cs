@@ -43,7 +43,7 @@ public sealed partial class SharedReadChangesReaderTests
         Assert.All(found, f => Assert.True(Math.Max(f.Alone, f.AmongOthers) <= MostPages(f.Records), measured));
     }
 
-    /// <summary>Two pages for the empty answer, some for the journals and the tables, then up to eleven for each record that is compared.</summary>
+    /// <summary>Two pages for the empty answer, some for the journals and the tables, then about eight for each record that is compared.</summary>
     private static long MostPages(int records) => records > SharedReadChangesReader.MaxRecords ? 6_500 : 400 + (records * 15L);
 
     /// <summary>Logical reads of one question, the least of three after the first; each is one trip to the server.</summary>

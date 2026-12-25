@@ -9000,8 +9000,8 @@ reopened, or a person leaves the approved one.
   and of rows are read for one document and one month from that moment on, at most 2,000 records together.
 - `Unknown` means "can't tell": more records than that, a part of the journal is in the archive, or a column of an earlier template version
   has no namesake in the present one. The caller treats it as changed.
-- A value that was changed back is not a change. An added or deleted row changes every asked column of its table. A registry is known as a
-  whole, by the time of its last data change.
+- A change in the same millisecond as the moment counts. A value that was changed back is not a change. An added or deleted row changes
+  every asked column of its table. A registry is known as a whole, by the time of its last data change.
 - A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
   asked: such a formula is `Unknown` for the caller.
 - No new database objects, no migration.

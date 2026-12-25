@@ -21,12 +21,12 @@ public sealed record SharedReadChanges(bool Unknown, IReadOnlySet<(string RowKey
 public interface ISharedReadChanges
 {
     /// <summary>
-    /// The changes of the original sheets (not of their copies) after <paramref name="since"/>. A value that was changed back is not a
+    /// The changes of the original sheets (not of their copies) since <paramref name="since"/>. A value that was changed back is not a
     /// change. A row that was added or deleted changes every asked column of its table: defaults and counted rows leave no record of a cell.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="firstPeriodKey">First month of the year: the shared values are kept under it.</param>
-    /// <param name="since">Moment of the approval, UTC.</param>
+    /// <param name="since">Moment of the approval, UTC. A change in the same millisecond counts as later.</param>
     /// <param name="columnDefIds">Columns that are read, all of the template version of the first month.</param>
     /// <param name="formulaDefIds">Formulas whose registries count.</param>
     /// <param name="ct">Cancellation token.</param>
