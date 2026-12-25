@@ -215,6 +215,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<Jobs.FailedFormulaJobMarks>(); // the same for a job that ended without its result
         services.AddScoped<Jobs.ReaderMonthMarks>(); // fx-common-column-freshness: months that read a value of another month
+        services.AddScoped<IDocumentMonthMarks>(sp => sp.GetRequiredService<Jobs.ReaderMonthMarks>()); // F46: a changed header
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
         services.AddScoped<IApprovedContentStore, ApprovedContentStore>();

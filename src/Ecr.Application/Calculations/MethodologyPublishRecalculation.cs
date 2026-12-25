@@ -187,6 +187,19 @@ public static partial class MethodologyPublishRecalculation
         }
     }
 
+    /// <summary>The months of a calculation that ran during the publication could not be marked again.</summary>
+    /// <param name="log">Logger; null - silent.</param>
+    /// <param name="exception">Error.</param>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="versionId">The published version.</param>
+    internal static void NotMarked(ILogger? log, Exception exception, int methodologyId, int versionId)
+    {
+        if (log is not null)
+        {
+            LogNotMarked(log, exception, methodologyId, versionId);
+        }
+    }
+
     /// <summary>Hop of the queued jobs: the first link, like a registry change (<c>RegistryImpactRecalculationJob</c>).</summary>
     public const int SourceHop = 1;
 
@@ -203,6 +216,10 @@ public static partial class MethodologyPublishRecalculation
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Methodology {MethodologyId} version {VersionId} published: {Count} recalculations could not be queued together; they are queued one by one.")]
     private static partial void LogPortionFailed(ILogger logger, Exception exception, int methodologyId, int versionId, int count);
+
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "Methodology {MethodologyId} version {VersionId} published, but it is not known whether a calculation ran meanwhile: a month calculated during the publication may show a number of the old version.")]
+    private static partial void LogNotMarked(ILogger logger, Exception exception, int methodologyId, int versionId);
 
     [LoggerMessage(EventId = 7342, Level = LogLevel.Error,
         Message = "Methodology {MethodologyId} version {VersionId} published, but its range recalculation was not queued.")]

@@ -331,6 +331,14 @@ public interface ICalculationBindingStore
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);
 
+    /// <summary>Tables that get results of the methodology: its active bindings or, for a library, those of its importers, transitively.</summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Tables in order, each once.</returns>
+    /// <remarks>Default - none (test fakes); the real store: one query per import hop plus one.</remarks>
+    public Task<IReadOnlyList<int>> ListReachedTablesAsync(int methodologyId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<int>>([]);
+
     /// <summary>
     /// The same document periods, read only for some documents and only where the results are shown now: a Current run of the document
     /// or of its project. Superseded or Succeeded alone shows no numbers, and the store has no index to find such a run cheaply.

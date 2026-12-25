@@ -39,7 +39,7 @@ public static class OutOfDateMarks
 
     /// <summary>
     /// The origins of the entries of this kind (a row-less entry, <c>Action = 3</c>). <c>VersionMigration</c> is written by the migration of a
-    /// version itself, <c>RegistryChanged</c> by the job of <c>RegistryMonthMarks</c>; the other two by <see cref="MarkAsync"/>.
+    /// version itself, <c>RegistryChanged</c> by the job of <c>RegistryMonthMarks</c>; the others by <see cref="MarkAsync"/>.
     /// </summary>
     public static IReadOnlyList<string> Origins { get; } =
     [
@@ -50,6 +50,7 @@ public static class OutOfDateMarks
         CellChangeOrigins.CalculationSettings,
         CellChangeOrigins.ReadByOtherMonth,
         CellChangeOrigins.FormulasNotWorkedOut,
+        CellChangeOrigins.HeaderChanged,
     ];
 
     /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
