@@ -273,6 +273,21 @@ BEGIN
         THROW 50017, @exact, 1;
     END;
 
+    -- Step 2 takes these two keys away and gives them back. ALTER TABLE has one number (3727) for "it waited too long" and for "there is no such
+    -- key", so a missing one is told here, before the copy: later it would look like a table in use, for 30 minutes.
+    DECLARE @missingKeys nvarchar(200) =
+        CASE WHEN OBJECT_ID(N'doc.FK_CellValue_Row', N'F') IS NULL THEN N' FK_CellValue_Row (doc.CellValue)' ELSE N'' END
+        + CASE WHEN OBJECT_ID(N'doc.FK_TableRow_Instance', N'F') IS NULL THEN N' FK_TableRow_Instance (doc.TableRow)' ELSE N'' END;
+
+    IF @missingKeys <> N''
+    BEGIN
+        DECLARE @noKeys nvarchar(600) =
+            N'The database has lost a foreign key that the transfer needs:' + @missingKeys
+            + N'. Nothing was changed. Run EXEC arc.usp_RestoreArchiveConstraints, then start the transfer again.';
+
+        THROW 50023, @noKeys, 1;
+    END;
+
     ------------------------------------------------------------------------
     -- ЖУРНАЛ — на КОЖЕН зачеплений проєкт, а не лише на @ProjectId.
     --
@@ -780,10 +795,15 @@ BEGIN
     ------------------------------------------------------------------------
     -- The locks first, and this procedure is the one that gives way. People go on working in the other years: a save has its row and then
     -- wants its cell, the first opening of a month has the instance and then writes rows, so no order of whole tables fits both. Whoever
-    -- asks for a table meanwhile queues behind this wait. So a wait ends after 2 seconds, and after it or a deadlock everything is given
-    -- back, the others go on, and it is tried again after 5 seconds. Nothing is changed or read before the last lock is there, and the
-    -- copy of step 1 stays, so a repetition costs nothing. The end is 30 minutes: then the run is `Failed` as after any other error.
-    DECLARE @locksUntil datetime2(3) = DATEADD(MINUTE, 30, SYSUTCDATETIME()), @locked bit = 0, @lockProbe int;
+    -- asks for a table meanwhile queues behind this wait. So each lock is waited for 2 seconds at most (six tables, about 12 seconds in an
+    -- attempt), and after that or a deadlock everything is given back, the others go on, and it is tried again after 5 seconds. Nothing is
+    -- changed or read before the last lock is there, and the copy of step 1 stays, so a repetition costs nothing. The end is 30 minutes: then
+    -- the run is `Failed` as after any other error.
+    --
+    -- The lock is Sch-M on all six, because TRUNCATE wants it: a reader (row versions, no row lock) passes a TABLOCKX, and TRUNCATE would then
+    -- wait for him without a limit. The keys give it on the cells, the rows and the instances. The other three have no key here: they get the
+    -- setting of LOCK_ESCALATION that they have already.
+    DECLARE @locksUntil datetime2(3) = DATEADD(MINUTE, 30, SYSUTCDATETIME()), @locked bit = 0;
 
     WHILE @locked = 0
     BEGIN
@@ -795,10 +815,13 @@ BEGIN
 
             ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;
             ALTER TABLE doc.TableRow  DROP CONSTRAINT FK_TableRow_Instance;
-            SELECT @lockProbe = MIN(PeriodKey) FROM doc.TableInstance       WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
-            SELECT @lockProbe = MIN(PeriodKey) FROM doc.CellPermitPart      WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
-            SELECT @lockProbe = MIN(PeriodKey) FROM doc.CellStyle           WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
-            SELECT @lockProbe = MIN(PeriodKey) FROM doc.CellFormulaOverride WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
+
+            SET @sql = N'';
+            SELECT @sql += N'ALTER TABLE doc.' + QUOTENAME(t.name) + N' SET (LOCK_ESCALATION = '
+                         + t.lock_escalation_desc COLLATE DATABASE_DEFAULT + N'); '
+            FROM sys.tables AS t
+            WHERE t.object_id IN (OBJECT_ID(N'doc.CellPermitPart'), OBJECT_ID(N'doc.CellStyle'), OBJECT_ID(N'doc.CellFormulaOverride'));
+            EXEC sys.sp_executesql @sql;
             SET @locked = 1;
         END TRY
         BEGIN CATCH
