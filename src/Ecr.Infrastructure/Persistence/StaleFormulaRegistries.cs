@@ -93,6 +93,21 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
+    /// The marks of <see cref="Runless"/> for one document as one value, in the shape of <see cref="Json"/>: a column of a statement that
+    /// runs anyway. As a statement of its own it was one command more for each month without a run.
+    /// </summary>
+    /// <param name="document">Document as it is written in the statement.</param>
+    /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
+    public static string RunlessJson(string document, string period) => $"""
+        (SELECT DISTINCT COALESCE(entry.CorrelationId, N'') AS Code, entry.ChangedAt AS ChangedAt
+           FROM aud.RowChange AS entry
+          WHERE entry.DocumentId = {document} AND entry.PeriodKey = {period}
+            AND entry.Origin = N'{Application.Documents.CellChangeOrigins.RegistryChanged}'
+            AND {NoRunSince("entry", $"(SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = {document})", document, period)}
+            FOR JSON PATH)
+        """;
+
+    /// <summary>
     /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>
     /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
