@@ -89,8 +89,7 @@ public sealed partial class RecalculationJob
         /// <summary>
         /// Whether the run proves that the WHOLE month has seen everything up to it: a run of the document, not of one sheet or a part.
         /// </summary>
-        public bool CoversMonth => DocumentId is not null && FullAsOf == Started
-                                   && ModuleProfile.ReadInputsScope(Profile) == ModuleProfile.DocumentInputsScope;
+        public bool CoversMonth => DocumentId is not null && Persistence.FullCalculation.ByItself(Started, FullAsOf, Profile);
     }
 
     /// <summary>The current runs; of the month of a probe - the run that was current then.</summary>

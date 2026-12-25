@@ -50,6 +50,13 @@ internal static class FullCalculation
     public static string SinceOfSheet(string run, string sheetDefId)
         => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
 
+    /// <summary>Strict, in memory: this very run calculated the whole month and took nothing over from an older one; unknown is <c>false</c>.</summary>
+    /// <param name="startedAt">Start of the run.</param>
+    /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>
+    /// <param name="profileJson">Its profile.</param>
+    public static bool ByItself(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
+        => fullAsOf == startedAt && ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope;
+
     private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
 
     private static string Scope(string run)
