@@ -207,7 +207,7 @@ public sealed partial class DocumentVersionMigrationTests
                         formula, kind, sheets.Target.Table, predicate ? null : SharedRow, sameColumn ? sheets.Target.Value : y.TargetC2,
                         predicate ? "{}" : null, periodOffset, sortOrder: 1));
                     db.ApprovalStates.Add(StateOf(y, y.Doc.SheetDefId, November, approved: true));
-                    await db.SaveChangesAsync().ConfigureAwait(false);
+                    SaveAsDraft(db, y.TargetTableDefId);
                 }
 
                 using var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);

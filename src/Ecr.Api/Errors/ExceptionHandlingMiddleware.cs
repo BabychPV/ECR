@@ -37,6 +37,10 @@ public sealed partial class ExceptionHandlingMiddleware(
         Message = "Database temporarily busy or unavailable (503, Retry-After); {Code}. CorrelationId={CorrelationId}")]
     private partial void LogDatabaseBusy(Exception exception, string code, string correlationId);
 
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The database refused to change a published template version; no check before it did. {Code}. CorrelationId={CorrelationId}")]
+    private partial void LogFrozenByDatabase(Exception exception, string code, string correlationId);
+
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Request rejected: {Code} ({Status}). CorrelationId={CorrelationId}")]
     private partial void LogRejected(string code, int status, string correlationId);
@@ -118,6 +122,10 @@ public sealed partial class ExceptionHandlingMiddleware(
             // The stack goes TO THE LOG, and only there. The client gets a CorrelationId —
             // that is enough to find this very entry.
             LogUnhandled(exception, correlationId);
+        }
+        else if (Ecr.Infrastructure.Persistence.FrozenStructureRefusal.Is(exception))
+        {
+            LogFrozenByDatabase(exception, code, correlationId);
         }
         else
         {
@@ -814,6 +822,16 @@ public sealed partial class ExceptionHandlingMiddleware(
                 : (StatusCodes.Status400BadRequest, ErrorCodes.RequestInvalid,
                    "Запит не відповідає очікуваній формі: перевірте типи полів і синтаксис JSON.",
                    MalformedRequestDetails),
+
+        // The triggers refuse to change a published version. The handlers do it earlier with the version's name; a path that would not
+        // must still say what is refused and what to do, not "internal error".
+        _ when Ecr.Infrastructure.Persistence.FrozenStructureRefusal.Is(exception) =>
+            (StatusCodes.Status409Conflict, "ECR-TMPL-0409",
+             "The structure of a published or withdrawn template version cannot be changed. Clone the version, change the draft and publish it.",
+             new Dictionary<string, object?>
+             {
+                 ["messageKey"] = "err.ECR-TMPL-0409.frozenByDatabase",
+             }),
 
         // ⛔ R5-E1/E1-04: a temporary DB failure is not an "internal error" but "try later". Exhausted
         // `EnableRetryOnFailure` retries (deadlock 1205), command timeout (-2) and connection drop/unavailability

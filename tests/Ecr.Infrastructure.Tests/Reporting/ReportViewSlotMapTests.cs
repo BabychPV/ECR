@@ -66,7 +66,7 @@ public sealed class ReportViewSlotMapTests(ITestOutputHelper output) : IAsyncLif
         Assert.Equal(expected, await MapAsync(versioned));
 
         // Зміна шаблону (м'яке видалення місячної колонки M5): мапа переписана - без рядка M5, слоти зсунулися.
-        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {doc.MonthColumnDefIds[4]}");
+        await ExecuteAsync(FrozenStructure.RemoveColumns($"Id = {doc.MonthColumnDefIds[4]}"));
         var changed = await RunAsync(onlyIfChanged: true, monthRouting: true);
         Assert.Contains("Altered", changed.Template);
         var expectedAfter = await ExpectedMapAsync(doc.TableDefId);
