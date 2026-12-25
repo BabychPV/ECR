@@ -148,6 +148,30 @@ public sealed class FormulaErrorRecalculationTests
         Assert.Equal(_c, Assert.Single(Events()).Address.ColumnDefId);
     }
 
+    /// <summary>F132: twenty such formulas ask the stores for nothing more than one does.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public async Task Twenty_formulas_that_cannot_be_read_cost_the_calls_of_one()
+    {
+        var one = await CallsAsync(1);
+        var twenty = await CallsAsync(20);
+
+        Assert.Equal((1 + 1, 20 + 1), (one.Marked, twenty.Marked));
+        Assert.Equal(one.Calls, twenty.Calls);
+
+        static async Task<(int Marked, string Calls)> CallsAsync(int unreadable)
+        {
+            var test = new FormulaErrorRecalculationTests();
+            test.Arrange(b: 2m, e: 2m, hasErrors: false, expressionOfC: "[A] / / [B]", more: unreadable - 1);
+            await test.Service().RecalculateAsync(TableInstance, test.Dirty(), CancellationToken.None);
+
+            object[] ports = [test._cells, test._rows, test._metadata, test._versions, test._audit, test._uow, test._errors];
+            var calls = ports.SelectMany(port => port.ReceivedCalls()).Select(call => call.GetMethodInfo().Name).ToList();
+            var apply = Assert.Single(test._errors.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync));
+            return (((IReadOnlyCollection<FormulaErrorRow>)apply.GetArguments()[0]!).Count, string.Join(", ", calls));
+        }
+    }
+
     private List<CellChangeRecord> Events()
         => [.. _audit.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IAuditWriter.WriteCellChangesAsync))
@@ -189,7 +213,7 @@ public sealed class FormulaErrorRecalculationTests
     }
 
     /// <summary>Таблиця A, B, E (входи), C = [A]/[B], D = [C]*2 + [E]; збережено C=5, D=11 (обчислені).</summary>
-    private void Arrange(decimal b, decimal e, bool hasErrors, IReadOnlyList<FormulaErrorRow>? persisted = null, string expressionOfC = "[A] / [B]")
+    private void Arrange(decimal b, decimal e, bool hasErrors, IReadOnlyList<FormulaErrorRow>? persisted = null, string expressionOfC = "[A] / [B]", int more = 0)
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         var sheet = builder.Sheet("S");
@@ -204,6 +228,14 @@ public sealed class FormulaErrorRecalculationTests
         formulaC.SetEvaluationOrder(0);
         var formulaD = builder.Formula(table, "[C] * 2 + [E]", FormulaScope.Column, d);
         formulaD.SetEvaluationOrder(1);
+        List<FormulaDef> others = [];
+        for (var i = 0; i < more; i++)
+        {
+            var other = builder.Formula(table, expressionOfC, FormulaScope.Column, builder.Column(table, $"X{i}", CellDataType.Formula));
+            other.SetEvaluationOrder(2 + i);
+            others.Add(other);
+        }
+
         var snapshot = builder.Build();
 
         (_tableId, _b, _e, _c, _d, _formulaC, _formulaD) =
@@ -236,6 +268,7 @@ public sealed class FormulaErrorRecalculationTests
             FormulaDependency.ForFormula(formulaC.Id, 0, table.Id, RowKeyValue, bColumn.Id, null, null, 1),
             FormulaDependency.ForFormula(formulaD.Id, 0, table.Id, RowKeyValue, c.Id, null, null, 2),
             FormulaDependency.ForFormula(formulaD.Id, 0, table.Id, RowKeyValue, eColumn.Id, null, null, 3),
+            .. others.Select(o => FormulaDependency.ForFormula(o.Id, 0, table.Id, RowKeyValue, bColumn.Id, null, null, 4)),
         ]);
 
         _errors.ReadInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
