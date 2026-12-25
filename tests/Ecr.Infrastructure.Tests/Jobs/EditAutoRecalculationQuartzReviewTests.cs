@@ -177,6 +177,36 @@ public sealed partial class EditAutoRecalculationQuartzReviewTests : IAsyncLifet
             string.Join(',', JsonNode.Parse(QuartzRecalculationMerge.Merge(waiting, added))!["adminClosedPeriods"]!.AsArray()
                 .Select(n => n!.GetValue<int>())));
 
+    /// <summary>The passes that led to a waiting job survive a merge in any order: months in a circle could go on for ever otherwise.</summary>
+    [Theory]
+    [InlineData("{}", """{"readerPasses":[2026041]}""", "2026041")]
+    [InlineData("""{"readerPasses":[2026041,2026042]}""", """{"readerPasses":null}""", "2026041,2026042")]
+    [InlineData("""{"readerPasses":[2026041,2026042]}""", """{"readerPasses":[2026041,2026051]}""", "2026041,2026042,2026051")]
+    [Trait("Requirement", "fx-year-needs-no-second-press")]
+    public void The_history_of_passes_is_merged(string waiting, string added, string expected)
+        => Assert.Equal(
+            expected,
+            string.Join(',', JsonNode.Parse(QuartzRecalculationMerge.Merge(waiting, added))!["readerPasses"]!.AsArray()
+                .Select(n => n!.GetValue<int>())));
+
+    /// <summary>A month gets three passes and no fourth; a merge never lowers its count, and another month has a count of its own.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-year-needs-no-second-press")]
+    public void A_month_gets_three_passes_of_one_press()
+    {
+        int[]? history = null;
+        for (var pass = 0; pass < ReaderPassHistory.Limit; pass++)
+        {
+            Assert.True(ReaderPassHistory.Allows(history, 202604));
+            history = ReaderPassHistory.With(history, 202604);
+        }
+
+        Assert.False(ReaderPassHistory.Allows(history, 202604));
+        Assert.False(ReaderPassHistory.Allows(ReaderPassHistory.Union(ReaderPassHistory.With(null, 202604), history), 202604));
+        Assert.True(ReaderPassHistory.Allows(history, 202605));
+        Assert.Equal([202604, 202606, 202602, 202601], ReaderPassHistory.InOrder([202601, 202602, 202604, 202606], 202603));
+    }
+
     /// <summary>
     /// ✎ Огляд «тестові прогалини»: правки під час прогону автоперерахунку дають РІВНО одну наступну задачу (злиті), не по
     /// задачі на правку і не жодної.
