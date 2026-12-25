@@ -430,17 +430,11 @@ public sealed partial class RecalculationJob
         var since = DateTime.SpecifyKind(baseline.Values.Min(b => b.Inputs), DateTimeKind.Utc) - NightlyInputsSkew;
 
         // Версії шаблону документа (структура, формули, прив'язки цих версій) і шаблони — для зв'язок джерел.
-        var versions = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                select new { s.TemplateVersionId, v.TemplateId })
+        var versions = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
+            .Select(t => new { t.TemplateVersionId, t.TemplateId })
             .Distinct()
             .OrderBy(x => x.TemplateVersionId)
-            .Take(MaxNightlyTemplateVersions + 1)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .ToList();
         if (versions.Count > MaxNightlyTemplateVersions)
         {
             return new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Configuration);

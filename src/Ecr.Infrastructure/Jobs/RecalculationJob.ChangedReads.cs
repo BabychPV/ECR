@@ -444,16 +444,11 @@ public sealed partial class RecalculationJob
     private async Task<List<ColumnRead>?> LoadReadsOfColumnsAsync(long documentId, IReadOnlySet<int> changed, CancellationToken ct)
     {
         var columns = changed.ToList();
-        var versions = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
-                select sh.TemplateVersionId)
+        var versions = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
+            .Select(t => t.TemplateVersionId)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(CrossReadVersionLimit + 1)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Order()
+            .ToList();
         if (versions.Count > CrossReadVersionLimit)
         {
             return null;

@@ -738,15 +738,7 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<bool> SourceKeepsMonthsAsync(long documentId, CancellationToken ct)
     {
-        var instances = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                where i.DocumentId == documentId
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
-                select new { i.TableDefId, sh.TemplateVersionId })
-            .Distinct()
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var instances = await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false);
         var tableDefIds = instances.Select(i => i.TableDefId).Distinct().ToList();
         var versionIds = instances.Select(i => i.TemplateVersionId).Distinct().ToList();
 
@@ -957,17 +949,11 @@ public sealed partial class RecalculationJob
             Func<IReadOnlyList<(int Month, DateTime Since)>, Task<HashSet<int>>>? SourceMonths)>
         DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct, MonthProbe? probe = null)
     {
-        var versions = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                select new { s.TemplateVersionId, v.TemplateId })
+        var versions = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
+            .Select(t => new { t.TemplateVersionId, t.TemplateId })
             .Distinct()
             .OrderBy(x => x.TemplateVersionId)
-            .Take(MaxNightlyTemplateVersions + 1)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .ToList();
         if (versions.Count > MaxNightlyTemplateVersions)
         {
             return (_ => Task.FromResult(true), null);
@@ -1253,16 +1239,11 @@ public sealed partial class RecalculationJob
 
     private async Task<Func<int, int, bool>> CrossReadsCoreAsync(long documentId, CancellationToken ct)
     {
-        var versionIds = await (
-                from i in DocumentInstancesQuery(db, documentId)
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join sh in db.SheetDefs.AsNoTracking() on t.SheetDefId equals sh.Id
-                select sh.TemplateVersionId)
+        var versionIds = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
+            .Select(t => t.TemplateVersionId)
             .Distinct()
-            .OrderBy(id => id)
-            .Take(CrossReadVersionLimit + 1)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            .Order()
+            .ToList();
 
         // ✎ Повторний огляд M-b: версій понад стелю — перелік залежностей неповний: кожен пізніший місяць читає кожен раніший.
         if (versionIds.Count > CrossReadVersionLimit)

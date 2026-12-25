@@ -4042,6 +4042,25 @@ public sealed partial class RecalculationJob(
                         && i.DocumentId == documentId);
     }
 
+    /// <summary>A table a document has in some month.</summary>
+    /// <param name="TableDefId">Table.</param>
+    /// <param name="TemplateVersionId">Template version of the table.</param>
+    /// <param name="TemplateId">Its template.</param>
+    internal sealed record DocumentTable(int TableDefId, int TemplateVersionId, int TemplateId);
+
+    /// <summary>The tables of a document in all its months, each once, with the template versions they are of.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static Task<List<DocumentTable>> DocumentTablesAsync(EcrDbContext db, long documentId, CancellationToken ct)
+        => (from i in DocumentInstancesQuery(db, documentId)
+            join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+            join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+            select new DocumentTable(i.TableDefId, s.TemplateVersionId, v.TemplateId))
+            .Distinct()
+            .ToListAsync(ct);
+
     /// <summary>Прив'язки методологій до таблиць документа, РОЗКЛАДЕНІ ЗА ПЕРІОДАМИ.</summary>
     /// <param name="request">Завдання перерахунку.</param>
     /// <param name="periods">Періоди в скоупі запису, за зростанням.</param>
