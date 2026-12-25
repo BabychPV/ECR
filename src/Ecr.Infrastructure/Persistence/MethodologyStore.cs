@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// лише щоб тест міг перевірити відмову на малій стелі; продукт іде через
 /// конструктор з одним параметром і бере <see cref="MaxChildren"/>.
 /// </param>
-public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
+public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
 {
     private readonly ApprovedBindingSetCache? _approvedSets;
 
@@ -260,25 +260,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 ct)
             .ConfigureAwait(false);
 
-        // ⚠ Deprecated теж бере участь: версія, виведена з обігу, лишається
-        // чинною для періодів, які вона рахувала, — так само, як у
-        // `Methodology.VersionOn`. Два різні правила вибору версії розійшлися б
-        // на першому ж перерахунку минулого періоду.
-        IReadOnlyList<LibraryVersion> versions = [.. allVersions.Where(v => v.EffectiveFrom <= onDate)];
-
-        // ⛔ Правило вибору — те саме, що в `Methodology.VersionOn` і
-        // `MethodologyResolver`, і задане воно один раз у домені. Тут стояло
-        // `OrderByDescending(v => v.EffectiveFrom).First()`, тобто третя копія
-        // того самого дефекту: за рівних дат вигравав перший рядок вибірки
-        // (`H-24d-4`).
-        var effective = versions
-            .GroupBy(v => v.MethodologyId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderByDescending(
-                        v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id),
-                        MethodologyVersionKey.Currency)
-                      .First().Id);
+        var effective = EffectiveLibraries(allVersions, onDate);
 
         var versionIds = effective.Values.Order().ToList();
 
@@ -307,6 +289,30 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 versionId,
                 versionId is { } id && byVersion.TryGetValue(id, out var codes) ? codes : []);
         })];
+    }
+
+    /// <summary>Which version of each library is in effect on the date; a library without one is absent.</summary>
+    private static Dictionary<int, int> EffectiveLibraries(IReadOnlyList<LibraryVersion> allVersions, DateOnly onDate)
+    {
+        // ⚠ Deprecated теж бере участь: версія, виведена з обігу, лишається
+        // чинною для періодів, які вона рахувала, — так само, як у
+        // `Methodology.VersionOn`. Два різні правила вибору версії розійшлися б
+        // на першому ж перерахунку минулого періоду.
+        IReadOnlyList<LibraryVersion> versions = [.. allVersions.Where(v => v.EffectiveFrom <= onDate)];
+
+        // ⛔ Правило вибору — те саме, що в `Methodology.VersionOn` і
+        // `MethodologyResolver`, і задане воно один раз у домені. Тут стояло
+        // `OrderByDescending(v => v.EffectiveFrom).First()`, тобто третя копія
+        // того самого дефекту: за рівних дат вигравав перший рядок вибірки
+        // (`H-24d-4`).
+        return versions
+            .GroupBy(v => v.MethodologyId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(
+                        v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id),
+                        MethodologyVersionKey.Currency)
+                      .First().Id);
     }
 
     /// <summary>Published/deprecated dated versions of the libraries, newest first.</summary>
