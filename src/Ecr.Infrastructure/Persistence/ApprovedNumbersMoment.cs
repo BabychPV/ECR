@@ -18,13 +18,14 @@ internal static class ApprovedNumbersMoment
     private const int ApproveAction = (int)ApprovalAction.Approve;
 
     /// <summary>
-    /// SQL expression: when the numbers were calculated that the approval was confirmed with; the earliest moment there is if that was not known,
+    /// SQL expression: when the numbers were calculated that the approval was confirmed with; the creation of the document if that was not known,
     /// <c>NULL</c> - the approval was not confirmed with old numbers, or is from before that was recorded.
     /// </summary>
     /// <param name="approval">Alias of <c>wf.ApprovalState</c>, approved. It goes into the text of the statement: a constant of the code only.</param>
     public static string OfOldNumbers(string approval) => $"""
         (SELECT TOP (1) CASE WHEN k.facts IS NOT NULL
-                             THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127), '00010101') END
+                             THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127),
+                                         (SELECT d.CreatedAt FROM doc.Document AS d WHERE d.Id = {approval}.DocumentId)) END
            FROM wf.ApprovalEvent e
            CROSS APPLY (SELECT CASE WHEN e.Reason LIKE N'{OutOfDateRecord.Word}=%' THEN SUBSTRING(e.Reason, LEN(N'{OutOfDateRecord.Word}=') + 1, 4000) END AS txt) q
            CROSS APPLY (SELECT CASE WHEN ISJSON(q.txt) = 1 THEN q.txt END AS facts) k
