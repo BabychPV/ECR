@@ -123,6 +123,43 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
         Assert.Contains(CollectionCoverage.SkippedPointCeiling, Assert.Single(collections).Body, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 101 errors and 5 warnings of coverage: of the failures without a line of their own a channel is told as many as it would get. One
+    /// error has no place beside the failed recalculation, one is over the limit of the read.
+    /// </summary>
+    /// <remarks>Red before the fix for the channel that takes errors only: "and 7 more".</remarks>
+    [Theory]
+    [InlineData(NotificationSeverity.Error, 2)]
+    [InlineData(NotificationSeverity.Info, 7)]
+    public async Task A_channel_is_told_of_as_many_unnamed_failures_as_it_takes(NotificationSeverity from, int more)
+    {
+        var (collections, _, _) = await RunAsync(failedCollections: 0, (db, entityId, _) =>
+        {
+            AddCoverage(db, entityId, 1900, NotificationJob.MaxDigestItems + 1, CollectionCoverage.SkippedPointCeiling);
+            AddCoverage(db, entityId, 2100, 5, CollectionCoverage.SkippedPeriodClosed);
+        }, from: from);
+
+        var message = Assert.Single(collections);
+        Assert.Contains($"[coverage] and {more} more of this kind.", message.Body, StringComparison.Ordinal);
+        Assert.Contains($"{NotificationJob.MaxDigestItems - 1 + more}", message.Subject, StringComparison.Ordinal);
+    }
+
+    /// <summary>One error among a few warnings: a channel for errors only is told of the error alone, by name and by number.</summary>
+    /// <remarks>Red before the fix: the message is made for the most serious line and carries all the others too.</remarks>
+    [Fact]
+    public async Task A_channel_for_errors_only_is_not_told_of_warnings()
+    {
+        var (collections, _, _) = await RunAsync(failedCollections: 0, (db, entityId, _) =>
+        {
+            AddCoverage(db, entityId, 1900, 1, CollectionCoverage.SkippedPointCeiling);
+            AddCoverage(db, entityId, 2100, 3, CollectionCoverage.SkippedPeriodClosed);
+        }, from: NotificationSeverity.Error);
+
+        var message = Assert.Single(collections);
+        Assert.Contains(CollectionCoverage.SkippedPointCeiling, message.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(CollectionCoverage.SkippedPeriodClosed, message.Body, StringComparison.Ordinal);
+    }
+
     /// <summary>Control, green before the fix too: the failures that were only counted do not come again an hour later.</summary>
     [Fact]
     public async Task The_next_run_does_not_send_the_same_failures_again()
@@ -164,6 +201,15 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>Records of coverage with one status, each in a month of its own.</summary>
+    private static void AddCoverage(EcrDbContext db, int entityId, int fromYear, int count, string status)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            db.CollectionCoverages.Add(CollectionCoverage.Skipped(entityId, ((fromYear + i) * 100) + 1, status, "said", Now.AddMinutes(-10)));
+        }
+    }
+
     private static JobProgress FailedJob(string id, Type job, DateTime at)
     {
         var failed = new JobProgress(id, job.FullName!, at.AddMinutes(-1));
@@ -174,7 +220,7 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
     /// <summary>The digest over the failures; the messages of the channel for collections and of the channel for jobs.</summary>
     private async Task<(IReadOnlyList<NotificationMessage> Collections, IReadOnlyList<NotificationMessage> Jobs, string Tag)> RunAsync(
         int failedCollections, Action<EcrDbContext, int, string>? alsoFailed = null, int runs = 1, TimeSpan? step = null,
-        Action<EcrDbContext, int, string>? later = null)
+        Action<EcrDbContext, int, string>? later = null, NotificationSeverity from = NotificationSeverity.Info)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
         var entityCode = $"MANY-{tag}";
@@ -223,7 +269,7 @@ public sealed class NotificationJobManyFailuresTests(SqlServerFixture sql)
                 $"many-{tag}",
                 [collectionChannel, jobChannel, exportChannel],
                 [
-                    new NotificationRule(NotificationEventKind.CollectionFailed, collectionChannel.Id, NotificationSeverity.Info),
+                    new NotificationRule(NotificationEventKind.CollectionFailed, collectionChannel.Id, from),
                     new NotificationRule(NotificationEventKind.JobFailed, jobChannel.Id, NotificationSeverity.Info),
                     new NotificationRule(NotificationEventKind.ExportFailed, exportChannel.Id, NotificationSeverity.Info),
                 ]));
