@@ -27,7 +27,7 @@ public static class FormulaErrorIssues
 
         var messages = new List<ValidationMessage>();
         // The mark of an approved month is no error: after the return the month is calculated, and the mark goes.
-        foreach (var cell in (cells ?? []).Where(c => c.ErrorCode != FormulaError.ApprovedCode))
+        foreach (var cell in (cells ?? []).Where(c => !FormulaError.IsMark(c.ErrorCode)))
         {
             if (!tables.TryGetValue(cell.TableDefId, out var table)
                 || table.Columns.FirstOrDefault(c => c.Id == cell.ColumnDefId) is not { } column)

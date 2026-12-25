@@ -60,24 +60,24 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>
-    /// A column of the year stays editable while one month is open, January approved or not. The number of the year made of it has to follow:
-    /// otherwise the page shows a new input next to the old number.
+    /// October stays editable while January is approved. The number of the year made of it has to follow: otherwise the page shows a new input next
+    /// to the old number. (A typed value of the whole year is refused here: an approved month shows it.)
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-late-row-year-number-missing")]
-    public Task An_edit_of_a_column_of_the_year_with_january_approved_renews_the_number_of_the_year()
+    public Task An_edit_of_october_with_january_approved_renews_the_number_of_the_year()
         => OnYearlyPageAsync(
             [1],
             async (s, app, client, page) =>
             {
                 var version = (await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(true)).GetProperty("rowVersion").GetString();
                 var answer = await ExpectAsync(
-                    app, HttpStatusCode.OK, page.PatchRowAsync(client, s.RowKey, version, ("PLAIN", "5"))).ConfigureAwait(true);
+                    app, HttpStatusCode.OK, page.PatchRowAsync(client, s.RowKey, version, ("M10", "5"))).ConfigureAwait(true);
                 await ExpectNumberAsync(s, app, client, page, "YF", s.RowKey, 10m, answer).ConfigureAwait(true);
             },
-            beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false));
+            beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M10"));
 
     private static async Task ExpectNumberAsync(
         Scenario s, EcrApiFactory app, HttpClient client, YearlyPage page, string formula, string rowKey, decimal value, string answer)
@@ -115,8 +115,8 @@ public sealed partial class MonthMirrorRowsApiTests
         return $"jobs: {string.Join("\n      ", jobs)}\nerrors: {string.Join("; ", errors)}";
     }
 
-    /// <summary>A column of the year with [PLAIN] * 2, on request with a factor that reads a registry and is always 1.</summary>
-    private static async Task AddYearFormulaAsync(Scenario s, string code, bool readsRegistry, bool monthFormula)
+    /// <summary>A column of the year with the source * 2, on request with a factor that reads a registry and is always 1.</summary>
+    private static async Task AddYearFormulaAsync(Scenario s, string code, bool readsRegistry, bool monthFormula, string source = "PLAIN")
     {
         static LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
 
@@ -129,12 +129,12 @@ public sealed partial class MonthMirrorRowsApiTests
 
         var factor = readsRegistry ? $" * IFERROR(REGCOUNT('{registry.Code}', 1 = 1) * 0 + 1, 1)" : string.Empty;
         var formula = new FormulaDef(
-            s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes["PLAIN"]}] * 2{factor}", ExpressionDialect.Template);
+            s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes[source]}] * 2{factor}", ExpressionDialect.Template);
         formula.AssignColumn(column.Id);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-            formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds["PLAIN"], filterJson: null, periodOffset: null, sortOrder: 0));
+            formula.Id, dependsOnKind: 0, s.Doc.TableDefId, rowKey: null, s.ColumnIds[source], filterJson: null, periodOffset: null, sortOrder: 0));
         if (monthFormula)
         {
             var ofMonth = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "1 + 1", ExpressionDialect.Template);

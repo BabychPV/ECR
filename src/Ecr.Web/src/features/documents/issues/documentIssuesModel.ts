@@ -1077,6 +1077,8 @@ function calcText(
         problem: t('inspector.issues.calc.formula.problem', { cause: params.cause }),
         why: params.indicators.length > 0 ? t('inspector.issues.calc.formula.whyIndicators', { indicators: params.indicators }) : t('inspector.issues.calc.formula.why'),
       };
+    case 'notCalculated':
+      return { problem: t('inspector.issues.calc.notCalculated.problem'), why: t('inspector.issues.calc.notCalculated.why') };
     case 'approvedNumber':
       return { problem: t('inspector.issues.calc.approvedNumber.problem'), why: t('inspector.issues.calc.approvedNumber.why') };
     case 'blocked':

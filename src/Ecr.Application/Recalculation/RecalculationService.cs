@@ -1370,8 +1370,9 @@ public sealed class RecalculationService(
         var marks = formulaErrors is null
             ? null
             : new ApprovedMonthMarks(
-                [.. persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)], errors.Outcomes, changedIn,
+                [.. persisted.Where(p => Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode))], errors.Outcomes, changedIn,
                 IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)),
+                HasNumber: o => stored.TryGetValue(new CellKey(0, o.TableDefId, o.RowKey, o.Address.ColumnDefId), out var kept) && !kept.IsEmpty,
                 approvedRows);
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
