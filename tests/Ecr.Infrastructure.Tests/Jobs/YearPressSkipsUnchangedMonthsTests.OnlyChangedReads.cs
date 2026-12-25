@@ -344,6 +344,110 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
+    /// March writes its formulas and then its methodology fails for good. The months that read March are carried on by the next job although
+    /// the plan never held them: with or without other months left in it. If nobody reads March, nobody runs.
+    /// </summary>
+    [Theory]
+    [InlineData(true, new[] { 202603 }, new[] { 202604, 202605, 202606 })]
+    [InlineData(true, new[] { 202603, 202605 }, new[] { 202604, 202605, 202606 })]
+    [InlineData(false, new[] { 202603 }, new int[0])]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_month_that_fails_for_good_loses_no_reader(bool readsMarch, int[] edited, int[] expected)
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+
+        Assert.Equal(expected, await AfterMarchFailsAsync(readsMarch, edited, () => { }));
+    }
+
+    /// <summary>Who reads the failed month cannot be asked: every later month is calculated, and the job reports the failure of the month.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_failed_month_whose_readers_are_not_known_moves_every_later_month()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var fault = new FaultOnce("FormulaDependency");
+        _interceptor = fault;
+
+        Assert.Equal([202604, 202605, 202606], await AfterMarchFailsAsync(readsMarch: false, [202603], () => fault.Armed = true));
+        Assert.True(fault.Hit);
+    }
+
+    /// <summary>The months that are current after a cascade in which March changed a number and then failed; the jobs run in the real worker.</summary>
+    private async Task<List<int>> AfterMarchFailsAsync(bool readsMarch, int[] edited, Action beforeFailing)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, other) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, readsMarch ? changed : other, kind: 5, offset: readsMarch ? (short)3 : (short)2);
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            async period =>
+            {
+                if (period == 202603)
+                {
+                    await RecalculatedAsync(document, 202603, changed, at);
+                    beforeFailing();
+                    throw new InsufficientExecutionStackException("test: methodology of the failing month");
+                }
+            });
+        var target = CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year);
+        string jobId;
+        await using (var host = NewHost())
+        {
+            jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                target, CascadePayload(document, edited), CancellationToken.None);
+        }
+
+        await RunWorkerUntilIdleAsync(builder, target);
+
+        var failed = (await RowAsync(jobId))!;
+        Assert.Equal("Failed", failed.State);
+        Assert.Contains("failing month", failed.Error, StringComparison.Ordinal);
+        return [.. await CurrentPeriodsStartedAtAsync(document.DocumentId, Press)];
+    }
+
+    /// <summary>
+    /// S1: the year's total is stored in January. May changes, the total reads May, and a later month reads the total: June runs, with
+    /// months left out as without.
+    /// </summary>
+    [Theory]
+    [InlineData(RecalculationJob.UnreadChanges.Off)]
+    [InlineData(RecalculationJob.UnreadChanges.Skip)]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_change_reaches_a_later_month_through_the_total_of_the_year_in_january(RecalculationJob.UnreadChanges mode)
+    {
+        _laterMonths = mode;
+        var (builder, document) = await ArrangeAsync();
+        var changed = await ComputedColumnAsync(document);
+        var total = await ReadsAsync(document, changed, kind: 5, offset: 5);
+        await ReadsAsync(document, total.Column, kind: 5, offset: 1, readTable: total.Table);
+        await RecalculatedAsync(document, 202605, changed, Baseline.AddMinutes(1));
+
+        Assert.Equal([202605, 202606], await CascadeAsync(builder, document, Press, 202605));
+    }
+
+    /// <summary>One statement with a text fails, once, as soon as it is armed.</summary>
+    private sealed class FaultOnce(string text) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public bool Hit { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Armed || !command.CommandText.Contains(text, StringComparison.Ordinal))
+            {
+                return ValueTask.FromResult(result);
+            }
+
+            (Armed, Hit) = (false, true);
+            throw new InvalidOperationException("test: who reads the month cannot be asked");
+        }
+    }
+
+    /// <summary>
     /// The chain is gone after March (the process ended, the job was cancelled). A repeated cascade finds March unchanged; the months that
     /// read the first change are still behind and must run.
     /// </summary>
@@ -1016,7 +1120,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// <param name="kind">Kind of the dependency (5 - the month named by <paramref name="offset"/>, 3 - relative).</param>
     /// <param name="offset">Offset or number of the month.</param>
     /// <param name="targetMonth">The formula belongs to the month column of this month; <c>null</c> - to a column of every month.</param>
-    private async Task ReadsAsync(TestDocument document, int? column, byte kind, short? offset, byte? targetMonth = null)
+    /// <param name="readTable">The table of <paramref name="column"/>; <c>null</c> - the table of the document.</param>
+    /// <returns>Where the formula writes.</returns>
+    private async Task<(int Table, int Column)> ReadsAsync(
+        TestDocument document, int? column, byte kind, short? offset, byte? targetMonth = null, int? readTable = null)
     {
         // The formula is in a table without month columns unless it belongs to one of them: such a formula runs in every month.
         var table = document.TableDefId;
@@ -1037,8 +1144,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         formula.AssignColumn(target);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync();
-        db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, kind, document.TableDefId, null, column, null, offset, 0));
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, kind, readTable ?? document.TableDefId, null, column, null, offset, 0));
         await db.SaveChangesAsync();
+        return (table, target);
     }
 
     /// <summary>The job's log, when a test reads it.</summary>
