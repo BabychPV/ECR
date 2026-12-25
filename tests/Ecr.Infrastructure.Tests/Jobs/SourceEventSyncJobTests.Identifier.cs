@@ -172,6 +172,47 @@ public sealed partial class SourceEventSyncJobTests
         }
     }
 
+    /// <summary>
+    /// The key attribute has the same value in two events of the source that lie in two reading windows. The check for a repeated key sees
+    /// one window at a time, but the link is found by the key, so there is one record, whichever window is read again. The control without
+    /// a key attribute shows that both windows do bring an event.
+    /// </summary>
+    /// <remarks>
+    /// Not red before the repair. The link does not hold the identifier of the source, so the record takes the values of the event read
+    /// last, and nobody is told when the two are different events. That needs a column and is not asserted here.
+    /// </remarks>
+    /// <param name="days">Days between the two events: the same month or the next one.</param>
+    /// <param name="keyed">Whether the source is matched by the key attribute.</param>
+    /// <param name="expected">Row keys.</param>
+    [Theory]
+    [InlineData(2, true, "EF-K")]
+    [InlineData(5, true, "EF-K")]
+    [InlineData(2, false, "EF-ef-a, EF-ef-b")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-event-identifier")]
+    public async Task Same_key_attribute_in_two_reading_windows_gives_one_record(int days, bool keyed, string expected)
+    {
+        await using var stand = await ArrangeAsync();
+        if (keyed)
+        {
+            await ExecuteAsync($"UPDATE ext.SourceEntity SET KeyAttribute = N'IssueId' WHERE Id = {stand.EntityId}");
+        }
+
+        SourceEvent[] all = [Keyed("ef-a", "K"), Keyed("ef-b", "K", hours: days * 24)];
+        var source = new FakeEventSource { Pages = q => Read([.. all.Where(e => e.StartUtc >= q.FromUtc && e.StartUtc < q.ToUtc)]) };
+        var border = Start.AddDays(1);
+        for (var pass = 1; pass <= 2; pass++)
+        {
+            await RunAsync(stand, source, from: From, to: border);
+            await RunAsync(stand, source, from: border, to: Now);
+
+            var rows = string.Join(", ", (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+            Assert.True(rows == expected, $"Pass {pass}: expected {expected}, the table has: {rows}.");
+            Assert.Equal(keyed ? 1 : 2, (await LinksAsync(stand)).Count);
+        }
+    }
+
     private async Task<long> CoverageOfAsync(Stand stand, string key, params string[] parts)
     {
         var likes = string.Concat(parts.Select(p => $" AND Details LIKE N'%{p}%'"));
