@@ -45,7 +45,12 @@ public sealed partial class SourceDocumentDependentsAcceptanceTests
             db.TableInstances.Add(new TableInstance(new PeriodKey(januaryKey), instanceId, s.Source.DocumentId, tableId, now));
             db.TableRows.Add(new TableRow(new PeriodKey(januaryKey), rowId, instanceId, RowKey.Create(s.SourceRowKey), 1, now));
             await db.SaveChangesAsync().ConfigureAwait(true);
-            await OpenAsync(db, s.Source.ProjectId, now).ConfigureAwait(true);
+
+            // The project works already: only its new month has to be opened.
+            var project = await db.Projects.SingleAsync(p => p.Id == s.Source.ProjectId).ConfigureAwait(true);
+            var january = await db.Periods.SingleAsync(p => p.ProjectId == project.Id && p.PeriodKeyValue == januaryKey).ConfigureAwait(true);
+            january.RecomputeBoundaries(await db.PeriodPolicies.SingleAsync(p => p.Id == project.PeriodPolicyId).ConfigureAwait(true), SiteZone);
+            january.AdvanceTo(PeriodState.Open, now);
             await db.SaveChangesAsync().ConfigureAwait(true);
             await db.TemplateVersions.Where(v => v.Id == s.Source.TemplateVersionId)
                 .ExecuteUpdateAsync(x => x.SetProperty(v => v.Layout, layout)).ConfigureAwait(true);

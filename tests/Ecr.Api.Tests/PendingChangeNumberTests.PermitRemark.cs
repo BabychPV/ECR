@@ -49,6 +49,11 @@ public sealed partial class PendingChangeNumberTests
             await SwitchBindingAsync(true);
 
             await ApprovedMonths.ApproveAsync(sql, doc.DocumentId, doc.SheetDefId, new PeriodKey(202602));
+
+            // The helper dates the approval at a fixed day, before the rows of this run: they would count as added after it.
+            var approvedAt = DateTime.UtcNow;
+            Assert.Equal(1, await db.ApprovalStates.Where(x => x.DocumentId == doc.DocumentId && x.PeriodKey == 202602)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.ApprovedAt, approvedAt)));
             var limitColumn = await ColumnCodeAsync(db, doc.ColumnDefIds[1]);
             var rowKey = await db.CellValues.AsNoTracking()
                 .Where(c => c.PeriodKeyValue == PeriodKeyValue && c.ColumnDefId == doc.ColumnDefIds[1] && c.ValueNumeric == 12.5m)

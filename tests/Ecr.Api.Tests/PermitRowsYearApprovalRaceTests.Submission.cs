@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
@@ -98,7 +99,17 @@ public sealed partial class PermitRowsYearApprovalRaceTests
                        + $"rows of 3 [{string.Join(",", rows)}]. {await answer.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}";
             output.WriteLine(text);
 
-            Assert.True(answer.IsSuccessStatusCode && march == DocumentStatus.Submitted, text);
+            if (openingFirst)
+            {
+                // The rows of the permit came with a recalculation of the document: March waits for it and is told so.
+                Assert.True(answer.StatusCode == HttpStatusCode.UnprocessableEntity && march is null, text);
+                Assert.Contains("err.ECR-SUB-4221.ownRecalculationPending", text, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.True(answer.IsSuccessStatusCode && march == DocumentStatus.Submitted, text);
+            }
+
             Assert.True(refusal is null, text);
             Assert.True(rows.Count == 3 && rows.Distinct().Count() == 3, text);
         }
