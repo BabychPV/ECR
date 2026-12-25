@@ -2091,9 +2091,14 @@ LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a
 WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
 -- b14 (D-579, review L-7): a PerPeriodInstance table of a YearWithMonthColumns version is year-scoped (all values live in
 -- the year anchor); the empty rows mirrored into a lazily created month instance (GET periodKey=202611) are not data.
+-- fx-year-table-stale-copy-in-wide-view: the page shows such a table with the values of the first month, whatever month it is opened for
+-- (MonthColumnRouter), so a later month is shown only where it has values of its own: a copy of the sheet, a project not kept by months.
+-- A month column belongs to its month: a table that has one keeps every row that holds something.
              CASE WHEN @layout = 3 AND @rc = 1 THEN N'
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
+       OR ' + CASE WHEN EXISTS (SELECT 1 FROM cfg.ColumnDef AS mc WHERE mc.TableDefId = @id AND mc.IsDeleted = 0 AND mc.IsMonthColumn = 1) THEN N''
+                      ELSE N'(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ' END
+             + N'EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END,
 -- R4: a version with a table per month and an approval: the first month without the rows added after its approval (rpt.fn_LateRow).
              CASE WHEN @rc = 0 AND EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                             WHERE lsd.Id = @sheet AND ltv.WorkflowMode <> 1)
@@ -2969,6 +2974,9 @@ BEGIN
         DECLARE @ysTids nvarchar(max) = STUFF((SELECT N',' + CAST(TableDefId AS nvarchar(10)) FROM @gt
                            WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND LayoutKind = 3 AND Rc = 1 ORDER BY TableDefId
                            FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 1, N'');
+        DECLARE @ysOwn nvarchar(200) = CASE WHEN EXISTS (SELECT 1 FROM @gt AS x JOIN cfg.ColumnDef AS mc ON mc.TableDefId = x.TableDefId AND mc.IsDeleted = 0 AND mc.IsMonthColumn = 1
+                                                          WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.LayoutKind = 3 AND x.Rc = 1) THEN N''
+                                            ELSE N'(ti.SheetCopyId IS NOT NULL OR p.PeriodKind <> 0) AND ' END;
         DECLARE @lateTids nvarchar(max) = STUFF((SELECT N',' + CAST(x.TableDefId AS nvarchar(10))
                             FROM @gt AS x JOIN cfg.TemplateVersion AS ltv ON ltv.Id = x.TemplateVersionId AND ltv.WorkflowMode <> 1
                            WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND x.Rc = 0 ORDER BY x.TableDefId
@@ -3648,11 +3656,11 @@ N'SELECT p.Id AS _ProjectId, p.Code AS _ProjectCode,
 ', @fromSql, N'
 LEFT JOIN rpt.fn_RecalculatedAfterSubmission() AS ras ON ras.ApprovalStateId = a.Id', @sheetGroupJoin, @joins, N'
 WHERE ti.TableDefId IN (', @tids, N')',
-             -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables (as in the versioned view)
+             -- b14 (D-579, review L-7): empty mirror rows of year-scoped PerPeriodInstance tables, and what the page does not show (as in the versioned view)
              CASE WHEN @ysTids IS NULL THEN N'' ELSE CONCAT(N'
   AND (ti.TableDefId NOT IN (', @ysTids, N')
        OR (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
-       OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
+       OR ', @ysOwn, N'EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0)))') END,
              -- R4: the rows added after the approval, as in the versioned view; asked only for the versions that can have them.
              CASE WHEN @lateTids IS NULL THEN N'' ELSE CONCAT(N'
   AND (ti.TableDefId NOT IN (', @lateTids, N')
