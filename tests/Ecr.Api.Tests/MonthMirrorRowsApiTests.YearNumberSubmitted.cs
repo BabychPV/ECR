@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Workflow;
-using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -130,10 +130,10 @@ public sealed partial class MonthMirrorRowsApiTests
             databaseQueue: true,
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M1"));
 
-    /// <summary>January's input is 5 and the number of the year still that of 4: the edit is saved, its job has not run.</summary>
-    private static async Task OldNumberOfTheYearAsync(Scenario s)
+    /// <summary>The input of the month is 5 and the number of the year still that of 4: the edit is saved, its job has not run.</summary>
+    private static async Task OldNumberOfTheYearAsync(Scenario s, int period = Jan, string column = "M1")
     {
-        await PutAsync(s, Jan, s.RowKey, "M1", 5m).ConfigureAwait(false);
+        await PutAsync(s, period, s.RowKey, column, 5m).ConfigureAwait(false);
         var row = await RowAsync(s, Jan, s.RowKey).ConfigureAwait(false);
         await using var db = s.Builder.CreateContext();
         Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
