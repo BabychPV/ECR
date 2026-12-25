@@ -735,6 +735,13 @@ public sealed record CalculationFreshness(
     public IReadOnlyList<ChangedFormulaRegistry> FormulaRegistries { get; init; } = [];
 
     /// <summary>
+    /// Codes of the registries of template formulas that changed before the last run, one of ONE sheet, and after the document was last calculated in
+    /// full: what reads that sheet elsewhere holds the numbers of before it, and no table is known. Empty when no sheet of the month is open. Not a part
+    /// of <see cref="ChangedRegistryCodes"/>: no mark is shown for it. Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyList<string> RegistriesBeforeSheetRun { get; init; } = [];
+
+    /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
     /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
     /// </summary>

@@ -36,12 +36,11 @@ public sealed class OldNumbersReadTests
     private readonly (int Sheet, int Table, int Column, int Formula) _a;
     private readonly (int Sheet, int Table, int Column, int Formula) _b;
     private readonly (int Sheet, int Table, int Column, int Formula) _c;
-    private readonly int _d;
 
     public OldNumbersReadTests()
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
-        (_a, _b, _c, (_d, _, _, _)) = (Sheet("A"), Sheet("B"), Sheet("C"), Sheet("D"));
+        (_a, _b, _c) = (Sheet("A"), Sheet("B"), Sheet("C"));
         _snapshot = builder.Build();
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -275,34 +274,53 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
-    /// The last run of February was of one sheet, so no table is named, only the sheet that was not calculated. February is of an older template version
-    /// and approved by now: nothing can be recalculated there, and it must hold nobody.
+    /// February is of an older template version, and after the change only one of its sheets was recalculated. The table that was left out is one of an
+    /// approved sheet, which says nothing about the open ones. Once nothing is open there the run is not told any more, and February holds nobody.
     /// </summary>
     [Fact]
-    public async Task A_run_of_one_sheet_in_an_approved_month_of_another_template_version_holds_nobody()
+    public async Task A_run_of_one_sheet_in_an_open_month_of_another_template_version_holds_what_reads_the_month()
     {
         Reads(_b, _a, CrossPeriod, -1);
-        _months[202602] = Since(new ChangedFormulaRegistry("R1", SheetDefId: 9000));
+        var approvedD = Since(new ChangedFormulaRegistry("R1", 9001, SheetDefId: 9000)) with { ApprovedSheets = [9000] };
+        _months[202602] = approvedD with { RegistriesBeforeSheetRun = ["R1"] };
         Assert.Equal([202602], await BehindAsync(_b.Sheet));
 
-        _months[202602] = _months[202602] with { ApprovedSheets = [9000] };
+        _months[202602] = approvedD;
         Assert.Empty(await BehindAsync(_b.Sheet));
     }
 
     /// <summary>
-    /// The same in the month itself: A was recalculated alone, B still holds what it read before, and the sheet that was not calculated is the
-    /// approved D. It says nothing about B, so C is held until the document is recalculated.
+    /// Only A reads the registry, and A was recalculated alone: no table is left out, yet B still holds what it read before, so C is held. Approved
+    /// sheets keep their numbers, and nobody waits for them.
     /// </summary>
     [Fact]
-    public async Task An_approved_sheet_left_out_by_a_run_of_one_sheet_does_not_hide_the_old_number_of_another()
+    public async Task A_run_of_the_only_sheet_that_reads_the_registry_leaves_its_readers_old()
     {
         Reads(_b, _a, Cell);
         Reads(_c, _b, Cell);
-        _months[March] = Since(new ChangedFormulaRegistry("R1", SheetDefId: _d)) with { ApprovedSheets = [_d] };
+        _months[March] = Fresh() with { RegistriesBeforeSheetRun = ["R1"] };
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
+        Assert.Equal(["R1"], (await Question().CausesAsync(_c.Sheet, CancellationToken.None)).Codes);
+
+        _months[March] = _months[March] with { ApprovedSheets = [_b.Sheet] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>The submissions in the order of the reads make the numbers new after a run of one sheet too: no refusal for good.</summary>
+    [Fact]
+    public async Task Submissions_one_after_the_other_end_the_refusal_after_a_run_of_one_sheet()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Fresh() with { RegistriesBeforeSheetRun = ["R1"] };
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        Assert.Empty(await BehindAsync(_b.Sheet));
         Assert.Equal([March], await BehindAsync(_c.Sheet));
 
-        // Approved like D, B keeps its number, and nobody waits for it.
-        _months[March] = _months[March] with { ApprovedSheets = [_b.Sheet, _d] };
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
         Assert.Empty(await BehindAsync(_c.Sheet));
     }
 
@@ -318,7 +336,8 @@ public sealed class OldNumbersReadTests
         Reads(_c, _b, Cell);
         Reads(_a, _b, Cell);
         int[] all = [_a.Sheet, _b.Sheet, _c.Sheet];
-        await ExpectAsync(March, Changed()); // A run of one sheet leaves the month like this too.
+        await ExpectAsync(March, Changed());
+        await ExpectAsync(March, Fresh() with { RegistriesBeforeSheetRun = ["R1"] });
         await ExpectAsync(March, Since(new ChangedFormulaRegistry("R1", _a.Table)));
 
         // A and B were calculated by their submissions, one after the other: B still took the number of C, made from the old one of B.

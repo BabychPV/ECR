@@ -75,14 +75,17 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     }
 
     /// <summary>
-    /// Three sheets in a row: C reads B, B reads A, A reads the registry, and D reads it too. "Recalculate this sheet" on A gives A its new number; B
-    /// still holds the one made from the old, so C is not submitted with it. A recalculation of the document ends the refusal.
+    /// Three sheets in a row: C reads B, B reads A, A reads the registry. "Recalculate this sheet" on A gives A its new number; B still holds the one
+    /// made from the old, so C is not submitted with it. The refusal asks for a recalculation of the document, and that ends it.
     /// </summary>
-    [Fact]
+    /// <param name="readByAnother">Sheet D reads the registry too and is left out; otherwise nobody but A reads it.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-old-number-approved-other-reader")]
-    public async Task A_recalculation_of_the_source_only_does_not_make_what_reads_it_new()
+    public async Task A_recalculation_of_the_source_only_does_not_make_what_reads_it_new(bool readByAnother)
     {
         var (s, b, d) = await ArrangeTwoReadersAsync().ConfigureAwait(true);
         var c = await AddRegistrySheetAsync(s, ordinal: 4).ConfigureAwait(true);
@@ -90,7 +93,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
         await SaveFormulaOfSheetAsync(app, author, s, c, $"{await AddressOfOutAsync(s, b).ConfigureAwait(true)} * 2").ConfigureAwait(true);
-        await ChangeAfterApprovalOfAsync(app, author, s, b, d, approve: false).ConfigureAwait(true);
+        await ChangeAfterApprovalOfAsync(app, author, s, b, readByAnother ? d : null, approve: false).ConfigureAwait(true);
 
         await RecalculateAsync(app, author, s, s.Document.SheetDefId).ConfigureAwait(true);
         await ExpectFormulaAsync(app, author, s, 0, s.FormulaCode, 2 * Input).ConfigureAwait(true);
@@ -99,6 +102,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         var refused = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(submitter, s, c.SheetDefId)).ConfigureAwait(true);
         Assert.Contains(StaleRefusal, refused, StringComparison.Ordinal);
+        Assert.Contains("err.ECR-SUB-4221.staleSources", refused, StringComparison.Ordinal); // "Recalculate whole document", not this sheet.
 
         await RecalculateAsync(app, author, s).ConfigureAwait(true);
         await ExpectOutAsync(app, s, c, 2 * OutWithTwoEntries).ConfigureAwait(true);
@@ -134,17 +138,21 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         return $"[{sheet}].[{table}].[B1].[OUT]";
     }
 
-    /// <summary>The month is calculated, D is approved, then the registry gets its second entry.</summary>
-    private static async Task ChangeAfterApprovalOfAsync(EcrApiFactory app, HttpClient author, Scenario s, Reader b, Reader d, bool approve = true)
+    /// <summary>The month is calculated, D is approved, then the registry gets its second entry. Without D nobody but A reads the registry.</summary>
+    private static async Task ChangeAfterApprovalOfAsync(EcrApiFactory app, HttpClient author, Scenario s, Reader b, Reader? d, bool approve = true)
     {
-        await SaveFormulaOfSheetAsync(app, author, s, d, $"REGCOUNT('{s.RegistryCode}', 1 = 1) * 3").ConfigureAwait(false);
+        if (d is not null)
+        {
+            await SaveFormulaOfSheetAsync(app, author, s, d, $"REGCOUNT('{s.RegistryCode}', 1 = 1) * 3").ConfigureAwait(false);
+        }
+
         await PublishReaderAsync(app, author, s, b).ConfigureAwait(false);
         await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(false);
         await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(false);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(false);
         await RecalculateAsync(app, author, s).ConfigureAwait(false);
         await QueueIsEmptyAsync(app, s).ConfigureAwait(false);
-        if (approve)
+        if (approve && d is not null)
         {
             await using var db = s.Builder.CreateContext();
             var userId = await db.Users.Where(u => u.UserName == s.UserName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
