@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using Ecr.Application.Calculations;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Workflow;
-using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
