@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { createQueryClient } from '@/app/queryClient';
 import type { ColumnDto, DocumentTableDto, TableSliceDto } from '@/api/types';
 import { submissionTargetKey } from '@/features/workflow/api';
 import { currentCellNavigation, clearCellNavigation } from '../cellNavigation';
@@ -13,6 +14,7 @@ import { publishFocus, resetFocus } from '../focusStore';
 import { GridFormulaBar } from '../GridFormulaBar';
 import { SheetWorkspace } from '../SheetWorkspace';
 import { sinceSubmissionMark } from '../SinceSubmission';
+import { sinceSubmissionKey } from '../sinceSubmissionKey';
 
 /**
  * fx-source-changed-cells-in-grid: a cell whose value is not the submitted one any more is framed in the table while its month is
@@ -49,14 +51,23 @@ const changed = (tableCode: string, rowKey: string, columnCode: string, submitte
 
 let answer: { cells: ReturnType<typeof changed>[]; moreCells: boolean; resultsNotCompared: number };
 let asked: string[];
+/** What the server does instead of the answer: refuses with this status, or the connection breaks. */
+let fails: number | 'network' | null;
 
 beforeEach(() => {
   answer = { cells: [changed('T1', 'R1', 'C1', '12.4'), changed('T2', 'R7', 'C1', null)], moreCells: false, resultsNotCompared: 0 };
   asked = [];
+  fails = null;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : String(input);
     const own = url.includes('/cells-changed-since-submission');
     if (own) asked.push(url);
+    if (own && fails === 'network') throw new TypeError('Failed to fetch');
+    if (own && fails !== null) {
+      return new Response(JSON.stringify({ status: fails, title: 'Refused', errorCode: 'ECR-SYS-0503' }), {
+        status: fails, headers: { 'Content-Type': 'application/problem+json' },
+      });
+    }
     return new Response(JSON.stringify(own ? answer : url.includes('/tables/status') ? [] : { items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
 });
@@ -141,6 +152,56 @@ describe('the sheet asks once and says how many cells changed', () => {
     await screen.findByText(/grid\.sinceSubmission\.newestSame/);
     expect(screen.queryByText(/grid\.sinceSubmission\.(atLeast|count)/)).toBeNull();
     expect(screen.queryByTestId('since-submission-next')).toBeNull();
+  });
+});
+
+/**
+ * F81: the read had failed after 30 s, three times in a row, and the sheet said nothing: as if nothing had been changed.
+ * The client is that of the application, so its general rule of two more tries is in force.
+ */
+describe('a failed read', () => {
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((done) => { setTimeout(done, 100); }); }); };
+  const quick = (): QueryClient => {
+    const client = createQueryClient();
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retryDelay: 1 } });
+
+    return client;
+  };
+
+  it('is said in one line and asked again only by the person', async () => {
+    fails = 503;
+    workspace('Submitted', quick());
+
+    await screen.findByText('grid.sinceSubmission.failed');
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fails = null;
+    fireEvent.click(screen.getByTestId('since-submission-retry'));
+    await screen.findByText(/grid\.sinceSubmission\.count/);
+    expect(asked).toHaveLength(2);
+    expect(screen.queryByText('grid.sinceSubmission.failed')).toBeNull();
+  });
+
+  it('a refresh of the sheet asks once, and its failure is said over the old number', async () => {
+    const { client } = workspace('Submitted', quick());
+    await screen.findByText(/grid\.sinceSubmission\.count/);
+
+    fails = 503;
+    await act(async () => { await client.invalidateQueries({ queryKey: sinceSubmissionKey(1, Period, 9, null) }); });
+    await screen.findByText('grid.sinceSubmission.failed');
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(screen.queryByText(/grid\.sinceSubmission\.count/)).toBeNull();
+  });
+
+  it('a lost connection is still tried again by itself', async () => {
+    fails = 'network';
+    workspace('Submitted', quick());
+
+    await screen.findByText('grid.sinceSubmission.failed');
+    expect(asked).toHaveLength(3);
   });
 });
 
