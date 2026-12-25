@@ -123,6 +123,7 @@ describe('SheetLog: додавання й видалення рядків', () =
     ['MethodologyPublished', 'inspector.resultsOutOfDateMethodologyHint'],
     ['CalculationSettings', 'inspector.resultsOutOfDateSettingsHint'],
     ['HeaderChanged', 'inspector.resultsOutOfDateHeaderHint'],
+    ['SheetNameChanged', 'inspector.resultsOutOfDateSheetNameHint'],
     ['ReadByOtherMonth', 'inspector.resultsOutOfDateOtherMonthHint'],
     ['RegistryChanged', 'inspector.resultsOutOfDateRegistryHint'],
   ])('out of date because of %s: the entry without a row has its own reason', async (origin, hint) => {

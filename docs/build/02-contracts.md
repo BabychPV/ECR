@@ -4103,13 +4103,16 @@ public interface IBindingMonthStore
 
 #### `IDocumentMonthMarks`
 
-A change of the header makes the results of the open months out of date. The mark is written in the transaction of the change; only a
+A change of the header, or of the name of a sheet whose formulas show it, makes the results of the open months out of date. The mark is written in the transaction of the change; only a
 calculation of the month that starts later takes it away, whatever becomes of the job of the change (failed, cancelled, lost).
 
 ```csharp
 public interface IDocumentMonthMarks
 {
     public Task OnHeaderChangedAsync(long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    public Task OnSheetNameChangedAsync(
+        long documentId, int projectId, IReadOnlyCollection<(int PeriodKey, int SheetDefId)> sheets, CancellationToken ct);
 }
 ```
 

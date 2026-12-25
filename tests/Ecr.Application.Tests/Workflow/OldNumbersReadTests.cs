@@ -1,6 +1,7 @@
 // tests/Ecr.Application.Tests/Workflow/OldNumbersReadTests.cs
 using System.Globalization;
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
@@ -39,11 +40,13 @@ public sealed class OldNumbersReadTests
     private readonly (int Sheet, int Table, int Column, int Formula) _b;
     private readonly (int Sheet, int Table, int Column, int Formula) _c;
     private readonly (int Sheet, int Table, int Column, int Formula) _d;
+    private readonly (int Sheet, int Table, int Column, int Formula) _named;
 
     public OldNumbersReadTests()
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         (_a, _b, _c, _d) = (Sheet("A"), Sheet("B"), Sheet("C"), Sheet("D"));
+        _named = Sheet("N", "IF(SHEETNAME() = 'X', 2, 1)");
         _snapshot = builder.Build();
         _versions.ListFormulaDependenciesAsync(Version, Arg.Any<CancellationToken>()).Returns(_ => [.. _reads]);
         _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -56,12 +59,12 @@ public sealed class OldNumbersReadTests
             .Returns(call => call.ArgAt<IReadOnlyCollection<int>>(1).ToDictionary(m => m, m => _months.GetValueOrDefault(m) ?? Fresh()));
         Closed();
 
-        (int, int, int, int) Sheet(string code)
+        (int, int, int, int) Sheet(string code, string expression = "1")
         {
             var sheet = builder.Sheet(code);
             var table = builder.Table(sheet, "T" + code, TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
             var column = builder.Column(table, "OUT", CellDataType.Formula);
-            return (sheet.Id, table.Id, column.Id, builder.Formula(table, "1", FormulaScope.Column, column).Id);
+            return (sheet.Id, table.Id, column.Id, builder.Formula(table, expression, FormulaScope.Column, column).Id);
         }
     }
 
@@ -93,7 +96,7 @@ public sealed class OldNumbersReadTests
         Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
 
         var causes = await Question().CausesAsync(_c.Sheet, CancellationToken.None);
-        Assert.Equal((_a.Sheet, March, Found), Assert.Single(causes.Header));
+        Assert.Equal((_a.Sheet, March, Found, CellChangeOrigins.HeaderChanged), Assert.Single(causes.Changed));
         Assert.Empty(causes.Lost);
         Assert.Empty(causes.Formulas);
 
@@ -102,6 +105,31 @@ public sealed class OldNumbersReadTests
         Reads(_d, _c, Cell);
         Assert.Empty(await BehindAsync(_d.Sheet));
         Assert.Equal(OldNumbersRead.Causes.None, await Question().CausesAsync(_d.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>Sheet N shows its name and is renamed: only what reads it is old. A sheet with such a formula that was not renamed is not a cause.</summary>
+    [Fact]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task After_a_sheet_is_renamed_only_the_readers_of_its_name_are_old()
+    {
+        Reads(_b, _named, Cell);
+        Reads(_c, _b, Cell);
+        Reads(_d, _a, Cell);
+        _months[March] = Fresh() with { RenamedSheetTables = new Dictionary<int, DateTime> { [_named.Table] = Found } };
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        Assert.Empty(await BehindAsync(_named.Sheet)); // Its own submission calculates it.
+        var causes = await Question().CausesAsync(_c.Sheet, CancellationToken.None);
+        Assert.Equal((_named.Sheet, March, Found, CellChangeOrigins.SheetNameChanged), Assert.Single(causes.Changed));
+
+        _submitted[(_named.Sheet, March)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet)); // B still has the number of before.
+
+        _submitted.Clear();
+        _months[March] = Fresh() with { RenamedSheetTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Empty(await BehindAsync(_d.Sheet));
     }
 
     /// <summary>Sheet A was submitted after the change of the header: its number is new. B, submitted after that, has read it; before, it has not.</summary>

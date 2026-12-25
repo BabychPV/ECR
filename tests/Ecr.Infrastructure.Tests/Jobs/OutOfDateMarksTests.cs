@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </summary>
 public sealed class OutOfDateMarksTests
 {
-    private static readonly string[] Written = [CellChangeOrigins.SheetReturned, CellChangeOrigins.MethodologyPublished, CellChangeOrigins.CalculationSettings, CellChangeOrigins.ReadByOtherMonth, CellChangeOrigins.FormulasNotWorkedOut, CellChangeOrigins.HeaderChanged];
+    private static readonly string[] Written = [CellChangeOrigins.SheetReturned, CellChangeOrigins.MethodologyPublished, CellChangeOrigins.CalculationSettings, CellChangeOrigins.ReadByOtherMonth, CellChangeOrigins.FormulasNotWorkedOut, CellChangeOrigins.HeaderChanged, CellChangeOrigins.SheetNameChanged];
 
     /// <summary>The two origins that <c>UnlockedMonthRecalculation</c> writes and the one of the migration are all in the list.</summary>
     [Fact]

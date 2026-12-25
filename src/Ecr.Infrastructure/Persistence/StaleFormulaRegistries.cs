@@ -19,11 +19,11 @@ internal static class StaleFormulaRegistries
 {
     /// <summary>
     /// The origins of the entries that count without a run: a registry changed (<c>RegistryMonthMarks</c>), a job of formulas was lost
-    /// (<c>ReaderMonthMarks</c>), the header of the document changed. A list for <c>IN (…)</c>.
+    /// (<c>ReaderMonthMarks</c>), the header of the document or the name of a sheet changed. A list for <c>IN (…)</c>.
     /// </summary>
     public const string RunlessOrigins =
         $"N'{Application.Documents.CellChangeOrigins.RegistryChanged}', N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}', "
-        + $"N'{Application.Documents.CellChangeOrigins.HeaderChanged}'";
+        + $"N'{Application.Documents.CellChangeOrigins.HeaderChanged}', N'{Application.Documents.CellChangeOrigins.SheetNameChanged}'";
 
     /// <summary>
     /// Lines "document, moment of the change" of the months WITHOUT a run that were marked by an entry of <c>aud.RowChange</c>
@@ -160,16 +160,17 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
-    /// The tables of the entries <c>FormulasNotWorkedOut</c> of a month, in a month with a run too, that no run has calculated since: as one JSON object
+    /// The tables of the entries of one origin (<c>FormulasNotWorkedOut</c>, <c>SheetNameChanged</c>) of a month, in a month with a run too, that no run has calculated since: as one JSON object
     /// "table: moment", <c>NULL</c> - none. A seek on the document and the month, only columns of <c>IX_RowChange_Document</c>.
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
-    public static string LostTables(string document, string period) => $"""
+    /// <param name="origin">Origin of the entries; a constant of the code, never a value.</param>
+    public static string MarkedTables(string document, string period, string origin) => $"""
         NCHAR(123) + STUFF((SELECT CONCAT(N',"', lost.TableDefId, N'":"', CONVERT(nvarchar(30), MAX(lost.ChangedAt), 126), N'"')
                  FROM aud.RowChange AS lost
                 WHERE lost.DocumentId = {document} AND lost.PeriodKey = {period}
-                  AND lost.Origin = N'{Application.Documents.CellChangeOrigins.FormulasNotWorkedOut}'
+                  AND lost.Origin = N'{origin}'
                   AND {NoRunSince("lost", $"(SELECT ld.ProjectId FROM doc.Document AS ld WHERE ld.Id = {document})", document, period)}
                 GROUP BY lost.TableDefId
                 ORDER BY lost.TableDefId

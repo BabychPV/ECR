@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
+using Ecr.Expressions.Functions;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,7 +25,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
 /// <see cref="CellChangeOrigins.ReadByOtherMonth"/> of an edit: there the number stays and the mark says that its input is another one now. The formulas of
 /// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. So does an edit
-/// with a formula that reads the header: after <see cref="CellChangeOrigins.HeaderChanged"/> a sheet with such a stored number is marked without a run too. A version
+/// with a formula that reads the header or the name of its sheet: after <see cref="CellChangeOrigins.HeaderChanged"/> and
+/// <see cref="CellChangeOrigins.SheetNameChanged"/> a sheet with such a stored value is marked without a run too. A version
 /// without approval has no approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
 /// </para>
 /// </remarks>
@@ -53,20 +55,29 @@ public static class OutOfDateMarks
         CellChangeOrigins.ReadByOtherMonth,
         CellChangeOrigins.FormulasNotWorkedOut,
         CellChangeOrigins.HeaderChanged,
+        CellChangeOrigins.SheetNameChanged,
     ];
 
     /// <summary>The place in <see cref="MarkAsync"/> of the condition that marks a month without a run by what is stored in it.</summary>
     private const string StoredHere = "/*without a run: stored*/";
 
+    /// <summary>The place in <see cref="Stored"/> of the condition for the formula <c>hf</c>.</summary>
+    private const string ReadsHere = "/*without a run: reads*/";
+
+    /// <summary>The formula <c>hf</c> reads the header (<c>DependencyExtractor.KindHeader</c>).</summary>
+    private const string ReadsHeader = "EXISTS (SELECT 1 FROM cfg.FormulaDependency AS hd WHERE hd.FormulaDefId = hf.Id AND hd.DependsOnKind = 1)";
+
+    /// <summary>The formula <c>hf</c> may show the name of its sheet: by its text, the rule of <c>SheetDisplayNames.MayUse</c>.</summary>
+    private const string ReadsSheetName = $"hf.Expression LIKE N'%{FunctionRegistry.SheetNameFunction}%'";
+
     /// <summary>
-    /// The sheet <c>m</c> has a stored number of a live formula that reads the header, in the month of the table <c>ti</c>. Only the tables with such a
-    /// formula are read, up to the first number. A formula that has stored no value (empty, or an error) is not found: there is no old number to submit.
+    /// The sheet <c>m</c> has a stored value of a live formula with <see cref="ReadsHere"/>, in the month of the table <c>ti</c>. Only the tables with such a
+    /// formula are read, up to the first value. A formula that has stored no value (empty, or an error) is not found: there is no old number to submit.
     /// </summary>
-    private const string StoredNumberOfHeader = """
+    private const string Stored = """
         OR EXISTS (SELECT 1
                      FROM cfg.TableDef AS ht
-                     JOIN cfg.FormulaDef AS hf ON hf.TableDefId = ht.Id AND hf.IsDeleted = 0
-                     JOIN cfg.FormulaDependency AS hd ON hd.FormulaDefId = hf.Id AND hd.DependsOnKind = 1
+                     JOIN cfg.FormulaDef AS hf ON hf.TableDefId = ht.Id AND hf.IsDeleted = 0 AND /*without a run: reads*/
                      JOIN doc.TableInstance AS hi ON hi.PeriodKey = ti.PeriodKey AND hi.DocumentId = m.d AND hi.TableDefId = ht.Id
                      JOIN doc.TableRow AS hr ON hr.PeriodKey = hi.PeriodKey AND hr.TableInstanceId = hi.Id AND hr.IsDeleted = 0
                      JOIN doc.CellValue AS hc ON hc.PeriodKey = hr.PeriodKey AND hc.TableRowId = hr.Id AND hc.IsCalculated = 1
@@ -127,7 +138,12 @@ public static class OutOfDateMarks
 
         var withoutRun = origin == CellChangeOrigins.FormulasNotWorkedOut;
         var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
-        var stored = origin == CellChangeOrigins.HeaderChanged ? StoredNumberOfHeader : string.Empty;
+        var stored = origin switch
+        {
+            CellChangeOrigins.HeaderChanged => Stored.Replace(ReadsHere, ReadsHeader, StringComparison.Ordinal),
+            CellChangeOrigins.SheetNameChanged => Stored.Replace(ReadsHere, ReadsSheetName, StringComparison.Ordinal),
+            _ => string.Empty,
+        };
         var marked = 0;
         var now = at ?? clock.UtcNow;
 

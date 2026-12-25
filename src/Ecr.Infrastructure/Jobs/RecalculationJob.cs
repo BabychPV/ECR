@@ -505,7 +505,7 @@ public sealed partial class RecalculationJob(
     /// approved sheet no run is full: there the moment of the open sheets counts: an approved sheet cannot be calculated, and when it is returned it is marked
     /// anew or its document is calculated. Otherwise one mark would make every later run one of the document.
     /// A changed registry is marked once for the month, at the first table that reads it (<see cref="RegistryMonthMarks"/>): that is no mark of one
-    /// sheet, and it counts for this sheet too.
+    /// sheet, and it counts for this sheet too. So does the new name of this very sheet: what reads the name on other sheets has no mark of its own.
     /// </summary>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
@@ -527,7 +527,7 @@ public sealed partial class RecalculationJob(
                           JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
                          WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
                            AND rc.Origin IN ({{origins}})
-                           AND (t.SheetDefId <> {3} OR rc.Origin = N'{{CellChangeOrigins.RegistryChanged}}')
+                           AND (t.SheetDefId <> {3} OR rc.Origin IN (N'{{CellChangeOrigins.RegistryChanged}}', N'{{CellChangeOrigins.SheetNameChanged}}'))
                          GROUP BY rc.PeriodKey) AS m
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)

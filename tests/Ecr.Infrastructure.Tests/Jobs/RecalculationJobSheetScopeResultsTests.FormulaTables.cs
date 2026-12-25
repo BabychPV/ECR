@@ -260,6 +260,55 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>
+    /// The second sheet is renamed in a month that was calculated by edits only: it is marked if a formula that shows the name has stored a value. A run asked
+    /// for this very sheet calculates the document, because other sheets may read the value, and takes the mark away.
+    /// </summary>
+    /// <param name="showsName">The formula of the second sheet shows the name of the sheet.</param>
+    /// <param name="stored">An edit has worked it out.</param>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task A_new_name_of_a_sheet_marks_it_where_a_formula_has_stored_the_old_one(bool showsName, bool stored)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await AddFormulaOfSecondSheetAsync(arranged);
+        if (stored)
+        {
+            await AddCalculatedCellOfSecondSheetAsync(arranged);
+        }
+
+        var (document, period) = (arranged.Document.DocumentId, arranged.Document.PeriodKey.Value);
+        var marked = showsName && stored;
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            if (showsName)
+            {
+                await db.FormulaDefs
+                    .Where(f => db.TableDefs.Any(t => t.Id == f.TableDefId && t.SheetDefId == arranged.SecondSheetId))
+                    .ExecuteUpdateAsync(x => x.SetProperty(f => f.Expression, "IF(SheetName() = 'X', 2, 1)"));
+            }
+
+            Assert.Equal(marked ? 1 : 0, await OutOfDateMarks.MarkAsync(
+                db, new TestClock(Now.AddMinutes(1)), arranged.Document.ProjectId, [new(document, period, arranged.SecondSheetId)],
+                CellChangeOrigins.SheetNameChanged, CancellationToken.None));
+        }
+
+        var freshness = await FreshnessAsync(arranged);
+        Assert.Equal(marked ? [Now.AddMinutes(1)] : Array.Empty<DateTime>(), freshness.RenamedSheetTables.Values);
+        Assert.Equal(marked, freshness.IsStale);
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 2_000m, at: Now.AddMinutes(2));
+        Assert.Empty((await FreshnessAsync(arranged)).RenamedSheetTables);
+        if (marked)
+        {
+            Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+        }
+    }
+
+    /// <summary>
     /// The first sheet is approved, the registry changes, the document is calculated: every open number has seen the change, although no run of such a month
     /// counts as full. A run of one sheet after it, and another one, bring no question about the change back.
     /// </summary>
@@ -438,6 +487,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Equal(one.FormulaRegistries, many[period].FormulaRegistries);
         Assert.Equal(one.RegistriesBeforeSheetRun, many[period].RegistriesBeforeSheetRun);
         Assert.Equal(one.HeaderChangedAt, many[period].HeaderChangedAt);
+        Assert.Equal(one.RenamedSheetTables, many[period].RenamedSheetTables);
         return one;
     }
 }
