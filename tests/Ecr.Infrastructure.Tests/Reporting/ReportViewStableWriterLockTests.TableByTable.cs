@@ -177,16 +177,16 @@ public sealed partial class ReportViewStableWriterLockTests
         var s = await SheetsAsync();
         await using var earlier = await OpenAsync();
         await using var later = await OpenAsync();
-        Task<SqlException> refused;
+        Task<List<(string View, string Action, string? Warning)>> refused;
         Task<List<(string View, string Action, string? Warning)>> goesOn;
         await using (await LongReader.OnAsync(_sql.ConnectionString, s.B))
         {
-            refused = Assert.ThrowsAsync<SqlException>(() => DrainAsync(earlier, $"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 0, @DdlLockTimeoutMs = 10000"));
+            refused = DrainAsync(earlier, $"EXEC rpt.usp_GenerateStableViews {s.V2}, 0, 0, @DdlLockTimeoutMs = 10000");
             await LongReader.WaitForAsync(_sql.ConnectionString, earlier.ServerProcessId, "LCK_M_SCH_M");
             var v3 = await AddSheetsAsync(s.TemplateId, "3");
             goesOn = DrainAsync(later, $"EXEC rpt.usp_GenerateStableViews {v3}, 0, 0, 60000, @DdlLockTimeoutMs = 60000");
             await LongReader.WaitForAsync(_sql.ConnectionString, later.ServerProcessId, "LCK_M_X");
-            var error = await refused;
+            var error = await Assert.ThrowsAsync<SqlException>(() => refused);
             Assert.Equal(ReportViewGenerator.BusyError, error.Number);
             Assert.Contains("another run took over", error.Message, StringComparison.Ordinal);
         }
