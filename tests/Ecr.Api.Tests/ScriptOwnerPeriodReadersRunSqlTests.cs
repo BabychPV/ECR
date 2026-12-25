@@ -1096,6 +1096,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         public Task RefreshRegistryAsync()
             => _provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
 
+        /// <summary>Does something with the services of one scope.</summary>
+        public async Task<T> UseAsync<T>(Func<IServiceProvider, Task<T>> action)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            return await action(scope.ServiceProvider);
+        }
+
         public async Task RunAsync(World world, int? periodKey)
         {
             await using var scope = _provider.CreateAsyncScope();

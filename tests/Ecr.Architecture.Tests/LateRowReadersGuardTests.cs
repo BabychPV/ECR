@@ -144,7 +144,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Whole, 7, "The archive table itself."),
         ["src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql"] = (Use.Open, 2, "Which months of a year sheet have a value; takes the rows the report views show, so it is decided together with 05-rpt-views.sql."),
         ["src/Ecr.Infrastructure/Persistence/Sql/integrity/data-integrity-invariants.sql"] = (Use.Whole, 3, "Integrity checks over all rows."),
-        ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] = (Use.Open, 1, "Whether a month without a run has a stored calculated value of a formula that reads a changed registry. An approved month gets none for a late row; only the first month of a year layout may hold one, and there the late row still counts."),
+        ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] = (Use.Whole, 1, "Whether a month without a run has a stored calculated value of a formula that reads a changed registry. In a year layout a late row has its number of the year in the first month and the page of the year shows it; without the row nobody would be told that this number is old (MonthMirrorRowsApiTests.LateRowRegistry)."),
         ["src/Ecr.Infrastructure/Persistence/SystemHealthStore.cs"] = (Use.Known, 1, "Values of the month; an approved month takes none for a late row."),
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.Archive.cs"] = (Use.Store, 4, "The counters of a month in the archive; TableFillStore.cs asks the rule and hands the late rows over."),
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = (Use.Shown, 4, "Fill counters of the month."),
