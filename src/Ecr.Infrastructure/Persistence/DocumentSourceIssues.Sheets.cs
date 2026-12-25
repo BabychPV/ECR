@@ -89,7 +89,7 @@ internal sealed partial class DocumentSourceIssues
     private sealed record SourceReaders(IReadOnlySet<int> Sheets, IReadOnlySet<int> WithResults, ILookup<int, int> Formulas)
     {
         /// <summary>The sheets that do not read the source. When none is known to read it, only those that read another one.</summary>
-        public IReadOnlySet<int> Without(int sourceTemplateId)
+        public HashSet<int> Without(int sourceTemplateId)
         {
             var reading = Sheets.Where(s => WithResults.Contains(s) || Formulas[s].Contains(sourceTemplateId)).ToHashSet();
             return Sheets.Where(s => reading.Count > 0 || WithResults.Count > 0 ? !reading.Contains(s) : Formulas.Contains(s)).ToHashSet();
