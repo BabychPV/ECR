@@ -127,7 +127,7 @@ public sealed class OldNumbersReadTests
     }
 
     [Fact]
-    public async Task Year_layout_is_asked_about_its_own_month_only()
+    public async Task Year_layout_follows_no_read_of_another_month()
     {
         Reads(_b, _a, CrossPeriod, -1);
         _months[202602] = Changed();
@@ -680,6 +680,23 @@ public sealed class OldNumbersReadTests
         Task<OldNumbersRead.Causes> OwnCausesAsync()
             => new OldNumbersRead(_methodologies, _versions, _snapshot, Version, Document, March, _periods, asked: _months[March], workflow: _workflow)
                 .CausesAsync(_a.Sheet, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// After a move "from month" February stands on another version of the template, and its lost job names a table of that version. The number of A that B
+    /// reads there may be old. A table of an unknown sheet may be of any; a recalculation of the month takes the mark away.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_job_of_a_month_on_another_template_version_is_a_cause()
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[february] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found } };
+        Assert.Equal([february], await BehindAsync(_b.Sheet));
+
+        _submitted[(_a.Sheet, february)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
     }
 
     /// <summary>

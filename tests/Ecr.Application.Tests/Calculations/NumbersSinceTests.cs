@@ -29,6 +29,23 @@ public sealed class NumbersSinceTests
         Assert.Equal(T0, second.Of(Approved));
     }
 
+    /// <summary>The numbers of the year an approved sheet keeps are calculated by every run of the document, and that is handed on by a run of one sheet.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public void The_numbers_of_the_year_of_an_approved_sheet_move_on_with_the_document()
+    {
+        var document = NumbersSince.AfterDocument(Full(T0), T1, [Approved]);
+        Assert.Equal((T0, T1), (document.Of(Approved), document.OfYear(Approved)));
+        Assert.Equal(T1, document.OfYear(Open));
+
+        var alone = NumbersSince.AfterSheet(Partial(document, T1), T2, Open);
+        Assert.Equal((T0, T1), (alone.Of(Approved), alone.OfYear(Approved)));
+        Assert.Equal(T2, alone.OfYear(Open));
+
+        var reopened = NumbersSince.AfterSheet(Partial(document, T1), T2, Approved);
+        Assert.Equal(T2, reopened.OfYear(Approved));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void Runs_of_one_sheet_move_only_that_sheet_on()

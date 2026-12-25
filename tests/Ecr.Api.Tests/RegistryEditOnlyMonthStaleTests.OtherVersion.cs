@@ -1,0 +1,123 @@
+// tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.OtherVersion.cs
+using System.Net;
+using System.Net.Http.Json;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// Sheet B reads a number of A in another month, and the two months stand on two versions of the template, after a move "from month". The mark of a lost job
+/// names a table of the version of its own month, which the version of B does not have.
+/// </summary>
+public sealed partial class RegistryEditOnlyMonthStaleTests
+{
+    /// <remarks>
+    /// The later of the two months is moved. In December the reader is the month before, so the month that is read is the moved one: the question is the
+    /// same. Mutation: <c>OldNumbersRead.OldAsync</c> passes over the tables it does not know - B is submitted with 63.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-of-lost-formula-job")]
+    public async Task A_lost_job_of_a_month_on_another_template_version_holds_the_sheet_that_reads_it()
+    {
+        const string variable = "ECR_Documents__VersionMigration__FromMonthEnabled";
+        Environment.SetEnvironmentVariable(variable, "true");
+        try
+        {
+            var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(true);
+            var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+            var (later, laterB) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+            using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+            using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+            using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+            await PublishReaderAsync(app, author, s, b, MonthRead(s, later, byNumberOfMonth: false)).ConfigureAwait(true);
+            await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+            await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+            await MoveAsync(app, author, s, from: Math.Max(s.PeriodKey, later.PeriodKey)).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+            var (read, _) = await StandsNowAsync(s, laterB).ConfigureAwait(true);
+            var (reader, readerB) = await StandsNowAsync(later, laterB).ConfigureAwait(true);
+            Assert.NotEqual(read.Document.TemplateVersionId, reader.Document.TemplateVersionId);
+            await ExpectOutAsync(app, reader, readerB, OutWithOneEntry).ConfigureAwait(true);
+
+            await LoseAnEditAsync(app, read, from: Input, to: 2 * Input).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+            await ExpectRefusedOrRightAsync(app, submitter, reader, readerB).ConfigureAwait(true);
+
+            await SubmitAfterRecalculationAsync(app, author, submitter, read, reader, readerB).ConfigureAwait(true);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    /// <summary>The months from this one on go to a copy of the version, published by the screen as the first one was.</summary>
+    private static async Task MoveAsync(EcrApiFactory app, HttpClient author, Scenario s, int from)
+    {
+        int next;
+        await using (var db = s.Builder.CreateContext())
+        {
+            next = await new TemplateVersionStore(db).CloneAsync(
+                s.Document.TemplateVersionId, $"7.{Guid.NewGuid().GetHashCode() & 0xFFF}.0.1", 1, DateTime.UtcNow, CancellationToken.None).ConfigureAwait(false);
+            Assert.Equal(1, await db.ResourceGrants
+                .Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == s.Document.ProjectId && g.Level == GrantLevel.Write)
+                .ExecuteUpdateAsync(u => u.SetProperty(g => g.Level, GrantLevel.Manage)).ConfigureAwait(false));
+        }
+
+        _ = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                author.PostAsJsonAsync(new Uri($"/api/v1/template-versions/{next}/publish", UriKind.Relative), new { reason = "the same formulas" }))
+            .ConfigureAwait(false);
+        _ = await ExpectAsync(
+                app, HttpStatusCode.OK,
+                author.PostAsJsonAsync(
+                    new Uri($"/api/v1/documents/{s.Document.DocumentId}/migrate-version", UriKind.Relative),
+                    new { targetVersionId = next, mode = "Safe", dryRun = false, range = "FromMonth", fromPeriodKey = from }))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The month with the version, the sheets and the rows it stands on now; both sheets keep their codes.</summary>
+    private static async Task<(Scenario Month, Reader B)> StandsNowAsync(Scenario month, Reader b)
+    {
+        await using var db = month.Builder.CreateContext();
+        var codeOfB = await db.TableDefs.Where(t => t.Id == b.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
+        var tables = await (
+            from i in db.TableInstances
+            join t in db.TableDefs on i.TableDefId equals t.Id
+            join x in db.SheetDefs on t.SheetDefId equals x.Id
+            where i.DocumentId == month.Document.DocumentId && i.PeriodKeyValue == month.PeriodKey
+            select new { InstanceId = i.Id, TableDefId = t.Id, TableCode = t.Code, SheetDefId = x.Id, x.TemplateVersionId })
+            .ToListAsync().ConfigureAwait(false);
+        var ofB = tables.Single(t => t.TableCode == codeOfB);
+        var version = month with { Document = month.Document with { TemplateVersionId = ofB.TemplateVersionId } };
+        if (tables.SingleOrDefault(t => t.TableCode != codeOfB) is { } ofA)
+        {
+            var columns = await db.ColumnDefs.Where(c => c.TableDefId == ofA.TableDefId).ToDictionaryAsync(c => c.Code, c => c.Id).ConfigureAwait(false);
+            version = month with
+            {
+                Document = month.Document with
+                {
+                    TemplateVersionId = ofA.TemplateVersionId,
+                    SheetDefId = ofA.SheetDefId,
+                    TableDefId = ofA.TableDefId,
+                    TableInstanceId = ofA.InstanceId,
+                    ColumnDefIds = [columns[month.OtherInputCode], columns[month.InputCode]],
+                },
+            };
+        }
+
+        var row = await db.TableRows.Where(r => r.PeriodKeyValue == month.PeriodKey && r.TableInstanceId == ofB.InstanceId)
+            .Select(r => r.Id).SingleAsync().ConfigureAwait(false);
+        var column = await db.ColumnDefs.Where(c => c.TableDefId == ofB.TableDefId && c.Code == "OUT").Select(c => c.Id).SingleAsync().ConfigureAwait(false);
+        return (version, new Reader(ofB.SheetDefId, ofB.TableDefId, column, row));
+    }
+}
