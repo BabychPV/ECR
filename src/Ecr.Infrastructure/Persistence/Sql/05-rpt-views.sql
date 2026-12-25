@@ -1170,7 +1170,8 @@ END;
 GO
 
 -- Name of the view beside a very wide one (rpt.usp_GenerateStableViews): the same rows, its numbers still in blocks. For the data sets only
--- (rpt.usp_DatasetYearSource): nobody picks it, the screens know views by template, sheet and table. Its slots stand in rpt.ViewSlot.
+-- (rpt.usp_DatasetYearSource): nobody picks it, the screens know views by template, sheet and table. Its slots stand in rpt.ViewSlot, and there
+-- a column keeps its slot for ever: Mo = month * 10 + kind, Scope = 1 - the column is gone, its slot stays empty.
 CREATE OR ALTER FUNCTION rpt.fn_BlockViewName (@View nvarchar(130))
 RETURNS nvarchar(130)
 AS
@@ -2856,7 +2857,12 @@ BEGIN
             @rvHead nvarchar(max), @rvTail nvarchar(100), @rvSlot nvarchar(500), @orvTail nvarchar(100), @orvEnd nvarchar(100);
     -- The view beside (rpt.fn_BlockViewName), for a view whose own row would not fit: @blkCol - number columns: block, place in it, expression.
     DECLARE @beside nvarchar(130), @besideSql nvarchar(max), @besideOld nvarchar(max), @besideMark nvarchar(100), @besideSel nvarchar(max), @besideDiff bit, @tight nvarchar(600);
-    DECLARE @blkCol TABLE (Seq int NOT NULL PRIMARY KEY, Blk int NOT NULL, At int NOT NULL, Expr nvarchar(max) NOT NULL);
+    -- Grp - month * 10 + kind: only such columns share a block. @oldSlot, @newSlot - the map in rpt.ViewSlot before and after (Mo = Grp; Scope 1 -
+    -- a place whose column is gone: it stays empty and is not given to another). @besideTok - part of the names of the blocks.
+    DECLARE @blkCol TABLE (Seq int NOT NULL PRIMARY KEY, Code nvarchar(64) NOT NULL, Grp int NOT NULL, Slot int NULL, Expr nvarchar(max) NOT NULL);
+    DECLARE @oldSlot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Grp int NOT NULL, Gone int NOT NULL, Code nvarchar(64) NULL, PRIMARY KEY (ColumnDefId, Slot));
+    DECLARE @newSlot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Grp int NOT NULL, Gone int NOT NULL, Code nvarchar(64) NULL, PRIMARY KEY (ColumnDefId, Slot));
+    DECLARE @besideTok nvarchar(20), @besideMap nvarchar(100);
     DECLARE @changeBeside TABLE (No int NOT NULL PRIMARY KEY);
     DECLARE @change TABLE (No int IDENTITY(1, 1) PRIMARY KEY, ViewName sysname NOT NULL, Header nvarchar(400) NULL, Ddl nvarchar(max) NULL,
                            MapDiff bit NOT NULL, MonthCodes nvarchar(max) NULL);
@@ -2937,6 +2943,8 @@ BEGIN
         SELECT @blk = 0, @famHead = N'', @famTail = N'', @pcHead = N'', @pcTail = N'', @scHead = N'', @rvHead = N'', @rvTail = N'', @rvSlot = N'', @orvTail = N'', @orvEnd = N'';
         SELECT @beside = rpt.fn_BlockViewName(@view), @besideSql = NULL, @tight = NULL;
         DELETE FROM @blkCol;
+        DELETE FROM @oldSlot;
+        DELETE FROM @newSlot;
         -- ✎ P5: прив'язки з предикатом - живі АБО знімка заархівованого періоду (архівна гілка читає знімок тією самою формою rv).
         SET @rvPred = CASE WHEN EXISTS (SELECT 1 FROM cfg.CalculationBinding AS cb JOIN @gt AS x ON x.TableDefId = cb.TableDefId
                                          WHERE x.TableDefId IN (SELECT TableDefId FROM @gx) AND cb.IsActive = 1 AND REPLACE(cb.MatchJson, CHAR(32), N'') <> N'{}')
@@ -3625,25 +3633,56 @@ UNION ALL
         BEGIN
             DECLARE @nl nvarchar(20) = N',
        ';
-            INSERT INTO @blkCol (Seq, Blk, At, Expr)
-            SELECT g.Seq, DENSE_RANK() OVER (ORDER BY g.Mo, g.Comp, (g.Rn - 1) / @size) - 1, (g.Rn - 1) % @size,   -- the map keeps block * 50 + place whatever the size is
-                   SUBSTRING(g.Txt, LEN(@nl + N'.'), LEN(g.Txt) - LEN(@nl + N'.') + 1 - LEN(N' AS ' + QUOTENAME(g.Code)))
-              FROM (SELECT k.Seq, c.Code, x.Mo, x.Comp, CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS Txt,
-                           ROW_NUMBER() OVER (PARTITION BY x.Mo, x.Comp ORDER BY k.Seq) AS Rn
-                      FROM @no AS k JOIN @cols AS c ON c.Seq = k.Seq JOIN @acc AS a ON a.Seq = k.Seq
-                     CROSS APPLY (SELECT CASE WHEN c.LastIsMonth = 1 THEN COALESCE(c.LastMonthNo, 0) ELSE 0 END AS Mo,
-                                         CASE WHEN a.Typed = 1 THEN 2 WHEN c.LastType IN (6, 8) THEN 1 ELSE 0 END AS Comp) AS x) AS g;
+            INSERT INTO @blkCol (Seq, Code, Grp, Slot, Expr)
+            SELECT k.Seq, c.Code, CASE WHEN c.LastIsMonth = 1 THEN COALESCE(c.LastMonthNo, 0) ELSE 0 END * 10 + CASE WHEN a.Typed = 1 THEN 2 WHEN c.LastType IN (6, 8) THEN 1 ELSE 0 END,
+                   NULL, SUBSTRING(t.Txt, LEN(@nl + N'.'), LEN(t.Txt) - LEN(@nl + N'.') + 1 - LEN(N' AS ' + QUOTENAME(c.Code)))
+              FROM @no AS k JOIN @cols AS c ON c.Seq = k.Seq JOIN @acc AS a ON a.Seq = k.Seq
+             CROSS APPLY (SELECT CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS Txt) AS t;
+
+            -- A data set keeps the PLACES of its numbers in its text and is made again after this view, minutes later or not at all. So a column
+            -- keeps its place for ever, a new one gets a place after the last of its group, and that of a retired one stays empty. Where that
+            -- cannot be promised (the first map; a map that is not the one the view was made with; a column that changed its month or kind) the
+            -- map begins anew and the blocks get another NAME: a data set made before fails then, it cannot take the number of a neighbour.
+            SET @besideTok = (SELECT TOP (1) SUBSTRING(c.name, 5, 20) FROM sys.columns AS c WHERE c.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@beside)) AND c.name LIKE N'[_]b0[_]%');
+            INSERT INTO @oldSlot (ColumnDefId, Slot, Grp, Gone, Code)
+            SELECT vs.ColumnDefId, vs.Slot, COALESCE(vs.Mo, -1), vs.Scope, cd.Code FROM rpt.ViewSlot AS vs LEFT JOIN cfg.ColumnDef AS cd ON cd.Id = vs.ColumnDefId WHERE vs.ViewName = @beside;
+            SET @besideMap = CONCAT(N'map ', @besideTok, N' ', CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((
+                SELECT CONCAT(o.ColumnDefId, N':', o.Slot, N':', o.Grp, N':', o.Gone, N':', o.Code, N';') AS [text()] FROM @oldSlot AS o ORDER BY o.ColumnDefId, o.Slot
+                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')), 2));
+            IF @besideTok IS NULL OR CHARINDEX(@besideMap, COALESCE(OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@beside))), N'')) = 0
+               OR EXISTS (SELECT 1 FROM @blkCol AS b JOIN @oldSlot AS o ON o.Code = b.Code AND o.Gone = 0 WHERE o.Grp <> b.Grp)
+            BEGIN
+                DELETE FROM @oldSlot;
+                SET @besideTok = LOWER(LEFT(REPLACE(CONVERT(nvarchar(36), NEWID()), N'-', N''), 12));
+            END
+            UPDATE b SET Slot = o.Slot FROM @blkCol AS b JOIN (SELECT Code, Grp, MIN(Slot) AS Slot FROM @oldSlot GROUP BY Code, Grp) AS o ON o.Code = b.Code AND o.Grp = b.Grp;
+            -- The map keeps block * 50 + place whatever the size is. Free - the places left in the last block of the group.
+            DECLARE @lastBlk int = COALESCE((SELECT MAX(Slot) / 50 FROM @oldSlot), -1);
+            WITH l AS (SELECT Grp, MAX(Slot) AS Slot, CASE WHEN MAX(Slot) % 50 < @size - 1 THEN @size - 1 - MAX(Slot) % 50 ELSE 0 END AS Free FROM @oldSlot GROUP BY Grp),
+            n AS (SELECT b.Seq, b.Grp, l.Slot AS LastSlot, COALESCE(l.Free, 0) AS Free, CAST(ROW_NUMBER() OVER (PARTITION BY b.Grp ORDER BY b.Seq) AS int) AS Rn
+                    FROM @blkCol AS b LEFT JOIN l ON l.Grp = b.Grp WHERE b.Slot IS NULL),
+            p AS (SELECT n.Seq, n.LastSlot + n.Rn AS Slot FROM n WHERE n.Rn <= n.Free
+                   UNION ALL
+                  SELECT n.Seq, (@lastBlk + CAST(DENSE_RANK() OVER (ORDER BY n.Grp, (n.Rn - n.Free - 1) / @size) AS int)) * 50 + (n.Rn - n.Free - 1) % @size FROM n WHERE n.Rn > n.Free)
+            UPDATE b SET Slot = p.Slot FROM @blkCol AS b JOIN p ON p.Seq = b.Seq;
+            INSERT INTO @newSlot (ColumnDefId, Slot, Grp, Gone, Code) SELECT i.ColId, b.Slot, b.Grp, 0, i.Code FROM @blkCol AS b JOIN @ci AS i ON i.Code = b.Code;
+            INSERT INTO @newSlot (ColumnDefId, Slot, Grp, Gone, Code)
+            SELECT o.ColumnDefId, o.Slot, o.Grp, 1, o.Code FROM @oldSlot AS o WHERE NOT EXISTS (SELECT 1 FROM @newSlot AS n WHERE n.ColumnDefId = o.ColumnDefId AND n.Slot = o.Slot);
+            SET @besideMap = CONCAT(N'map ', @besideTok, N' ', CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((
+                SELECT CONCAT(o.ColumnDefId, N':', o.Slot, N':', o.Grp, N':', o.Gone, N':', o.Code, N';') AS [text()] FROM @newSlot AS o ORDER BY o.ColumnDefId, o.Slot
+                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')), 2));
             SET @besideSel = COALESCE((SELECT CASE WHEN @rvIds <> N'' THEN a.SelRv ELSE a.Sel END AS [text()] FROM @acc AS a
                                         WHERE a.Seq NOT IN (SELECT k.Seq FROM @no AS k) ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'')
                            + CASE WHEN @rvIds <> N'' THEN @selectTextRv ELSE @selectText END
-                           + (SELECT @nl + N'CAST(' + STUFF((SELECT N' + ISNULL(CAST(' + e.Expr + N' AS binary(20)), 0x00)' FROM @blkCol AS e WHERE e.Blk = b.Blk
-                                                              ORDER BY e.At FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'')
-                                     + N' AS varbinary(1000)) AS [_b' + CAST(b.Blk AS nvarchar(5)) + N']'
-                                FROM (SELECT DISTINCT Blk FROM @blkCol) AS b ORDER BY b.Blk FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)');
+                           + (SELECT @nl + N'CAST(' + STUFF((SELECT CASE WHEN x.Expr IS NULL THEN N' + CAST(0x00 AS binary(20))' ELSE N' + ISNULL(CAST(' + x.Expr + N' AS binary(20)), 0x00)' END
+                                                               FROM (SELECT DISTINCT Slot FROM @newSlot) AS e LEFT JOIN @blkCol AS x ON x.Slot = e.Slot WHERE e.Slot / 50 = b.Blk
+                                                              ORDER BY e.Slot FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), 1, 3, N'')
+                                     + N' AS varbinary(1000)) AS [_b' + CAST(b.Blk AS nvarchar(5)) + N'_' + @besideTok + N']'
+                                FROM (SELECT DISTINCT Slot / 50 AS Blk FROM @newSlot) AS b ORDER BY b.Blk FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)');
             SET @besideSql = CONCAT(
 N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@beside), N'
 AS
-', @besideMark, N': ', @header, N'. Do not edit. Only the data sets read it; reports take rpt.', QUOTENAME(@view), N'
+', @besideMark, N': ', @header, N'. Do not edit. Only the data sets read it; reports take rpt.', QUOTENAME(@view), N'; ', @besideMap, N'
 ', @selHeadB1, @besideSel, @selHeadB2, N'0', @tail, N'
 UNION ALL
 ', @selHeadB1, @besideSel, @selHeadB2, N'1', @tailArc, N';');
@@ -3653,10 +3692,10 @@ UNION ALL
             SET @besideSql = NULL;   -- another view has this name or will get it: it is not touched, the data sets do without
         ELSE
         BEGIN
-            SET @besideDiff = CASE WHEN EXISTS (SELECT i.ColId, b.Blk * 50 + b.At FROM @blkCol AS b JOIN @cols AS c ON c.Seq = b.Seq JOIN @ci AS i ON i.Code = c.Code WHERE @besideSql IS NOT NULL
-                                                EXCEPT SELECT ColumnDefId, Slot FROM rpt.ViewSlot WHERE ViewName = @beside)
-                                     OR EXISTS (SELECT ColumnDefId, Slot FROM rpt.ViewSlot WHERE ViewName = @beside
-                                                EXCEPT SELECT i.ColId, b.Blk * 50 + b.At FROM @blkCol AS b JOIN @cols AS c ON c.Seq = b.Seq JOIN @ci AS i ON i.Code = c.Code WHERE @besideSql IS NOT NULL)
+            IF @besideSql IS NULL
+                DELETE FROM @newSlot;
+            SET @besideDiff = CASE WHEN EXISTS (SELECT ColumnDefId, Slot, Grp, Gone FROM @newSlot EXCEPT SELECT ColumnDefId, Slot, Mo, Scope FROM rpt.ViewSlot WHERE ViewName = @beside)
+                                     OR EXISTS (SELECT ColumnDefId, Slot, Mo, Scope FROM rpt.ViewSlot WHERE ViewName = @beside EXCEPT SELECT ColumnDefId, Slot, Grp, Gone FROM @newSlot)
                                    THEN 1 ELSE 0 END;
             IF @besideSql IS NULL AND @besideOld IS NOT NULL
                 SET @besideSql = N'DROP VIEW rpt.' + QUOTENAME(@beside) + N';';
@@ -3669,7 +3708,7 @@ UNION ALL
                 INSERT INTO @changeBeside (No) VALUES (SCOPE_IDENTITY());
                 IF @besideDiff = 1
                     INSERT INTO @changeSlot (ViewName, ColumnDefId, Slot, Mo, Scope)
-                    SELECT @beside, i.ColId, b.Blk * 50 + b.At, NULL, 0 FROM @blkCol AS b JOIN @cols AS c ON c.Seq = b.Seq JOIN @ci AS i ON i.Code = c.Code;
+                    SELECT @beside, ColumnDefId, Slot, Grp, Gone FROM @newSlot;
             END
         END
         SET @warning = CASE WHEN @tight IS NULL THEN @warning ELSE LEFT(@tight + COALESCE(N'; ' + @warning, N''), 2000) END;

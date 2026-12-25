@@ -52,11 +52,13 @@ public sealed partial class ReportViewsJob(
         if (task.AllTemplates)
         {
             await progress.ReportAsync(0, "all templates (only if changed)", ct).ConfigureAwait(false);
-            await generator.GenerateAllAsync(onlyIfChanged: true, ct).ConfigureAwait(false);
+            // One template held or failed: the views of the others are new all the same, and the data sets read them.
+            var failedAll = await TryAsync(() => generator.GenerateAllAsync(onlyIfChanged: true, ct)).ConfigureAwait(false);
             await progress.ReportAsync(90, "report datasets", ct).ConfigureAwait(false);
-            if (await DatasetsAsync(ct).ConfigureAwait(false) is { } datasetsFailed)
+            var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+            if ((failedAll ?? datasetsFailed) is { } failure)
             {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(datasetsFailed).Throw();
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             }
 
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);

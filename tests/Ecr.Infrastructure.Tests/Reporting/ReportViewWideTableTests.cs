@@ -323,7 +323,8 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {v.Cols[YearCode(1, 1)]}");
         await GenerateAsync(v.VersionId, routing: false);
         Assert.NotEqual(made, await ModifiedAsync(beside));
-        Assert.Equal(columns.Count - 1, await SlotsAsync(beside));
+        Assert.Equal(columns.Count - 1, await SlotsAsync(beside, gone: 0));
+        Assert.Equal(1, await SlotsAsync(beside, gone: 1));
 
         await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {v.TableId} AND CAST(SUBSTRING(Code, 2, 2) AS int) > 5");
         await GenerateAsync(v.VersionId, routing: false);
@@ -336,6 +337,112 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         await GenerateAsync(v.VersionId, routing: false);
         Assert.Equal("Mine", Assert.Single(await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{beside}]')"))[0]);
         await ExecuteAsync($"DROP VIEW rpt.[{beside}]");
+    }
+
+    /// <summary>
+    /// The stable views change first and the data sets later, or never when the views are made by hand. A data set made before reads its own
+    /// numbers all the same: its text says in which place of a block a number stands, so a place belongs to its column for ever.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    public async Task A_data_set_made_before_the_views_changed_reads_its_own_numbers()
+    {
+        var (v, doc, columns, expected, beside, dataset) = await PublishedYearAsync();
+        var mine = $"SELECT * FROM rpt.[{dataset}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'";
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+        var text = await DefinitionAsync(dataset);
+
+        // Added in January (more than a block has left), then one in the middle of the year.
+        await AddMonthColumnsAsync(v, 1, 50, 25);
+        await AddMonthColumnsAsync(v, 6, 50, 1);
+        await StableOnlyAsync(v);
+        Assert.Equal(columns.Count + 26, await SlotsAsync(beside));
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+
+        // The first of its group retired, and later another one added: the empty place is not given to it.
+        var gone = YearCode(1, 1);
+        Assert.NotNull(expected[gone]);
+        expected[gone] = null;
+        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {v.Cols[gone]}");
+        await StableOnlyAsync(v);
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+        await AddMonthColumnsAsync(v, 1, 80, 1);
+        await StableOnlyAsync(v);
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+        Assert.Equal(text, await DefinitionAsync(dataset));
+
+        // A data set of today has the new ones too.
+        var today = columns.Where(c => c.Code != gone).Concat(
+            [.. Enumerable.Range(50, 25).Append(80).Select(g => new WideColumn(YearCode(g, 1), CellDataType.Decimal, 1)), new WideColumn(YearCode(50, 6), CellDataType.Decimal, 6)]).ToList();
+        var numbers = today.ToDictionary(
+            c => c.Code, c => int.Parse(c.Code[1..3], CultureInfo.InvariantCulture) is var g && g >= 50 ? (object?)(-1000m - g) : expected[c.Code], StringComparer.Ordinal);
+        var template = (await QueryAsync($"SELECT t.Code FROM cfg.Template AS t JOIN cfg.TemplateVersion AS tv ON tv.TemplateId = t.Id WHERE tv.Id = {v.VersionId}"))[0][0] as string;
+        var (_, latest) = await PublishColumnsAsync(template!, ReportDatasetSourceShape.Wide, today);
+        Same(numbers, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{latest}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'")));
+    }
+
+    /// <summary>Where the places cannot stay, the data set made before fails and is named as not current; made again it is right.</summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData("the map is lost")]
+    [InlineData("the map was changed by hand")]
+    [InlineData("a column got another month")]
+    public async Task A_data_set_whose_places_changed_fails_and_does_not_show_a_neighbour(string what)
+    {
+        var (v, doc, _, expected, beside, dataset) = await PublishedYearAsync();
+        var mine = $"SELECT * FROM rpt.[{dataset}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'";
+        Same(expected, Assert.Single(await NamedAsync(mine)));
+        Assert.Equal("Current", await StateAsync(dataset));
+
+        await ExecuteAsync(what switch
+        {
+            "the map is lost" => $"DELETE FROM rpt.ViewSlot WHERE ViewName = N'{beside}'",
+            "the map was changed by hand" => $"UPDATE rpt.ViewSlot SET Slot = Slot + 5000 WHERE ViewName = N'{beside}' AND ColumnDefId = {v.Cols[YearCode(1, 1)]}",
+            _ => $"UPDATE cfg.ColumnDef SET MonthNumber = 2 WHERE Id = {v.Cols[YearCode(1, 1)]}",
+        });
+        // The views say themselves what they were made from; a map changed by hand is seen at the next real change.
+        await AddMonthColumnsAsync(v, 6, 50, 1);
+        await StableOnlyAsync(v);
+
+        var refused = await Assert.ThrowsAsync<SqlException>(() => NamedAsync(mine));
+        Assert.Contains(refused.Errors.Cast<SqlError>(), e => e.Number == 207);
+        Assert.Equal("Stale", await StateAsync(dataset));
+
+        await using (var db = _sql.CreateContext())
+        {
+            Assert.Equal("Altered", Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(null, default), r => r.ViewName == dataset).Action);
+        }
+
+        Assert.Equal("Current", await StateAsync(dataset));
+        var again = Assert.Single(await NamedAsync(mine));
+        if (what == "a column got another month")
+        {
+            expected.Remove(YearCode(1, 1));
+        }
+
+        Same(expected, again);
+    }
+
+    /// <summary>A year sheet wide enough for the view beside, its numbers and a data set over all of its columns.</summary>
+    private async Task<(Version V, long Doc, List<WideColumn> Columns, Dictionary<string, object?> Expected, string Beside, string Dataset)> PublishedYearAsync()
+    {
+        var columns = Enumerable.Range(1, 41).SelectMany(g => Enumerable.Range(1, 12).Select(m => new WideColumn(YearCode(g, m), GroupType(g), (byte)m))).ToList();
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
+        await SetLayoutAsync(v.VersionId, 1);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var methodology = await BindAsync(v, columns);
+        var expected = columns.ToDictionary(c => c.Code, c => (object?)YearNumber(c.Code), StringComparer.Ordinal);
+        for (var month = 1; month <= 12; month++)
+        {
+            await SeedPeriodAsync(doc, v, methodology, 209900 + month, columns.Where(c => c.Month == month).ToList(), expected);
+        }
+
+        await GenerateAsync(v.VersionId, routing: false);
+        var (_, dataset) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns);
+        var beside = Sanitize($"v_{tpl}_S_T") + "_b";
+        Assert.Contains($"[{beside}]", await DefinitionAsync(dataset), StringComparison.Ordinal);
+        return (v, doc, columns, expected, beside, dataset);
     }
 
     /// <summary>Too little of it is numbers, and only they go in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
@@ -569,8 +676,36 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     private async Task<DateTime> ModifiedAsync(string view)
         => (DateTime)(await QueryAsync($"SELECT modify_date FROM sys.objects WHERE object_id = OBJECT_ID(N'rpt.[{view}]')"))[0][0]!;
 
-    private async Task<int> SlotsAsync(string view)
-        => (int)(await QueryAsync($"SELECT COUNT(*) FROM rpt.ViewSlot WHERE ViewName = N'{view}'"))[0][0]!;
+    private async Task<int> SlotsAsync(string view, int? gone = null)
+        => (int)(await QueryAsync($"SELECT COUNT(*) FROM rpt.ViewSlot WHERE ViewName = N'{view}'" + (gone is null ? "" : $" AND Scope = {gone}")))[0][0]!;
+
+    private Task StableOnlyAsync(Version v) => ExecuteAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 0");
+
+    private async Task<string> StateAsync(string dataset)
+    {
+        await using var db = _sql.CreateContext();
+        return Assert.Single(await new ReportDatasetViewGenerator(db).ViewStatesAsync(default), s => s.ViewName == dataset).State;
+    }
+
+    /// <summary>Decimal columns of one month more, each with a number of its own in R1.</summary>
+    private async Task AddMonthColumnsAsync(Version v, int month, int first, int count)
+    {
+        await using var db = _sql.CreateContext();
+        for (var g = first; g < first + count; g++)
+        {
+            var column = new ColumnDef(v.TableId, EcrCode.Create(YearCode(g, month)), Name("more"), 1000 + g, CellDataType.Decimal);
+            column.SetMonth(true, (byte)month);
+            db.ColumnDefs.Add(column);
+            await db.SaveChangesAsync();
+            v.Cols[YearCode(g, month)] = column.Id;
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                SELECT r.PeriodKey, r.Id, {column.Id}, {v.TableId}, {-1000 - g}, 0
+                  FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                 WHERE i.TableDefId = {v.TableId} AND i.PeriodKey = {209900 + month} AND r.RowKey = N'R1';
+                """);
+        }
+    }
 
     private async Task<List<Dictionary<string, object?>>> NamedAsync(string query)
     {

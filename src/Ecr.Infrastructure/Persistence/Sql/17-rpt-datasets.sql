@@ -370,13 +370,17 @@ BEGIN
     -- under one condition.
     DECLARE @from1 sysname = OBJECT_NAME(@ObjectId), @beside sysname = rpt.fn_BlockViewName(OBJECT_NAME(@ObjectId));
     DECLARE @group TABLE (No int NOT NULL PRIMARY KEY, Blk int NOT NULL, Cond nvarchar(max) NOT NULL);
-    IF @wide = 1 AND COL_LENGTH(N'rpt.' + QUOTENAME(@beside), N'_b0') IS NOT NULL
+    -- @tok: the end of the names of its blocks. It changes when the places change their meaning, so what is made here fails then instead of
+    -- taking the number of another column.
+    DECLARE @tok nvarchar(30) = (SELECT TOP (1) SUBSTRING(bc.name, 4, 30) FROM sys.columns AS bc
+                                  WHERE bc.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@beside)) AND bc.name LIKE N'[_]b0[_]%');
+    IF @wide = 1 AND @tok IS NOT NULL
     BEGIN
         SET @from1 = @beside;
-        UPDATE c SET Blk = p.Slot / 50, At = p.Slot % 50, HasValue = CONCAT(N'SUBSTRING(w.[_b', p.Slot / 50, N'], ', p.Slot % 50 * 20 + 1, N', 20) <> 0x00')
+        UPDATE c SET Blk = p.Slot / 50, At = p.Slot % 50, HasValue = CONCAT(N'SUBSTRING(w.[_b', p.Slot / 50, @tok, N'], ', p.Slot % 50 * 20 + 1, N', 20) <> 0x00')
           FROM @col AS c
           JOIN (SELECT cd.Code COLLATE DATABASE_DEFAULT AS Code, MIN(vs.Slot) AS Slot
-                  FROM rpt.ViewSlot AS vs JOIN cfg.ColumnDef AS cd ON cd.Id = vs.ColumnDefId WHERE vs.ViewName = @beside GROUP BY cd.Code) AS p
+                  FROM rpt.ViewSlot AS vs JOIN cfg.ColumnDef AS cd ON cd.Id = vs.ColumnDefId WHERE vs.ViewName = @beside AND vs.Scope = 0 GROUP BY cd.Code) AS p
             ON p.Code = c.Name COLLATE DATABASE_DEFAULT
          WHERE c.TypeName IN (N'decimal', N'numeric');
         INSERT INTO @group (No, Blk, Cond)
@@ -423,7 +427,7 @@ BEGIN
                                           + N' AS ' + QUOTENAME(n.Name)
                                      FROM @col AS n WHERE n.Blk IS NULL ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @blocks nvarchar(max) = (SELECT CONCAT(N',
-        MAX(CASE WHEN ', g.Cond, N' THEN w.[_b', g.Blk, N'] END) AS [_y', g.No, N']')
+        MAX(CASE WHEN ', g.Cond, N' THEN w.[_b', g.Blk, @tok, N'] END) AS [_y', g.No, N']')
                                        FROM @group AS g ORDER BY g.No FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @numbers nvarchar(max) = (SELECT CONCAT(N',
         CAST(NULLIF(SUBSTRING(z.[_y', g.No, N'], ', n.At * 20 + 1, N', 20), 0x00) AS ', n.TypeText, N') AS ', QUOTENAME(n.Name))
@@ -1599,7 +1603,8 @@ GO
 -- Стан вʼюх наборів — для картки `reportdatasets` на /health/ready. Рядок на діючий набір з опублікованою редакцією:
 --   Current — вʼюха збудована з опублікованої редакції;
 --   Missing — вʼюхи немає (публікація її не створила: опис не зібрався або читачі тримали блокування);
---   Stale   — вʼюха є, але від ІНШОЇ редакції (нова не зібралась — звіт читає попередню);
+--   Stale   — вʼюха є, але від ІНШОЇ редакції (нова не зібралась — звіт читає попередню), або її джерело змінилося після
+--             неї: вʼюхи джерела немає чи блоки чисел мають інше імʼя (звіт дає помилку, доки набір не зібрано знову);
 --   Foreign — імʼя rpt.ds_<Код> зайняте обʼєктом, якого генератор не створював.
 -- Лише читає. EXECUTE AS OWNER: текст вʼюхи (позначка з номером редакції) службі без VIEW DEFINITION не видно.
 -- -----------------------------------------------------------------------------
@@ -1613,13 +1618,18 @@ BEGIN
     SELECT x.ViewName, x.PublishedRevision, x.ViewRevision,
            CAST(CASE WHEN x.ObjType IS NULL THEN N'Missing'
                      WHEN x.ObjType <> 'V' OR x.Pos = 0 THEN N'Foreign'
-                     WHEN x.ViewRevision = x.PublishedRevision THEN N'Current'
+                     WHEN x.ViewRevision = x.PublishedRevision AND x.Broken = 0 THEN N'Current'
                      ELSE N'Stale' END AS nvarchar(16)) AS [State]
       FROM (
         SELECT CAST(N'ds_' + d.Code AS sysname) AS ViewName, r.Revision AS PublishedRevision, o.[type] AS ObjType, p.Pos,
                -- Позначка: «-- ECR report dataset <Код>, revision <N>.» — 11 знаків «, revision ».
                TRY_CAST(CASE WHEN p.Pos > 0 AND q.RevPos > 0 AND q.DotPos > q.RevPos
-                             THEN SUBSTRING(def.Body, q.RevPos + 11, q.DotPos - q.RevPos - 11) END AS int) AS ViewRevision
+                             THEN SUBSTRING(def.Body, q.RevPos + 11, q.DotPos - q.RevPos - 11) END AS int) AS ViewRevision,
+               CASE WHEN EXISTS (SELECT 1 FROM sys.sql_expression_dependencies AS dep
+                                   LEFT JOIN sys.objects AS so ON so.schema_id = SCHEMA_ID(N'rpt') AND so.name = dep.referenced_entity_name
+                                   LEFT JOIN sys.columns AS bc ON bc.object_id = so.object_id AND bc.name LIKE N'[_]b0[_]%'
+                                  WHERE dep.referencing_id = o.object_id AND dep.referenced_schema_name = N'rpt' AND dep.referenced_database_name IS NULL
+                                    AND (so.object_id IS NULL OR CHARINDEX(SUBSTRING(bc.name, 4, 30) + N']', def.Body) = 0)) THEN 1 ELSE 0 END AS Broken
           FROM cfg.ReportDataset AS d
           JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
           LEFT JOIN sys.objects AS o ON o.schema_id = SCHEMA_ID(N'rpt') AND o.name = N'ds_' + d.Code

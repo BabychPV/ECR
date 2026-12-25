@@ -24,7 +24,8 @@ or one row a year for a sum. This concerns only year tables whose template has v
 **Very wide tables.** A view with so many calculated columns that the server refused to read all of them (error 8618) can now be read whole. The
 view then reads its numbers in blocks; the names, the order and the types of the columns do not change. The generator decides by the calculated
 width of a row, never by the name of a table. Reading a very wide view takes more processor time than before, and so does the first reading after the server has
-restarted or the views were built again.
+restarted or the views were built again. ⚠ Beside the widest views stands one more, with `_b` at the end of its name. Only the data sets
+read it: its numbers are packed, the names of its columns can change. Do not use it in a report; take the view without `_b`.
 
 **Database.** Scripts `05-rpt-views.sql` and `17-rpt-datasets.sql`; no migration. The views are built again in the background after the update.
 
