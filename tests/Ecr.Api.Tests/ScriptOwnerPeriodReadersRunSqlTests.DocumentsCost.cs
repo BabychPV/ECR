@@ -59,9 +59,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         }
 
         var documents = measured ? many : 20;
-        var tables = measured ? 1000 : 2;
-        var one = await tests.CostsAsync(1, tables);
-        var all = await tests.CostsAsync(documents, tables);
+        await tests.AddOtherFormulasAsync(tables: measured ? 1000 : 2); // Before both, so that only the number of documents differs.
+        var one = await tests.CostsAsync(1);
+        var all = await tests.CostsAsync(documents);
 
         Print(1, one);
         Print(documents, all);
@@ -75,7 +75,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>The same steps with <paramref name="documents"/> documents of one template, their February submitted.</summary>
-    private async Task<List<Cost>> CostsAsync(int documents, int tables)
+    private async Task<List<Cost>> CostsAsync(int documents)
     {
         var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
         await BindSecondColumnAsync(world);
@@ -112,7 +112,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Contains(costs[^1].Commands, c => c.Contains("AS told", StringComparison.Ordinal));
         costs.Add(await CostOfAsync("run of February of one document, nothing new", () => press.RunAsync(world, Period(2))));
 
-        await AddYearFormulasAsync(world, tables);
+        await AddYearFormulaAsync(world);
         await RefreshStatisticsAsync(world);
         List<CalculationTarget> targets;
         await using (var db = world.Builder.CreateContext())
@@ -343,20 +343,26 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             """);
     }
 
-    /// <summary>
-    /// A formula of the row in the table of the documents, so it has numbers of the year; and <paramref name="tables"/> tables of another template
-    /// with 100 formulas each and a Rollup, which every such question has to pass by.
-    /// </summary>
-    private static async Task AddYearFormulasAsync(World world, int tables)
+    /// <summary>A formula of the row in the table of the documents, so it has numbers of the year.</summary>
+    private static async Task AddYearFormulaAsync(World world)
     {
-        var other = await world.Builder.BuildAsync(periodKey: Period(1), columnCount: 1, rowCount: 1);
         await using var db = world.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO cfg.FormulaDef (TableDefId, Scope, RowDefId, Expression)
+            SELECT TOP (1) r.TableDefId, 1, r.Id, N'1' FROM cfg.RowDef AS r WHERE r.TableDefId = {world.Doc.TableDefId} AND r.IsDeleted = 0 ORDER BY r.Id
+            """);
+    }
+
+    /// <summary>Tables of another template with 100 formulas each and a Rollup: every question about formulas has to pass them by.</summary>
+    private async Task AddOtherFormulasAsync(int tables)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var other = await builder.BuildAsync(periodKey: Period(1), columnCount: 1, rowCount: 1);
+        await using var db = builder.CreateContext();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
         await db.Database.ExecuteSqlRawAsync(
             """
-            INSERT INTO cfg.FormulaDef (TableDefId, Scope, RowDefId, Expression)
-            SELECT TOP (1) r.TableDefId, 1, r.Id, N'1' FROM cfg.RowDef AS r WHERE r.TableDefId = @table AND r.IsDeleted = 0 ORDER BY r.Id;
-
             SELECT TOP (@tables) IDENTITY(int, 1, 1) AS n INTO #n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
             SELECT TOP (90) IDENTITY(int, 1, 1) AS n INTO #r FROM sys.all_objects;
             CREATE TABLE #t (Id int PRIMARY KEY);
@@ -375,7 +381,6 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             SELECT CONCAT(N'COST', t.Id), CASE WHEN t.Id = x.Low THEN x.High ELSE x.Low END, t.Id, 1, N'{{}}'
               FROM #t AS t CROSS JOIN (SELECT MIN(Id) AS Low, MAX(Id) AS High FROM #t) AS x;
             """,
-            new SqlParameter("@table", world.Doc.TableDefId),
             new SqlParameter("@tables", tables),
             new SqlParameter("@sheet", other.SheetDefId));
     }
