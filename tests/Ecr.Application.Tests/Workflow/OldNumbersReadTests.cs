@@ -1,4 +1,5 @@
 // tests/Ecr.Application.Tests/Workflow/OldNumbersReadTests.cs
+using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
@@ -325,6 +326,69 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// C reads B, B reads A. A is calculated anew by its submission after the change and then approved: B still holds what it read before, although B is
+    /// open. The submission of B ends the refusal, and so does a run of the document: the month goes on naming A, which that run left out.
+    /// </summary>
+    /// <param name="afterRunOfOneSheet">A run of one sheet stands between the change and the submissions, so which sheets are old is not known.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_approved_source_submitted_after_the_change_leaves_its_readers_old(bool afterRunOfOneSheet)
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = afterRunOfOneSheet ? ["R1"] : [],
+        };
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_c.Sheet, CancellationToken.None)).Formulas);
+        Assert.Empty(await BehindAsync(_b.Sheet)); // Its own submission takes the number of A.
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _submitted.Remove((_b.Sheet, March));
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(10), RegistriesBeforeSheetRun = [] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>
+    /// A was submitted before the change, recalculated alone after it, and approved: B holds the old number of A. A run of the document that calculated
+    /// both ends it, and the next run of one sheet, after which nobody can tell what the one before it did, brings no refusal back.
+    /// </summary>
+    [Fact]
+    public async Task An_approved_source_recalculated_alone_leaves_its_readers_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-5));
+        _months[March] = Fresh() with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = ["R1"], RunStartedAt = Found.AddMinutes(1), Sheets = Calculated(a: 1, b: -60),
+        };
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with
+        {
+            ApprovedSheets = [_a.Sheet], RunStartedAt = Found.AddMinutes(10), Sheets = Calculated(a: 1, b: 10),
+        };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(20), RegistriesBeforeSheetRun = ["R1"] };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        // The run of the document calculated A and B after the change, and only then A was submitted: the submission changed nothing.
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(12));
+        _months[March] = _months[March] with { Sheets = Calculated(a: 10, b: 10) };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        SheetMoments? Calculated(int a, int b) => SheetMoments.ReadEntries($$"""{"{{_a.Sheet}}":"{{Text(a)}}","{{_b.Sheet}}":"{{Text(b)}}"}""");
+        static string Text(int minutes) => Found.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
     /// B reads A and C, C reads B, A reads B: every sheet waits for another one, so no order of submissions makes the numbers new. All are held until
     /// the month is recalculated, and then none, also when an approved sheet keeps the month marked.
     /// </summary>
@@ -435,6 +499,43 @@ public sealed class OldNumbersReadTests
         var all = await StepsOfRowsAsync(100, lost: false, approval: false, readsTheMonthBefore: true);
 
         Assert.InRange(all, one, one + 100); // The rows of the month before are read too: once, as those of this month.
+    }
+
+    /// <summary>
+    /// A formula of a whole row writes to every column, and a read without a column takes every formula of the table; two named columns have to be the same.
+    /// </summary>
+    /// <param name="ofRow">The formula that is read belongs to a row, not to a column.</param>
+    /// <param name="column">The column that is read: 0 - none is named, 1 - that of the formula, 2 - another one.</param>
+    /// <param name="held">Whether the reader holds the old number.</param>
+    [Theory]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 1, true)]
+    [InlineData(false, 2, false)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 2, true)]
+    public async Task What_is_read_is_found_by_the_column(bool ofRow, int column, bool held)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        var source = builder.Table(builder.Sheet("READ"), "T1", TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        ColumnDef[] columns = [builder.Column(source, "X", CellDataType.Formula), builder.Column(source, "Y", CellDataType.Formula)];
+        var read = ofRow
+            ? builder.Formula(source, "1", FormulaScope.Row, row: builder.Row(source, "R1"))
+            : builder.Formula(source, "1", FormulaScope.Column, columns[0]);
+        var sheet = builder.Sheet("READER");
+        var table = builder.Table(sheet, "T2", TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        var reader = builder.Formula(table, "1", FormulaScope.Column, builder.Column(table, "OUT", CellDataType.Formula));
+        _reads.Add(FormulaDependency.ForFormula(
+            reader.Id, Cell, source.Id, rowKey: null, column == 0 ? null : columns[column - 1].Id, filterJson: null, periodOffset: null, 0));
+        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, DateTime> { [read.Id] = Found });
+        _months[March] = Changed();
+        var question = new OldNumbersRead(_methodologies, _versions, builder.Build(), Version, Document, March, _periods, workflow: _workflow);
+
+        int[] behind = held ? [March] : [];
+        Assert.Equal(behind, await question.MonthsBehindAsync(sheet.Id, CancellationToken.None));
+        int[] causes = held ? [read.Id] : [];
+        Assert.Equal(causes, (await question.CausesAsync(sheet.Id, CancellationToken.None)).Formulas);
     }
 
     private async Task<long> StepsOfRowsAsync(int rows, bool lost, bool approval, bool readsTheMonthBefore)

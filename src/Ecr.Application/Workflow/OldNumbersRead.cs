@@ -286,6 +286,11 @@ public sealed class OldNumbersRead(
             {
                 foreach (var month in _months.Where(m => MonthOf(reader.Read, m) == read.Month))
                 {
+                    if (read.RenewedAt is { } at && CalculatedAt(known.GetValueOrDefault(month), reader.Formula.SheetDefId) >= at)
+                    {
+                        continue; // A run has calculated the reader with the new number.
+                    }
+
                     Add(reader.Formula, month, months, read.RenewedAt);
                 }
             }
@@ -296,12 +301,22 @@ public sealed class OldNumbersRead(
         // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
         void Add(Node formula, int month, long months, DateTime? since)
         {
-            if (frozen.Contains(month) || LeftOut(known.GetValueOrDefault(month), formula.SheetDefId))
+            if (frozen.Contains(month))
             {
                 return;
             }
 
             DateTime? renewedAt = since is { } at && SubmittedSince((formula.SheetDefId, month), at) ? _submitted[(formula.SheetDefId, month)].SubmittedAt : null;
+            if (LeftOut(known.GetValueOrDefault(month), formula.SheetDefId))
+            {
+                // It keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
+                renewedAt = since is { } change && RecordedAt(known[month], formula.SheetDefId) is { } run && run > change ? run : renewedAt;
+                if (renewedAt is null || !known[month].ApprovedSheets.Contains(formula.SheetDefId))
+                {
+                    return;
+                }
+            }
+
             var found = renewedAt is null ? old : _renewed;
             var before = found.GetValueOrDefault((formula.FormulaId, month));
             if ((before | months) != before)
@@ -354,6 +369,14 @@ public sealed class OldNumbersRead(
     /// <summary>The one rule: the submission of the sheet in the month began to calculate its formulas after that moment.</summary>
     private bool SubmittedSince((int SheetDefId, int Month) sheet, DateTime at) => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at;
 
+    /// <summary>Start of the last run that is known to have calculated the sheet; after a run of one sheet only what it recorded tells.</summary>
+    private static DateTime? CalculatedAt(CalculationFreshness? month, int sheetDefId)
+        => month is null ? null : RecordedAt(month, sheetDefId) ?? (month.RegistriesBeforeSheetRun.Count > 0 ? null : month.RunStartedAt);
+
+    /// <summary>What the last run recorded of the sheet; <c>null</c> - it was full, or the sheet has no methodologies.</summary>
+    private static DateTime? RecordedAt(CalculationFreshness month, int sheetDefId)
+        => month.Sheets is { } sheets && sheets.Entries.TryGetValue(sheetDefId, out var moment) ? moment.At : null;
+
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
     private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)
     {
@@ -375,7 +398,7 @@ public sealed class OldNumbersRead(
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()
     {
-        var steps = _reads!.SelectMany(r => r).Distinct().Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Any())
+        var steps = _reads!.SelectMany(r => r).Distinct().Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Length > 0)
             .DistinctBy(d => (d.DependsOnKind, d.PeriodOffset)).ToList();
         var months = new List<int> { periodKey };
         for (var i = 0; i < months.Count; i++)
