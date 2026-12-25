@@ -290,7 +290,7 @@ public sealed partial class SourceEventSyncJob(
         var sibling = await ReadSiblingsAsync(adapter, dataSource.Id, entity, maps, from, to, read, ct).ConfigureAwait(false);
         // Q-1: подія з шаблоном `…_Day` у відповіді (перевизначений запит подій може об'єднувати view) — копія, не пишеться.
         var own = new SourceEventResult(
-            [.. read.Events.Where(e => !sibling.Outranked.Contains(e.EventId) && !SourceEventTemplateOrder.IsDayCopy(e.TemplateName))],
+            [.. read.Events.Where(e => !SourceEventTemplateOrder.IsDayCopy(e.TemplateName))],
             // ✎ integ-pi-source-wizard lane 3: дельта бачить лише змінене — відсутності не доводить (як обрізане читання).
             read.Truncated || sibling.Incomplete || keyMissing > 0 || roles?.IsDelta == true,
             read.ErrorCode);
@@ -311,7 +311,13 @@ public sealed partial class SourceEventSyncJob(
         var totals = new Totals();
         foreach (var map in maps)
         {
-            await SyncMapAsync(map, own, sibling, dayCopyOnlyIds, from, to, now, totals, truncatedAfterPaging, ct).ConfigureAwait(false);
+            // F105: who leads an event is a question of the table and of the filters of its mappings, not of the templates alone.
+            var leaders = LeadersOf(entity, map, maps, read, sibling);
+            await SyncMapAsync(
+                    map,
+                    leaders.Outranked.Count == 0 ? own : own with { Events = [.. own.Events.Where(e => !leaders.Outranked.Contains(e.EventId))] },
+                    sibling, leaders, dayCopyOnlyIds, from, to, now, totals, truncatedAfterPaging, ct)
+                .ConfigureAwait(false);
         }
 
         await AdvanceWatermarkAsync(entity.Id, roles, read, truncatedAfterPaging, now, ct).ConfigureAwait(false);
@@ -589,24 +595,6 @@ public sealed partial class SourceEventSyncJob(
                     : []))
             .DistinctBy(a => (a.Name.ToUpperInvariant(), a.Scope))];
 
-    /// <summary>Що відомо про братні шаблони цього прогону.</summary>
-    /// <param name="OtherIds">Усі ID подій, прочитані з братніх шаблонів.</param>
-    /// <param name="Outranked">ID власних подій, які веде братній шаблон з вищим пріоритетом (дедуплікація).</param>
-    /// <param name="Overlaps">Власні події, чий ID є в братньому шаблоні з іншими значеннями атрибутів.</param>
-    /// <param name="Incomplete">Братній шаблон не прочитано повністю (збій, відмова, стеля): видалення пропускається.</param>
-    private sealed record SiblingContext(
-        HashSet<string> OtherIds,
-        HashSet<string> Outranked,
-        List<(SourceEvent Event, string Template)> Overlaps,
-        bool Incomplete)
-    {
-        public static SiblingContext Empty { get; } = new(
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            [],
-            false);
-    }
-
     private async Task<SiblingContext> ReadSiblingsAsync(
         IExternalDataSource adapter,
         int dataSourceId,
@@ -654,22 +642,19 @@ public sealed partial class SourceEventSyncJob(
             .GroupBy(e => e.EventId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        var context = SiblingContext.Empty with
-        {
-            OtherIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            Outranked = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            Overlaps = [],
-        };
+        var otherIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var templates = new List<SiblingTemplate>(entities.Count);
         var incomplete = false;
 
         foreach (var sibling in entities.OrderBy(e => SourceEventTemplateOrder.Rank(e.Code)).ThenBy(e => e.Code, StringComparer.OrdinalIgnoreCase))
         {
             SourceEventResult result;
+            List<SourceEventMap> siblingMaps = [.. candidates.First(g => g.Key == sibling.Id)];
             try
             {
                 (result, _) = await ReadEventWindowAsync(
                         adapter,
-                        QueryOf(sibling, dataSourceId, from, to, AttributesOf([.. candidates.First(g => g.Key == sibling.Id)])),
+                        QueryOf(sibling, dataSourceId, from, to, AttributesOf(siblingMaps)),
                         ct)
                     .ConfigureAwait(false);
                 (result, var siblingKeyMissing, _) = SourceRowKeys.RekeyEvents(result, sibling.KeyAttribute);
@@ -684,26 +669,23 @@ public sealed partial class SourceEventSyncJob(
 
             incomplete |= result.Truncated || result.ErrorCode is not null;
 
+            var first = SourceEventTemplateOrder.Outranks(sibling.Code, entity.Code);
+            var events = new Dictionary<string, SourceEvent>(StringComparer.OrdinalIgnoreCase);
+            var differs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var ev in result.Events.Where(e => string.IsNullOrWhiteSpace(e.ParentId)))
             {
-                context.OtherIds.Add(ev.EventId);
-                if (!ownById.TryGetValue(ev.EventId, out var mine))
+                otherIds.Add(ev.EventId);
+                events.TryAdd(ev.EventId, ev);
+                if (!first && ownById.TryGetValue(ev.EventId, out var mine) && SourceEventTemplateOrder.AttributesDiffer(mine, ev))
                 {
-                    continue;
-                }
-
-                if (SourceEventTemplateOrder.Outranks(sibling.Code, entity.Code))
-                {
-                    context.Outranked.Add(ev.EventId);
-                }
-                else if (SourceEventTemplateOrder.AttributesDiffer(mine, ev))
-                {
-                    context.Overlaps.Add((mine, sibling.Code));
+                    differs.Add(ev.EventId);
                 }
             }
+
+            templates.Add(new SiblingTemplate(sibling.Code, siblingMaps, events, first, differs));
         }
 
-        return context with { Incomplete = incomplete };
+        return new SiblingContext(otherIds, templates, incomplete);
     }
 
     [LoggerMessage(
@@ -859,6 +841,7 @@ public sealed partial class SourceEventSyncJob(
         SourceEventMap map,
         SourceEventResult read,
         SiblingContext sibling,
+        TableLeaders leaders,
         HashSet<string> dayCopyOnlyIds,
         DateTime from,
         DateTime to,
@@ -867,13 +850,14 @@ public sealed partial class SourceEventSyncJob(
         EventsTruncation? truncation,
         CancellationToken ct)
     {
-        var projectId = await db.Documents
+        var document = await db.Documents
             .AsNoTracking()
             .Where(d => d.Id == map.DocumentId)
-            .Select(d => (int?)d.ProjectId)
+            .Select(d => new { d.ProjectId, d.BusinessKey })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
-        if (projectId is null)
+        var projectId = document?.ProjectId;
+        if (document is null || projectId is null)
         {
             // Документа мапінгу немає: писати нікуди, а події лишаються нечитаними цим мапінгом.
             return;
@@ -940,12 +924,13 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ D-464: стан аркуша таблиці мапінгу за ВСІ періоди — одним запитом. Поданий/затверджений аркуш —
         // без запису й без видалення (планувальник: SheetLocked), а в журнал — ОДНА подія на період за прогін.
         // B2: період «до X» — стан аркуша СТАРОЇ версії (стани погодження перенос «з місяця» не переписує).
-        var sheetDefId = await db.TableDefs
+        var table = await db.TableDefs
             .AsNoTracking()
             .Where(t => t.Id == map.TableDefId)
-            .Select(t => (int?)t.SheetDefId)
+            .Select(t => new { t.SheetDefId, t.Code })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+        var sheetDefId = table?.SheetDefId;
         var lockedSheets = sheetDefId is { } sheet
             ? await LockedSheetsAsync(map.DocumentId, sheet, foreignSheets, ct).ConfigureAwait(false)
             : [];
@@ -1079,6 +1064,7 @@ public sealed partial class SourceEventSyncJob(
 
             // The event moved to a sibling template (or is in both): the ROW stays, the sibling mapping leads it. The link goes
             // only when that mapping has a link of its own (HandOver).
+            var withoutLeader = new List<SourceEventLink>();
             foreach (var handed in plan.HandedOff ?? [])
             {
                 var link = linkByEventId[handed.SourceEventId];
@@ -1087,10 +1073,16 @@ public sealed partial class SourceEventSyncJob(
                     Drop(link, links, linkByEventId, removed);
                     totals.HandedOff++;
                 }
+                else if (leaders.NobodyTakes(link.SourceEventId))
+                {
+                    withoutLeader.Add(link);
+                }
             }
 
+            events.AddRange(await RowsWithoutLeaderAsync(map, withoutLeader, leaders, document.BusinessKey, table?.Code, ct).ConfigureAwait(false));
+
             // Одна подія в кількох шаблонах з різними значеннями: беремо перший за порядком, а розбіжність — у журнал.
-            foreach (var (overlapEvent, otherTemplate) in sibling.Overlaps)
+            foreach (var (overlapEvent, otherTemplate) in leaders.Overlaps)
             {
                 if (SourceEventPeriods.Locate(overlapEvent.StartUtc, periods) is { } overlapPeriod)
                 {

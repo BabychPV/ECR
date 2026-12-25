@@ -60,6 +60,9 @@ public static class CoverageDetails
     /// <summary>One event has two rows, made through two mappings of the same table.</summary>
     public const string EventTwoRowsKey = "coverageEvents.eventTwoRows";
 
+    /// <summary>F105: an event with a row that no mapping of the table takes any more.</summary>
+    public const string EventNoTemplateTakesKey = "coverageEvents.eventNoTemplateTakes";
+
     /// <summary>D-464: обрізання сторінками зі стелею й ключем, яким її підняти (замінює <see cref="EventsTruncatedKey"/>).</summary>
     public const string EventsTruncatedCapKey = "coverageEvents.eventsTruncatedCap";
 
@@ -285,6 +288,27 @@ public static class CoverageDetails
     /// <param name="kept">Row that is updated from now on.</param>
     public static string EventTwoRows(string? name, string eventId, string left, string kept)
         => Encode(EventTwoRowsKey, ("event", Label(name)), ("eventId", Label(eventId)), ("rowKey", left), ("otherRowKey", kept));
+
+    /// <summary>
+    /// No mapping of the table takes the event any more: its row keeps the last values and still counts. The text is the same as long as the
+    /// templates and their filters are the same, that is how a note that was made already is recognised.
+    /// </summary>
+    /// <param name="name">Name of the event.</param>
+    /// <param name="eventId">Its identifier.</param>
+    /// <param name="templates">Templates that have the event now, with the filters of their mappings of this table.</param>
+    /// <param name="rowKey">Row that is not updated any more.</param>
+    /// <param name="table">Code of the table.</param>
+    /// <param name="document">Business key of the document.</param>
+    public static string EventNoTemplateTakes(
+        string? name, string eventId, string templates, string rowKey, string? table, string? document)
+        => Encode(
+            EventNoTemplateTakesKey,
+            ("event", Label(name)),
+            ("eventId", Label(eventId)),
+            ("templates", JobProgressMessageCodec.Shorten(templates, MaxReasonLength)),
+            ("rowKey", rowKey),
+            ("table", Label(table)),
+            ("document", Label(document)));
 
     /// <summary>Names and identifiers of a source have no useful limit of length, the envelope has one.</summary>
     private static string Label(string? text) => JobProgressMessageCodec.Shorten(text ?? "-", MaxLabelLength);

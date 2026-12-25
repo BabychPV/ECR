@@ -305,6 +305,25 @@ public sealed class SourceEventSyncPlannerTests
         Assert.Equal(elsewhere ? null : key, item.ElementToStore);
     }
 
+    /// <summary>F105: accepted, rejected and unknown are three answers; a child event is in none of them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "sweep-F105")]
+    public void Event_whose_filter_attribute_was_not_read_is_neither_accepted_nor_rejected()
+    {
+        SourceEvent[] events =
+        [
+            Ev("PASS", Start, Start.AddMinutes(15), attrs: [Attribute("Flare", "HP")]),
+            Ev("FAIL", Start, Start.AddMinutes(15), attrs: [Attribute("Flare", "LP")]),
+            Ev("UNKNOWN", Start, Start.AddMinutes(15)),
+            Ev("CHILD", Start, Start.AddMinutes(15), parent: "PASS", attrs: [Attribute("Flare", "LP")]),
+        ];
+
+        Assert.Equal(["PASS"], SourceEventSyncPlanner.AcceptedIds(events, "Flare", SourceEventAttributeScope.Event, "HP"));
+        Assert.Equal(["FAIL"], SourceEventSyncPlanner.RejectedIds(events, "Flare", SourceEventAttributeScope.Event, "HP"));
+        Assert.Empty(SourceEventSyncPlanner.RejectedIds(events, null, null, null));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Directive", "HSE301-EFSYNC")]

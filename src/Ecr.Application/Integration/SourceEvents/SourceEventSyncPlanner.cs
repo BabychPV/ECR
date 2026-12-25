@@ -293,12 +293,30 @@ public static class SourceEventSyncPlanner
     /// <returns>Identifiers, compared without case.</returns>
     public static IReadOnlySet<string> AcceptedIds(
         IReadOnlyList<SourceEvent> events, string? filterAttribute, SourceEventAttributeScope? filterScope, string? filterValue)
+        => IdsWith(events, filterAttribute, filterScope, filterValue, FilterOutcome.Pass);
+
+    /// <summary>
+    /// Identifiers of the root events the filter of a mapping rejects. An event whose filter attribute was not read is neither here nor in
+    /// <see cref="AcceptedIds"/>: nobody knows.
+    /// </summary>
+    /// <param name="events">Events read.</param>
+    /// <param name="filterAttribute">Attribute of the filter; <c>null</c>: no filter, nothing is rejected.</param>
+    /// <param name="filterScope">Where the attribute lies.</param>
+    /// <param name="filterValue">Value of the filter.</param>
+    /// <returns>Identifiers, compared without case.</returns>
+    public static IReadOnlySet<string> RejectedIds(
+        IReadOnlyCollection<SourceEvent> events, string? filterAttribute, SourceEventAttributeScope? filterScope, string? filterValue)
+        => IdsWith(events, filterAttribute, filterScope, filterValue, FilterOutcome.Fail);
+
+    private static HashSet<string> IdsWith(
+        IReadOnlyCollection<SourceEvent> events, string? filterAttribute, SourceEventAttributeScope? filterScope, string? filterValue,
+        FilterOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(events);
 
         return events
             .Where(e => string.IsNullOrWhiteSpace(e.ParentId)
-                        && PassesFilter(e, filterAttribute, filterScope, filterValue) == FilterOutcome.Pass)
+                        && PassesFilter(e, filterAttribute, filterScope, filterValue) == outcome)
             .Select(e => e.EventId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
