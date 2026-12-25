@@ -46,8 +46,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     /// <summary>
     /// A script may name a month column by its code. March is approved and February is typed in: the number of March is another one today only if
-    /// its script takes a number of February. A methodology that fills a column of one month works in that month, so what it reads
-    /// there says nothing about March.
+    /// its script takes a number of February. The number of a methodology that fills a column of one month is shown in that month, so what it reads
+    /// says nothing about March.
     /// </summary>
     /// <param name="column">The month whose column the first methodology fills.</param>
     /// <param name="input">What it reads.</param>
@@ -57,6 +57,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [InlineData(2, "row.IN_M02", "row.X_M02", true)]
     [InlineData(2, "row.IN[period.Month]", "row.X_M02", true)]
     [InlineData(2, "row.IN_M02", null, false)]
+    [InlineData(1, "row.IN_M02", null, false)]
     [InlineData(3, "row.IN[period.Month]", "row.X_M03", false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

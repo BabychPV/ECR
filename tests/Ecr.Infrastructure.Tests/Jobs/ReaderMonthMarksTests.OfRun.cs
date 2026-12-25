@@ -37,12 +37,15 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>
     /// The run of January changed its month column, and a script reads it by the code of the column: the other months have its old number. A
-    /// script that fills a column of January works in January only, so no other month took it.
+    /// number that is shown in a column of January is of no other month, unless another methodology takes it in every month or a column of another
+    /// month has the code of an output.
     /// </summary>
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(bool fillsJanuary, bool marked)
+    [InlineData(false, "nobody", true)]
+    [InlineData(true, "nobody", false)]
+    [InlineData(true, "methodology", true)]
+    [InlineData(true, "column", true)]
+    public async Task A_run_marks_the_months_that_read_its_month_column_by_the_code(bool fillsJanuary, string others, bool marked)
     {
         var s = await ArrangeAsync(reads: Reads.OtherColumn);
         await using (var db = s.Builder.CreateContext())
@@ -60,6 +63,28 @@ public sealed partial class ReaderMonthMarksTests
                 await db.SaveChangesAsync();
                 await db.CalculationBindings.Where(b => b.TableDefId == s.Doc.TableDefId)
                     .ExecuteUpdateAsync(x => x.SetProperty(b => b.ColumnDefId, filled.Id));
+                var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+                db.MethodologyOutputs.Add(new MethodologyOutput(s.MethodologyVersionId, EcrCode.Create("OUT"), unit));
+                if (others == "methodology")
+                {
+                    var first = await db.MethodologyVersions.Where(v => v.Id == s.MethodologyVersionId).Select(v => v.MethodologyId).SingleAsync();
+                    var second = await AddMethodologyAsync(db);
+                    db.AddRange(
+                        new MethodologyReadField(second.Id, MethodologyReadField.RecordedMarker, otherMonths: false),
+                        new MethodologyDependency(second.MethodologyId, first),
+                        new CalculationBinding(s.Doc.TableDefId, s.Doc.ColumnDefIds[2], second.MethodologyId, "OF_YEAR", "{}"));
+                }
+
+                if (others == "column")
+                {
+                    var shown = new ColumnDef(
+                        s.Doc.TableDefId, EcrCode.Create("RES_M02"), new LocalizedText(new Dictionary<string, string> { ["en"] = "r" }), 42,
+                        CellDataType.Calculated);
+                    shown.SetMonth(true, 2);
+                    db.AddRange(shown, new MethodologyOutput(s.MethodologyVersionId, EcrCode.Create("RES_M02"), unit, 1));
+                }
+
+                await db.SaveChangesAsync();
             }
         }
 
@@ -72,7 +97,7 @@ public sealed partial class ReaderMonthMarksTests
         var months = await MarkedAsync(s);
         Assert.True(
             months.SequenceEqual(marked ? LaterMonths : None),
-            $"January has a new number in its column, a script reads it by the code; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
+            $"January has a new number in its column, a script reads it by the code, its number is taken in other months by {others}; out of date: {(months.Count == 0 ? "none" : string.Join(", ", months))}");
     }
 
     /// <summary>

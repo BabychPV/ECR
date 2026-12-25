@@ -175,16 +175,21 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
 
     /// <summary>
     /// A script that names the formula column of February by its code (<c>row.F_M02</c>) takes the number of February in every month it is
-    /// calculated in. One that fills a column of a single month is calculated in that month only.
+    /// calculated in. Every methodology is calculated in every month; the number of one that fills a column of a single month is shown in that month
+    /// only, unless another methodology takes it or a column of another month has the code of one of its outputs.
     /// </summary>
     /// <param name="writes">The month whose column the script fills; 0 - a column of the year.</param>
+    /// <param name="others">Who else has its number in other months: a methodology of the year that depends on it, or a column by its code.</param>
     /// <param name="passes">The months that are calculated again after February.</param>
     [Theory]
     [Trait("Requirement", "fx-approved-month-later-input")]
-    [InlineData(0, new[] { 1, 3 })]
-    [InlineData(3, new[] { 3 })]
-    [InlineData(2, new int[0])]
-    public async Task A_reader_of_a_month_column_by_its_code_is_run_again(int writes, int[] passes)
+    [InlineData(0, "nobody", new[] { 1, 3 })]
+    [InlineData(3, "nobody", new[] { 3 })]
+    [InlineData(2, "nobody", new int[0])]
+    [InlineData(1, "methodology", new[] { 1, 3 })]
+    [InlineData(2, "methodology", new[] { 1, 3 })]
+    [InlineData(1, "column", new[] { 1, 3 })]
+    public async Task A_reader_of_a_month_column_by_its_code_is_run_again(int writes, string others, int[] passes)
     {
         ArgumentNullException.ThrowIfNull(passes);
         var world = await ArrangeAsync(Reader.OwnByCode);
@@ -198,6 +203,26 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             await db.ColumnDefs.Where(c => c.Id == filled).ExecuteUpdateAsync(s => s.SetProperty(c => c.DataType, CellDataType.Calculated));
             await db.CalculationBindings.Where(b => b.MethodologyId == world.MethodologyId)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.ColumnDefId, filled));
+            if (others == "methodology")
+            {
+                var second = new Methodology(EcrCode.Create("F7D_" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()), Name("of the year"));
+                db.Methodologies.Add(second);
+                await db.SaveChangesAsync();
+                var version = new MethodologyVersion(second.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Formulas);
+                version.Publish(2, "test", new DateOnly(Year, 1, 1), testsPassed: true, Now);
+                db.AddRange(
+                    version, new MethodologyDependency(second.Id, world.MethodologyId),
+                    new CalculationBinding(
+                        world.Doc.TableDefId, world.Doc.ColumnDefIds.First(id => !world.Doc.MonthColumnDefIds.Contains(id)), second.Id, "Y", "{}"));
+                await db.SaveChangesAsync();
+            }
+
+            if (others == "column")
+            {
+                var unit = await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+                db.MethodologyOutputs.Add(new MethodologyOutput(world.VersionId, EcrCode.Create($"{world.Field}_M03"), unit, 2));
+                await db.SaveChangesAsync();
+            }
         }
 
         var scheduler = Substitute.For<IBackgroundJobScheduler>();
@@ -211,7 +236,8 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             .ToList();
         Assert.True(
             queued.SequenceEqual(passes),
-            $"The formula column of month 2 has a new number, and a script reads it by its code; months calculated again: "
+            $"The formula column of month 2 has a new number, and a script reads it by its code "
+            + $"(fills month {writes}, taken in other months by {others}); months calculated again: "
             + $"{(queued.Count == 0 ? "none" : string.Join(", ", queued))}, expected {(passes.Length == 0 ? "none" : string.Join(", ", passes))}");
     }
 
@@ -709,6 +735,8 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         }
 
         db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, output, methodology.Id, "Z", "{}"));
+        db.MethodologyOutputs.Add(new MethodologyOutput(
+            version.Id, EcrCode.Create("Z"), await db.Units.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync(), 1));
         await db.SaveChangesAsync();
 
         return new World(builder, doc, version.Id, field, methodology.Id);
