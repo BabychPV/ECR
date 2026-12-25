@@ -338,7 +338,16 @@ public sealed partial class RecalculationJob
         var planningInputs = await PlanningInputsAsync(
                 request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs, current[m].Full))], ct)
             .ConfigureAwait(false);
-        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc);
+
+        // What the press calculates may be from before the present run: neither its start nor its number says what that run left out.
+        flagged.UnionWith(open.Where(m => planningInputs[current[m].Id] is null));
+        open = [.. open.Where(m => !flagged.Contains(m))];
+        if (open.Count == 0)
+        {
+            return flagged;
+        }
+
+        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id]!.Value, DateTimeKind.Utc);
         DateTime Since(int month) => InputsOf(month) - NightlyInputsSkew;
 
         // (2)+(3) Входи місяця і похідні, переписані після прогону.
@@ -500,8 +509,8 @@ public sealed partial class RecalculationJob
     /// </para>
     /// <para>
     /// ⛔ A run of one sheet that carried nothing over (the other sheets have no results of methodologies) has not lowered the moment, and its start is newer
-    /// than what the others hold. A press of the document, or of another sheet, is measured from the last run that calculated what it calculates
-    /// (<see cref="Persistence.FullCalculation.HeldSince"/>); if none is known, everything counts as changed.
+    /// than what the others hold; so are the numbers it is told by in the journal and among the runs. If what the press calculates is known only from before
+    /// that run (<see cref="Persistence.FullCalculation.HeldSince"/>), there is nothing to measure from: the month is calculated, and that ends it.
     /// </para>
     /// <para>
     /// The profile is read only of runs that carried something over or did not calculate the whole month: usually none.
@@ -516,11 +525,11 @@ public sealed partial class RecalculationJob
     /// <param name="request">Натискання.</param>
     /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>, whether it calculated the whole month.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Id прогону → межа входів (UTC без запасу).</returns>
-    internal async Task<Dictionary<long, DateTime>> PlanningInputsAsync(
+    /// <returns>Id прогону → межа входів (UTC без запасу); <c>null</c> - none: the month is to be calculated.</returns>
+    internal async Task<Dictionary<long, DateTime?>> PlanningInputsAsync(
         RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs, bool Full)> runs, CancellationToken ct)
     {
-        var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => r.Inputs);
+        var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => (DateTime?)r.Inputs);
         var partial = runs.Where(r => r.Inputs < r.StartedAt || !r.Full).Select(r => r.Id).Distinct().ToList();
         if (partial.Count == 0)
         {
@@ -540,13 +549,10 @@ public sealed partial class RecalculationJob
             {
                 result[run.Id] = run.StartedAt;
             }
-            else if (scope is not null)
+            else if (scope is not null
+                     && !(Persistence.FullCalculation.HeldSince(run.FullAsOfUtc, run.ModulesProfileJson, request.SheetDefId) >= run.StartedAt))
             {
-                var since = Persistence.FullCalculation.HeldSince(run.FullAsOfUtc, run.ModulesProfileJson, request.SheetDefId) ?? DateTime.UnixEpoch;
-                if (since < result[run.Id])
-                {
-                    result[run.Id] = since;
-                }
+                result[run.Id] = null;
             }
         }
 
