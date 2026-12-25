@@ -60,24 +60,42 @@ public sealed class ReportViewShapeTests
     }
 
     /// <summary>
-    /// A changed view is locked for its readers until the commit, and the views of a template are committed together. So the loop that
-    /// builds the texts changes no view: the changes come after it, one after another, with nothing slow between them.
+    /// A changed view is locked for its readers until the commit. So a view is changed only when every text that is committed with it is built:
+    /// the changes come one after another, with nothing slow between them, and the commit right after them.
     /// </summary>
+    /// <remarks>
+    /// F41: committed together are the views of ONE table, not of the template any more, so the changes stand inside the loop over the tables,
+    /// behind the part that builds. When a project gets another set of renamed columns (<c>@whole</c>), the template is still changed as a
+    /// whole: then they wait for the last table. Not held for a caller with a transaction of its own (nothing in the product is
+    /// one): the views changed for it stay locked until it commits, while the next tables are built.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Stable_views_are_changed_only_after_every_text_is_built()
     {
         var body = Procedure("rpt.usp_GenerateStableViews");
         var open = body.IndexOf("OPEN cur_views;", StringComparison.Ordinal);
+        var built = body.IndexOf("\nnext_group:", StringComparison.Ordinal);
         var close = body.LastIndexOf("CLOSE cur_views;", StringComparison.Ordinal);
-        Assert.True(open >= 0 && close > open, "the loop that builds the texts was not found");
-        var loop = body[open..close];
-        var after = body[close..];
+        Assert.True(open >= 0 && built > open && close > built, "the loop, or the end of the part that builds the texts of a table, was not found");
+        var builds = body[open..built];
+        var changes = body[built..close];
 
-        Assert.DoesNotContain("EXEC sys.sp_executesql @ddlWrap", loop, StringComparison.Ordinal);
-        Assert.DoesNotContain("@Apply = 1", loop, StringComparison.Ordinal);
-        Assert.DoesNotContain("INTO rpt.ViewSlot", loop, StringComparison.Ordinal);
-        Assert.Contains("EXEC sys.sp_executesql @ddlWrap", after, StringComparison.Ordinal);
-        Assert.Contains("@Apply = 1", after, StringComparison.Ordinal);
+        Assert.Contains("INSERT INTO @change (", builds, StringComparison.Ordinal);
+        foreach (var change in new[] { "EXEC sys.sp_executesql @ddlWrap", "@Apply = 1", "INTO rpt.ViewSlot" })
+        {
+            Assert.DoesNotContain(change, builds, StringComparison.Ordinal);
+            Assert.Contains(change, changes, StringComparison.Ordinal);
+        }
+
+        // Nothing is built among the changes.
+        Assert.DoesNotContain("INSERT INTO @change (", changes, StringComparison.Ordinal);
+        Assert.DoesNotContain("@Apply = 0", changes, StringComparison.Ordinal);
+
+        // All together: not before the last table is built. Table by table: committed before the next one is.
+        var wait = changes.IndexOf("IF @whole = 1 AND @fetched = 0\n            CONTINUE;", StringComparison.Ordinal);
+        Assert.True(wait >= 0 && wait < changes.IndexOf("EXEC sys.sp_executesql @ddlWrap", StringComparison.Ordinal), "the changes of a whole template don't wait");
+        var commit = changes.IndexOf("IF @each = 1\n                COMMIT TRANSACTION;", StringComparison.Ordinal);
+        Assert.True(commit > changes.LastIndexOf("@Apply = 1", StringComparison.Ordinal), "the changes of a table are not committed right after them");
     }
 }

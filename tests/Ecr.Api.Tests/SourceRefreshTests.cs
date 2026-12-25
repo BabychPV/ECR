@@ -157,7 +157,12 @@ public sealed partial class SourceRefreshTests(SourceRefreshTests.OwnDatabase da
         {
             using var approved = await ApproveAsync(approver, w);
             var text = await approved.Content.ReadAsStringAsync();
-            Assert.True(approved.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.UnprocessableEntity, text);
+
+            // 422 - the refresh still holds the sheet. 409 with this key - the value of the source was written while this very request was being
+            // decided: the server reads the state of the numbers when a request begins, so the next one is about the new number.
+            var cameMeanwhile = approved.StatusCode == HttpStatusCode.Conflict
+                && text.Contains("\"err.ECR-DOC-0409.changedSinceSeen\"", StringComparison.Ordinal);
+            Assert.True(cameMeanwhile || approved.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.UnprocessableEntity, text);
             return approved.StatusCode == HttpStatusCode.NoContent;
         });
         Assert.Equal(tooOften ? 5m : 7m, await NumberAsync(db, w));

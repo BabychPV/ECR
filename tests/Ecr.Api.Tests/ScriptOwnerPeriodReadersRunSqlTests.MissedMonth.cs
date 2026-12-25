@@ -127,6 +127,45 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await NewOrOutOfDateAsync(world, "Z2", 1, 2, 3);
     }
 
+    /// <summary>
+    /// The run of February marks the months that read its new number and not February itself. Their runs take the marks away, and the marks
+    /// make nobody calculate a month a second time.
+    /// </summary>
+    [Theory]
+    [InlineData(Change.InputOfTheYear)]
+    [InlineData(Change.InputOfTheMonth)]
+    [InlineData(Change.NewVersion)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", Missed)]
+    public async Task A_month_that_reads_a_changed_one_is_marked_until_its_only_run(Change change)
+    {
+        var world = await ArrangeReadersAsync(change, Library.None);
+        await CalculateYearAsync(world);
+        await using var press = await ChangeAsync(world, change);
+        var before = await RunsAsync(world);
+
+        await press.RunAsync(world, periodKey: Period(2));
+        Assert.Equal([Period(1), Period(3)], await OutOfDateMonthsAsync(world));
+        Assert.Equal([0, 1, 0], (await RunsAsync(world)).Zip(before, (now, then) => now - then));
+
+        await press.RunPassesAsync(world);
+
+        Assert.Empty(await OutOfDateMonthsAsync(world));
+        Assert.Equal("Z|" + NewNumber, await ReaderValueAsync(world, 3));
+        Assert.Equal([1, 1, 1], (await RunsAsync(world)).Zip(before, (now, then) => now - then));
+        Assert.Empty(press.Passes);
+    }
+
+    /// <summary>How many runs January, February and March have had.</summary>
+    private static async Task<int[]> RunsAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        var runs = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.DocumentId == world.Doc.DocumentId).Select(r => r.PeriodKey).ToListAsync();
+        return [.. Enumerable.Range(1, 3).Select(month => runs.Count(p => p == Period(month)))];
+    }
+
     // ── steps ────────────────────────────────────────────────────────────
 
     /// <summary>The whole year is calculated from 10 and shows 20 everywhere; nothing is out of date.</summary>

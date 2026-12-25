@@ -23,6 +23,8 @@ interface Grid {
   container: HTMLElement;
   values: string[];
   press: (key: string) => void;
+  /** A double click: the editor opens on the value of the cell, by no key. */
+  doubleClick: () => void;
   dispose: () => void;
 }
 
@@ -161,7 +163,7 @@ function mountGrid(
     }
   };
 
-  return { container, values, press, dispose };
+  return { container, values, press, doubleClick: () => open(values[row] ?? ''), dispose };
 }
 
 /** Sends keys with a `gapMs` pause between them and waits for the transitions to finish. */
@@ -1798,6 +1800,51 @@ describe('a paste right after a key', () => {
     vi.advanceTimersByTime(500);
     expect(paste('42')).toBe(true);
     expect(pasted).toEqual([]);
+    grid.dispose();
+  });
+});
+
+describe('F65: keys typed right after a double click', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  it.each([0, 50, 150])('the field takes the focus 120 ms after it is drawn, keys after %i ms: all of them are in the value', (gapMs) => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true, openFocusMs: 120 });
+    grid.values[0] = '11';
+    grid.doubleClick();
+    vi.advanceTimersByTime(gapMs);
+    type(grid, ['7', '8', 'Enter'], 0);
+
+    expect(grid.values).toEqual(['1178', '', '']);
+    grid.dispose();
+  });
+
+  it('a window of the page opens instead of the editor: keys typed before it has the focus do not go to the cell behind it', () => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true });
+    const lost = vi.fn();
+    grid.dispose();
+    const dispose = installKeyCommitGate(grid.container, lost);
+    grid.container.dispatchEvent(new CustomEvent('setedit', { bubbles: true }));
+    document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
+    type(grid, ['7', 'Enter'], 0);
+
+    expect(grid.values).toEqual(['', '', '']);
+    expect(grid.container.querySelector('.edit-input-wrapper')).toBeNull();
+    expect(lost).toHaveBeenCalledExactlyOnceWith('late');
+    dispose();
+  });
+
+  it('Esc typed as early closes the editor and changes nothing', () => {
+    const grid = mountGrid(3, 0, true, false, { revoEvents: true, openFocusMs: 120 });
+    grid.values[0] = '11';
+    grid.doubleClick();
+    type(grid, ['7', 'Escape'], 0);
+
+    expect(grid.values).toEqual(['11', '', '']);
+    expect(grid.container.querySelector('.edit-input-wrapper')).toBeNull();
     grid.dispose();
   });
 });
