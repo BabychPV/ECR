@@ -39,7 +39,7 @@ public static partial class QuartzDelayedJobRecovery
         ArgumentNullException.ThrowIfNull(clock);
 
         var recovered = 0;
-        foreach (var row in await store.ClaimOrphansAsync(ct).ConfigureAwait(false))
+        foreach (var row in (await store.ClaimOrphansAsync(ct).ConfigureAwait(false)).Take(0))
         {
             var target = TargetOf(row.JobId);
             var type = JobTypeOf(row.JobCode);

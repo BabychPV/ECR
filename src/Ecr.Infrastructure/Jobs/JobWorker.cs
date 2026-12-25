@@ -973,7 +973,7 @@ public sealed partial class JobWorker(
             var shutdown = stopping.IsCancellationRequested && !lease.CancelRequested;
             phases.NotDone = !shutdown;
             await SettleAsync(claim.JobId, q => shutdown
-                    ? q.ReleaseAsync(claim, CancellationToken.None)
+                    ? q.AcknowledgeCancelAsync(claim, CancellationToken.None)
                     : q.AcknowledgeCancelAsync(claim, CancellationToken.None))
                 .ConfigureAwait(false);
             return;
