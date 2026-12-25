@@ -515,15 +515,28 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             """);
         var busy = await MeasureAsync();
 
-        var report = $"{Count} documents: {alone} pages, with {Runs} runs of another document {busy}";
-        output.WriteLine(report);
-        Assert.True(busy <= alone * 2, report);
+        // The other sheets of the month were approved later, 20 sheets five times each: their events lie in the same range of the index.
+        var otherSheet = new SheetDef(f.Document.TemplateVersionId, EcrCode.Create("OTHERS"), new LocalizedText(new Dictionary<string, string> { ["en"] = "O" }), 90);
+        db.SheetDefs.Add(otherSheet);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, At)
+            SELECT d.Id, {otherSheet.Id}, {f.Period}, {(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved}, {(byte)ApprovalAction.Approve}, 1,
+                   DATEADD(minute, n.i, {T0.AddHours(6)})
+              FROM doc.Document d CROSS JOIN (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_objects) n
+             WHERE d.ProjectId = {f.Document.ProjectId} AND d.Id >= {documents[0].Id} AND d.Id < {other};
+            """);
+        var (approvals, few) = (await MeasureAsync(), await MeasureAsync(10));
 
-        async Task<long> MeasureAsync()
+        var report = $"{Count} documents: {alone} pages, with {Runs} runs of another document {busy}, with 100 later approvals of other sheets {approvals}; 10 documents {few}";
+        output.WriteLine(report);
+        Assert.True(busy <= alone * 2 && approvals <= alone * 1.2 && approvals / (double)Count <= few / 10.0, report);
+
+        async Task<long> MeasureAsync(int count = Count)
         {
             await using var read = sql.CreateContext();
             await read.Database.OpenConnectionAsync();
-            var ids = documents.Take(Count).Select(d => d.Id).ToList();
+            var ids = documents.Take(count).Select(d => d.Id).ToList();
             var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
             Assert.All(ids, id => Assert.Equal(1, counts.GetValueOrDefault(id).Warnings));
             var before = await PagesAsync(read);
