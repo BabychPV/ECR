@@ -17,8 +17,12 @@ namespace Ecr.Application.Audit;
 /// <param name="Totals">How much changed; only on the first page of a submitted sheet.</param>
 /// <param name="Items">Cells, the submitted value against the present one; newest first.</param>
 /// <param name="NextCursor">Cursor of the next page; <c>null</c> — the end.</param>
+/// <param name="OutOfDate">
+/// The numbers don't hold their inputs any more, and why; <c>null</c> - they do. Only on the first page of a submitted sheet.
+/// </param>
 public sealed record ChangesSinceSubmissionPage(
-    DateTime? SubmittedAt, string? Token, ChangesSinceSubmissionTotals? Totals, IReadOnlyList<SheetActivityItem> Items, string? NextCursor);
+    DateTime? SubmittedAt, string? Token, ChangesSinceSubmissionTotals? Totals, IReadOnlyList<SheetActivityItem> Items, string? NextCursor,
+    Workflow.OutOfDateFacts? OutOfDate = null);
 
 /// <summary>How much changed in a sheet since it was submitted.</summary>
 /// <param name="Cells">Cells whose value differs from the submitted one.</param>
@@ -44,7 +48,6 @@ public sealed record SheetRecordsAhead(
 /// </summary>
 /// <remarks>The bounds of reading are those of the journal of the sheet: hidden columns and tables give neither items nor counts.</remarks>
 public sealed class SheetChangesSinceSubmission(
-    GetDocumentHandler getDocument,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
     IWorkflowStore workflow,
@@ -53,7 +56,8 @@ public sealed class SheetChangesSinceSubmission(
     IMetadataCache? metadata = null,
     IColumnPathMapper? columnPaths = null,
     IRegistryStore? registries = null,
-    IRowStore? rowStore = null)
+    IRowStore? rowStore = null,
+    Workflow.OutOfDateApproval? outOfDate = null)
 {
     /// <summary>The right to read the list: the one of reading the document.</summary>
     public const string Permission = ListDocumentsHandler.Permission;
@@ -119,11 +123,16 @@ public sealed class SheetChangesSinceSubmission(
         // other order would vouch for numbers the list doesn't have.
         var (seen, mark) = await SeenAtAsync(scope, ct).ConfigureAwait(false);
         var page = await ReadPageAsync(scope, size, null, ct).ConfigureAwait(false);
+        var stale = outOfDate is null || currentUser.UserId is not { } userId
+            ? null
+            : (await outOfDate
+                .FindAsync(await access.BuildProfileAsync(userId, ct).ConfigureAwait(false), documentId, sheetDefId, key, ct, sheetCopyId)
+                .ConfigureAwait(false)).Facts;
         return new ChangesSinceSubmissionPage(
             at, seen.ToString(),
             new ChangesSinceSubmissionTotals(
                 page.Count, page.MoreCells, mark.ResultChanges, mark.RowsWaitToAdd, mark.RowsWaitToRemove),
-            page.Items, page.Next);
+            page.Items, page.Next, stale);
     }
 
     /// <summary>
@@ -164,12 +173,8 @@ public sealed class SheetChangesSinceSubmission(
     public async Task<SubmittedSheetScope> ScopeAsync(
         long documentId, int sheetDefId, PeriodKey key, long? sheetCopyId, CancellationToken ct, ICollection<int>? closed = null)
     {
-        var document = await getDocument.HandleAsync(documentId, key.Value, ct).ConfigureAwait(false)
-                       ?? throw GetSheetActivityHandler.NotFound(documentId);
-        var profile = await PermissionCheck
-            .RequireInAnyProjectAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        await DocumentVisibility
-            .RequireInDocumentAsync(access, profile, documentId, document.ProjectId, Permission, ct).ConfigureAwait(false);
+        var profile = await DocumentVisibility
+            .RequireCardAsync(access, currentUser, documentId, key.Value, Permission, ct).ConfigureAwait(false);
         return await ScopeOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, closed, ct).ConfigureAwait(false)
                ?? throw GetSheetActivityHandler.NotFound(documentId);
     }
@@ -241,7 +246,8 @@ public sealed class SheetChangesSinceSubmission(
 
     /// <summary>
     /// Counts the records of the sheet before its lock is taken, for <see cref="EnsureSeenAsync"/>: everybody who writes into the sheet
-    /// waits for that lock, and the count grows with the changes of the sheet (292,000 of them: 3.7 s of CPU on a copy).
+    /// waits for that lock, and the count grows with the changes of the sheet (292,000 of them: 3.7 s of CPU on a copy, when each was still looked
+    /// up in the journal; now two indexes are read).
     /// </summary>
     /// <param name="scope">What the person may read.</param>
     /// <param name="seen">Token of the list on the screen.</param>

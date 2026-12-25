@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/OutOfDateMarks.cs
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Domain.Abstractions;
@@ -21,7 +22,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>
 /// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
-/// <see cref="CellChangeOrigins.ReadByOtherMonth"/>: there the number stays and the mark says that its input is another one now. A version
+/// <see cref="CellChangeOrigins.ReadByOtherMonth"/> of an edit: there the number stays and the mark says that its input is another one now. The formulas of
+/// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. A version
 /// without approval has no approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
 /// </para>
 /// </remarks>
@@ -48,7 +50,39 @@ public static class OutOfDateMarks
         CellChangeOrigins.RegistryChanged,
         CellChangeOrigins.CalculationSettings,
         CellChangeOrigins.ReadByOtherMonth,
+        CellChangeOrigins.FormulasNotWorkedOut,
     ];
+
+    /// <summary>The place of <see cref="IsOfOtherMonth"/> for the entry <c>rc</c> in the text given to <see cref="Written"/>.</summary>
+    internal const string OfOtherMonthHere = "/*mark of another month: rc*/";
+
+    /// <summary>
+    /// SQL condition: the entry of <c>aud.RowChange</c> is the mark "a number this month reads changed in another month". It is no change of a
+    /// row: it says something about its own month only, until a run of that month that starts later. Every question "was a row added or deleted"
+    /// leaves it out with this text.
+    /// </summary>
+    /// <remarks>
+    /// The origin alone: it is only ever written by <see cref="MarkAsync"/>, without a row, and <c>IX_RowChange_Document</c> has it. <c>Action</c>
+    /// is not in that index and would cost a lookup for every entry.
+    /// <para>
+    /// ⛔ The other <see cref="Origins"/> stay changes for the whole document. No recalculation writes them, so none repeats by itself; what they
+    /// tell about (a returned sheet, a setting, a publication, a registry, a migration) wakes the whole document by a record of its own anyway;
+    /// an entry of a migration stands for rows; and what a lost job of formulas had already written is not known.
+    /// </para>
+    /// </remarks>
+    /// <param name="entry">Alias of the entry; a constant of the code, never a value.</param>
+    internal static string IsOfOtherMonth(string entry) => $"{entry}.Origin = N'{CellChangeOrigins.ReadByOtherMonth}'";
+
+    /// <summary>
+    /// The command with <see cref="IsOfOtherMonth"/> in its places. Written into the text of a command with parameters, it would be sent as one.
+    /// </summary>
+    /// <param name="sql">The command, with <see cref="OfOtherMonthHere"/>.</param>
+    internal static FormattableString Written(FormattableString sql)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return FormattableStringFactory.Create(
+            sql.Format.Replace(OfOtherMonthHere, IsOfOtherMonth("rc"), StringComparison.Ordinal), sql.GetArguments());
+    }
 
     /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
     /// <param name="db">Context (its transaction, if any).</param>
@@ -57,29 +91,43 @@ public static class OutOfDateMarks
     /// <param name="sheets">Sheets of documents in months.</param>
     /// <param name="origin">One of <see cref="Origins"/>.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="openOnly">Approved sheets get no entry although the origin allows it: something else decides about them.</param>
+    /// <param name="at">Moment of the entry; <c>null</c> - now. A run that starts later than this takes the entry away.</param>
     /// <returns>How many entries were written.</returns>
     /// <exception cref="ArgumentException">The origin is not in <see cref="Origins"/>.</exception>
     public static async Task<int> MarkAsync(
-        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct)
+        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct,
+        bool openOnly = false, DateTime? at = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(sheets);
         RequireListed(origin);
 
-        var approvedToo = origin == CellChangeOrigins.ReadByOtherMonth;
+        var withoutRun = origin == CellChangeOrigins.FormulasNotWorkedOut;
+        var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
         var marked = 0;
-        var now = clock.UtcNow;
+        var now = at ?? clock.UtcNow;
+
+        // A mark tells about a change that is not in the journal by itself (a setting, a published version): never earlier than the start of a run that
+        // has not read it. A moment that the caller names is meant as it is: a run that is already there may take the mark away.
+        FormattableString InOrder(FormattableString sql) => JournalOrder.Ordered(
+            sql, "@now", at is null ? "SELECT o.d AS DocumentId, o.p AS PeriodKey, @now AS ChangedAt FROM OPENJSON(@sheets) WITH (d bigint, p int) AS o" : JournalOrder.NoMonths,
+            "m.d", "m.p");
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
             var own = await db.Database
                 .ExecuteSqlAsync(
-                    $"""
+                    InOrder($"""
+                    SET NOCOUNT ON;
+                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json};
+                    /*journal: enter*/
+                    SET NOCOUNT OFF;
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
-                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
-                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                    SELECT /*journal: moment*/, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON(@sheets) WITH (d bigint, p int, s int) AS m
                      CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
                                     FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
@@ -92,11 +140,12 @@ public static class OutOfDateMarks
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
                                                         AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.Id) AS ti
-                     WHERE EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                     WHERE ({withoutRun} = 1
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                        WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
                     OPTION (RECOMPILE)
-                    """,
+                    """),
                     ct)
                 .ConfigureAwait(false);
 
@@ -111,11 +160,15 @@ public static class OutOfDateMarks
             // UQ_TableInstance per month (a division of the key cannot seek and read the whole table: 14,000 reads per sheet). A mark that is not written is the error the marks are there to close.
             marked += await db.Database
                 .ExecuteSqlAsync(
-                    $"""
+                    InOrder($"""
+                    SET NOCOUNT ON;
+                    DECLARE @now datetime2(3) = {now}, @sheets nvarchar(max) = {json};
+                    /*journal: enter*/
+                    SET NOCOUNT OFF;
                     INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                           Action, ChangedByUserId, Origin, CorrelationId)
-                    SELECT {now}, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
-                      FROM OPENJSON({json}) WITH (d bigint, p int, s int) AS m
+                    SELECT /*journal: moment*/, m.d, m.p, ti.Id, ti.TableDefId, 0, N'', 3, 0, {origin}, NULL
+                      FROM OPENJSON(@sheets) WITH (d bigint, p int, s int) AS m
                      CROSS APPLY (SELECT TOP (1) i.Id, i.TableDefId
                                     FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS k(n)
                                     JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -133,11 +186,12 @@ public static class OutOfDateMarks
                      WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS own WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                          JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
                                         WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
-                       AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                       AND ({withoutRun} = 1
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                        WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
                     OPTION (RECOMPILE)
-                    """,
+                    """),
                     ct)
                 .ConfigureAwait(false);
         }

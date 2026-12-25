@@ -298,8 +298,15 @@ test.describe('Permit split:', () => {
   test('j2: Enter opens the split, A is pre-filled, A + B is saved as the total and the finding clears', async () => {
     const page = await context.newPage();
     await openDocument(page, world);
-    const cell = dataCell(page, 0, await gridColumn(page, MonthNames[world.month - 1]!));
-    await cell.click();
+    const month = MonthNames[world.month - 1]!;
+    let cell = dataCell(page, 0, await gridColumn(page, month));
+    // ⛔ A table just drawn may still go back from where it was scrolled: the click then chose July instead of December, and Enter opened
+    // nothing (51783907259, 51783910581). So: scroll and click until the table names this month as the chosen one.
+    await expect(async () => {
+      cell = dataCell(page, 0, await gridColumn(page, month));
+      await cell.click({ timeout: 2_000 });
+      await expect(page.getByText(`Row 1 · ${month}`)).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 60_000 });
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 30_000 });

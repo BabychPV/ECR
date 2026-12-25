@@ -114,6 +114,35 @@ describe('buildDocumentIssues', () => {
     expect(item.technical[0]?.rows.formulaErrors.map((error) => error.errorCode)).toEqual(['#APPROVED', '#APPROVED']);
   });
 
+  it('a number all months share — a warning of its own', () => {
+    const shared: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#YEARAPPROVED', sourceTemplateCode: null };
+    const issues = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ formulaErrors: [shared], formulaErrorTotal: 1 }) }] }),
+    );
+
+    expect(issues.items.map((item) => [item.causeKind, item.severity, item.count])).toEqual([['yearNumber', 'warning', 1]]);
+    expect(issues.items[0]!.why).toContain('inspector.issues.calc.yearNumber.why');
+  });
+
+  it('a number all months share names no month: the first one is only where it is stored', () => {
+    const shared: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#YEARAPPROVED', sourceTemplateCode: null };
+    const issues = buildDocumentIssues(
+      sources({ yearLayout: true, calc: [{ periodKey: Period, rows: rows({ formulaErrors: [shared], formulaErrorTotal: 1 }) }] }),
+    );
+
+    expect(issues.items[0]!.periods).toEqual([]);
+  });
+
+  it('numbers an approved month never had — a warning of their own, not "approved numbers" and not an error', () => {
+    const empty: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#NOTCALCULATED', sourceTemplateCode: null };
+    const issues = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ formulaErrors: [empty], formulaErrorTotal: 1 }) }] }),
+    );
+
+    expect(issues.items.map((item) => [item.causeKind, item.severity, item.count])).toEqual([['notCalculated', 'warning', 1]]);
+    expect(issues.items[0]!.why).toContain('inspector.issues.calc.notCalculated.why');
+  });
+
   it('стенд doc 3 (червень): 56 комірок без складу HSE400 — ОДИН пункт «56 …» з «Open HSE400», навіть без перевірки', () => {
     const errors = Array.from({ length: 56 }, (_, i) => hse400Error(`R${String(i + 1)}`, i + 1));
     const month: MonthUnmatchedRows = { periodKey: Period, rows: rows({ formulaErrors: errors, formulaErrorTotal: 56 }) };

@@ -957,6 +957,7 @@ public sealed partial class SourceEventSyncJob(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var linkByEventId = links.ToDictionary(l => l.SourceEventId, StringComparer.OrdinalIgnoreCase);
+        var elsewhere = await TakeOverRowsAsync(map, read.Events, sibling.OtherIds, instances, links, linkByEventId, ct).ConfigureAwait(false);
 
         var plan = SourceEventSyncPlanner.Plan(new SourceEventSyncInput(
             from,
@@ -1076,12 +1077,16 @@ public sealed partial class SourceEventSyncJob(
                     map, decision, foreignSheets, appliedPeriods, requestedInTransaction, links, linkByEventId, totals, events, ct)
                 .ConfigureAwait(false);
 
-            // Подія переїхала в братній шаблон (чи дублюється в ньому): зв'язок знімаємо, РЯДОК лишається —
-            // його веде братній мапінг.
+            // The event moved to a sibling template (or is in both): the ROW stays, the sibling mapping leads it. The link goes
+            // only when that mapping has a link of its own (HandOver).
             foreach (var handed in plan.HandedOff ?? [])
             {
-                Drop(linkByEventId[handed.SourceEventId], links, linkByEventId, removed);
-                totals.HandedOff++;
+                var link = linkByEventId[handed.SourceEventId];
+                if (HandOver(map, link, elsewhere, events))
+                {
+                    Drop(link, links, linkByEventId, removed);
+                    totals.HandedOff++;
+                }
             }
 
             // Одна подія в кількох шаблонах з різними значеннями: беремо перший за порядком, а розбіжність — у журнал.
@@ -1109,6 +1114,8 @@ public sealed partial class SourceEventSyncJob(
                 linkByEventId[lost.SourceEventId].MarkMissing(now);
                 totals.Missing++;
             }
+
+            SeparateSharedKeys(map, links, periods, events);
 
             // ✎ Аудит 31.10 (G7, D-465): зв'язки, зняті без рядка (`Drop`), і ЇХНІ значення атрибутів — одним комітом.
             // Доти значення знімав пізніший крок (`WriteAttributeValuesAsync`), і збій між ними лишав сирітки
@@ -1963,7 +1970,8 @@ public sealed partial class SourceEventSyncJob(
 
         await using var delete = connection.CreateCommand();
         delete.Transaction = tx;
-        delete.CommandText = """
+        delete.CommandText = $"""
+            {JournalOrder.Enter("SELECT @document AS DocumentId, @period AS PeriodKey, @now AS ChangedAt")}
             -- ⛔ D-11: позначки «ручне замість формули» (D-461) рядка — без FK на рядок, як і стилі.
             DELETE o
               FROM doc.CellFormulaOverride AS o
@@ -1986,7 +1994,7 @@ public sealed partial class SourceEventSyncJob(
             INSERT INTO aud.RowChange
                 (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
                  ChangedByUserId, Origin, CorrelationId)
-            SELECT @now, @document, r.PeriodKey, r.TableInstanceId, ti.TableDefId, r.Id, r.RowKey, @deleted, @user, @origin, @run
+            SELECT {JournalOrder.Moment("@now", "@document", "@period")}, @document, r.PeriodKey, r.TableInstanceId, ti.TableDefId, r.Id, r.RowKey, @deleted, @user, @origin, @run
               FROM doc.TableRow AS r
               JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
              WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey;

@@ -76,7 +76,10 @@ public sealed class RecalculationService(
     IManualMarkProtection? manualMarks = null,
 
     // fx-month-rows-two-numbers: states of the sheets in the months of a year table that holds its months in rows. Optional in direct tests.
-    IWorkflowStore? workflow = null) : ISubmitRecalculation
+    IWorkflowStore? workflow = null,
+
+    // fx-shared-number-of-approved-months: what changed since an approval. Optional in direct tests: then everything counts as changed.
+    ISharedReadChanges? sharedReadChanges = null) : ISubmitRecalculation
 {
     /// <summary>
     /// LP-40: джерела знімків довідників цього екземпляра сервісу (скоуп = один прогін задачі чи запит):
@@ -452,11 +455,38 @@ public sealed class RecalculationService(
         // sheet exclusively here. A period check would let the action pass and leave its numbers out. Do not "fix" this to false;
         // an archive is refused here too.
         var errors = new List<FormulaErrorCell>();
+        var otherMonths = new HashSet<(int PeriodKey, int SheetDefId)>();
         await RecalculateDocumentAsync(
                 documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct,
-                errorSink: errors, allowClosed: true)
+                errorSink: errors, submittedYearWritten: otherMonths, allowClosed: true)
             .ConfigureAwait(false);
+        if (otherMonths.Count > 0)
+        {
+            await MarkSubmittedMonthsAsync(documentId, periodKey, otherMonths, ct).ConfigureAwait(false);
+        }
+
         return errors;
+    }
+
+    /// <summary>
+    /// A new number of the year is shown by the other submitted months too: their approvers are told, as after a job. The job of the edit
+    /// finds the number already there and would tell nobody. In the transaction of the caller, with the number itself.
+    /// </summary>
+    private async Task MarkSubmittedMonthsAsync(
+        long documentId, PeriodKey ofRun, HashSet<(int PeriodKey, int SheetDefId)> months, CancellationToken ct)
+    {
+        // The sheets are those of the run, so its version knows them all.
+        var version = (await rowStore.GetTableInstancesAsync(documentId, ofRun, ct).ConfigureAwait(false))[0].TemplateVersionId;
+        var codes = (await metadata.GetAsync(version, ct).ConfigureAwait(false)).Sheets.ToDictionary(s => s.Id, s => s.Code);
+        var now = clock.UtcNow;
+        await audit.WriteStructureChangesAsync(
+                [
+                    .. months.Order().Select(m => Calculations.RecalculatedAfterSubmissionEntry.Of(
+                        now, version, m.SheetDefId, codes[m.SheetDefId], sheetCopyId: null, documentId, m.PeriodKey, changedByUserId: 0,
+                        source: "submission")),
+                ],
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Спільне тіло повного прогону документа (або одного аркуша).</summary>
@@ -838,13 +868,19 @@ public sealed class RecalculationService(
         // ✎ LAND-YEAR B60: прогін ВІДКРИТОГО якоря річної розкладки — не-місячні цілі пишуться під АГРЕГАТНИМ станом
         // аркуша за місяцями року (як PATCH не-місячної колонки), а місячні C_M01 — під станом аркуша самого січня.
         // Роутер і календар уже в кеші scope (ForeignColumnsByTableAsync вище) — нових запитів тут немає.
-        // ⛔ Also when no column has another owner: a table with its months in rows is kept in the first month just the same, and without
-        // the year neither its rows nor their states would be known.
+        // ⛔ For every table of the year, also when no month column is calculated: otherwise an approved first month would lock the
+        // numbers of the year, and a row added afterwards would have none.
         var openAnchorYear = copyScope is null
-                             && (ownedElsewhere is not null
-                                 || instances.Any(i => tables.TryGetValue(i.TableDefId, out var held) && HoldsMonthsInRows(held)))
+                             && instances.Any(i => tables.TryGetValue(i.TableDefId, out var held) && monthRouter?.AppliesToTable(held) == true)
             ? await OpenAnchorYearAsync(instance, periodKey, ct).ConfigureAwait(false)
             : null;
+
+        // The states of the sheets in all months of the year: one command for the rows of months and for the shared numbers, and only when asked.
+        IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>? yearStates = null;
+        async Task<IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>> YearStatesOfSheetsAsync()
+            => yearStates ??= workflow is null
+                ? new Dictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>()
+                : await workflow.GetSheetsForPeriodsAsync(instance.DocumentId, openAnchorYear!, ct).ConfigureAwait(false);
 
         // fx-month-rows-two-numbers: which rows of the year this pass may not write, and what the rows after them have to read.
         var rowMonths = openAnchorYear is null
@@ -852,8 +888,9 @@ public sealed class RecalculationService(
             : await RowMonthLocks.ReadAsync(
                     snapshot, instances.Select(i => tables.GetValueOrDefault(i.TableDefId)).OfType<Domain.Entities.Configuration.TableDef>()
                         .Where(HoldsMonthsInRows),
-                    openAnchorYear, instance.DocumentId, workflow, periods,
-                    (status, sheet) => Writable(status, sheet, writeSubmitted, writeApproved, approverEditSheets), ct)
+                    openAnchorYear, instance.DocumentId, YearStatesOfSheetsAsync, periods,
+                    (status, sheet) => SheetWriteRule.Writes(status, sheet, writeSubmitted, writeApproved, approverEditSheets),
+                    heldSheet is { CopyId: null } submitting ? (submitting.SheetDefId, periodKey.Value) : null, ct)
                 .ConfigureAwait(false);
 
         List<int> targets;
@@ -936,6 +973,29 @@ public sealed class RecalculationService(
         {
             await DropAwaitingOpenErrorsAsync(allInstances, periodKey, ct).ConfigureAwait(false);
             return null;
+        }
+
+        // fx-shared-number-of-approved-months: which numbers of the year an approved month keeps. Without a formula of such a number nothing is
+        // read; "approved too" writes everything, and a version without approval has nothing approved.
+        SharedNumberLocks? sharedLocks = null;
+        if (openAnchorYear is not null && !writeApproved && !snapshot.WorkflowNone && workflow is not null)
+        {
+            var kinds = SharedNumberKinds.Of(snapshot, dependencies);
+            var sharedTargets = (relationsActive ? formulas.Keys : (IEnumerable<int>)targets)
+                .Where(id => formulas.TryGetValue(id, out var owner)
+                             && instanceByTable.ContainsKey(owner.Table.Id)
+                             && Security.AnnualPeriodRule.IsKeptOnce(owner.Table.LayoutKind)
+                             && kinds.Kind(id) is SharedNumberKind.OfMonths or SharedNumberKind.Shared)
+                .Select(id => (formulas[id].Table.SheetDefId, id))
+                .ToList();
+            if (sharedTargets.Count > 0 || relationsActive)
+            {
+                sharedLocks = await SharedNumberLocks
+                    .ReadAsync(
+                        kinds, await YearStatesOfSheetsAsync().ConfigureAwait(false), sharedTargets, instance.DocumentId, periodKey.Value,
+                        sharedReadChanges, ct)
+                    .ConfigureAwait(false);
+            }
         }
 
         // ✎ D-461: комірки з ручним значенням замість формули — ОДИН запит на прогін (індекс за періодом × екземпляром),
@@ -1135,7 +1195,24 @@ public sealed class RecalculationService(
         // в порядку обчислення — саме її значення вже лежить у контексті й
         // його читають залежні формули, тож база й каскад не розходяться.
         var byInstance = new Dictionary<long, Dictionary<CellAddress, CellRecord>>();
-        var approvedRows = formulaErrors is not null && rowMonths is { Approved.Count: > 0 } ? new ApprovedRows(rowMonths.Approved) : null;
+        var approvedRows = formulaErrors is not null && (rowMonths is { Approved.Count: > 0 } || sharedLocks is { HasAny: true })
+            ? new ApprovedRows(rowMonths?.Approved ?? new HashSet<(int TableDefId, string RowKey)>())
+            : null;
+        var markedOfYear = sharedLocks is null
+            ? []
+            : persisted
+                // The other mark is there when the whole year was approved and the number was not kept for its own sake.
+                .Where(p => p.ErrorCode is Domain.Entities.Calculations.FormulaError.YearApprovedCode or Domain.Entities.Calculations.FormulaError.ApprovedCode)
+                .Select(p => p.Address).ToHashSet();
+
+        // Whether this pass itself writes another value into a shared cell that a number of months reads.
+        bool WrittenNow(SharedRead read)
+            => instanceByTable.TryGetValue(read.TableDefId, out var readInstance)
+               && byInstance.TryGetValue(readInstance, out var writtenCells)
+               && (read.RowKey is not { } readRow
+                   ? writtenCells.Keys.Any(a => a.ColumnDefId == read.ColumnDefId)
+                   : rowIdsByTable[read.TableDefId].TryGetValue(readRow, out var readRowId)
+                     && writtenCells.ContainsKey(new CellAddress(periodKey, readRowId, read.ColumnDefId)));
 
         void EvaluateTargets(IEnumerable<int> ids, bool narrowRows)
         {
@@ -1192,7 +1269,12 @@ public sealed class RecalculationService(
                     owner.Table, owner.Formula, expression, rows, rowFilter,
                     periodKey, context, values, stored, sink, errors, tables,
                     foreignByTable?.GetValueOrDefault(owner.Table.Id), overridden,
-                    ownedElsewhere?.GetValueOrDefault(owner.Table.Id), rowMonths?.Kept, approvedRows, approvedRows?.CellsOf(target));
+                    ownedElsewhere?.GetValueOrDefault(owner.Table.Id), rowMonths?.Kept, approvedRows, approvedRows?.CellsOf(target),
+                    SharedNumberGuard.For(
+                        sharedLocks, owner.Table, formulaId, row => rowMonths?.PeriodOfRow.ContainsKey((owner.Table.Id, row)) == true,
+                        markedOfYear, WrittenNow),
+                    sharedLocks,
+                    row => snapshot.RowsByKey.ContainsKey((owner.Table.Id, row)));
             }
         }
 
@@ -1231,6 +1313,46 @@ public sealed class RecalculationService(
                     && rowMonths.Kept.Contains((relationWrite.Record.TableDefId, keyOfTarget)))
                 {
                     continue;
+                }
+
+                // As with a formula: a column of another month is written by the calculation of that month only, and read from there.
+                if (ownedElsewhere?.GetValueOrDefault(relationWrite.Record.TableDefId)?.Contains(relationWrite.Record.Address.ColumnDefId) == true)
+                {
+                    continue;
+                }
+
+                // A rollup into a number of the year goes by the same rule as a formula: made of months alone it follows them.
+                if (sharedLocks?.KeepsRelation(
+                        relationWrite.Rollup, tables.GetValueOrDefault(relationWrite.Record.TableDefId), relationWrite.Record.Address,
+                        rowKeyByRowIdByInstance.GetValueOrDefault(relationWrite.TargetInstanceId)?.GetValueOrDefault(relationWrite.Record.Address.TableRowId),
+                        row => rowMonths?.PeriodOfRow.ContainsKey((relationWrite.Record.TableDefId, row)) == true,
+                        row => snapshot.RowsByKey.ContainsKey((relationWrite.Record.TableDefId, row))) == true)
+                {
+                    KeepShared(
+                        relationWrite.Record.Address, relationWrite.Record.TableDefId,
+                        rowKeyByRowIdByInstance[relationWrite.TargetInstanceId][relationWrite.Record.Address.TableRowId],
+                        byInstance.GetValueOrDefault(relationWrite.TargetInstanceId), values, stored, sharedLocks, approvedRows);
+                    if (approvedRows?.CellsOf(relationWrite.TargetInstanceId) is { } today)
+                    {
+                        if (relationWrite.Unchanged)
+                        {
+                            today.Remove(relationWrite.Record.Address);
+                        }
+                        else
+                        {
+                            today[relationWrite.Record.Address] = relationWrite.Record;
+                        }
+                    }
+
+                    rollupSeeds.Add(relationWrite.Record.Address);
+                    continue;
+                }
+
+                // The cell may have a formula too, and that one was kept: the rollup writes over it.
+                if (sharedLocks?.Kept.Remove(relationWrite.Record.Address) == true)
+                {
+                    sharedLocks.WithoutError.Remove(relationWrite.Record.Address);
+                    approvedRows?.Release(relationWrite.TargetInstanceId, relationWrite.Record.Address);
                 }
 
                 if (!byInstance.TryGetValue(relationWrite.TargetInstanceId, out var relationSink))
@@ -1362,7 +1484,7 @@ public sealed class RecalculationService(
             ? FormulaErrorDelta.Empty
             : FormulaErrorDelta.Build(
                 errors, persisted, instance.DocumentId, instanceByTable, instances,
-                fullRun, targetFormulas, liveFormulas, now: clock.UtcNow);
+                fullRun, targetFormulas, liveFormulas, now: clock.UtcNow, stays: sharedLocks is null ? null : sharedLocks.KeepsError);
 
         // The source is named only if one value of one other month started the pass.
         var changedIn = crossPeriodSources?.Select(s => (s.SourceSequence, s.TableDefId, s.ColumnDefId)).Distinct().ToList() is [var one]
@@ -1371,9 +1493,13 @@ public sealed class RecalculationService(
         var marks = formulaErrors is null
             ? null
             : new ApprovedMonthMarks(
-                [.. persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.ApprovedCode)], errors.Outcomes, changedIn,
+                [.. persisted.Where(p => Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode))], errors.Outcomes, changedIn,
                 IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)),
-                approvedRows);
+                HasNumber: o => stored.TryGetValue(new CellKey(0, o.TableDefId, o.RowKey, o.Address.ColumnDefId), out var kept) && !kept.IsEmpty,
+                approvedRows,
+                HasError: approvedRows is null
+                    ? null
+                    : persisted.Where(p => !Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode)).Select(p => p.Address).ToHashSet().Contains);
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
         {
@@ -1384,7 +1510,7 @@ public sealed class RecalculationService(
             instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, IsCrossPeriodPass: crossPeriodSources is not null, overridesActive,
             heldSheet, approverEditSheets, writeSubmitted, writeApproved, allowClosed, changedColumns, submittedWritten,
-            submittedYearWritten, rowMonths, marks);
+            submittedYearWritten, rowMonths, marks, sharedLocks);
     }
 
     /// <summary>
@@ -1404,7 +1530,7 @@ public sealed class RecalculationService(
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
-            writeSubmitted, writeApproved, allowClosed, changedColumns, submittedWritten, submittedYearWritten, rowMonths, marks) = pending;
+            writeSubmitted, writeApproved, allowClosed, changedColumns, submittedWritten, submittedYearWritten, rowMonths, marks, sharedLocks) = pending;
 
         // ⛔ `IsLateEdit` ОБЧИСЛЮЄТЬСЯ і тут (`D-70`, директива №09 `W8` п.6).
         // Похідне число, пораховане в `Grace`, — така сама пізня зміна, як і
@@ -1425,7 +1551,7 @@ public sealed class RecalculationService(
 
         // ✎ B104: прогін ВІДКРИТОГО якоря в Grace пише не-місячні цілі року — вони «пізні» за річним правилом
         // (AnnualPeriodRule.IsLate: є Grace і немає Open), як PATCH не-місячної колонки; місячні цілі (C_M01, таблиці
-        // поза маршрутизацією) — за станом самого якоря. Стани року читаються лише коли якір у Grace (≤ 12 запитів).
+        // поза маршрутизацією) — за станом самого якоря. Стани року читаються лише коли якір у Grace (один запит).
         var annualLateEdit = isLateEdit && openAnchorYear is not null
             ? Security.AnnualPeriodRule.IsLate(
                 await YearStatesAsync(instance.DocumentId, openAnchorYear, ct).ConfigureAwait(false))
@@ -1552,7 +1678,9 @@ public sealed class RecalculationService(
             }
 
             var approved = marks is null ? null : new HashSet<(int SheetDefId, long? CopyId)>();
-            var monthStates = rowMonths is null ? null : new Dictionary<(int SheetDefId, int PeriodKey), Domain.Enums.DocumentStatus>();
+            var monthStates = rowMonths is null && sharedLocks is null
+                ? null
+                : new Dictionary<(int SheetDefId, int PeriodKey), Domain.Enums.DocumentStatus>();
             var writable = await EnterSheetsAsync(
                     instance.DocumentId, periodKey, sheetOfInstance.Values, heldSheet, token, approverEditSheets, writeSubmitted,
                     writeApproved,
@@ -1565,6 +1693,22 @@ public sealed class RecalculationService(
                     monthStates)
                 .ConfigureAwait(false);
 
+            // A month approved after the states were read shows a number of the year that was calculated without knowing it: the job starts again.
+            if (sharedLocks is not null)
+            {
+                foreach (var ((sheet, month), _) in monthStates!.Where(s => s.Value == Domain.Enums.DocumentStatus.Approved))
+                {
+                    if (sharedLocks.IsNewApproval(sheet, month) && WritesGuarded(sheet))
+                    {
+                        throw StateChanged(instance.DocumentId, month, sheet);
+                    }
+                }
+            }
+
+            bool WritesGuarded(int sheet)
+                => byInstance.Any(i => sheetOfInstance.TryGetValue(i.Key, out var key) && key == (sheet, null)
+                    && i.Value.Keys.Any(a => sharedLocks!.Kinds.KindOfColumn(a.ColumnDefId) is SharedNumberKind.OfMonths or SharedNumberKind.Shared));
+
             // A cell of a row with a month: that month decides. A month that was approved after its state was read refuses the whole
             // pass, because the rows after it were calculated with the number it does not get; the job starts again.
             bool RowWritable((int SheetDefId, long? SheetCopyId) sheet, int month)
@@ -1575,7 +1719,7 @@ public sealed class RecalculationService(
                 }
 
                 var state = monthStates!.GetValueOrDefault((sheet.SheetDefId, month));
-                return Writable(state, sheet.SheetDefId, writeSubmitted, writeApproved, approverEditSheets)
+                return SheetWriteRule.Writes(state, sheet.SheetDefId, writeSubmitted, writeApproved, approverEditSheets)
                     ? true
                     : throw StateChanged(instance.DocumentId, month, sheet.SheetDefId);
             }
@@ -1792,7 +1936,8 @@ public sealed class RecalculationService(
         HashSet<(int SheetDefId, long? CopyId)>? SubmittedWritten,
         HashSet<(int PeriodKey, int SheetDefId)>? SubmittedYearWritten,
         RowMonthLocks? RowMonths,
-        ApprovedMonthMarks? Marks = null);
+        ApprovedMonthMarks? Marks = null,
+        SharedNumberLocks? SharedLocks = null);
 
     /// <summary>✎ C-1 (далі C-5, C-11): що завантажувач періодів бере й віддає понад значення комірок.</summary>
     private sealed class PeriodLoadExtras
@@ -2158,7 +2303,7 @@ public sealed class RecalculationService(
         // ✎ B80 N5 (D-554): `writeApproved` — ЯВНИЙ перерахунок затверджених залежних адміністратором з правом
         // `Calculation.RecalculateApprovedDependents` (рішення людини 19.11); без нього затверджений не пишеться ніколи.
         bool Writable(Domain.Enums.DocumentStatus status, int sheetDefId)
-            => RecalculationService.Writable(status, sheetDefId, writeSubmitted, writeApproved, approverEditSheets);
+            => SheetWriteRule.Writes(status, sheetDefId, writeSubmitted, writeApproved, approverEditSheets);
 
         // RS: ключ блокування — (аркуш, копія); копії йдуть після оригіналу свого аркуша за зростанням Id.
         foreach (var sheet in sheets.Distinct().OrderBy(s => s.SheetDefId).ThenBy(s => s.CopyId ?? 0))
@@ -2171,6 +2316,27 @@ public sealed class RecalculationService(
             if (heldSheet is { } held && held == sheet)
             {
                 writable.Add(sheet);
+
+                // The number of the year goes with the sheet, as the snapshot shows both. The other months show it too: they are locked, so
+                // none is submitted meanwhile with the old number.
+                if (openAnchor is { } year && copyId is null && year.Sheets.Contains(sheet))
+                {
+                    year.Writable.Add(sheet);
+                    var others = MonthsOf(sheetDefId, year.Months.Where(m => m != periodKey.Value));
+                    foreach (var (month, monthStatus) in WithStates(
+                                 others, await sheetGate.EnterOtherMonthsAsync(documentId, others, ct).ConfigureAwait(false)))
+                    {
+                        if (monthStates is not null)
+                        {
+                            monthStates[(sheetDefId, month)] = monthStatus;
+                        }
+
+                        NoteSubmittedMonth(sheet, month, monthStatus);
+                    }
+
+                    holdsAny = true;
+                }
+
                 continue;
             }
 
@@ -2180,14 +2346,13 @@ public sealed class RecalculationService(
             {
                 // ✎ LAND-YEAR B60: відкритий якір — блокування всіх місяців аркуша за зростанням (як PATCH не-місячної
                 // колонки); стан для місячних цілей — сам період прогону, для не-місячних — агрегат.
+                // All months in one command: the price does not grow with them.
                 var statuses = new List<Domain.Enums.DocumentStatus>(anchorYear.Months.Count);
                 status = Domain.Enums.DocumentStatus.Draft;
-                foreach (var month in anchorYear.Months.Append(periodKey.Value).Distinct().Order())
+                var months = MonthsOf(sheetDefId, anchorYear.Months.Append(periodKey.Value));
+                foreach (var (month, monthStatus) in WithStates(
+                             months, await sheetGate.EnterSheetsWaitingForFirstAsync(documentId, months, holdsAny, ct).ConfigureAwait(false)))
                 {
-                    var monthStatus = holdsAny
-                        ? await sheetGate.EnterEditNoWaitAsync(documentId, sheetDefId, new PeriodKey(month), ct).ConfigureAwait(false)
-                        : await sheetGate.EnterEditAsync(documentId, sheetDefId, new PeriodKey(month), ct).ConfigureAwait(false);
-                    holdsAny = true;
                     statuses.Add(monthStatus);
                     if (monthStates is not null)
                     {
@@ -2201,7 +2366,7 @@ public sealed class RecalculationService(
                     }
                 }
 
-                if (Writable(Security.AnnualPeriodRule.AggregateStatus(statuses), sheetDefId))
+                if (SheetWriteRule.WritesYear(statuses, sheetDefId, writeSubmitted, writeApproved, approverEditSheets))
                 {
                     anchorYear.Writable.Add(sheet);
                 }
@@ -2252,12 +2417,13 @@ public sealed class RecalculationService(
         return writable;
     }
 
-    /// <summary>Whether a pass writes a sheet in this state: an approved one only if an administrator asked for it.</summary>
-    private static bool Writable(
-        Domain.Enums.DocumentStatus status, int sheetDefId, bool writeSubmitted, bool writeApproved, IReadOnlySet<int>? approverEditSheets)
-        => status is not (Domain.Enums.DocumentStatus.Submitted or Domain.Enums.DocumentStatus.Approved)
-           || (status == Domain.Enums.DocumentStatus.Approved && writeApproved)
-           || (status == Domain.Enums.DocumentStatus.Submitted && (writeSubmitted || approverEditSheets?.Contains(sheetDefId) == true));
+    /// <summary>The original of a sheet in several months, in the order of locking.</summary>
+    private static List<SheetPeriod> MonthsOf(int sheetDefId, IEnumerable<int> months)
+        => [.. months.Distinct().Order().Select(m => new SheetPeriod(sheetDefId, null, m))];
+
+    private static IEnumerable<(int Month, Domain.Enums.DocumentStatus Status)> WithStates(
+        List<SheetPeriod> sheets, IReadOnlyList<Domain.Enums.DocumentStatus> states)
+        => sheets.Zip(states, (sheet, state) => (sheet.PeriodKey, state));
 
     /// <summary>Whether the table is kept once for the year and holds its months in rows.</summary>
     private bool HoldsMonthsInRows(Domain.Entities.Configuration.TableDef table)
@@ -2303,14 +2469,17 @@ public sealed class RecalculationService(
         HashSet<int>? ownedElsewhere = null,
         IReadOnlySet<(int TableDefId, string RowKey)>? keptRows = null,
         ApprovedRows? approvedRows = null,
-        Dictionary<CellAddress, CellRecord>? approvedCells = null)
+        Dictionary<CellAddress, CellRecord>? approvedCells = null,
+        SharedNumberGuard? sharedGuard = null,
+        SharedNumberLocks? sharedLocks = null,
+        Func<string, bool>? isTemplateRow = null)
     {
         var (writtenCells, passErrors) = (upserts, errors);
 
         // ФВ-0.2: діапазони цієї формули — за ключами, зафіксованими при публікації.
         context.UseFormula(formula, parsed.Root);
 
-        foreach (var (rowKey, columnDefId) in Targets(table, formula, rowIds, rowFilter))
+        foreach (var (rowKey, columnDefId) in Targets(table, formula, context.RowKeys.Of(table, formula), rowIds, rowFilter))
         {
             // ✎ LAND-YEAR L1: обчислювана колонка з чужим власником (лише YearWithMonthColumns) — її пише прогін
             // власника; тут ні обчислення, ні запису (контекст тримає значення власника зі зрізу).
@@ -2327,12 +2496,33 @@ public sealed class RecalculationService(
                 continue;
             }
 
-            (upserts, errors) = isKept ? (approvedCells!, approvedRows!.WorkedOut) : (writtenCells, passErrors);
-
             if (!rowIds.TryGetValue(rowKey, out var rowId))
             {
                 continue;
             }
+
+            // The same for a number of the year that an approved month shows.
+            if (!isKept && sharedGuard?.Keeps(new CellAddress(periodKey, rowId, columnDefId), rowKey, isTemplateRow!(rowKey)) == true)
+            {
+                KeepShared(
+                    new CellAddress(periodKey, rowId, columnDefId), table.Id, rowKey, writtenCells, values, stored, sharedLocks!, approvedRows);
+                var keptKey = new CellKey(0, table.Id, rowKey, columnDefId);
+                if (stored.GetValueOrDefault(keptKey) is { IsEmpty: false })
+                {
+                    sharedLocks!.WithoutError.Add(new CellAddress(periodKey, rowId, columnDefId));
+                    passErrors.Blocked.Remove(keptKey);
+                    passErrors.Ok(keptKey, new CellAddress(periodKey, rowId, columnDefId), table.Id, rowKey, formula.Id);
+                }
+
+                if (approvedRows is null)
+                {
+                    continue;
+                }
+
+                isKept = true;
+            }
+
+            (upserts, errors) = isKept ? (approvedCells!, approvedRows!.WorkedOut) : (writtenCells, passErrors);
 
             // ⛔ Q-17.3: у колонці з чужим власником ВВЕДЕНУ комірку власника (зріз перегляду віддає її як
             // `IsCalculated = false`) перерахунок не перезаписує — інакше два екземпляри писали б одне й те саме
@@ -2476,6 +2666,24 @@ public sealed class RecalculationService(
             }
 
             upserts[address] = new CellRecord(address, table.Id, data);
+        }
+    }
+
+    /// <summary>
+    /// A number of the year stays: a value this pass already had for the cell goes, and what is calculated after it reads the stored one.
+    /// </summary>
+    private static void KeepShared(
+        CellAddress address, int tableDefId, string rowKey, Dictionary<CellAddress, CellRecord>? written,
+        Dictionary<CellKey, Ecr.Expressions.Evaluation.ExpressionValue> values, Dictionary<CellKey, CellValueData> stored,
+        SharedNumberLocks locks, ApprovedRows? approvedRows)
+    {
+        locks.Kept.Add(address);
+        approvedRows?.OfYear.Add(address);
+        if (written?.Remove(address) == true)
+        {
+            var key = new CellKey(0, tableDefId, rowKey, address.ColumnDefId);
+            values[key] = Ecr.Expressions.Evaluation.CellValueMapping.ToExpressionValue(
+                stored.GetValueOrDefault(key) ?? CellValueData.Empty, Ecr.Expressions.Evaluation.ExpressionValue.Null);
         }
     }
 
@@ -2710,20 +2918,12 @@ public sealed class RecalculationService(
     /// <param name="documentId">Документ.</param>
     /// <param name="months">Ключі місяців року.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Лише прогін якоря річної розкладки в Grace (B104): ≤ 12 запитів на прогін, не гарячий шлях правки.</remarks>
+    /// <remarks>Лише прогін якоря річної розкладки в Grace (B104): один запит на прогін, не гарячий шлях правки.</remarks>
     private async Task<List<Domain.Enums.PeriodState>> YearStatesAsync(
         long documentId, IReadOnlyList<int> months, CancellationToken ct)
     {
-        var states = new List<Domain.Enums.PeriodState>(months.Count);
-        foreach (var month in months.Distinct().Order())
-        {
-            if (await periods.FindPeriodStateAsync(documentId, month, ct).ConfigureAwait(false) is { } state)
-            {
-                states.Add(state);
-            }
-        }
-
-        return states;
+        var states = await periods.FindPeriodStatesAsync(documentId, months, ct).ConfigureAwait(false);
+        return [.. months.Distinct().Order().Select(m => states.GetValueOrDefault(m)).OfType<Domain.Enums.PeriodState>()];
     }
 
     /// <summary>
@@ -2798,6 +2998,7 @@ public sealed class RecalculationService(
     /// </remarks>
     /// <param name="table">Таблиця формули.</param>
     /// <param name="formula">Формула.</param>
+    /// <param name="rowKey">The row the formula stands in; <c>null</c> - it has none.</param>
     /// <param name="rowIds">Ключ рядка → ідентифікатор рядка в екземплярі.</param>
     /// <param name="rowFilter">
     /// Рядки, які треба порахувати; <c>null</c> — усі (повний прогін або
@@ -2806,11 +3007,10 @@ public sealed class RecalculationService(
     private static IEnumerable<(string RowKey, int ColumnDefId)> Targets(
         Domain.Entities.Configuration.TableDef table,
         Domain.Entities.Configuration.FormulaDef formula,
+        string? rowKey,
         IReadOnlyDictionary<string, long> rowIds,
         IReadOnlySet<long>? rowFilter)
     {
-        var rowKey = FormulaOutputs.RowKeyOf(table, formula);
-
         switch (formula.Scope)
         {
             case Domain.Enums.FormulaScope.Column when formula.ColumnDefId is { } columnId:

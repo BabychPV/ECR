@@ -822,7 +822,7 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
                 })
                 .OrderBy(x => x.Code, StringComparer.Ordinal)
                 .ThenBy(x => x.Row)
-                .Select(x => $"{x.Code}|R{x.Row}|{x.Value:0.####}"),
+                .Select(x => FormattableString.Invariant($"{x.Code}|R{x.Row}|{x.Value:0.####}")),
         ];
     }
 

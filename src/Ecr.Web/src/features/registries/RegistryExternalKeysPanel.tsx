@@ -8,6 +8,7 @@ import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
 import {
   bindExternalKey,
   externalKeysKey,
@@ -120,6 +121,7 @@ export function RegistryExternalKeysPanel({
           </Table.Tbody>
         </Table>
       )}
+      <TruncatedListNote list={links.data} />
 
       {sources.error !== null ? (
         <ErrorAlert error={sources.error} onRetry={() => void sources.refetch()} />

@@ -4,7 +4,9 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorkflowHistory } from '@/features/workflow/WorkflowHistory';
 import type { WorkflowEvent } from '@/features/workflow/api';
+import { language, loadCatalog, setLanguage } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
+import { readSeedSql } from '@/test/seedSql';
 
 /** The consumer of `GET /api/v1/documents/{id}/workflow/history` (`BE-11b`). */
 function respond(events: WorkflowEvent[]): ReturnType<typeof vi.fn> {
@@ -167,5 +169,48 @@ describe('WorkflowHistory (embedded, діалог «More → History»)', () => 
     showEmbedded();
 
     expect(await screen.findByTestId('workflow-history-empty')).toBeTruthy();
+  });
+
+  /** The texts of the seed, so what is read here is what a person reads. */
+  function seedCatalog(lang: string): Record<string, string> {
+    const row = new RegExp(`\\(N'(workflow\\.[^']+)',\\s*N'${lang}',\\s*N'((?:[^']|'')*)'`, 'g');
+    return Object.fromEntries([...readSeedSql().matchAll(row)].map((m) => [m[1] ?? '', (m[2] ?? '').replaceAll("''", "'")]));
+  }
+
+  it.each(['en', 'ru', 'kz'])('the approval of an out-of-date sheet and the counts of a source are told in words (%s)', async (lang) => {
+    const catalog = seedCatalog(lang);
+    const fact = { i: 1, s: 'S1', t: { en: 'Flows' }, m: 202512, w: 'Integration' };
+    const events: WorkflowEvent[] = [
+      { ...SelfApproved, reason: `outOfDate=${JSON.stringify({ k: 'neverCalculated', n: 1, h: 2, s: [fact] })}` },
+      { ...Rejected, action: 'SourceRefreshed', reason: 'cells=12' },
+      Rejected,
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      return new Response(JSON.stringify(url.includes('/workflow/history') ? events : { version: `test-${lang}`, strings: catalog }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    }));
+    const before = language();
+    await loadCatalog(lang, 'private');
+    setLanguage(lang);
+    try {
+      showEmbedded();
+      const rows = (await screen.findAllByTestId('workflow-history-event')).map((row) => row.textContent);
+      const said = (key: string): string => catalog[key] ?? `no ${key} in the seed`;
+      expect(rows[0]).toContain(said('workflow.outOfDate.historyNeverCalculated'));
+      expect(rows[0]).toContain(said('workflow.outOfDate.partly'));
+      expect(rows[0]).toContain(said('workflow.outOfDate.hidden').replace('{count}', '2'));
+      expect(rows[1]).toContain(said('workflow.sourceRefreshed.cells').replace('{count}', '12'));
+      expect(rows[2]).toContain('total mismatch');
+      expect(rows.join()).not.toMatch(/outOfDate=|cells=/);
+    } finally {
+      // The texts stay in the module, and the other tests of this file read the keys: in another order they would find words.
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 'none', strings: {} }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })));
+      await loadCatalog(lang, 'private');
+      setLanguage(before);
+    }
   });
 });

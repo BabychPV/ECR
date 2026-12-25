@@ -19,6 +19,14 @@ namespace Ecr.Application.Security;
 /// </remarks>
 public static class AnnualPeriodRule
 {
+    /// <summary>
+    /// Whether a year template keeps the shared values of such a table once, in the first month, under the states of all months. A static
+    /// table is kept in the first month too, but follows the state of that month alone.
+    /// </summary>
+    /// <param name="layout">Layout of the table.</param>
+    public static bool IsKeptOnce(TableLayoutKind layout)
+        => layout is TableLayoutKind.MonthsInColumns or TableLayoutKind.PerPeriodInstance;
+
     /// <summary>Агрегат стану періоду; порожній набір — <c>Open</c> (нема що обмежувати).</summary>
     /// <param name="states">Ефективні стани місяців календаря.</param>
     public static PeriodState AggregateState(IEnumerable<PeriodState> states)

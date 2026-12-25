@@ -5,6 +5,8 @@ import type { components } from '@/api/schema';
 import { sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { groupBySheet } from '@/features/documents/sheetCopies/sheetGroups';
 import { useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
+import { approvalReasonText } from '@/features/workflow/outOfDate';
+import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -86,7 +88,11 @@ function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: Sheet
           {t('workflow.historyApprovedBySubmitter')}
         </Text>
       )}
-      {event.reason !== null && <Text size="sm">{event.reason}</Text>}
+      {event.reason !== null && (
+        <Text size="sm" style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+          {countsSourceValues(event.action) ? sourceRefreshText(event.reason) : approvalReasonText(event.reason)}
+        </Text>
+      )}
     </Group>
   );
 }

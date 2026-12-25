@@ -94,6 +94,11 @@ describe('addColumn — the permit table column and the profile field', () => {
     });
   });
 
+  it('a retired column is not reused by its name: the next free code is taken', () => {
+    const retired = { ...column('FILE_B', 'Workshop', 1), isRetired: true };
+    expect(columnCode([retired], 'B', 'Workshop')).toEqual({ code: 'FILE_B_2', reuse: false });
+  });
+
   it('the type of the column and the parser of the field go together', () => {
     expect(newColumn('C', { ...Workshop, kind: 'number' }, 5)).toMatchObject({ dataType: 'Decimal', precision: 28, scale: 10, order: 5, key: false });
     expect(newColumn('C', { ...Workshop, kind: 'whole' }, 5)).toMatchObject({ dataType: 'Int', precision: null });

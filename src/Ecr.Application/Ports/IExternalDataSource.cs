@@ -364,9 +364,11 @@ public sealed record SourceEventAttributeDescriptor(
 /// <summary>Шаблон подій джерела з атрибутами — для конфігуратора.</summary>
 /// <param name="TemplateName">Ім'я шаблону.</param>
 /// <param name="Attributes">Атрибути шаблону й первинного елемента.</param>
+/// <param name="CatalogCut"><c>true</c> - the reading of the catalogue ended at this template: it may have more attributes, and there may be more templates.</param>
 public sealed record SourceEventTemplate(
     string TemplateName,
-    IReadOnlyList<SourceEventAttributeDescriptor> Attributes);
+    IReadOnlyList<SourceEventAttributeDescriptor> Attributes,
+    bool? CatalogCut = null);
 
 /// <summary>Current attribute values — the result of <see cref="IExternalDataSource.ReadCurrentAsync"/>.</summary>
 /// <param name="Values">

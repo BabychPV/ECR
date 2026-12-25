@@ -191,15 +191,23 @@ internal static class NightlyInputChangeQuery
             (CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved);
 
         var codes = await db.Database
-            .SqlQuery<int>($"""
+            .SqlQuery<int>(WithSheetStart($"""
                 /* ecr:nightly-input-change */
                 SELECT CASE
                   WHEN {cells} = 1
                    AND (EXISTS (SELECT 1 FROM aud.CellChange AS c
                                  WHERE c.DocumentId = {probe.DocumentId} AND c.ChangedAt >= {since}
                                    AND c.Origin NOT IN ({recalc}, {calcError}, {calcResolved}))
-                     OR EXISTS (SELECT 1 FROM aud.RowChange AS rc
-                                 WHERE rc.DocumentId = {probe.DocumentId} AND rc.ChangedAt >= {since}))
+                     OR EXISTS (SELECT 1 FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId)))
+                                 WHERE rc.DocumentId = {probe.DocumentId} AND rc.ChangedAt >= {since}
+                                   AND (NOT (/*mark of another month: rc*/)
+                                        OR NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS mr
+                                                         JOIN cfg.TableDef AS mt ON mt.Id = rc.TableDefId
+                                                        WHERE mr.ProjectId = {probe.ProjectId} AND mr.PeriodKey = rc.PeriodKey
+                                                          AND mr.Status = N'Current'
+                                                          AND (mr.DocumentId IS NULL OR mr.DocumentId = {probe.DocumentId})
+                                                          AND COALESCE(/*start, if it calculated the sheet*/, mr.InputsAsOfUtc, mr.StartedAt)
+                                                              > rc.ChangedAt))))
                     THEN 1
                   WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS ti
                                 WHERE ti.PeriodKey IN (SELECT p.PeriodKey FROM doc.Period AS p WHERE p.ProjectId = {probe.ProjectId})
@@ -247,12 +255,22 @@ internal static class NightlyInputChangeQuery
                     THEN 9
                   ELSE 0
                 END AS Value
-                """)
+                """))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return codes.Count == 0 || codes[0] == 0 ? null : (NightlyReason)codes[0];
     }
+
+    /// <summary>
+    /// The text of the night. A night writes marks "another month changed" itself and then calculates the marked months, so a mark counts only
+    /// until a run that starts later and calculated its sheet. ⛔ A run of another sheet does not: then the moment of the inputs it took over is
+    /// compared, as in the boundary of the night.
+    /// </summary>
+    private static FormattableString WithSheetStart(FormattableString sql)
+        => OutOfDateMarks.Written(System.Runtime.CompilerServices.FormattableStringFactory.Create(
+            sql.Format.Replace("/*start, if it calculated the sheet*/", FullCalculation.SinceOfSheet("mr", "mt.SheetDefId"), StringComparison.Ordinal),
+            sql.GetArguments()));
 
     /// <summary>
     /// ✎ PERF-01 (<c>D-564a</c>): гілка «правки комірок і рядків» ПОМІСЯЧНО — для кожного місяця <paramref name="months"/> річної
@@ -271,8 +289,17 @@ internal static class NightlyInputChangeQuery
     /// <param name="yearFrom">Найменший ключ року.</param>
     /// <param name="yearTo">Найбільший ключ року.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="derivedUpTo">
+    /// Derived cells only up to this id of the journal; <c>null</c> - all. For a question about the state before a run that has written since.
+    /// </param>
     /// <returns>Код за місяцем (лише місяці з <paramref name="months"/>).</returns>
     /// <remarks>
+    /// <para>
+    /// The mark "a number this month reads changed in another month" stands in the journal of the rows and is no row
+    /// (<see cref="OutOfDateMarks.IsOfOtherMonth"/>): <see cref="MonthMarkedCode"/> for its own month, nothing for the others. It is compared with the
+    /// moment of the inputs without the margin: the margin is for an edit whose moment was taken before its transaction, and
+    /// <c>JournalOrder</c> never lets a mark be earlier than the start of a run that has not read the number.
+    /// </para>
     /// <para>
     /// Входи місяця <c>m</c> (походження — будь-яке, крім <c>Recalculation</c>/<c>CalcError</c>/<c>CalcErrorResolved</c>,
     /// <c>ChangedAt ≥ since</c>):
@@ -302,7 +329,7 @@ internal static class NightlyInputChangeQuery
     /// </remarks>
     public static async Task<IReadOnlyDictionary<int, int>> MonthCellChangesAsync(
         EcrDbContext db, long documentId, int anchor, IReadOnlyList<MonthInputProbe> months, CancellationToken ct,
-        bool yearWideInputs = false, int yearFrom = 0, int yearTo = 0)
+        bool yearWideInputs = false, int yearFrom = 0, int yearTo = 0, long? derivedUpTo = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(months);
@@ -315,10 +342,12 @@ internal static class NightlyInputChangeQuery
 
         // Аргументи: {0} документ, {1} якір, {2..4} походження «не вхід», {5} увесь рік, {6}/{7} межі року, далі по три на місяць
         // (період, since, кінець).
+        // And the end of the watermark, the margin of a submission, the moment of the inputs without the margin.
         var args = new List<object?>
         {
             documentId, anchor, CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved,
             yearWideInputs ? 1 : 0, yearFrom, yearTo, CellChangeOrigins.SubmitRecalculationCorrelation,
+            derivedUpTo ?? long.MaxValue,
         };
         var values = new System.Text.StringBuilder();
         foreach (var month in months)
@@ -329,10 +358,11 @@ internal static class NightlyInputChangeQuery
             args.Add(Utc(month.FinishedAt));
             args.Add(month.Watermark);
             args.Add(Utc(month.FinishedAt) - SubmitRecalculationMargin);
+            args.Add(Utc(month.Inputs));
             values.Append(values.Length == 0 ? "(" : ", (")
                 .Append(
                     System.Globalization.CultureInfo.InvariantCulture,
-                    $"{{{at}}}, {{{at + 1}}}, {{{at + 2}}}, {{{at + 3}}}, {{{at + 4}}})");
+                    $"{{{at}}}, {{{at + 1}}}, {{{at + 2}}}, {{{at + 3}}}, {{{at + 4}}}, {{{at + 5}}})");
         }
 
         var sql = $$"""
@@ -346,18 +376,22 @@ internal static class NightlyInputChangeQuery
                                     JOIN cfg.ColumnDef AS cd ON cd.Id = a.ColumnDefId
                                    WHERE a.DocumentId = {0} AND a.PeriodKey = {1} AND m.P <> {1} AND a.ChangedAt >= m.Since
                                      AND a.Origin NOT IN ({2}, {3}, {4}) AND cd.IsMonthColumn = 0)
-                       OR EXISTS (SELECT 1 FROM aud.RowChange AS rc
-                                   WHERE rc.DocumentId = {0} AND rc.ChangedAt >= m.Since)
+                       OR EXISTS (SELECT 1 FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId)))
+                                   WHERE rc.DocumentId = {0} AND rc.ChangedAt >= m.Since AND NOT ({{OutOfDateMarks.IsOfOtherMonth("rc")}}))
                        OR ({5} = 1 AND EXISTS (SELECT 1 FROM aud.CellChange AS y WITH (FORCESEEK)
                                                WHERE y.DocumentId = {0} AND y.PeriodKey BETWEEN {6} AND {7}
                                                  AND y.ChangedAt >= m.Since AND y.Origin NOT IN ({2}, {3}, {4})))
                        THEN {{MonthInputCode}}
+                     WHEN EXISTS (SELECT 1 FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                   WHERE rc.DocumentId = {0} AND rc.PeriodKey = m.P AND rc.ChangedAt >= m.Inputs
+                                     AND {{OutOfDateMarks.IsOfOtherMonth("rc")}})
+                       THEN {{MonthMarkedCode}}
                      WHEN EXISTS (SELECT 1 FROM aud.CellChange AS d WITH (FORCESEEK)
-                                   WHERE d.DocumentId = {0} AND d.PeriodKey = m.P AND d.Id > m.Watermark AND d.ChangedAt >= DATEADD(hour, -6, m.Finished)
+                                   WHERE d.DocumentId = {0} AND d.PeriodKey = m.P AND d.Id > m.Watermark AND d.Id <= {9} AND d.ChangedAt >= DATEADD(hour, -6, m.Finished)
                                      AND d.Origin IN ({2}, {3}, {4}))
                        OR EXISTS (SELECT 1 FROM aud.CellChange AS ad WITH (FORCESEEK)
                                     JOIN cfg.ColumnDef AS acd ON acd.Id = ad.ColumnDefId
-                                   WHERE ad.DocumentId = {0} AND ad.PeriodKey = {1} AND m.P <> {1} AND ad.Id > m.Watermark AND ad.ChangedAt >= DATEADD(hour, -6, m.Finished)
+                                   WHERE ad.DocumentId = {0} AND ad.PeriodKey = {1} AND m.P <> {1} AND ad.Id > m.Watermark AND ad.Id <= {9} AND ad.ChangedAt >= DATEADD(hour, -6, m.Finished)
                                      AND ad.Origin IN ({2}, {3}, {4}) AND acd.IsMonthColumn = 0)
                        OR EXISTS (SELECT 1 FROM aud.CellChange AS sm WITH (FORCESEEK)
                                    WHERE sm.DocumentId = {0} AND (sm.PeriodKey = m.P OR (sm.PeriodKey = {1} AND m.P <> {1}))
@@ -365,7 +399,7 @@ internal static class NightlyInputChangeQuery
                        THEN {{MonthDerivedCode}}
                      ELSE 0
                    END AS Code
-              FROM (VALUES {{values}}) AS m (P, Since, Finished, Watermark, SubmitSince)
+              FROM (VALUES {{values}}) AS m (P, Since, Finished, Watermark, SubmitSince, Inputs)
             """;
 
         // Рядків рівно стільки, скільки місяців у VALUES (≤ 12 на рік) — межа в самому запиті.
@@ -394,6 +428,9 @@ internal static class NightlyInputChangeQuery
     /// <summary>Код <see cref="MonthCellChangesAsync"/>: похідні комірки місяця переписано після його прогону.</summary>
     public const int MonthDerivedCode = 10;
 
+    /// <summary>Code of <see cref="MonthCellChangesAsync"/>: the month has a mark that a number it reads changed in another month.</summary>
+    public const int MonthMarkedCode = 11;
+
     private static DateTime Utc(DateTime value)
         => value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
@@ -412,4 +449,5 @@ internal sealed record MonthChangeRow(int PeriodKey, int Code);
 /// більший (без годинників Api і воркера).
 /// </param>
 /// <param name="FinishedAt">Кінець прогону — лише межа діапазону пошуку (мінус 6 год на розбіжність годинників), не рішення.</param>
-internal sealed record MonthInputProbe(int PeriodKey, DateTime Since, long Watermark, DateTime FinishedAt);
+/// <param name="Inputs">The moment of the inputs of that run without the margin of <paramref name="Since"/>, for the marks of the month.</param>
+internal sealed record MonthInputProbe(int PeriodKey, DateTime Since, long Watermark, DateTime FinishedAt, DateTime Inputs);

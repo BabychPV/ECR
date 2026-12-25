@@ -148,6 +148,28 @@ public sealed partial class SeedTextUpdateTests
         Assert.True(named.Count == 0, "Texts that name a source template:" + Environment.NewLine + string.Join(Environment.NewLine, named));
     }
 
+    /// <summary>
+    /// An approved month gets its mark from a changed value and from a newly published version alike, and the browser is not told which: a text
+    /// that names only the data sends the person to look for a change that is not there.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [InlineData("calcStatus.approvedMonths")]
+    [InlineData("calcStatus.approvedMonthsHint")]
+    [InlineData("document.head.strip.changedLater")]
+    public void The_mark_of_an_approved_month_names_both_reasons(string key)
+    {
+        var catalog = CatalogRows(SeedSql.Text);
+
+        Assert.Contains("data", catalog[(key, "en")], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("methodology version", catalog[(key, "en")], StringComparison.Ordinal);
+        Assert.Contains("данные", catalog[(key, "ru")], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("версия методологии", catalog[(key, "ru")], StringComparison.Ordinal);
+        Assert.Contains("деректер", catalog[(key, "kz")], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("әдістеме нұсқасы", catalog[(key, "kz")], StringComparison.Ordinal);
+    }
+
     private static readonly string[] CatalogLangs = ["en", "ru", "kz"];
 
     /// <summary>

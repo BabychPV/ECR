@@ -1,7 +1,9 @@
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Ports;
 using Ecr.Application.Errors;
 using Ecr.Application.Templates.Dto;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Templates;
@@ -44,7 +46,9 @@ public sealed partial class PublishTemplateVersionHandler(
     // fx-registry-use-complete: which registries the formulas read; null - an assembly without the store (tests, tools).
     IRegistryUseStore? registryUses = null,
     // publish-both-at-once: null (tests, tools) - no other publication runs beside this one.
-    IPublicationOrder? order = null)
+    IPublicationOrder? order = null,
+    // Bindings of permit tables that read a registry field; null (tests, tools) - they are not asked.
+    IRegistryFieldReaderStore? fieldReaders = null)
 {
     /// <summary>Право на публікацію версії шаблону (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Publish";
@@ -397,6 +401,9 @@ public sealed partial class PublishTemplateVersionHandler(
             .ReplaceFormulaDependenciesAsync(templateVersionId, dependencies, ct)
             .ConfigureAwait(false);
 
+        // A retired registry field: a quick refusal before the checks below; the lock is taken right before the publication.
+        await RefuseRetiredFieldsAsync(version, hold: false, ct).ConfigureAwait(false);
+
         // fx-registry-use-complete: without these rows a changed registry marks no document of this version as out of date.
         if (registryUses is not null && registries is not null)
         {
@@ -431,6 +438,9 @@ public sealed partial class PublishTemplateVersionHandler(
 
         // Перехід стану. Кидає ECR-TMPL-0409, якщо версія вже опублікована;
         // виняток виходить назовні до SaveChanges, тому часткових змін немає.
+        // The same lock as a retirement of a field, so the two take turns (RetiredFieldGuard). After every other lock and check.
+        await RefuseRetiredFieldsAsync(version, hold: true, ct).ConfigureAwait(false);
+
         version.Publish(userId, clock.UtcNow);
 
         // Аудит і зміна стану — в одній транзакції: подія публікації без
@@ -555,6 +565,29 @@ public sealed partial class PublishTemplateVersionHandler(
         // знімок несе і статус, і саме за ним конфігуратор вирішує, чи
         // пропонувати версію в нових проєктах.
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Refuses a version that reads a retired registry field; <paramref name="hold"/> - with the lock of the rows.</summary>
+    private async Task RefuseRetiredFieldsAsync(TemplateVersion version, bool hold, CancellationToken ct)
+    {
+        // A binding of a permit table reads its fields too: a renewed permit takes the cells of the sheet from them.
+        var bound = fieldReaders is null
+            ? []
+            : await fieldReaders.ListPermitBindingReadsAsync(version.Id, ct).ConfigureAwait(false) ?? [];
+        if (registries is null || (bound.Count == 0 && !TemplateRegistryUses.MayReadFields(version)))
+        {
+            return;
+        }
+
+        await Registries.Retirement.RetiredFieldGuard.RefuseAsync(
+            registries,
+            shapes =>
+            [
+                .. TemplateRegistryUses.FieldReadsOfVersion(version, formulaEngine, shapes),
+                .. bound.Select(b => (b.Reader, (IReadOnlyList<RegistryFieldRead>)[new RegistryFieldRead(b.RegistryCode, [b.FieldCode])])),
+            ],
+            ct,
+            hold: hold).ConfigureAwait(false);
     }
 }
 

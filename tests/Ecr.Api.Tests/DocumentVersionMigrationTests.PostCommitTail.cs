@@ -64,7 +64,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         // ⛔ Предмет тесту: перенос закомічено — перерахунок (нова формула) поставлено попри обрив.
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && !jobs.Calls.Any(c => c.JobType == typeof(IRecalculationJob)))
+        while (DateTime.UtcNow < deadline && RecalculationsOf(jobs, s).Count == 0)
         {
             await Task.Delay(100).ConfigureAwait(true);
         }
@@ -125,7 +125,7 @@ public sealed partial class DocumentVersionMigrationTests
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {baseApp.ErrorsText}");
 
-        Assert.Contains(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
+        Assert.NotEmpty(RecalculationsOf(jobs, s));
         // Старт застосунку ставить свою задачу «усі шаблони» (ціль `all`) — вона тут ні до чого; дивимось ціль шаблону.
         Assert.DoesNotContain(jobs.Calls, c => c.JobType == typeof(IReportViewsJob) && c.TargetKey == ReportViewsTarget.Of(s.Doc.TemplateId));
     }
@@ -145,7 +145,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static void Install(IServiceCollection services, TailRecordingScheduler jobs, AbortAfterCommitProbe? probe)
     {
-        services.AddScoped<IBackgroundJobScheduler>(_ => jobs);
+        RecordedQueue.Install(services, jobs);
         if (probe is null)
         {
             return;
@@ -292,6 +292,20 @@ public sealed partial class DocumentVersionMigrationTests
             inner.Invalidate(projectId);
             probe.OnInvalidate(http.HttpContext);
         }
+    }
+
+    /// <summary>
+    /// The queued recalculations but for those of other documents and projects: all tests share a database, and the dispatcher of this host queues
+    /// again what the tests before it left in the outbox.
+    /// </summary>
+    private static List<TailCall> RecalculationsOf(TailRecordingScheduler jobs, Scenario s)
+    {
+        return [.. jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)
+                                         && !IsOfAnother(c.TargetKey, "doc", s.Doc.DocumentId) && !IsOfAnother(c.TargetKey, "project", s.Doc.ProjectId))];
+
+        static bool IsOfAnother(string? target, string kind, long id)
+            => target is not null && target.Length > kind.Length && target.StartsWith(kind, StringComparison.Ordinal) && char.IsAsciiDigit(target[kind.Length])
+               && !target.StartsWith(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{kind}{id}-"), StringComparison.Ordinal);
     }
 
     /// <summary>POST переносу (Safe, застосування) з токеном скасування клієнта.</summary>

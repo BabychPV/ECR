@@ -1100,7 +1100,8 @@ public static partial class VersionMigrationPlanner
                     .OrderBy(t => t.Key)
                     .Take(VersionMigrationLookupRemaps.MaxListed)
                     .Select(t => new LookupRemapNotUsable(t.Key, t.Value)),
-            ]));
+            ],
+            TargetNotUsablePart: Common.ListPart.Of(VersionMigrationLookupRemaps.MaxListed, data.UnusableTargets.Count)));
 
         if (!complete)
         {

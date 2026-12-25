@@ -454,6 +454,16 @@ public interface IMethodologyStore
     public Task<CalculationFreshness> GetCalculationFreshnessAsync(
         long documentId, int periodKey, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct);
 
+    /// <summary>The last change of the inputs in each of the tables, as <see cref="GetCalculationFreshnessAsync"/> counts them; one command.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="since">Later changes only, UTC.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Table and moment, UTC; a table without a change is not in it.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> GetLastInputByTableAsync(
+        long documentId, int periodKey, DateTime since, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>
     /// ✎ P-1204-ISSUES-ONE-SOURCE: <see cref="GetCalculationFreshnessAsync"/> для набору періодів документа (рік річної
     /// розкладки) — те саме правило; реалізація в базі — двома запитами на весь набір, а не по запиту на місяць.
@@ -486,8 +496,8 @@ public interface IMethodologyStore
     /// <summary>Журнал публікацій версій методології, найновіші першими (F-16).</summary>
     /// <param name="methodologyId">Методологія.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Записи журналу.</returns>
-    public Task<IReadOnlyList<MethodologyPublicationEntry>> ListPublicationsAsync(
+    /// <returns>Записи журналу, не більше сталої межі, і скільки їх усього.</returns>
+    public Task<MethodologyPublicationsDto> ListPublicationsAsync(
         int methodologyId, CancellationToken ct);
 
     /// <summary>
@@ -713,6 +723,25 @@ public sealed record CalculationFreshness(
     public IReadOnlyCollection<int>? IncludedSheets { get; init; }
 
     /// <summary>
+    /// A table of each sheet whose formulas were not worked out after an edit, because the job was lost, and that no run has calculated since, and
+    /// when that was found (UTC). Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyDictionary<int, DateTime> LostFormulaTables { get; init; } = new Dictionary<int, DateTime>();
+
+    /// <summary>
+    /// The registries of <see cref="ChangedRegistryCodes"/> that template formulas read, each with a table whose formulas have not been calculated since.
+    /// An approved sheet stays here for ever, a sheet the last run has calculated is not here. Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyList<ChangedFormulaRegistry> FormulaRegistries { get; init; } = [];
+
+    /// <summary>
+    /// Codes of the registries of template formulas that changed before the last run, one of ONE sheet, and after the document was last calculated in
+    /// full: what reads that sheet elsewhere holds the numbers of before it, and no table is known. Empty when no sheet of the month is open. Not a part
+    /// of <see cref="ChangedRegistryCodes"/>: no mark is shown for it. Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyList<string> RegistriesBeforeSheetRun { get; init; } = [];
+
+    /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
     /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
     /// </summary>
@@ -751,6 +780,13 @@ public sealed record CalculationFreshness(
     public bool IsStale => InputsChangedAt is not null;
 }
 
+/// <summary>A registry that changed after the formulas of a table were calculated.</summary>
+/// <param name="Code">Code of the registry.</param>
+/// <param name="TableDefId">The table; <c>null</c> - the month has no run, so any formula that reads the registry may be old.</param>
+/// <param name="SheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
+/// <param name="SheetDefId">The sheet of the table: a month of another template version has tables and sheets of its own.</param>
+public sealed record ChangedFormulaRegistry(string Code, int? TableDefId = null, long? SheetCopyId = null, int? SheetDefId = null);
+
 /// <summary>Підпис версії методології для людини: код методології й номер версії (F-21).</summary>
 /// <param name="MethodologyVersionId">Версія.</param>
 /// <param name="MethodologyCode">Код методології.</param>
@@ -758,6 +794,11 @@ public sealed record CalculationFreshness(
 /// <param name="MethodologyNameL10n">Назва методології мовами каталогу; <c>null</c> — не прочитана (UAT 08.11 b3: людині — назва, не код).</param>
 public sealed record MethodologyVersionLabel(
     int MethodologyVersionId, string MethodologyCode, string Version, Ecr.Domain.ValueObjects.LocalizedText? MethodologyNameL10n = null);
+
+/// <summary>The publications of the versions of a methodology, the newest first.</summary>
+/// <param name="Items">The publications.</param>
+/// <param name="Part">Only the newest are here, of how many; <c>null</c> - all.</param>
+public sealed record MethodologyPublicationsDto(IReadOnlyList<MethodologyPublicationEntry> Items, Common.ListPart? Part = null);
 
 /// <summary>Одна публікація версії методології з журналу <c>aud.PublicationEvent</c> (F-16).</summary>
 /// <param name="Id">Запис журналу.</param>

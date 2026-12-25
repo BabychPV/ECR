@@ -95,6 +95,47 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         return store.GetCalculationFreshnessAsync(documentId, periodKey, tableDefIds, ct);
     }
 
+    /// <summary>
+    /// <see cref="FreshnessAsync"/> and <see cref="CalculationFreshness.OfSheet"/> for several sheets of the month, each with the tables its
+    /// numbers depend on: one command, and one more when some sheet depends on the whole document.
+    /// </summary>
+    /// <param name="store">Methodologies.</param>
+    /// <param name="ofMonth">The same month, asked with any tables.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="tablesOfSheets">Sheet and its tables; <c>null</c> - the whole document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyDictionary<int, CalculationFreshness>> FreshnessOfSheetsAsync(
+        IMethodologyStore store, CalculationFreshness ofMonth, long documentId, int periodKey,
+        IReadOnlyDictionary<int, IReadOnlyCollection<int>?> tablesOfSheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(ofMonth);
+        ArgumentNullException.ThrowIfNull(tablesOfSheets);
+        var known = tablesOfSheets.Values.Where(t => t is not null).SelectMany(t => t!).Distinct().Order().ToList();
+
+        // Since when: the oldest moment a sheet of the month was calculated at.
+        var since = (ofMonth.Sheets?.Entries.Values.Select(m => m.At) ?? []).Append(ofMonth.RunStartedAt).Min();
+        var last = known.Count == 0 || since is null
+            ? new Dictionary<int, DateTime>()
+            : await store.GetLastInputByTableAsync(documentId, periodKey, since.Value, known, ct).ConfigureAwait(false);
+        var whole = tablesOfSheets.Values.Any(t => t is null)
+            ? await FreshnessAsync(store, documentId, periodKey, null, ct).ConfigureAwait(false)
+            : null;
+        return tablesOfSheets.ToDictionary(s => s.Key, s => (s.Value is null ? whole! : Of(s.Value)).OfSheet(s.Key));
+
+        CalculationFreshness Of(IReadOnlyCollection<int> tables)
+        {
+            var at = tables.Where(last.ContainsKey).Select(t => (DateTime?)last[t]).Max();
+            return ofMonth with
+            {
+                LastInputAt = at,
+                InputsChangedAt = ofMonth.CalculatedAt is not null && at > ofMonth.RunStartedAt ? at : null,
+                ChangedRegistries = [],
+            };
+        }
+    }
+
     /// <summary>Свіжість набору місяців — одним пакетом.</summary>
     /// <param name="store">Сховище методологій.</param>
     /// <param name="documentId">Документ.</param>
@@ -330,6 +371,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             .ConfigureAwait(false);
 
         var messages = new List<ValidationMessage>();
+        var oldNumbers = new Workflow.OldNumbersRead(
+            deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey, deps.Periods,
+            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow);
         foreach (var sheet in snapshot.Sheets)
         {
             var tableIds = sheet.Tables.Where(t => !t.IsDeleted && presentTables.Contains(t.Id)).Select(t => t.Id).ToList();
@@ -343,7 +387,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
-                tableIds, bound, documentId, periodKey, ct).ConfigureAwait(false);
+                tableIds, bound, documentId, periodKey, ct, oldNumbers).ConfigureAwait(false);
             if (stale is null)
             {
                 continue;
@@ -378,6 +422,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
         Workflow.SourceCascadePendingCheck.QueueFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.OpenedMonthFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.OpenedMonthFailingNoRightMessageKey,
+        Workflow.SourceCascadePendingCheck.OpenedMonthFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.QueueSourceFailingMessageKey,
     };
 
@@ -425,10 +472,11 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="ct">Токен скасування.</param>
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
     /// <param name="maySeeSource">Whether the reader may open a source document (its id), for both checks; <c>null</c> - no, it is not named.</param>
+    /// <param name="seesMonth">Whether the reader sees a month of the document; <c>null</c> - no, opened months are not named.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
         CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
-        Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<int, CancellationToken, Task<bool>>? seesMonth = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -444,7 +492,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var outdated = await Workflow.SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
-        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource).ConfigureAwait(false)
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource, seesMonth).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
@@ -481,9 +529,15 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 /// <param name="ScriptRuntime">Скрипти методологій; <c>null</c> — без розширення області.</param>
 /// <param name="Access">Рішення доступу.</param>
 /// <param name="Profile">Профіль читача (видимість часу зміни входів).</param>
+/// <param name="Periods">States of the other months a sheet reads; <c>null</c> - test factories.</param>
+/// <param name="MonthRouter">Whether the version has a year layout; <c>null</c> - it has not (test factories).</param>
+/// <param name="Workflow">When the sheets were submitted; <c>null</c> - test factories.</param>
 public sealed record StaleCheckDependencies(
     IMethodologyStore Methodologies,
     ITemplateVersionStore Versions,
     IScriptRuntimeStore? ScriptRuntime,
     Security.IAccessDecisionService Access,
-    Security.AccessProfile Profile);
+    Security.AccessProfile Profile,
+    IPeriodStore? Periods = null,
+    IMonthColumnRouter? MonthRouter = null,
+    IWorkflowStore? Workflow = null);

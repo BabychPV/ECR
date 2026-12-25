@@ -101,8 +101,8 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
 
         var commands = recorder.Commands.ToList();
         var dump = string.Join("\n----\n", commands);
-        // The archived years, the live tables, the page: three, whatever the number of documents.
-        Assert.True(commands.Count <= 3, $"Звернень {commands.Count} (стеля 3):\n{dump}");
+        // The tables of the permit history, the archived years, the live tables, the page: four, whatever the number of documents.
+        Assert.True(commands.Count <= 4, $"Звернень {commands.Count} (стеля 4):\n{dump}");
         Assert.True(
             commands.Count(c => c.Contains("[CellValue]", StringComparison.Ordinal)) == 1,
             $"Прохід по doc.CellValue має бути рівно один:\n{dump}");

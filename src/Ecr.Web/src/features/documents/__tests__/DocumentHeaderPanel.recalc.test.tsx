@@ -200,6 +200,20 @@ describe('B35 W-2: шапка стежить за перерахунком, як
     await waitFor(() => expect(recalcStatus()).toBe('succeeded'));
   });
 
+  // F80: the header of the page still waits for the methodologies - «Recalculated» would contradict it.
+  it('the formulas are ready, a job of the document still runs: not «Recalculated»', async () => {
+    const jan = 'IRecalculationJob#f80-202601';
+    jobStates.set(jan, { state: 'Succeeded', writtenCount: 0 });
+    const client = show([{ jobId: jan, periodKey: 202601 }], 202601);
+    client.setQueryData(['document', DocumentId, 202601, 'calc-status'], {
+      calculatedAt: null, resultsStale: true, staleMonths: [], activeJobs: [{ jobId: 'auto', state: 'Running', kind: 'auto', currentPeriodKey: 202601 }],
+    });
+
+    await editAndSave();
+
+    await waitFor(() => expect(recalcStatus()).toBe('calculating'));
+  });
+
   it('статус показує задачу періоду сторінки, а не останню', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const jan = 'IRecalculationJob#b35-b-202601';

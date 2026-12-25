@@ -4,7 +4,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import type {
   ApplyEditorSetRequest,
-  Candidate,
+  Candidates,
   CopyAssignmentRequest,
   DocumentOwner,
   EditAssignment,
@@ -77,8 +77,8 @@ export function applyEditorSet(documentId: number, body: ApplyEditorSetRequest):
   });
 }
 
-export function getCandidates(documentId: number, q: string): Promise<readonly Candidate[]> {
-  return apiFetch<readonly Candidate[]>(
+export function getCandidates(documentId: number, q: string): Promise<Candidates> {
+  return apiFetch<Candidates>(
     `/api/v1/documents/${String(documentId)}/edit-assignments/candidates?q=${encodeURIComponent(q)}`,
   );
 }

@@ -33,7 +33,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// <list type="bullet">
 /// <item>a formula error is counted from <c>calc.FormulaError</c>, not again from the saved check; cells that only wait for
 /// another cell are not counted while the cell with the error is there, else once per source cell;</item>
-/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>) is a warning, one for each cell;</item>
+/// <item>a number of an approved month that would be another one today (<see cref="FormulaError.ApprovedCode"/>), or that it never had (<see cref="FormulaError.NotCalculatedCode"/>), or that all months share (<see cref="FormulaError.YearApprovedCode"/>), is a warning, one for each cell;</item>
 /// <item>the short-lived gates of a check («recalculation is running») and the note «the check is out of date» are not issues;</item>
 /// <item>rows skipped by the activity filter are not issues;</item>
 /// <item>missing inputs of a submitted or approved sheet are not counted (P-1202-REQUIRED-SUBMITTED-NO-MARKS), and in the yearly
@@ -78,7 +78,7 @@ internal static class DocumentIssueCounts
         GROUP BY w.BlockersHash
         """;
 
-    private const string Sql = $"""
+    private static readonly string Sql = $"""
         SET NOCOUNT ON;
         DECLARE @docs TABLE (d bigint NOT NULL PRIMARY KEY, j int NOT NULL, t int NULL);
         INSERT INTO @docs (d, j, t)
@@ -211,13 +211,30 @@ internal static class DocumentIssueCounts
         WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
 
-        -- Documents with rows added after the approval of the first month: the columns without a result are counted by LateRowYearResults.
-        DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo;
+        -- Sheets whose first month of the year is approved: what is worked out there stays as it is.
+        DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = {(int)CellDataType.Calculated};
+        DECLARE @approved TABLE (DocumentId bigint NOT NULL, SheetDefId int NOT NULL, PeriodKey int NOT NULL, j int NOT NULL, ApprovedRowMark bigint NULL,
+                                 ApprovedAt datetime2(3) NULL, SheetCopyId bigint NULL, PRIMARY KEY (DocumentId, PeriodKey, SheetDefId));   -- copy: NULL, asked by ApprovedNumbersMoment
+        INSERT INTO @approved (DocumentId, SheetDefId, PeriodKey, j, ApprovedRowMark, ApprovedAt, SheetCopyId)
+        SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, x.j, a.ApprovedRowMark, a.ApprovedAt, a.SheetCopyId
+        FROM @docs x
+        {OutdatedYearResults.ApprovalsSql};
+
+        -- Results of the year kept there although their inputs changed since: one per column.
+        INSERT INTO @problems (d, p, t, copy, r, kind, s)
+        SELECT DISTINCT a.DocumentId, a.PeriodKey, t.Id, 0, c.Code, N'{ICalculationIssueStore.YearResultOutdated}', a.SheetDefId
+        FROM @approved a
+        CROSS APPLY (SELECT a.j) x
+        {OutdatedYearResults.ColumnsSql}
+          AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = a.DocumentId AND h.copy = 0
+                                AND h.code = (SELECT s.Code FROM cfg.SheetDef s WHERE s.Id = a.SheetDefId));
+
+        -- Documents with rows added after that approval: the columns without a result are counted by LateRowYearResults.
         DECLARE @late TABLE (d bigint NOT NULL PRIMARY KEY);
         INSERT INTO @late (d)
         SELECT DISTINCT a.DocumentId
-        FROM @docs x
-        {LateRowYearResults.DocumentsSql};
+        FROM @approved a
+        {LateRowYearResults.ApprovedBeforeRowsSql};
 
         -- Submitted or approved, once per sheet and month that has something to count.
         DECLARE @locked TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, copy bigint NOT NULL, yearly bit NOT NULL, PRIMARY KEY (d, p, s, copy));
@@ -248,20 +265,20 @@ internal static class DocumentIssueCounts
             JOIN wf.ValidationResult v ON v.Id = q.id
             WHERE q.counts IS NOT NULL AND CAST(JSON_VALUE(q.counts, '$.IssueCounts.rows') AS int) > LEN(@issueRowsMarker) + 3
               AND EXISTS (SELECT 1 FROM @problems y
-                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}'));
+                          WHERE y.d = q.d AND y.p = q.p AND y.copy = 0 AND y.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}'));
             DELETE o FROM @problems o
             JOIN @rows q ON q.d = o.d AND q.p = o.p
             CROSS APPLY (SELECT CONCAT(N'"t":', o.t, N',"r":"', REPLACE(STRING_ESCAPE(o.r, 'json'), N'\/', N'/'), N'","i":')
                                 COLLATE Latin1_General_BIN2 AS txt) k
             CROSS APPLY (SELECT CHARINDEX(k.txt, q.txt) AS at) f
-            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}') AND f.at > 0
+            WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}') AND f.at > 0
               AND NOT EXISTS (SELECT 1 FROM @locked l
                               WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0
                                 AND (l.yearly = 1 OR SUBSTRING(q.txt, f.at + LEN(k.txt), 1) = N'1'));
             IF EXISTS (SELECT 1 FROM @findings)
                 DELETE o FROM @problems o
                 JOIN @findings n ON n.isEmpty = 1 AND n.d = o.d AND n.p = o.p AND n.t = o.t AND n.r = o.r
-                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}')
+                WHERE o.copy = 0 AND o.kind NOT IN (N'{CalculationIssue.StepErrorKind}', N'{CalculationIssue.YearResultHeldKind}', N'{ICalculationIssueStore.YearResultMissing}', N'{ICalculationIssueStore.YearResultOutdated}')
                   AND NOT EXISTS (SELECT 1 FROM @locked l
                                   WHERE l.d = o.d AND l.p = o.p AND l.s = o.s AND l.copy = 0 AND (l.yearly = 1 OR n.isInput = 1));
         END;
@@ -273,7 +290,7 @@ internal static class DocumentIssueCounts
         INSERT INTO @errors (d, p, copy, t, r, c, isRoot, isMark, sp, st, sr, sc)
         SELECT e.DocumentId, e.PeriodKey, ISNULL(e.SheetCopyId, 0), e.TableDefId, e.RowKey, e.ColumnDefId,
                CASE WHEN e.Kind = N'{FormulaError.ErrorKind}' THEN 1 ELSE 0 END,
-               CASE WHEN e.ErrorCode = N'{FormulaError.ApprovedCode}' THEN 1 ELSE 0 END,
+               CASE WHEN e.ErrorCode IN (N'{FormulaError.ApprovedCode}', N'{FormulaError.NotCalculatedCode}', N'{FormulaError.YearApprovedCode}') THEN 1 ELSE 0 END,
                ISNULL(e.SourcePeriodKey, e.PeriodKey), ISNULL(e.SourceTableDefId, 0), ISNULL(e.SourceRowKey, N''), ISNULL(e.SourceColumnDefId, 0)
         FROM @docs x
         JOIN calc.FormulaError e ON e.DocumentId = x.d AND e.PeriodKey >= @issueFrom AND e.PeriodKey <= @issueTo

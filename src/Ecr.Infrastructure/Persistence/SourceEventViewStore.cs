@@ -204,10 +204,10 @@ public sealed class SourceEventViewStore(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PiEventLink>> LinksOfRowAsync(
-        long tableInstanceId, string rowKey, int take, CancellationToken ct)
+        long tableInstanceId, string rowKey, int periodKey, int take, CancellationToken ct)
         => await db.SourceEventLinks
             .AsNoTracking()
-            .Where(l => l.TableInstanceId == tableInstanceId && l.RowKey == rowKey)
+            .Where(l => l.TableInstanceId == tableInstanceId && l.RowKey == rowKey && l.PeriodKey == periodKey)
             .OrderBy(l => l.Id)
             .Take(take)
             .Select(l => new PiEventLink(

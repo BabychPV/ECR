@@ -247,6 +247,21 @@ public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql) : IAsy
         Assert.Equal("Retired", closed.GetProperty("displayL10n").GetProperty("values").GetProperty("en").GetString());
         Assert.Empty(closed.GetProperty("values").EnumerateObject());
 
+        // The names of many entries at once, closed ones too, without values; an entry that is not there is left out.
+        var names = await GetAsync(
+                app, client,
+                $"/api/v1/registries/{w.RegistryCode}/entries/names?ids={Num(w.EntryId)}&ids={Num(w.ClosedEntryId)}&ids=999999999&accessDocumentId={Num(w.DocB)}")
+            .ConfigureAwait(true);
+        Assert.Equal(
+            new[] { w.EntryId, w.ClosedEntryId }.Order(),
+            names.EnumerateArray().Select(n => n.GetProperty("id").GetInt64()).Order());
+        Assert.All(names.EnumerateArray(), n => Assert.False(n.TryGetProperty("values", out _)));
+
+        var tooMany = await client.GetAsync(new Uri(
+            $"/api/v1/registries/{w.RegistryCode}/entries/names?accessDocumentId={Num(w.DocB)}"
+            + string.Concat(Enumerable.Range(1, 201).Select(id => $"&ids={Num(id)}")), UriKind.Relative)).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tooMany.StatusCode);
+
         // Розділ «Довідники» й записи без документа — закриті, як були.
         foreach (var url in new[]
                  {
@@ -254,6 +269,7 @@ public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql) : IAsy
                      $"/api/v1/registries/{w.RegistryCode}/definition",
                      $"/api/v1/registries/{w.RegistryCode}/entries?asOf=2026-01-31",
                      $"/api/v1/registries/{w.RegistryCode}/entries/{Num(w.EntryId)}",
+                     $"/api/v1/registries/{w.RegistryCode}/entries/names?ids={Num(w.EntryId)}",
                  })
         {
             Assert.Equal(
@@ -265,6 +281,7 @@ public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql) : IAsy
                  {
                      Targets(foreign.DocB).ToString(), entriesUrl + Num(foreign.DocB),
                      $"/api/v1/registries/{w.RegistryCode}/entries/{Num(w.EntryId)}?accessDocumentId={Num(foreign.DocB)}",
+                     $"/api/v1/registries/{w.RegistryCode}/entries/names?ids={Num(w.EntryId)}&accessDocumentId={Num(foreign.DocB)}",
                  })
         {
             Assert.Equal(
@@ -277,6 +294,7 @@ public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql) : IAsy
                  {
                      Targets(w.DocB).ToString(), entriesUrl + Num(w.DocB),
                      $"/api/v1/registries/{w.RegistryCode}/entries/{Num(w.EntryId)}?accessDocumentId={Num(w.DocB)}",
+                     $"/api/v1/registries/{w.RegistryCode}/entries/names?ids={Num(w.EntryId)}&accessDocumentId={Num(w.DocB)}",
                  })
         {
             Assert.Equal(
@@ -307,6 +325,7 @@ public sealed class OwnerModeMixedTemplatesApiTests(SqlServerFixture sql) : IAsy
                  {
                      entriesUrl + Num(w.DocB),
                      $"/api/v1/registries/{w.RegistryCode}/entries/{Num(w.EntryId)}?accessDocumentId={Num(w.DocB)}",
+                     $"/api/v1/registries/{w.RegistryCode}/entries/names?ids={Num(w.EntryId)}&accessDocumentId={Num(w.DocB)}",
                  })
         {
             Assert.Equal(

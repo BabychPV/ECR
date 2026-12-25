@@ -26,6 +26,7 @@ import type { RegistryEntryDto, UnitRef } from '@/api/types';
 import { coerce } from '@/features/grid/edits';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { followRecalculation, useRecalculationStatus } from '@/features/grid/useCellPatch';
+import { RecalculatedLine } from './calcStatus/RecalculatedLine';
 import { cellText, sameCellValue, sameDateValue } from '@/features/grid/cellValue';
 import { can, useSession } from '@/shared/session/useSession';
 import { lookupCellDisplay } from '@/features/grid/LookupCellEditor';
@@ -36,6 +37,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { partFilter } from '@/shared/ui/listPart';
 import { showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { headerFieldRefusal } from './headerFieldRefusal';
@@ -102,6 +104,7 @@ function shownRecalculationJob(
 
 /** /** How many items of a header Lookup field are shown at once (C1-04). */
 const LookupOptionsLimit = 50;
+const LookupOptionsFilter = partFilter(LookupOptionsLimit);
 
 /** /** Stable reference to an empty list — a field without a registry (still
  * loading / none) does not get a new array on every render. */
@@ -1098,7 +1101,11 @@ export function DocumentHeaderPanel({
               {t('grid.recalculating')}
             </Text>
           )}
-          {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
+          {/* F80: the header of the page waits for the methodologies after this edit too. */}
+          {periodKey !== undefined && (
+            <RecalculatedLine documentId={documentId} periodKey={periodKey} jobId={recalc.outcome === 'succeeded' ? recalculationJobId : null} formulasAt={recalc.finishedAt} />
+          )}
+          {periodKey === undefined && recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
             <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded">
               {t('grid.recalculated', { time: recalc.finishedAt })}
             </Text>
@@ -1368,9 +1375,9 @@ function HeaderFieldInput({
         disabled={disabled || lookupPending}
         searchable
         // ⛔ C1-04: the registry is up to 50k entries (`LookupEntriesStaleTimeMs`), and a `Select` without a limit draws ALL
-        // items into the DOM on open. `limit` trims only what is shown: search goes over the whole list
+        // items into the DOM on open. The filter trims only what is shown: search goes over the whole list
         // (the same technique as the belt in `CreateProjectModal`).
-        limit={LookupOptionsLimit}
+        filter={LookupOptionsFilter}
         // ⛔ A required field is cleared neither by the cross nor by re-clicking the selected one; an optional one — by both.
         clearable={!field.isRequired}
         // ⛔ Re-click/Enter on the selected value does not clear it (neither required nor optional): clearing is only via the cross.

@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
-import { Badge, Text } from '@mantine/core';
+import { Badge, Group, Text } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { formatNumber } from '@/shared/format';
+import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
 import { toneFills } from '@/shared/ui/StatusBadge';
@@ -10,7 +11,8 @@ import { toneFills } from '@/shared/ui/StatusBadge';
  * Document list row marks — shared by the table (`DocumentsPage`) and the board
  * (`DocumentsBoard`, `UI-40`), so the error "pill" and the "eye" are identical in both views.
  */
-type IssueSource = Pick<DocumentSummary, 'errorCount' | 'warningCount' | 'issuesAtLeast' | 'modifiedAt' | 'resultsStaleUndetermined'>;
+type IssueSource = Pick<DocumentSummary, 'errorCount' | 'warningCount' | 'issuesAtLeast' | 'modifiedAt' | 'resultsStaleUndetermined'> &
+  Partial<Pick<DocumentSummary, 'sourceChangedPeriods'>>;
 
 /**
  * Issues of a document in the list: errors and warnings together, the number the Issues panel shows as "Whole document"
@@ -37,8 +39,8 @@ export function DocumentIssues({ document, hideZero = false }: { readonly docume
       </Hint>
     );
   }
-  const atLeast = document.issuesAtLeast === true;
-  if (total === 0 && !atLeast) {
+  const inexact = inexactNumber(document);
+  if (total === 0 && inexact === null) {
     return hideZero ? null : (
       <Text size="sm" c="dimmed">
         {formatNumber(0)}
@@ -46,30 +48,66 @@ export function DocumentIssues({ document, hideZero = false }: { readonly docume
     );
   }
 
-  return <IssueCount errors={document.errorCount ?? 0} warnings={document.warningCount ?? 0} atLeast={atLeast} />;
+  return <IssueCount errors={document.errorCount ?? 0} warnings={document.warningCount ?? 0} inexact={inexact} />;
+}
+
+/** Why the number is not exact: a few words beside it, the reason and what to do in the hint. */
+interface InexactNumber {
+  readonly words: string;
+  readonly reason: string;
 }
 
 /**
- * Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. `atLeast` — the source document
- * or the results changed after the last check: "48+", never an exact 48 next to the panel's 49.
+ * F85: the server says only that the number may not be exact (`issuesAtLeast`). A source that changed after the approval of a month is an
+ * issue of the document that the number leaves out, and a new check does not change that. Else the last check is older than the source
+ * or the results. `null` - the number is exact.
  */
-export function IssueCount({ errors, warnings, atLeast }: { readonly errors: number; readonly warnings: number; readonly atLeast: boolean }): JSX.Element {
+function inexactNumber(document: IssueSource): InexactNumber | null {
+  if (document.issuesAtLeast !== true) return null;
+  const changed = document.sourceChangedPeriods ?? [];
+  if (changed.length === 0) return { words: t('documents.issuesNeedCheck'), reason: t('documents.issuesWithoutSource') };
+  const months = changed.map((period) => formatPeriodKey(period) || String(period)).join(', ');
+  return { words: t('documents.issuesMoreInDocument'), reason: t('documents.issuesMoreInDocumentHint', { months }) };
+}
+
+/**
+ * Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. A number that is not exact has
+ * words beside it, not a "+": the plus did not say what it means.
+ */
+function IssueCount({ errors, warnings, inexact }: { readonly errors: number; readonly warnings: number; readonly inexact: InexactNumber | null }): JSX.Element {
   const quiet = errors + warnings === 0 ? toneFills.muted : toneFills.warning;
   const numbers = t('documents.issuesHint', { errors, warnings });
 
+  const pill = (
+    <Badge
+      size="sm"
+      miw="fit-content"
+      variant="transparent"
+      radius="xl"
+      c={errors > 0 ? 'var(--ecr-danger)' : quiet.text}
+      bg={errors > 0 ? 'var(--ecr-danger-soft)' : quiet.bg}
+      ff="monospace"
+      data-issue-count={errors + warnings}
+    >
+      {formatNumber(errors + warnings)}
+    </Badge>
+  );
+  if (inexact === null) {
+    return (
+      <Hint label={numbers} focusable>
+        {pill}
+      </Hint>
+    );
+  }
+
   return (
-    <Hint label={atLeast ? `${numbers}. ${t('documents.issuesWithoutSource')}` : numbers} focusable>
-      <Badge
-        size="sm"
-        variant="transparent"
-        radius="xl"
-        c={errors > 0 ? 'var(--ecr-danger)' : quiet.text}
-        bg={errors > 0 ? 'var(--ecr-danger-soft)' : quiet.bg}
-        ff="monospace"
-        data-issue-count={errors + warnings}
-      >
-        {`${formatNumber(errors + warnings)}${atLeast ? '+' : ''}`}
-      </Badge>
+    <Hint label={`${numbers}. ${inexact.reason}`} focusable>
+      <Group component="span" display="inline-flex" gap="xs" wrap="wrap">
+        {pill}
+        <Text span size="xs" c="dimmed" data-issues-inexact="">
+          {inexact.words}
+        </Text>
+      </Group>
     </Hint>
   );
 }

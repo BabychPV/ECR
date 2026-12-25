@@ -520,7 +520,7 @@ export function DocumentActionBar({
             {...(eff.approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
             {...(approveWait !== null ? { 'aria-describedby': whyId } : {})}
           >
-            {decisionLabel('approve', labelPeriod(eff.approve.periodKey))}
+            <DecisionWord action="approve" periodKey={labelPeriod(eff.approve.periodKey)} />
           </Button>
         </Hint>
       </>
@@ -642,7 +642,7 @@ export function DocumentActionBar({
             data-period-key={eff.reject.periodKey ?? undefined}
             {...staleProps}
           >
-            {decisionLabel('reject', labelPeriod(eff.reject.periodKey))}
+            <DecisionWord action="reject" periodKey={labelPeriod(eff.reject.periodKey)} />
           </Button>
         )}
 
@@ -656,7 +656,7 @@ export function DocumentActionBar({
             data-period-key={eff.reopen.periodKey ?? undefined}
             {...staleProps}
           >
-            {decisionLabel('reopen', labelPeriod(eff.reopen.periodKey))}
+            <DecisionWord action="reopen" periodKey={labelPeriod(eff.reopen.periodKey)} />
           </Button>
         )}
       </DocumentToolbar>
@@ -747,6 +747,21 @@ export function DocumentActionBar({
 
       {actions.dialogs}
     </>
+  );
+}
+
+/**
+ * The label of a decision. No room in the row (`useHeadFit`) - the month is not painted (`docHead.css`): the head names it beside the sheet, the
+ * whole label stays in the hint and for the screen reader.
+ */
+function DecisionWord({ action, periodKey }: { readonly action: 'approve' | 'reject' | 'reopen'; readonly periodKey: number | null }): JSX.Element {
+  const label = decisionLabel(action, periodKey);
+  if (periodKey === null) return <>{label}</>;
+
+  return (
+    <span className="ecr-head-action" data-short={decisionLabel(action, null)} title={label}>
+      {label}
+    </span>
   );
 }
 

@@ -3,7 +3,7 @@ import { Alert, Anchor, Button, Collapse, Group, Stack, Text } from '@mantine/co
 import type { DocumentTableDto } from '@/api/types';
 import type { FormulaErrorIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
-import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber } from '@/features/grid/calcError';
+import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber, isMark, isNotCalculated, isYearNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -102,7 +102,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
     const key =
       error.kind === 'Error'
         ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error)].join('\u0001')
-        : [isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
+        : [isNotCalculated(error) ? 'N' : isYearNumber(error) ? 'Y' : isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
             .map((part) => part ?? '')
             .join('\u0001');
     const list = lines.get(key) ?? [];
@@ -123,7 +123,11 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
 /** Description of one cell's error in words: cause (or source for "not updated"), formula, inputs, since when. */
 function describe(error: FormulaErrorIssue): string {
   const parts: string[] = [];
-  if (isApprovedNumber(error)) {
+  if (isNotCalculated(error)) {
+    parts.push(t('document.formulaErrors.notCalculated'));
+  } else if (isYearNumber(error)) {
+    parts.push(t('document.formulaErrors.yearNumber'));
+  } else if (isApprovedNumber(error)) {
     parts.push(
       error.source === null || error.source === undefined
         ? t('document.formulaErrors.approvedHidden')
@@ -227,8 +231,13 @@ export function FormulaErrorsBanner({
   };
   const bodyId = 'document-formula-errors-body';
   // Marks of approved numbers alone are a warning: not "formula errors", and nothing is blocked.
-  const marksOnly = errors.every(isApprovedNumber);
-  const title = marksOnly ? t('document.formulaErrors.approvedTitle') : t('document.formulaErrors.title');
+  const marksOnly = errors.every(isMark);
+  const emptyOnly = errors.every(isNotCalculated);
+  const title = emptyOnly
+    ? t('document.formulaErrors.notCalculatedTitle')
+    : marksOnly
+      ? t('document.formulaErrors.approvedTitle')
+      : t('document.formulaErrors.title');
   const count = String(Math.max(total ?? 0, errors.length));
 
   const list = (
@@ -299,7 +308,11 @@ export function FormulaErrorsBanner({
           </Text>
           {' · '}
           <Text span size="sm" role="status" data-testid="document-formula-errors-summary">
-            {marksOnly ? t('document.formulaErrors.approvedSummary', { count }) : t('document.formulaErrors.summary', { count })}
+            {emptyOnly
+              ? t('document.formulaErrors.notCalculatedSummary', { count })
+              : marksOnly
+                ? t('document.formulaErrors.approvedSummary', { count })
+                : t('document.formulaErrors.summary', { count })}
           </Text>
         </Text>
         <Button

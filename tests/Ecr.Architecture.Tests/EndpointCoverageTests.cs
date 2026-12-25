@@ -419,6 +419,14 @@ public sealed partial class EndpointCoverageTests
         new("features/templates/templateImportModel.ts", "reason.messageKey", 1, null, [],
             "Текст причини несумісності звіту імпорту шаблону: reason.messageKey з сервера."),
 
+        // Why a registry field cannot be retired: messageKey from the server (RegistryFieldRetirementHandler).
+        new("features/registries/retirement/RegistryFieldPanel.tsx", "refusal.messageKey", 1, null,
+            [
+                "err.ECR-REG-0422.retireMapped", "err.ECR-REG-0422.retireRole", "err.ECR-REG-0422.retireKey",
+                "err.ECR-REG-0422.retireComposition", "err.ECR-REG-0422.retireRead", "err.ECR-REG-0422.retireCannotTell",
+            ],
+            "A refusal of retiring a registry field."),
+
         new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
             ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
@@ -548,7 +556,7 @@ public sealed partial class EndpointCoverageTests
             "Перелік бракуючих полів форми нового довідника."),
 
         // A2-10: назва місяця підпису періоду — з каталогу, не з Intl (у Chrome немає ICU kk).
-        new("shared/format/period.ts", "monthKey", 1, "shared/format/period.ts",
+        new("shared/format/monthName.ts", "monthKey", 1, "shared/format/monthName.ts",
             [
                 "periods.month.1", "periods.month.2", "periods.month.3",
                 "periods.month.4", "periods.month.5", "periods.month.6",

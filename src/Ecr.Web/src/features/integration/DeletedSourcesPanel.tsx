@@ -9,6 +9,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
+import { listOf } from './sourceImpactNames';
 import {
   listSourceDeletions,
   restoreSourceObject,
@@ -103,10 +104,7 @@ export function DeletedSourcesPanel(): JSX.Element | null {
                   {row.state === 'PurgeBlocked' && row.blocked && (
                     <Text size="xs" c="dimmed" maw={320} data-source-trash-blocked={row.blocked.key}>
                       {t(row.blocked.key, {
-                        list: row.blocked.items
-                          .slice(0, 20)
-                          .map((item) => (item.detail ? `${item.code} (${item.detail})` : item.code))
-                          .join(', '),
+                        list: listOf(row.blocked.items),
                       })}
                     </Text>
                   )}

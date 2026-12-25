@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Common;
+using Ecr.Application.Documents;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
@@ -175,6 +176,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         db.ColumnDefs.AddRange(columns);
         await db.SaveChangesAsync();
         db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(f.Document.TableDefId, c.Id, f.MethodologyId, c.Code, "{}")));
+        // Without a version in effect in that month a reopening gives no number either, and nobody is asked.
+        (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
+            .Publish(publishedByUserId: 1, "synthetic", new DateOnly(2028, 1, 1), testsPassed: true, T0);
         var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
         state.Submit(1, T0);
         db.ApprovalStates.Add(state);
@@ -307,14 +311,16 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
     }
 
     /// <summary>fx-approved-month-mark: a warning for each cell - also next to a cell that waits for the same source, and to an error in that source.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(FormulaError.ApprovedCode)]
+    [InlineData(FormulaError.NotCalculatedCode)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell()
+    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell(string code)
     {
         var f = await ArrangeAsync(202603, yearLayout: false);
         await using var db = f.Builder.CreateContext();
         db.FormulaErrors.AddRange(
-            Approved(f, 21, (f.Period, "F1", 11)), Approved(f, 22, (f.Period - 1, "F9", 11)), Approved(f, 23, (f.Period - 1, "F9", 11)),
+            Mark(f, code, 21, (f.Period, "F1", 11)), Mark(f, code, 22, (f.Period - 1, "F9", 11)), Mark(f, code, 23, (f.Period - 1, "F9", 11)),
             Error(f, f.Period, "F1", 11), Waiting(f, f.Period, "F1", 24, (f.Period - 1, "F9", 11)));
         await db.SaveChangesAsync();
 
@@ -423,8 +429,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
 
         // Everybody opens the list. Measured on two servers with 3 columns and 5 late rows in every document: 59,138 and 70,981 pages with
         // a rule, 33,299 and 39,015 without one. When the late rows were looked for twice it was 79,711 and 54,370 on the first of them.
-        // Approved documents without late rows cost one command.
-        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 12_000 }, report);
+        // Approved documents without late rows cost one command. To ask whether an input of their year results changed since costs about
+        // 10 pages for each of them (F21): 10,218 without the question and 12,184 with it.
+        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 15_000 }, report);
 
         Task SetApprovedAsync(long mark)
             => db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
@@ -445,10 +452,101 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
             return (commands, await PagesAsync(read) - before);
         }
-
-        static Task<long> PagesAsync(EcrDbContext read)
-            => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
+
+    /// <summary>
+    /// F50: a change before the approval is named by what the approval recorded. Runs have no index by document: asking them cost up to
+    /// 882,268 pages here, depending on the plan. The price doesn't follow how many runs the other documents of the project had.
+    /// </summary>
+    [Fact]
+    public async Task Price_of_an_old_year_result_does_not_grow_with_the_runs_of_other_documents()
+    {
+        const int Count = 200;
+        const int Runs = 2000;
+        var f = await ArrangeAsync(203001, yearLayout: true);
+        await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(f.Period + 1));
+        await using var db = f.Builder.CreateContext();
+        var column = new ColumnDef(
+            f.Document.TableDefId, EcrCode.Create("Z1"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Z" }), 91, CellDataType.Calculated);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.Add(new CalculationBinding(f.Document.TableDefId, column.Id, f.MethodologyId, column.Code, "{}"));
+        var documents = Enumerable.Range(0, Count + 1).Select(i => new Document(f.Document.ProjectId, $"OLD{i:D3}{f.Document.DocumentId}", 1, T0)).ToList();
+        db.Documents.AddRange(documents);
+        await db.SaveChangesAsync();
+        var other = documents[Count].Id;
+        foreach (var id in documents.Take(Count).Select(d => d.Id))
+        {
+            var month = new PeriodKey(f.Period);
+            db.TableInstances.Add(new TableInstance(month, id * 1000, id, f.Document.TableDefId, T0));
+            db.TableRows.Add(new TableRow(month, (id * 1000) + 1, id * 1000, RowKey.Create("R1"), 1, T0));
+            var state = new ApprovalState(id, f.Document.SheetDefId, f.Period);
+            state.Submit(1, T0);
+            db.ApprovalStates.Add(state);
+        }
+
+        await db.SaveChangesAsync();
+        await db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedAt, T0.AddHours(6)).SetProperty(a => a.ApprovedRowMark, long.MaxValue));
+
+        var record = OutOfDateRecord.Write(new OutOfDateFacts("hash", OutOfDateFacts.NotCalculatedAgain, T0, [], [], [], 0));
+
+        // Calculated at T0, changed an hour later, approved at T0 + 6 hours, and the run after that took the number over.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, StartedAt, FinishedAt, Status, InputsAsOfUtc, RegistryAsOfUtc)
+            SELECT ProjectId, {f.Period}, Id, {T0.AddHours(7)}, {T0.AddHours(8)}, N'Current', {T0}, {T0} FROM doc.Document
+             WHERE ProjectId = {f.Document.ProjectId} AND Id >= {documents[0].Id} AND Id < {other};
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, At, Reason)
+            SELECT Id, {f.Document.SheetDefId}, {f.Period}, {(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved}, {(byte)ApprovalAction.Approve}, 1,
+                   {T0.AddHours(6)}, {record} FROM doc.Document
+             WHERE ProjectId = {f.Document.ProjectId} AND Id >= {documents[0].Id} AND Id < {other};
+            INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+            SELECT {T0.AddHours(1)}, d.Id, m.PeriodKey, d.Id * 1000, {f.Document.TableDefId}, 1, N'R1', m.Action, 1, m.Origin
+              FROM doc.Document d
+             CROSS JOIN (VALUES ({f.Period}, 1, {CellChangeOrigins.ReadByOtherMonth}), ({f.Period + 1}, 2, N'UserEdit')) m (PeriodKey, Action, Origin)
+             WHERE d.ProjectId = {f.Document.ProjectId} AND d.Id >= {documents[0].Id} AND d.Id < {other};
+            """);
+        var alone = await MeasureAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, StartedAt, FinishedAt, Status, RegistryAsOfUtc)
+            SELECT TOP ({Runs}) {f.Document.ProjectId}, {f.Period}, {other}, DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT 1)), {T0.AddHours(1)}),
+                   DATEADD(second, 1 + ROW_NUMBER() OVER (ORDER BY (SELECT 1)), {T0.AddHours(1)}), N'Superseded', {T0}
+              FROM sys.all_objects a CROSS JOIN sys.all_objects b;
+            """);
+        var busy = await MeasureAsync();
+
+        // The other sheets of the month were approved later, 20 sheets five times each: their events lie in the same range of the index.
+        var otherSheet = new SheetDef(f.Document.TemplateVersionId, EcrCode.Create("OTHERS"), new LocalizedText(new Dictionary<string, string> { ["en"] = "O" }), 90);
+        db.SheetDefs.Add(otherSheet);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, At)
+            SELECT d.Id, {otherSheet.Id}, {f.Period}, {(byte)DocumentStatus.Submitted}, {(byte)DocumentStatus.Approved}, {(byte)ApprovalAction.Approve}, 1,
+                   DATEADD(minute, n.i, {T0.AddHours(6)})
+              FROM doc.Document d CROSS JOIN (SELECT TOP (100) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_objects) n
+             WHERE d.ProjectId = {f.Document.ProjectId} AND d.Id >= {documents[0].Id} AND d.Id < {other};
+            """);
+        var (approvals, few) = (await MeasureAsync(), await MeasureAsync(10));
+
+        var report = $"{Count} documents: {alone} pages, with {Runs} runs of another document {busy}, with 100 later approvals of other sheets {approvals}; 10 documents {few}";
+        output.WriteLine(report);
+        Assert.True(busy <= alone * 2 && approvals <= alone * 1.2 && approvals / (double)Count <= few / 10.0, report);
+
+        async Task<long> MeasureAsync(int count = Count)
+        {
+            await using var read = sql.CreateContext();
+            await read.Database.OpenConnectionAsync();
+            var ids = documents.Take(count).Select(d => d.Id).ToList();
+            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
+            Assert.All(ids, id => Assert.Equal(1, counts.GetValueOrDefault(id).Warnings));
+            var before = await PagesAsync(read);
+            _ = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
+            return await PagesAsync(read) - before;
+        }
+    }
+
+    private static Task<long> PagesAsync(EcrDbContext read)
+        => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
     private sealed class NoRule : IRowExclusion
     {
@@ -553,9 +651,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         => new(f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
             column, 1, FormulaError.BlockedKind, "#DIV/0", null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
-    private static FormulaError Approved(PurgeStand f, int column, (int Period, string Row, int Column) source)
+    private static FormulaError Mark(PurgeStand f, string code, int column, (int Period, string Row, int Column) source)
         => new(f.Document.DocumentId, f.Period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], "F1",
-            column, 1, FormulaError.BlockedKind, FormulaError.ApprovedCode, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
+            column, 1, FormulaError.BlockedKind, code, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
     private async Task<(int Errors, int Warnings)?> RowAsync(
         PurgeStand f, PeriodKeyFilter period = default, int? year = null, long? document = null)

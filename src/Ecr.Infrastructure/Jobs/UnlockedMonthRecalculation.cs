@@ -97,7 +97,7 @@ public sealed partial class UnlockedMonthRecalculation(
 
     /// <summary>
     /// Which months write what is returned: the returned months, and the first month of their year when the sheet keeps something of them there -
-    /// a methodology result in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column
+    /// a methodology result or a formula in a column without a month, or rows that have the returned month (<see cref="RowMonthAnchors"/>). Such a column
     /// counts also when it is bound to nothing now: the approval kept its number, and what reads that number has to be calculated without it.
     /// </summary>
     /// <remarks>⛔ The one rule for a return: what is worked out in the first month for another reason is added here, not queued beside it.</remarks>
@@ -105,12 +105,14 @@ public sealed partial class UnlockedMonthRecalculation(
         int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
     {
         var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
+        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs, db.TableRelations);
         var inFirstMonth = await (
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                 where s.Id == sheetDefId && !t.IsDeleted && v.Layout == TemplateLayout.YearWithMonthColumns
-                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && c.DataType == CellDataType.Calculated && !c.IsMonthColumn && !c.IsDeleted)
+                      && (db.ColumnDefs.Any(c => c.TableDefId == t.Id && !c.IsMonthColumn && !c.IsDeleted && c.DataType == CellDataType.Calculated)
+                          || ofTheYear.Contains(t.Id)
                           || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
                               && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null
                                                      && months.Contains((int)r.MonthNumber!.Value))))
@@ -428,9 +430,10 @@ public sealed partial class UnlockedMonthRecalculation(
             .Select(m => new { d = m.DocumentId, p = m.PeriodKey, c = m.CalculatedAt, l = m.LastRunAt }));
         var now = clock.UtcNow;
         var journalled = await db.Database
-            .ExecuteSqlAsync(
+            .ExecuteSqlAsync(JournalOrder.Ordered(
                 $"""
                 SET NOCOUNT ON;
+                DECLARE @now datetime2(3) = {now};
                 DECLARE @months TABLE (d bigint NOT NULL, p int NOT NULL, c datetime2(3) NULL, l datetime2(3) NULL,
                                        Since datetime2(3) NOT NULL, IsFirst bit NOT NULL, PRIMARY KEY (d, p));
                 INSERT @months (d, p, c, l, Since, IsFirst)
@@ -542,11 +545,12 @@ public sealed partial class UnlockedMonthRecalculation(
                    AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WITH (FORCESEEK) WHERE cv.PeriodKey = x.p AND cv.TableRowId = r.Id)
                    AND NOT EXISTS (SELECT 1 FROM @journal AS k WHERE k.d = x.d AND k.p = x.p AND k.i = x.i AND k.r = r.Id AND k.Action <> 2)
                 OPTION (RECOMPILE);
+                /*journal: enter*/
                 SET NOCOUNT OFF;
 
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                       Action, ChangedByUserId, Origin, CorrelationId)
-                SELECT {now}, mark.d, mark.p, mark.i, mark.t, 0, N'', 3, 0, {CellChangeOrigins.VersionMigration}, NULL
+                SELECT /*journal: moment*/, mark.d, mark.p, mark.i, mark.t, 0, N'', 3, 0, {CellChangeOrigins.VersionMigration}, NULL
                   FROM (SELECT x.d, x.p, x.i, x.t, x.s, x.GotRows, x.IsOlder,
                                ROW_NUMBER() OVER (PARTITION BY x.d, x.p, x.s ORDER BY x.IsOlder DESC, x.t, x.i) AS Rn
                           FROM @tables AS x) AS mark
@@ -563,6 +567,7 @@ public sealed partial class UnlockedMonthRecalculation(
                   FROM @rows AS v
                 OPTION (RECOMPILE);
                 """,
+                    "@now", "SELECT x.d AS DocumentId, x.p AS PeriodKey, @now AS ChangedAt FROM @tables AS x", "mark.d", "mark.p"),
                 ct)
             .ConfigureAwait(false);
         if (journalled > 0)

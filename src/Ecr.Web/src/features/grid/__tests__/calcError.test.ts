@@ -55,4 +55,14 @@ describe('calcError (C-1)', () => {
     expect(hint).toMatch(/source=T · M10 \(R1\) · .*2026/);
     expect(calcErrorHint({ ...mark, source: null })).toContain('grid.calcError.approvedHidden');
   });
+
+  it('a number all months share has a text of its own: every approved month has to be returned', () => {
+    const shared: CellCalcError = { kind: 'Blocked', errorCode: '#YEARAPPROVED', since: Since, source: null };
+    expect(calcErrorHint(shared)).toContain('grid.calcError.yearNumber (');
+  });
+
+  it('a cell that had no number at the approval is not called approved', () => {
+    const empty: CellCalcError = { kind: 'Blocked', errorCode: '#NOTCALCULATED', since: Since, source: null };
+    expect(calcErrorHint(empty)).toContain('grid.calcError.notCalculated (');
+  });
 });

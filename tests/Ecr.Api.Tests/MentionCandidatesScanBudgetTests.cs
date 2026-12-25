@@ -73,17 +73,27 @@ public sealed class MentionCandidatesScanBudgetTests(SqlServerFixture sql)
 
         // Межа не ламає підказку: видимий у межах 80 найближчих — повертається, невидимі — ні.
         Assert.Equal([withinVisible], await CandidatesAsync(client, document.DocumentId, tableCode, within).ConfigureAwait(true));
+
+        // The people beyond the budget are not named, but the answer says that it is a part; exactly eighty are the whole list.
+        var cut = (await AnswerAsync(client, document.DocumentId, tableCode, beyond).ConfigureAwait(true)).GetProperty("part");
+        Assert.Equal((0, JsonValueKind.Null), (cut.GetProperty("shown").GetInt32(), cut.GetProperty("total").ValueKind));
+        var whole = await AnswerAsync(client, document.DocumentId, tableCode, within).ConfigureAwait(true);
+        Assert.True(!whole.TryGetProperty("part", out var none) || none.ValueKind == JsonValueKind.Null, whole.ToString());
     }
 
     private static string Name(string tag, int position) => $"{tag}_{position.ToString("D3", CultureInfo.InvariantCulture)}";
 
     private static async Task<List<string>> CandidatesAsync(HttpClient client, long documentId, string tableCode, string query)
+        => [.. (await AnswerAsync(client, documentId, tableCode, query).ConfigureAwait(false))
+            .GetProperty("items").EnumerateArray().Select(c => c.GetProperty("name").GetString()!)];
+
+    private static async Task<JsonElement> AnswerAsync(HttpClient client, long documentId, string tableCode, string query)
     {
         var text = await client.GetStringAsync(new Uri(
             $"/api/v1/documents/{documentId.ToString(CultureInfo.InvariantCulture)}/tables/{Uri.EscapeDataString(tableCode)}/mention-candidates?q={query}",
             UriKind.Relative)).ConfigureAwait(false);
 
-        return [.. JsonDocument.Parse(text).RootElement.EnumerateArray().Select(c => c.GetProperty("name").GetString()!)];
+        return JsonDocument.Parse(text).RootElement.Clone();
     }
 
     /// <summary>Активні користувачі БЕЗ жодної ролі: збігаються з пошуком, але таблиці не бачать.</summary>

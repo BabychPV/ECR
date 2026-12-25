@@ -55,7 +55,9 @@ public sealed class PublishMethodologyHandler(
     // tests) — the old after-commit enqueue.
     IRecalcOutbox? recalcOutbox = null,
     // publish-both-at-once: null (manual assembly, tests) - no template is published beside this methodology.
-    IPublicationOrder? order = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    IPublicationOrder? order = null,
+    // F53: an edition of a library must not make its importers read a retired registry field; null (manual assembly) - no check.
+    Registries.Retirement.RegistryFieldReaders? retiredReaders = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
     private RecalcIntentRef? _publishIntent;
@@ -614,6 +616,33 @@ public sealed class PublishMethodologyHandler(
         return await MethodologyRegistryChecks
             .LoadShapesAsync(parsed, registryStore, registryKeys, ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The importers of a library, judged with the edition that is being published (F53): none may come to read a retired field.
+    /// Costs one read of the definitions while nothing is retired.
+    /// </summary>
+    private async Task RefuseImportersOfRetiredFieldsAsync(DateOnly from, CancellationToken ct)
+    {
+        if (registryStore is null || retiredReaders is null)
+        {
+            return;
+        }
+
+        var definitions = (await registryStore.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
+        var retired = definitions.Values.Where(d => d.Fields.Any(f => f.IsRetired)).Select(d => d.Id).ToList();
+        if (retired.Count == 0)
+        {
+            return;
+        }
+
+        var shapes = RegistryShapeCatalog.From([.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
+        var reaching = definitions.Keys
+            .Where(id => retired.Exists(r => Registries.Retirement.RegistryFieldReads.MayReach(id, r, definitions))).ToList();
+        var reads = await retiredReaders.ImporterReadsAsync(reaching, shapes, from, ct).ConfigureAwait(false);
+        await Registries.Retirement.RetiredFieldGuard
+            // No rows here: the lock of retirements is held, and a second batch of rows could cross another publication's.
+            .RefuseAsync(registryStore, _ => reads, ct, hold: false).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1920,11 +1949,14 @@ public sealed class PublishMethodologyHandler(
                 if (order is not null)
                 {
                     await order.EnterMethodologyAsync(token).ConfigureAwait(false);
-                    added =
-                    [
-                        .. added,
-                        .. await scriptChecks.FollowNewTablesAsync(methodology, version, from, checkedScript, token).ConfigureAwait(false),
-                    ];
+                    var followed = await scriptChecks
+                        .FollowNewTablesAsync(methodology, version, from, checkedScript, token).ConfigureAwait(false);
+                    if (followed is not null)
+                    {
+                        checkedScript = followed;
+                        added = [.. added, .. followed.Added ?? []];
+                    }
+
                     await uow.SaveChangesAsync(token).ConfigureAwait(false);
                 }
 
@@ -1935,6 +1967,19 @@ public sealed class PublishMethodologyHandler(
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
                 }
 
+                // A library also takes turns with retirements (its importers read registries its own text doesn't name). Before any
+                // registry row: the order is at IPublicationOrder.
+                if (methodology.Kind == MethodologyKind.Library && order is not null)
+                {
+                    await order.EnterRetiredFieldsAsync(token).ConfigureAwait(false);
+                }
+
+                // The registry rows are locked here, after the golden set, so that entries can be saved while it runs.
+                if (checkedScript?.HoldRetiredFields is { } holdRetiredFields)
+                {
+                    await holdRetiredFields(token).ConfigureAwait(false);
+                }
+
                 methodology.PublishVersion(version, userId, changeReason, from, greenTest, clock.UtcNow);
 
                 // ⚠ Граф читає лише ОПУБЛІКОВАНІ версії методологій: перевірка циклу — після того, як версія стала
@@ -1942,6 +1987,10 @@ public sealed class PublishMethodologyHandler(
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
                 await Templates.DependencyCyclePublishCheck
                     .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
+                if (methodology.Kind == MethodologyKind.Library)
+                {
+                    await RefuseImportersOfRetiredFieldsAsync(from, token).ConfigureAwait(false);
+                }
 
                 await audit.WritePublicationEventAsync(
                     new PublicationEventRecord(

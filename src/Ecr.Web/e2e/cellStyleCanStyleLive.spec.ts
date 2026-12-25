@@ -349,7 +349,7 @@ async function candidateId(page: Page, name: RegExp): Promise<number> {
   const response = await page.request.get(`/api/v1/documents/${DocumentId}/edit-assignments/candidates?q=${encodeURIComponent('E2E operator')}`);
   expect(response.ok(), `GET candidates: ${String(response.status())}`).toBe(true);
 
-  const list = (await response.json()) as { displayName: string; userId: number }[];
+  const { items: list } = (await response.json()) as { items: { displayName: string; userId: number }[] };
   const found = list.find((candidate) => name.test(candidate.displayName));
   if (found === undefined) throw new Error('не доведено: серед кандидатів передачі немає e2e-operator');
 

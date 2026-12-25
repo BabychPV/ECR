@@ -4,16 +4,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import type { JobSummary } from '@/api/types';
+import { JobListCeiling } from '@/features/jobs/api';
 import { JobRetry, jobDocumentName } from '@/features/jobs/JobFacts';
 import { t } from '@/shared/i18n';
 import { errorCodeText } from '@/shared/ui/problemText';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 
-/** How many failed documents to show (more — on the jobs page). */
-export const FailedListLimit = 50;
+/** How many failed documents to show (more — on the jobs page): one less than the server gives, because one more than is shown is asked. */
+export const FailedListLimit = JobListCeiling - 1;
 
-/** URL of the failed OWN child jobs of the schedule. */
+/** URL of the failed OWN child jobs of the schedule; one more than is shown answers whether there are others. */
 export function failedChildrenUrl(parentJobId: string): string {
-  return `/api/v1/jobs?mine=true&state=Failed&parentJobId=${encodeURIComponent(parentJobId)}&limit=${String(FailedListLimit)}`;
+  return `/api/v1/jobs?mine=true&state=Failed&parentJobId=${encodeURIComponent(parentJobId)}&limit=${String(FailedListLimit + 1)}`;
 }
 
 /**
@@ -53,7 +55,7 @@ export function RecalcFailedDocuments({
 
   return (
     <Stack gap="xs" data-recalc-failed-list={parentJobId}>
-      {failed.data.map((job) => (
+      {failed.data.slice(0, FailedListLimit).map((job) => (
         <Group key={job.jobId} gap="xs" wrap="nowrap" data-recalc-failed-doc={job.documentId ?? ''}>
           {job.documentId !== null && job.documentId !== undefined && (
             <Anchor component={Link} to={`/documents/${String(job.documentId)}`} size="xs" onClick={onNavigate}>
@@ -72,6 +74,7 @@ export function RecalcFailedDocuments({
           />
         </Group>
       ))}
+      <ListPartNote part={failed.data.length > FailedListLimit ? { shown: FailedListLimit, total: null } : null} />
     </Stack>
   );
 }

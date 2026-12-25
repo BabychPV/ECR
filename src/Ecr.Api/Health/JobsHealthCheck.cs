@@ -177,6 +177,12 @@ public sealed class JobsHealthCheck(
                         Infrastructure.Jobs.JobDeferral.ExhaustedKey, now - DeferralExhaustedWindow, cancellationToken)
                     .ConfigureAwait(false);
 
+                // The same limit with a reason of its own in the text: a save of the document that never ended.
+                exhausted += await progress
+                    .CountFailedWithMessageKeyAsync(
+                        Infrastructure.Jobs.JobDeferral.SaveStillOpenKey, now - DeferralExhaustedWindow, cancellationToken)
+                    .ConfigureAwait(false);
+
                 if (exhausted > 0)
                 {
                     var data = Data(jobs.Count, triggers.Count);

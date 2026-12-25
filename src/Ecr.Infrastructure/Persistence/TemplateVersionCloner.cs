@@ -114,13 +114,15 @@ public static class TemplateVersionCloner
         {
             foreach (var table in sheet.Tables)
             {
+                var columnCodes = ByFirst(table.Columns, c => c.Id, c => c.Code);
+                var rowKeys = ByFirst(table.Rows, r => r.Id, r => r.RowKeyValue);
                 foreach (var formula in table.Formulas)
                 {
                     formulaLinks.Add(new FormulaLink(
                         formula,
                         table,
-                        table.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId)?.Code,
-                        table.Rows.FirstOrDefault(r => r.Id == formula.RowDefId)?.RowKeyValue));
+                        formula.ColumnDefId is { } columnId ? columnCodes.GetValueOrDefault(columnId) : null,
+                        formula.RowDefId is { } rowId ? rowKeys.GetValueOrDefault(rowId) : null));
                 }
 
                 // ⚠ Правило рівня колонки до V-05 клонувалося з ColumnDefId
@@ -128,7 +130,7 @@ public static class TemplateVersionCloner
                 // правило чернетки мовчки перевіряло чужу колонку.
                 foreach (var rule in table.ValidationRules)
                 {
-                    if (table.Columns.FirstOrDefault(c => c.Id == rule.ColumnDefId)?.Code is { } code)
+                    if (rule.ColumnDefId is { } own && columnCodes.GetValueOrDefault(own) is { } code)
                     {
                         ruleLinks.Add(new RuleLink(rule, table, code));
                     }
@@ -320,6 +322,7 @@ public static class TemplateVersionCloner
     {
         ArgumentNullException.ThrowIfNull(links);
 
+        var targets = new Dictionary<TableDef, (Dictionary<string, int> Columns, Dictionary<string, int> Rows)>(ReferenceEqualityComparer.Instance);
         var formulas = new List<FormulaDef>(links.Formulas.Count);
         foreach (var link in links.Formulas)
         {
@@ -333,9 +336,10 @@ public static class TemplateVersionCloner
             if (link.RowKey is { } key)
             {
                 Set(link.Formula, nameof(FormulaDef.RowDefId),
-                    link.Table.Rows.FirstOrDefault(r => r.RowKeyValue == key)?.Id
-                    ?? throw new InvalidOperationException(
-                        $"Table clone {link.Table.Code} has no row {key}: the clone diverged from the source."));
+                    TargetsOf(link.Table).Rows.TryGetValue(key, out var rowId)
+                        ? rowId
+                        : throw new InvalidOperationException(
+                            $"Table clone {link.Table.Code} has no row {key}: the clone diverged from the source."));
             }
 
             formulas.Add(link.Formula);
@@ -349,6 +353,24 @@ public static class TemplateVersionCloner
         RelinkGraph(links);
 
         return formulas;
+
+        // The rows and columns of a copied table are read once, not searched for each formula.
+        (Dictionary<string, int> Columns, Dictionary<string, int> Rows) TargetsOf(TableDef table)
+        {
+            if (!targets.TryGetValue(table, out var found))
+            {
+                targets[table] = found = (
+                    ByFirst(table.Columns, c => c.Code, c => c.Id), ByFirst(table.Rows, r => r.RowKeyValue, r => r.Id));
+            }
+
+            return found;
+        }
+
+        int ColumnId(TableDef table, string code)
+            => TargetsOf(table).Columns.TryGetValue(code, out var id)
+                ? id
+                : throw new InvalidOperationException(
+                    $"Table clone {table.Code} has no column {code}: the clone diverged from the source.");
     }
 
     /// <summary>
@@ -439,10 +461,18 @@ public static class TemplateVersionCloner
         }
     }
 
-    private static int ColumnId(TableDef table, string code)
-        => table.Columns.FirstOrDefault(c => c.Code == code)?.Id
-           ?? throw new InvalidOperationException(
-               $"Table clone {table.Code} has no column {code}: the clone diverged from the source.");
+    /// <summary>A dictionary where the first of two equal keys stays, as a search from the start finds it.</summary>
+    private static Dictionary<TKey, TValue> ByFirst<T, TKey, TValue>(IEnumerable<T> items, Func<T, TKey> key, Func<T, TValue> value)
+        where TKey : notnull
+    {
+        var result = new Dictionary<TKey, TValue>();
+        foreach (var item in items)
+        {
+            result.TryAdd(key(item), value(item));
+        }
+
+        return result;
+    }
 
     /// <summary>Вилучає формули з колекції таблиці, щоб перше збереження їх не вставляло.</summary>
     private static void DetachFormulas(TableDef table)

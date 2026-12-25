@@ -186,15 +186,26 @@ public sealed class AuditWriter(
             // The person who approves is shown what the journal has after the submission (AuditReader.SubmittedSheet). A write
             // takes its moment before it waits for the lock of the sheet, and another server may have another clock, so a write
             // into a submitted month is never journaled before the submission it already sees.
-            command.CommandText = """
+            // The same for a run (JournalOrder): a changed input is never journaled before the start of a run that has not read it.
+            var inputs = chunk.Any(c => !CellChangeOrigins.IsNotInput(c.Origin));
+            var enter = inputs
+                ? JournalOrder.Enter($"SELECT DocumentId, PeriodKey, ChangedAt FROM @changes WHERE Origin NOT IN ({CellChangeOrigins.NotInputOriginsSql})")
+                : string.Empty;
+            var at = inputs
+                ? $"CASE WHEN c.Origin IN ({CellChangeOrigins.NotInputOriginsSql}) THEN c.ChangedAt ELSE {JournalOrder.Moment("c.ChangedAt", "c.DocumentId", "c.PeriodKey")} END"
+                : "c.ChangedAt";
+            command.CommandText = $"""
+                SET NOCOUNT ON;
+                {enter}
                 INSERT INTO aud.CellChange
                     (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId,
                      OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite, Reason)
-                SELECT CASE WHEN c.ChangedAt <= s.At THEN DATEADD(MILLISECOND, 1, s.At) ELSE c.ChangedAt END,
+                SELECT CASE WHEN m.At <= s.At THEN DATEADD(MILLISECOND, 1, s.At) ELSE m.At END,
                        c.PeriodKey, c.DocumentId, c.TableRowId, c.RowKey, c.ColumnDefId,
                        c.OldValue, c.NewValue, c.ChangedByUserId, c.Origin, c.IsLateEdit, c.CorrelationId, c.IsOutOfWindow, c.IsOverwrite,
                        c.Reason
                 FROM @changes AS c
+                CROSS APPLY (SELECT {at} AS At) AS m
                 LEFT JOIN (SELECT a.DocumentId, a.PeriodKey, MAX(a.SubmittedAt) AS At
                              FROM (SELECT DISTINCT DocumentId, PeriodKey FROM @changes) AS d
                              JOIN wf.ApprovalState AS a ON a.DocumentId = d.DocumentId AND a.PeriodKey = d.PeriodKey

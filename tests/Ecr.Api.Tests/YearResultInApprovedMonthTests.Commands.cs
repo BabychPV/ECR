@@ -30,11 +30,14 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         var hold = new HoldSwitch();
-        using var app = Boot(services =>
-        {
-            var router = services.Last(d => d.ServiceType == typeof(IMonthColumnRouter)).ImplementationFactory!;
-            services.AddScoped<IMonthColumnRouter>(p => new SwitchedRouter((IMonthColumnRouter)router(p), hold));
-        });
+        using var app = Boot(
+            services =>
+            {
+                var router = services.Last(d => d.ServiceType == typeof(IMonthColumnRouter)).ImplementationFactory!;
+                services.AddScoped<IMonthColumnRouter>(p => new SwitchedRouter((IMonthColumnRouter)router(p), hold));
+            },
+            // With the window of seconds the clock decides which of the two presses reads the revision of the dependency graph again.
+            revisionWindow: RequestCommands.TemplateWindow);
         using var writer = await SignInAsync(app, w.Writer);
         await PatchMayAsync(app, writer, w, 10m);
         await RunYearAsync(app, w);
@@ -152,7 +155,10 @@ public sealed partial class YearResultInApprovedMonthTests
             => inner.ForeignColumnsOfTableAsync(projectId, table, viewPeriod, ct);
     }
 
-    /// <summary>The commands that read approvals, row locks or bindings, or lock a sheet.</summary>
+    /// <summary>
+    /// The commands that read approvals, row locks or bindings, or lock a sheet. The revision of the dependency graph is left out: it is asked
+    /// again when its few seconds are over, whichever run comes then.
+    /// </summary>
     private sealed class CommandsOfRule : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         private static readonly string[] Names = ["ApprovalState", "RowLock", "CalculationBinding", "sp_getapplock"];
@@ -177,11 +183,18 @@ public sealed partial class YearResultInApprovedMonthTests
         {
             if (value.Key.EndsWith("WriteCommandBefore", StringComparison.Ordinal)
                 && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand { CommandText: var text }
-                && Names.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase)))
+                && Names.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase))
+                && !IsRevisionOfBindings(text)
+                && !text.Contains("ecr:jobqueue", StringComparison.Ordinal))   // The queue looks for work by the clock, whatever is measured.
             {
                 _seen.Enqueue(text);
             }
         }
+
+        private static bool IsRevisionOfBindings(string text)
+            => text.StartsWith("SELECT TOP(1) COUNT(*)", StringComparison.Ordinal)
+               && text.Contains("[CalculationBinding]", StringComparison.Ordinal)
+               && !text.Contains("WHERE", StringComparison.Ordinal);
 
         public void OnCompleted()
         {

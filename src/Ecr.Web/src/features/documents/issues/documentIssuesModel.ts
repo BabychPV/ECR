@@ -13,7 +13,7 @@ import { groupBySheet } from '../sheetCopies/sheetGroups';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
-import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, SubmitBlockedRule, type GateKind } from './documentIssueGates';
+import { gateOf, isNeverCalculated, isStaleResults, isStaleSource, isStaleSourceMonths, SubmitBlockedRule, type GateKind } from './documentIssueGates';
 import { isLockedMissingInput, lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
@@ -216,6 +216,8 @@ export interface IssueSources {
   readonly submittedTables?: ReadonlySet<number>;
   /** Values of sources that wait for an approved month (`calculation-issues.waitingValues`). */
   readonly waiting?: readonly WaitingIssue[];
+  /** Calculations of the month that read a retired registry field (`retiredReadIssues`). */
+  readonly retired?: readonly IssueItem[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -475,7 +477,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       why:
         first.ruleCode === SubmitBlockedRule
           ? staleSource
-            ? t('inspector.issues.why.staleSource')
+            ? t(isStaleSourceMonths(first) ? 'inspector.issues.why.staleSourceMonths' : 'inspector.issues.why.staleSource')
             : submitBlockedWhy(staleResults, t, isNeverCalculated(first))
           : required
             ? requiredWhy(first)
@@ -660,7 +662,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   for (const [id, acc] of calc) {
     const { cause, sheet } = acc;
     // The entry belongs to the first month of the year only because the value is worked out there; every month shows it.
-    const ofYear = cause.kind === 'yearHeld' || cause.kind === 'yearHeldMethodology' || cause.kind === 'yearMissing';
+    const ofYear = ['yearHeld', 'yearHeldMethodology', 'yearOutdated', 'yearMissing', 'yearNumber'].includes(cause.kind);
     const months = ofYear ? '' : monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
@@ -902,6 +904,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
   }
 
+  for (const item of sources.retired ?? []) items.push({ ...item, order: order(null, 'source', 'warning') });
+
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
   // One place — nothing to expand: the item itself names the row (and column).
@@ -940,7 +944,7 @@ function gateWhy(gate: GateKind): string {
 }
 
 /** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing']);
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
@@ -1080,6 +1084,10 @@ function calcText(
         problem: t('inspector.issues.calc.formula.problem', { cause: params.cause }),
         why: params.indicators.length > 0 ? t('inspector.issues.calc.formula.whyIndicators', { indicators: params.indicators }) : t('inspector.issues.calc.formula.why'),
       };
+    case 'notCalculated':
+      return { problem: t('inspector.issues.calc.notCalculated.problem'), why: t('inspector.issues.calc.notCalculated.why') };
+    case 'yearNumber':
+      return { problem: t('inspector.issues.calc.yearNumber.problem'), why: t('inspector.issues.calc.yearNumber.why') };
     case 'approvedNumber':
       return { problem: t('inspector.issues.calc.approvedNumber.problem'), why: t('inspector.issues.calc.approvedNumber.why') };
     case 'blocked':
@@ -1108,6 +1116,11 @@ function calcText(
             : kind === 'yearHeldMethodology'
               ? t('inspector.issues.calc.yearHeld.whyMethodology', { months: params.heldMonths })
               : t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths }),
+      };
+    case 'yearOutdated':
+      return {
+        problem: t('inspector.issues.calc.yearHeld.problem', { columns: params.indicators }),
+        why: t('inspector.issues.calc.yearOutdated.why', { months: params.heldMonths }),
       };
     case 'yearMissing':
       return {

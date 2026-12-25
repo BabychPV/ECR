@@ -3849,6 +3849,25 @@ public interface IRegistryUseStore
 }
 ```
 
+#### `IRegistryFieldReaderStore`
+
+What reads a registry field now (retiring a published field): texts of current template formulas and rules, published
+methodology versions, recorded paths, rules of registries that call `REGFIELD`, the earliest open month and the number of
+entries with a value. Read only; the number of commands does not grow with entries or templates.
+
+```csharp
+public interface IRegistryFieldReaderStore
+{
+    public Task<IReadOnlyList<TemplateReaderText>> ListTemplateReadersAsync(CancellationToken ct);
+    public Task<ILookup<int, LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> templateVersionIds, CancellationToken ct);
+    public Task<IReadOnlyList<MethodologyReaderVersion>> ListMethodologyVersionsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+    public Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct);
+    public Task<DateOnly?> EarliestOpenMonthAsync(DateTime utcNow, CancellationToken ct);
+    public Task<int> CountEntriesWithValueAsync(int registryFieldDefId, CancellationToken ct);
+}
+```
+
 #### `IMethodologySourceReadStore`
 
 ✎ no-hardcode PR3: ребра `DOCVALUE` версії методології в `cfg.FormulaDependency` (`SourceKind = 2`,
@@ -5904,6 +5923,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/recall` | — | 3 |
 | `GET` | `/api/v1/documents/{id}/waiting-values` | `Document.View` (✎ fx-waiting-values-which-left: наступні 100 чисел одного зауваження `waitingValues` після `skip`; параметри `periodKey`, `stamp`, `left`, `skip`; комірка, погоджене, число джерела, назва джерела, для лишених — хто й коли (`leftBy`, `leftAt`); схованих таблиць і колонок немає, їх лише рахує `hiddenCount` зауваження; зауваження вже інше — 409 `ECR-DOC-0409` `waitingListChanged`) | 8 |
 | `POST` | `/api/v1/documents/{id}/waiting-values/decision` | те саме право, що повернення місяця в роботу (✎ fx-held-back-values: «Лишити погоджене» для чисел джерела, що чекають на погоджений місяць; тіло `{ sheetDefId, periodKey, stamp, left, sheetCopyId? }`, `stamp` — із `waitingValues` відповіді `GET …/calculation-issues`, `left: false` — скасувати рішення; чисел і станів не змінює, пише історію аркуша; → 204; побачене вже інше — 409 `ECR-DOC-0409` і що саме: `waitingSourceChanged`, `waitingApprovalChanged`, `waitingAlreadyDecided`, `waitingListChanged`) | 8 |
+| `GET` | `/api/v1/documents/{id}/retired-field-reads` | `Document.View` і видимість документа (розрахунки місяця `periodKey`, що читають виведене з ужитку поле довідника; `year=true` — непогоджені місяці його року; кожен пункт — назви формули, поля, довідника й коли виведено, без кодів; `canBringBack` — чи може читач повернути поле; нічого не змінює) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `DELETE` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
@@ -6216,6 +6236,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/notifications/deliveries` | `System.ManageNotifications` | 7 |
 | `POST` | `/api/v1/auth/change-password` | — (власний пароль) | 3 |
 | `GET` | `/api/v1/registries/{code}/entries/{id}?accessDocumentId=` | `Registry.View`; з `accessDocumentId` — і з ролі на проєкт документа, тоді без значень полів | 4 |
+| `GET` | `/api/v1/registries/{code}/entries/names?ids=&accessDocumentId=` | як `…/entries/{id}`; назви до 200 записів одним запитом, без значень полів; чого немає або не видно, того немає у відповіді | 4 |
 | `POST` | `/api/v1/registries/{code}/entries/{id}/validity` | `Registry.EditData` | 4 |
 | `DELETE` | `/api/v1/registries/{code}/entries/{id}` | `Registry.EditData` | 4 |
 | `GET` | `/api/v1/registries/by-id/{id}` | `Registry.View` або грант `Read` на довідник | 8 |
@@ -6238,6 +6259,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/registries/{code}/entries/import?dryRun=` | `Registry.EditData` | 8 |
 | `POST` | `/api/v1/registries` | `Registry.EditDefinition` | 8 |
 | `POST` | `/api/v1/registries/{code}/keys/check` | `Registry.EditDefinition` | 8 |
+| `GET` | `/api/v1/registries/{code}/fields/{fieldCode}/usage` | `Registry.EditDefinition` | 8 |
+| `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/retire` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
+| `POST` | `/api/v1/registries/{code}/fields/{fieldCode}/bring-back` | `Registry.EditDefinition` + `Registry.Publish` | 8 |
 | `GET` | `/api/v1/registries/{code}/rows?asOf=&asOfUtc=&parentEntryId=&id=&q=&cursor=&limit=` | `Registry.View` | 8 |
 | `POST` | `/api/v1/registries/{code}/entries/batch?dryRun=` | `Registry.EditData` | 8 |
 | `GET` | `/api/v1/registries/{code}/entries/{id}/history?cursor=&limit=` | `Registry.View` | 8 |
@@ -7504,7 +7528,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   те, що панель Issues показує як «Whole document»: знахідки останньої збереженої перевірки кожного місяця і поточні проблеми
   розрахунку (`DocumentIssueCounts`, одне джерело для рядка й смуги), крім попереджень про документ-джерело (порожній,
   неоднозначний, не затверджений чи змінений після затвердження місяць): їх рахує лише панель, тож у документа, що читає
-  документ-джерело, `issuesAtLeast = true` і перелік показує «N+». `null` — нічого не перевіряли або читач бачить не весь
+  документ-джерело, `issuesAtLeast = true`, а перелік ~~показує «N+»~~ ✎ 25.12 (F85): каже словами поруч із числом («needs a new check» / «more in the document»), причина й дія — у підказці. `null` — нічого не перевіряли або читач бачить не весь
   документ (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
   — клітинки; ~~`staleResultsCount`/`staleResultsMineCount` = 0 (застарілість належить місяцю, фільтр `resultsStale` без
   `periodKey` — `422`)~~ ✎ 08.11 (координатор, рядок приймання g4: «State filter, counters and the Needs recalculation
@@ -7688,6 +7712,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ Квіз 16.11 (вибір людини, як його передав координатор): річний підсумок якоря — не затверджене число, доки не
   затверджено ВСІ місяці; тож якір перераховується (з позначкою поданим місяцям), поки рік затверджено не цілком, а
   затверджені МІСЯЧНІ значення не змінюються ніколи. Рік затверджено цілком — якір пропускається (ні запису, ні позначки).
+  ✎ 25.12 (F61, `D-508`): це діє лише для ПІДСУМКУ. Інше спільне число, яке показує затверджений місяць, лишається:
+  без місяців у формулі — завжди, з місяцями — коли змінилося ще щось, що вона читає (`SheetWriteRule.KeepsShared`).
+  Комірка якоря дістає `calcErrors[].errorCode = "#YEARAPPROVED"` (попередження, як `#APPROVED`), якщо сьогодні число було б іншим.
+  Поля відповіді й `recalculatedAfterSubmission` не змінюються: затверджений місяць його не дістає.
   Правка погоджувача (D-442) знімає позначку лише своєму аркушу × МІСЯЦЮ правки; інші подані місяці того ж аркуша її
   отримують (доти — дефект: губив увесь рік аркуша).
   ⚠ Зміна результату без `TableInstanceId` (записаного до D-401) відноситься до всіх таблиць, до яких методологія
@@ -7825,6 +7853,17 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   задачу ставлять уперше або вона жива - ключі `ownRecalculationPending` / `sourceCascadePending`; коли поставити не вдалося і нічого не
   йде - **`….queueFailing`** (зміна проєкту самого документа) або **`….queueSourceFailing`** (зміна документа-джерела) з деталями
   `attempts`, `minutes`, `nextAttemptAt`, `intentId`. Перерахунок руками цієї відмови не знімає.
+  An opened month whose recalculation cannot be queued: **`….openedMonthFailing`** (the reader may recalculate) or **`….openedMonthFailingNoRight`**,
+  with `months` as well; a reader who may not see one of these months gets **`….openedMonthFailingHidden`** without them. A successful recalculation of the whole document in each of these months, started after they were opened, ends the refusal
+  for this document and for the documents that read it; the stored recalculation goes on waiting for the others.
+- ✎ F59: `POST …/submit` answers 422 `ECR-SUB-4221` also when a formula of the sheet reads a stored number, of another sheet or another month, that is not worked
+  out from today's data: a registry changed since, or the job of the formulas of an edit was lost. The same month: `staleSources…`; other months:
+  **`err.ECR-SUB-4221.staleSourceMonths`** or **`….staleSourceMonthsNoRight`** with `months` (`yyyy-MM, …`), or
+  **`….staleSourceMonthsHidden`** without them when the reader may not see one. Approved sheets and months that no recalculation may
+  write don't count. In a year layout only the month itself is looked at.
+- ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
+  sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
+  digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.
 - ✎ fx-submit-never-calculated: `submission-target` and `submission-targets/compact`, `periods[].neverCalculated` (bool): a methodology writes to the sheet and nobody
   has calculated it for that month, so `POST …/submit` answers 422 `neverCalculated`. The page keeps Submit unavailable and offers the recalculation. Sheets whose
   results the sheet reads and an out-of-date result are still told by the refusal only.
@@ -8944,4 +8983,49 @@ reopened, or a person leaves the approved one.
   again. A source read longer than `Integration:SourceRefresh:MaxReadingMinutes` (30, from the start of the reading) counts as not answering. Nobody waits for
   a refresh longer than `Integration:SourceRefresh:MaxHoldMinutes` (120) after the press, whatever became of the job. Until the job ends, submit and approval of the document are refused with `err.ECR-SUB-4221.sourceRefreshPending`
   (`CascadePendingReason.SourceRefresh`); its recalculation holds them after that, as any other. The scheduled collection does not hold.
+- No new database objects, no migration.
+
+### Approval of a sheet whose numbers are out of date (fx-approve-outdated)
+
+- The numbers got old after the submission: whoever approves is told and may approve them all the same. The mark and the numbers stay: what the
+  sheet reads is compared from the start of the calculation that was confirmed (`calculatedAt`, kept in the history), not from the approval, so a
+  later recalculation of the document does not take the mark away. It goes when the values read are the old ones again, or the sheet is returned.
+- `GET …/changes-since-submission` has `outOfDate: { hash, state, calculatedAt, changes[], behind[], hiddenSheets } | null` on its first page.
+  `state`: `changed`, `neverCalculated`. `changes`: per sheet the last change after the calculation (month, moment, person, cause as in the
+  history of the sheet). `behind`: sheets that are read and were not calculated again. Sheets the person may not see are only counted.
+  Of a sheet the person sees only a part of (a table or column is closed), `changedAt` and `changedBy` are `null` and it stands at the end; the
+  history does the same for its reader.
+- `POST …/approve` takes `confirmedOutOfDate`, the `hash` that was shown. Without it: `409 err.ECR-DOC-0409.approvalOutOfDate`; when the facts are
+  different by now: `409 err.ECR-DOC-0409.approvalOutOfDateChanged`. Both carry `count` and the present `outOfDate`. When something was
+  calculated or written into the month between the check and the lock: `409 err.ECR-DOC-0409.approvalMonthMoved`, without them. This holds for every client.
+- The history keeps `outOfDate={json}` as the reason of the approval: whole entries within 1,000 characters, `n` is the total, `h` the hidden
+  sheets, the names are those of the moment. A reader of the history gets the entries of the sheets they see, the others are counted. The
+  audit journal (`Security.ViewAudit`) is not narrowed.
+- `outOfDate.registries`: reference data that the calculation uses and that changed after it (`code`, `name`, `changedAt`). It does not stop a
+  submission, but the person who approves is told. In the history it is an entry with `w: "registry"` and `i: 0`.
+- A change of another month is named only when the methodologies of the sheet read that column. When no such change is found,
+  `periodKey` and `changedBy` are `null`: "another month", nobody is named.
+- `IChangedInputStore`: which sheets and registries changed after a calculation. The number of commands is fixed.
+- No new database objects, no migration.
+
+### What the shared numbers of a year read, changed since the approval (F61)
+
+- `ISharedReadChanges`: which of the asked columns and formulas of the first month changed since the approval. One command; the journals of values
+  and of rows are read for one document and one month from that moment on, at most 2,000 records together.
+- `Unknown` means "can't tell": more records than that, a part of the journal is in the archive, or a column of an earlier template version
+  has no namesake in the present one. The caller treats it as changed.
+- A change in the same millisecond as the moment counts. A value that was changed back is not a change. An added or deleted row changes
+  every asked column of its table. What the calculation wrote counts only in the columns asked as calculated; more than 10,000 records of the
+  calculation, or more than 1,000 moments of them, are `Unknown`.
+- A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
+  that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
+  younger. A calculation counts from five minutes earlier than its moment, and a job of it only if it began five minutes before the approval. A
+  formula whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
+- A submission calculates its own sheet and reads what the others hold. So another sheet counts only if it was calculated before the sheet that
+  holds the number, or by the same calculation; when a formula of that other sheet reads a further sheet, only by the same calculation. A calculated
+  number without a month counts as changed by every record since the number itself was calculated, also one that was changed back, if it stands on
+  another sheet or another sheet takes part: which of its values was approved isn't recorded.
+- A lost job of formulas (`FormulasNotWorkedOut` of the first month) that no such calculation followed makes the answer unknown.
+- A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
+  asked: such a formula is `Unknown` for the caller.
 - No new database objects, no migration.

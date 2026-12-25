@@ -43,6 +43,21 @@ afterEach(() => {
 });
 
 describe('required-inputs сервера', () => {
+  it.each([
+    ['a sheet copy just added', 9],
+    ['a table of another template version the document was moved to', 21],
+  ])('F58: a table the document list does not know yet (%s) - saving its row is not an error', async (_case, added) => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ periodKey: 202606, tables: [{ tableInstanceId: 7, total: 0, truncated: false, cells: [] }] })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // The list of the document was read before the table was there.
+    await client.fetchQuery({ queryKey: requiredInputsKey(1, 7), queryFn: () => getRequiredInputsFromDocument(client, 1, 202606, 7) });
+    await client.fetchQuery({ queryKey: requiredInputsKey(1, added), queryFn: () => getRequiredInputsFromDocument(client, 1, 202606, added) });
+    expect(client.getQueryData(requiredInputsKey(1, added))).toBeNull();
+
+    // Runs inside the save, after the server's 200: a throw here is shown as "The server rejected this change".
+    expect(() => refreshRequiredInputsAfterSave(client, 1, added, ['r1'], ['A'])).not.toThrow();
+  });
+
   it('незмонтовані таблиці аркуша — їхні порожні обов’язкові входи в обході аркуша (Submit, F8); обрізаний перелік — «не перевірено до кінця»', async () => {
     // ✎ perf-missing-inputs-panel: ONE document request per period for all tables (before — one request per table).
     const fetched: string[] = [];

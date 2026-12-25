@@ -66,6 +66,39 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         Assert.Equal(0, await HeaderEventsAsync(s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The header belongs to every month: one approved month refuses it, also when it is a later one and the first month is open. The shared
+    /// numbers of a year rely on it (<see cref="Ecr.Application.Ports.ISharedReadChanges"/> says nothing about the header).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-read-changes")]
+    public async Task One_later_approved_month_holds_the_header()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var sheet = await db.TableInstances.Where(t => t.DocumentId == s.DocumentId)
+                .Join(db.TableDefs, t => t.TableDefId, d => d.Id, (_, d) => d.SheetDefId).SingleAsync().ConfigureAwait(true);
+            var at = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
+            var state = new ApprovalState(s.DocumentId, sheet, s.PeriodKey + 8);
+            state.Submit(1, at);
+            state.Approve(1, at.AddMinutes(1));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await PatchAsync(client, s.DocumentId, "Tengiz", await VersionAsync(client, app, s.DocumentId).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.Forbidden, app).ConfigureAwait(true);
+        Assert.Equal("err.ECR-ACCS-0403.headerApprovedMonths", problem.GetProperty("messageKey").GetString());
+        Assert.Null(await StoredAreaAsync(s).ConfigureAwait(true));
+    }
+
     /// <summary>A template version without submission and approval: an old state of a sheet doesn't hold the header.</summary>
     [Theory]
     [InlineData(DocumentStatus.Submitted)]

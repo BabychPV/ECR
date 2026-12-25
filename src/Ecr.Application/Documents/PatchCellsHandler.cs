@@ -2649,6 +2649,7 @@ public sealed partial class PatchCellsHandler(
         var deletedByRow = changes.Deletes
             .GroupBy(d => d.TableRowId)
             .ToDictionary(g => g.Key, g => g.Select(d => d.ColumnDefId).ToHashSet());
+        var totals = Recalculation.FormulaOutputs.TotalsOfRows(context.Table);
 
         foreach (var rowId in changes.Touched)
         {
@@ -2676,6 +2677,7 @@ public sealed partial class PatchCellsHandler(
             // як у сітці й формулах. Явна порожнеча (запис IsEmpty чи стирання в цьому батчі) дефолту не має.
             bool IsFilled(int columnId)
                 => ValueOf(columnId) is not null
+                   || totals(rowKey, columnId)
                    || (!(deletedByRow.TryGetValue(rowId, out var cleared) && cleared.Contains(columnId))
                        && !(patchByRow.TryGetValue(rowId, out var written) && written.ContainsKey(columnId))
                        && !baseline.ContainsKey(new CellAddress(context.PeriodKey, rowId, columnId))

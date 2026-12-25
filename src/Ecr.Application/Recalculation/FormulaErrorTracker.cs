@@ -70,7 +70,7 @@ internal sealed class FormulaErrorTracker
     public void Seed(IEnumerable<FormulaErrorRow> rows, int offset)
     {
         // The number of an approved month is right for that month: whoever reads it calculates with it.
-        foreach (var row in rows.Where(r => r.ErrorCode != FormulaError.ApprovedCode))
+        foreach (var row in rows.Where(r => !FormulaError.IsMark(r.ErrorCode)))
         {
             var source = row.SourceRowKey is { } sourceRow && row.SourceTableDefId is { } sourceTable
                          && row.SourceColumnDefId is { } sourceColumn && row.SourcePeriodKey is { } sourcePeriod
@@ -251,13 +251,15 @@ internal sealed class FormulaErrorDelta
     /// <param name="targetFormulas">Цілі прогону.</param>
     /// <param name="liveFormulas">Живі формули версії.</param>
     /// <param name="now">Мить прогону.</param>
+    /// <param name="stays">Cells whose error state is not of this pass; <c>null</c> - none. They are not in the result at all.</param>
     public static FormulaErrorDelta Build(
         FormulaErrorTracker tracker, IReadOnlyList<FormulaErrorRow> persisted, long documentId,
         IReadOnlyDictionary<int, long> instanceByTable, IReadOnlyList<TableInstanceRef> instances,
-        bool fullRun, IReadOnlySet<int> targetFormulas, IReadOnlySet<int> liveFormulas, DateTime now)
+        bool fullRun, IReadOnlySet<int> targetFormulas, IReadOnlySet<int> liveFormulas, DateTime now,
+        Func<CellAddress, bool>? stays = null)
     {
         // Marks of approved months follow their own rule: ApprovedMonthMarks.
-        persisted = [.. persisted.Where(p => p.ErrorCode != FormulaError.ApprovedCode)];
+        persisted = [.. persisted.Where(p => !FormulaError.IsMark(p.ErrorCode) && stays?.Invoke(p.Address) != true)];
         var byAddress = new Dictionary<CellAddress, FormulaErrorRow>();
         foreach (var row in persisted)
         {
@@ -268,7 +270,7 @@ internal sealed class FormulaErrorDelta
         var deletes = new List<FormulaErrorRow>();
         var events = new List<(FormulaErrorRow, bool)>();
 
-        foreach (var outcome in tracker.Outcomes.Values)
+        foreach (var outcome in tracker.Outcomes.Values.Where(o => stays?.Invoke(o.Address) != true))
         {
             byAddress.TryGetValue(outcome.Address, out var was);
             if (outcome.Kind is null)

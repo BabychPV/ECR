@@ -166,31 +166,29 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     /// <summary>
-    /// A value of a source that waits for an approved month hangs on that month and on the instance of its table. The move does not carry it
-    /// along and does not leave it behind either: it is refused, and the value goes on waiting.
+    /// The project is monthly, so the column of March moves from the instance of January to the period of March. The relocation carries cells
+    /// only: a value that waits there has no place after the move, so the move is refused and the value goes on waiting. No month is
+    /// approved here, so nothing has to be reopened: the source is to be collected again.
     /// </summary>
     [Fact]
-    public async Task A_document_with_a_waiting_value_is_not_moved_and_the_value_goes_on_waiting()
+    public async Task A_value_that_waits_in_a_column_that_moves_to_another_period_refuses_the_move()
     {
         var w = await ArrangeAsync();
-        await ExecAsync($"""
-            DECLARE @blockers nvarchar(max) = N'[{Blocker(w)}]';
-            INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
-                                              BlockersJson, BlockersHash, Since, LastSeenAt)
-            VALUES ({Jan}, {w.Instance}, N'R1', {w.MonthColumns[0]}, 1, {w.DocumentId}, {w.TableDefId}, N'41.5', 1,
-                    @blockers, CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), '2026-11-26', '2026-11-26');
-            """);
+        await WaitAsync(w, "R1", w.MonthColumns[2], "41.5");
         var before = await StateAsync(w);
-        var waiting = await WaitingAsync();
+        var waiting = await WaitingAsync(w);
         Assert.NotEqual(0, waiting);
         try
         {
             var error = await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, "Apply"));
             Assert.Equal(51810, error.Number);
-            Assert.Contains("unknownReference", error.Message, StringComparison.Ordinal);
-            Assert.Contains("ext.WaitingCellValue", error.Message, StringComparison.Ordinal);
+            Assert.Contains("waitingValues (", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("unknownReference", error.Message, StringComparison.Ordinal);
+            Assert.Contains("The target project is monthly", error.Message, StringComparison.Ordinal);
+            Assert.Contains("Not held back by an approved month: 1.", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Reopen for edits", error.Message, StringComparison.Ordinal);
             Assert.Equal(before, await StateAsync(w));
-            Assert.Equal(waiting, await WaitingAsync());
+            Assert.Equal(waiting, await WaitingAsync(w));
         }
         finally
         {
@@ -200,13 +198,216 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // Settled: nothing else stood in the way.
         await MoveAsync(w, "Apply");
         Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+    }
 
-        static string Blocker(World w) => $$"""{"sheetDefId":{{w.SheetDefId}},"copyId":null,"periods":[{{Jan}}],"shared":false}""";
+    /// <summary>
+    /// The values that wait for an approved month go with the document: every line once, on its cell, with its value, months and decision.
+    /// </summary>
+    [Fact]
+    public async Task The_waiting_values_move_with_the_document_and_none_is_lost_or_doubled()
+    {
+        var w = await ArrangeAsync(layout: TableLayoutKind.PerPeriodInstance);
+        await ExecAsync($"""
+            UPDATE doc.Project SET PeriodKind = {(int)PeriodKind.Monthly} WHERE Id = {w.SourceProjectId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt) VALUES ({w.DocumentId}, {w.SheetDefId}, {Jan}, 2, '2026-11-20');
+            """);
+        await WaitAsync(w, "R1", w.MonthColumns[0], "41.5");
+        await WaitAsync(w, "R2", w.MonthColumns[0], value: null);
+        await ExecAsync($"UPDATE ext.WaitingCellValue SET LeftAt = '2026-11-27', LeftByUserId = 1, LeftApproved = N'40' WHERE DocumentId = {w.DocumentId} AND RowKey = N'R1';");
+        try
+        {
+            var waiting = await WaitingAsync(w);
+            var before = await StateAsync(w);
 
-        Task<long> WaitingAsync() => ScalarAsync($"""
-            SELECT ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Value, BlockersJson, Since, LastSeenAt) AS bigint)), 0)
+            Assert.Equal(2, Int(Report(await MoveAsync(w, "Preview")), "WaitingValuesKept"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+            Assert.Equal(before, await StateAsync(w));
+
+            Assert.Equal(2, Int(Report(await MoveAsync(w, "Apply")), "WaitingValuesKept"));
+
+            Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+
+            // Each still hangs on a cell of the document and on the approved month that holds it back.
+            Assert.Equal(2, await ScalarAsync($"""
+                SELECT COUNT(*) FROM ext.WaitingCellValue x
+                  JOIN doc.TableInstance i ON i.PeriodKey = x.PeriodKey AND i.Id = x.TableInstanceId AND i.DocumentId = x.DocumentId AND i.TableDefId = x.TableDefId
+                  JOIN wf.ApprovalState a ON a.DocumentId = x.DocumentId AND a.SheetDefId = JSON_VALUE(x.BlockersJson, '$[0].sheetDefId') AND a.PeriodKey = {Jan} AND a.Status = 2
+                 WHERE x.DocumentId = {w.DocumentId}
+                """));
+        }
+        finally
+        {
+            await ExecAsync($"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};");
+        }
+    }
+
+    /// <summary>
+    /// Months move to their own periods, and the column of January is in its own already: the value that waits there goes along. The way
+    /// back keeps it too, also with another value since; a value that began to wait after the move may hang on an instance that the way
+    /// back deletes, so it is refused.
+    /// </summary>
+    [Fact]
+    public async Task A_value_that_waits_in_its_own_period_moves_with_a_relocated_document_and_comes_back_with_it()
+    {
+        var w = await ArrangeAsync();
+        await WaitAsync(w, "R1", w.MonthColumns[0], "41.5");
+        try
+        {
+            await PreImageAsync(w);
+            var waiting = await WaitingAsync(w);
+            Assert.Equal(1, Int(Report(await MoveAsync(w, "Apply")), "WaitingValuesKept"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+
+            await WaitAsync(w, "R2", w.MonthColumns[0], "42.5");
+            Assert.Equal(51839, (await ReverseErrorAsync(w)).Number);
+            await ExecAsync($"""
+                DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId} AND RowKey = N'R2';
+                UPDATE ext.WaitingCellValue SET Value = N'43.5', LastSeenAt = '2026-11-28' WHERE DocumentId = {w.DocumentId};
+                """);
+            waiting = await WaitingAsync(w);
+
+            await RunAsync(await ComposeAsync("Reverse", w));
+
+            Assert.Equal(w.SourceProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+        }
+        finally
+        {
+            await ExecAsync($"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};");
+        }
+    }
+
+    /// <summary>
+    /// The refusal speaks the language of the person who moves: which values wait and where, which approved month holds them and what to do.
+    /// MUTATION: take the language of the default instead of the user's in <c>Move-Document.sql</c> - ru and kz are red.
+    /// </summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ru")]
+    [InlineData("kz")]
+    public async Task The_refusal_names_the_waiting_values_the_month_that_holds_them_and_the_next_step(string language)
+    {
+        var w = await ArrangeWaitingAsync();
+        await ExecAsync($"""
+            DELETE FROM sec.UserPreference WHERE UserId = 1 AND [Key] = 'language';
+            INSERT INTO sec.UserPreference (UserId, [Key], ValueJson, UpdatedAt) VALUES (1, 'language', N'"{language}"', SYSUTCDATETIME());
+            """);
+        try
+        {
+            var message = (await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, "Apply"))).Message;
+
+            Assert.Contains("waitingValues (", message, StringComparison.Ordinal);
+            Assert.Contains(await TextAsync("refused", language, ("count", "2")), message, StringComparison.Ordinal);
+            Assert.Contains(await TextAsync("relocated", language), message, StringComparison.Ordinal);
+            Assert.Contains(await TextAsync("reopen", language, ("months", $"Air-{language} 2026-01")), message, StringComparison.Ordinal);
+            var first = await TextAsync(
+                "cell", language, ("sheet", $"Air-{language}"), ("table", $"Flares-{language}"), ("row", "R1"), ("column", $"March-{language}"),
+                ("month", "2026-01"), ("value", "41.5"));
+            var second = await TextAsync(
+                "cell", language, ("sheet", $"Air-{language}"), ("table", $"Flares-{language}"), ("row", "R2"), ("column", $"March-{language}"),
+                ("month", "2026-01"), ("value", await TextOfAsync("issues.waiting.empty", language)));
+            Assert.Contains(await TextAsync("cells", language, ("cells", $"{first}; {second}")), message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await ExecAsync($"""
+                DELETE FROM sec.UserPreference WHERE UserId = 1 AND [Key] = 'language';
+                DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};
+                """);
+        }
+    }
+
+    /// <summary>The message of SQL Server is short: a long list is cut and says so, and what to do is always whole.</summary>
+    [Fact]
+    public async Task A_long_list_of_waiting_values_says_how_many_of_them_it_shows()
+    {
+        var w = await ArrangeWaitingAsync();
+        for (var i = 1; i <= 40; i++)
+        {
+            await WaitAsync(w, $"W{i}", w.MonthColumns[2], new string('9', 200));
+        }
+
+        try
+        {
+            var message = (await Assert.ThrowsAsync<SqlException>(() => MoveAsync(w, "Apply"))).Message;
+
+            Assert.Contains("waitingValues (", message, StringComparison.Ordinal);
+            Assert.Contains(await TextAsync("refused", "en", ("count", "42")), message, StringComparison.Ordinal);
+            Assert.Contains(await TextAsync("reopen", "en", ("months", "Air-en 2026-01")), message, StringComparison.Ordinal);
+            Assert.Matches(@"\(The first [1-9]\d? of 42\)\)", message);
+        }
+        finally
+        {
+            await ExecAsync($"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};");
+        }
+    }
+
+    /// <summary>The script has its own English text for a database without the keys; it is the text of the seed.</summary>
+    [Fact]
+    public async Task The_English_texts_of_the_script_are_those_of_the_seed()
+    {
+        var move = await File.ReadAllTextAsync(ToolPath("Move-Document.sql"));
+        await using var db = Db();
+        var texts = await db.Database
+            .SqlQuery<string>($"SELECT [Key] + N'|' + Value AS Value FROM sys_ecr.UiString WHERE LanguageCode = N'en' AND [Key] LIKE N'documentMove.waiting.%'")
+            .ToListAsync();
+
+        Assert.NotEmpty(texts);
+        Assert.All(texts, t =>
+        {
+            var parts = t.Split('|', 2);
+            Assert.Contains($"('{parts[0]}', N'{parts[1].Replace("'", "''", StringComparison.Ordinal)}')", move, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
+    /// A monthly document that keeps all months in the instance of January, and January is approved: in the column of March a value of the
+    /// source waits in R1, and in R2 the source clears the cell.
+    /// </summary>
+    private async Task<World> ArrangeWaitingAsync()
+    {
+        var w = await ArrangeAsync();
+        static string Named(string name) => $$"""{"en":"{{name}}-en","ru":"{{name}}-ru","kz":"{{name}}-kz"}""";
+        await ExecAsync($"""
+            UPDATE doc.Project SET PeriodKind = {(int)PeriodKind.Monthly} WHERE Id = {w.SourceProjectId};
+            UPDATE cfg.SheetDef SET NameL10n = N'{Named("Air")}' WHERE Id = {w.SheetDefId};
+            UPDATE cfg.TableDef SET NameL10n = N'{Named("Flares")}' WHERE Id = {w.TableDefId};
+            UPDATE cfg.ColumnDef SET HeaderL10n = N'{Named("March")}' WHERE Id = {w.MonthColumns[2]};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt) VALUES ({w.DocumentId}, {w.SheetDefId}, {Jan}, 2, '2026-11-20');
+            """);
+        await WaitAsync(w, "R1", w.MonthColumns[2], "41.5");
+        await WaitAsync(w, "R2", w.MonthColumns[2], value: null);
+        return w;
+    }
+
+    private Task WaitAsync(World w, string rowKey, int columnDefId, string? value)
+        => ExecAsync($$"""
+            DECLARE @blockers nvarchar(max) = N'[{"sheetDefId":{{w.SheetDefId}},"copyId":null,"periods":[{{Jan}}],"shared":false}]';
+            INSERT INTO ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
+                                              BlockersJson, BlockersHash, Since, LastSeenAt)
+            VALUES ({{Jan}}, {{w.Instance}}, N'{{rowKey}}', {{columnDefId}}, 1, {{w.DocumentId}}, {{w.TableDefId}},
+                    {{(value is null ? "NULL" : $"N'{value}'")}}, 1, @blockers, CAST(HASHBYTES('SHA2_256', @blockers) AS binary(32)), '2026-11-26', '2026-11-26');
+            """);
+
+    private Task<long> WaitingAsync(World w)
+        => ScalarAsync($"""
+            SELECT ISNULL(SUM(CAST(CHECKSUM(PeriodKey, TableInstanceId, RowKey, ColumnDefId, Value, BlockersJson, Since, LastSeenAt, LeftAt, LeftByUserId, CAST(RowVersion AS binary(8))) AS bigint)), 0)
+                   + 1000000 * COUNT(*)
               FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId}
             """);
+
+    private async Task<string> TextAsync(string name, string language, params (string Name, string Value)[] values)
+        => values.Aggregate(
+            await TextOfAsync($"documentMove.waiting.{name}", language),
+            (text, v) => text.Replace($"{{{v.Name}}}", v.Value, StringComparison.Ordinal));
+
+    private async Task<string> TextOfAsync(string key, string language)
+    {
+        await using var db = Db();
+        return Assert.Single(await db.Database
+            .SqlQuery<string>($"SELECT Value FROM sys_ecr.UiString WHERE [Key] = {key} AND LanguageCode = {language}")
+            .ToListAsync());
     }
 
     [Fact]
@@ -869,6 +1070,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["ext.SourceEventLink"] = "Counted", ["ext.RowWindowValue"] = "Counted",
         // ✎ D-603: значення PI комірок — за екземпляром, як ext.RowWindowValue (документ їх несе, синк перезгортає).
         ["ext.CellSourceValue"] = "Counted",
+        // fx-held-back-values: the lines go with the document unchanged; the way back compares which cells wait.
+        ["ext.WaitingCellValue"] = "Counted",
 
         // їде за документом, ні Move, ні Reverse не пишуть: шапка, індекс пошуку, позначка читання, результат перевірки, журнали
         // integ-recalc-coalesce: позначка «змінено під час перерахунку» — ключ DocumentId; Move відмовляє при живих задачах, тож
@@ -884,12 +1087,6 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["arc.CellChange"] = "Archive", ["arc.CellPermitPart"] = "Archive", ["arc.TableInstance"] = "Archive",
         ["arc.CellFormulaOverride"] = "Archive", ["arc.TableRow"] = "Archive", ["arc.CellStyle"] = "Archive", ["arc.CellValue"] = "Archive", ["arc.CalcSnapshotRun"] = "Archive",
     };
-
-    /// <summary>
-    /// Reviewed, and on purpose not in the lists of the script: its scan refuses the move while the document has rows there
-    /// (<see cref="A_document_with_a_waiting_value_is_not_moved_and_the_value_goes_on_waiting"/>).
-    /// </summary>
-    private static readonly HashSet<string> RefusedWhileRowsExist = new(StringComparer.Ordinal) { "ext.WaitingCellValue" };
 
     /// <summary>Класифіковані таблиці без жодного зі сканованих стовпців: прив'язані лише через FK, у переліку Move їх немає.</summary>
     private static readonly HashSet<string> ChildOnly = new(StringComparer.Ordinal) { "doc.EditAssignmentRecipient", "ext.SourceEventFieldMap", "ext.SourceEventValueMap" };
@@ -915,11 +1112,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1 AND s.name <> N'dbo'
               AND c.name IN (N'DocumentId', N'TableInstanceId', N'TableRowId', N'CalculationRunId', N'ProjectId')
             """);
-        Assert.Empty(byColumn.Where(x => x.Kind == "D" && !knownDoc.Contains(x.Name) && !RefusedWhileRowsExist.Contains(x.Name)).Select(x => x.Name));
-
-        // The scan refuses only for a table that exists and is in neither list.
-        Assert.All(RefusedWhileRowsExist, name => Assert.Contains((name, "D"), byColumn));
-        Assert.DoesNotContain(RefusedWhileRowsExist, name => knownDoc.Contains(name) || knownProject.Contains(name));
+        Assert.Empty(byColumn.Where(x => x.Kind == "D" && !knownDoc.Contains(x.Name)).Select(x => x.Name));
         Assert.Empty(byColumn.Where(x => x.Kind == "P" && !knownProject.Contains(x.Name)).Select(x => x.Name));
 
         var byKey = await TablesAsync("""

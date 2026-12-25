@@ -190,7 +190,7 @@ public sealed class RecalculationAtomicOrchestratorSqlTests(SqlServerFixture sql
         var rows = await new CalculationResultStore(db, new TestClock(Now))
             .ReadCurrentAsync(world.Doc.DocumentId, Period(month), default);
         var m02 = rows.Where(r => r.OutputCode == "M02").ToList();
-        return m02.Count == 1 ? $"M02|{m02[0].Value:0.####}" : $"M02×{m02.Count}";
+        return m02.Count == 1 ? FormattableString.Invariant($"M02|{m02[0].Value:0.####}") : $"M02×{m02.Count}";
     }
 
     private async Task<int> CurrentRunsAsync(World world, int month)

@@ -98,7 +98,7 @@ public sealed class CalculationOutputWriterChunkingDbTests(SqlServerFixture sql)
             .ToListAsync();
 
         return (
-            [.. results.Select(r => $"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}").Order(StringComparer.Ordinal)],
+            [.. results.Select(r => FormattableString.Invariant($"{r.SourceRowKey}|{r.OutputCode}|{r.Value:0.####}")).Order(StringComparer.Ordinal)],
             [.. steps.Select(s => $"{s.SourceRowKey}|{s.StepOrder}|{s.StepCode}|{(s.HasResult ? "result" : "noresult")}")
                 .Order(StringComparer.Ordinal)]);
     }

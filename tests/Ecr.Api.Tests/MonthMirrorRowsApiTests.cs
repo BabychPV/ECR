@@ -543,10 +543,13 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
         Assert.Equal("DocumentSubmitted", ReasonOf(body));
     }
 
+    private static long InstanceOf(Scenario s, int period)
+        => period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
+
     private static async Task<HttpResponseMessage> PatchTextAsync(
         HttpClient client, Scenario s, int period, params (string Alias, string Value)[] cells)
     {
-        var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
+        var instanceId = InstanceOf(s, period);
         using var read = await client.GetAsync(new Uri(
             $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}", UriKind.Relative)).ConfigureAwait(false);
         var text = await read.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -676,7 +679,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
 
     private static Task<HttpResponseMessage> PostRowAsync(HttpClient client, Scenario s, int period, string rowKey)
     {
-        var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
+        var instanceId = InstanceOf(s, period);
         return client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/rows", UriKind.Relative),
             new { tableInstanceId = instanceId, rowKey });
@@ -690,7 +693,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     private static Task<HttpResponseMessage> PatchNewRowsAsync(
         HttpClient client, Scenario s, int period, string[] rowKeys, params (string Alias, decimal Value)[] cells)
     {
-        var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
+        var instanceId = InstanceOf(s, period);
         return client.PatchAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
             new
@@ -713,7 +716,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
 
     private static Task<HttpResponseMessage> DeleteRowAsync(HttpClient client, Scenario s, int period, string rowKey)
     {
-        var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
+        var instanceId = InstanceOf(s, period);
         return client.DeleteAsync(new Uri(
             $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}/rows/{rowKey}", UriKind.Relative));
     }
@@ -721,7 +724,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     private static async Task<HttpResponseMessage> PatchAsync(
         HttpClient client, Scenario s, int period, string rowKey, params (string Alias, decimal Value)[] cells)
     {
-        var instanceId = period == s.ViewPeriod ? s.Doc.TableInstanceId : s.Others[period].TableInstanceId;
+        var instanceId = InstanceOf(s, period);
         using var read = await client.GetAsync(new Uri(
             $"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}", UriKind.Relative)).ConfigureAwait(false);
         var text = await read.Content.ReadAsStringAsync().ConfigureAwait(false);

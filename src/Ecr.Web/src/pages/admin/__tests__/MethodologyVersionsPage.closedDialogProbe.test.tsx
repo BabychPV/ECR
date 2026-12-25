@@ -54,6 +54,7 @@ function read(url: string): unknown {
     };
   }
   if (url.endsWith('/api/v1/methodologies/1/versions')) return [Version];
+  if (url.includes('/publications')) return { items: [], part: null };
 
   return [];
 }
