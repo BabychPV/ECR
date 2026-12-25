@@ -20,6 +20,7 @@ import { noteSliceRead } from './sliceReadTime';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { askCalcStatusAgain, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer, setCalcStatusOfEndedJob } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { noteJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
 
 // The patch request and its application to the cache are in `cellPatchRequest.ts` (`D-132`); re-exported for the grid and tests.
@@ -344,6 +345,7 @@ export function followRecalculation(
   }
   const follower = { jobId, settle: options.settle === true, savedAt };
   activeFollowers.set(key, follower);
+  const endFollowed = noteJobFollowed(documentId);
   void (async () => {
     let polledJob = follower.jobId;
     let settled = false;
@@ -406,6 +408,7 @@ export function followRecalculation(
       // Polling error: the follower ends, the grid (if mounted) takes over following — see `finally`.
     } finally {
       if (activeFollowers.get(key) === follower) activeFollowers.delete(key);
+      endFollowed();
       followedAutoRuns.delete(polledJob);
       // ⚠ AN-108 / P2-03: while the follower lived, the mounted grid did not hold its own timer (`isFollowedJob`). It left
       // without waiting for the end — one re-request will make the grid's observer recompute the interval and follow by itself.

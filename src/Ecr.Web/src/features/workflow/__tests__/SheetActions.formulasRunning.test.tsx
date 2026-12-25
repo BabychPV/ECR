@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -71,7 +71,8 @@ describe('SheetActions while only the formulas of the edit run', () => {
     act(() => followRecalculation(client, 'formulas#1', documentId, Period, { settle: true }));
 
     await waitFor(async () => expect(await isHeld()).toBe(true));
-    expect(document.body.textContent).toContain('document.head.waitRecalculatingNoStep');
+    fireEvent.focus(await submit());
+    await waitFor(() => expect(document.body.textContent).toContain('document.notices.submitWaitsRecalc'));
     expect(requests()).toBe(before);
 
     await act(async () => answer(json({ job: { jobId: 'formulas#1', state: 'Succeeded', writtenCount: 0 }, calcStatus: quiet })));

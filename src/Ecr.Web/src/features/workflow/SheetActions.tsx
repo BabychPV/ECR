@@ -16,6 +16,7 @@ import { locksDataActions, type DocumentLock } from '@/features/documents/docume
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
 import { calcStatusKey, calcStatusQuery, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { onlyOtherMonths } from '@/features/documents/calcStatus/calcStatusModel';
+import { useJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
@@ -1657,9 +1658,14 @@ export function useSheetActions({
   // F80: the month of the button is ready, and only other months are left. The server refuses all the same (its rule is the whole year), so
   // the reason is named: without it the person waits for a month that has been calculated.
   const ownJobs = Array.isArray(calcStatus.data?.activeJobs) ? calcStatus.data.activeJobs.filter((job) => job.kind !== 'cascade') : [];
-  const waitsForOthers = (month: number | null): boolean => !recalcRunning && month !== null && onlyOtherMonths(ownJobs, month);
+  // F80: the formulas of the last edit run, and `calc-status` does not know the job yet, but the server already refuses. Apart from
+  // `ownRecalcPending`: their end is not the end of a calculation, nothing is asked again because of it.
+  const formulasRun = useJobFollowed(documentId);
+  const waitsForNumbers = ownRecalcPending || formulasRun;
+  const waitsForOthers = (month: number | null): boolean =>
+    !recalcRunning && !formulasRun && month !== null && onlyOtherMonths(ownJobs, month);
   const recalcWaitText = (month: number | null): string | null => {
-    if (!ownRecalcPending) return null;
+    if (!waitsForNumbers) return null;
     if (waitsForOthers(month)) return t('document.head.waitOtherMonths');
     if (ownJob?.state === 'Queued' && ownJob.queuePosition != null) return t('document.head.waitQueued', { position: ownJob.queuePosition });
     return ownJob?.stepDone != null && ownJob.stepTotal != null
@@ -1667,7 +1673,7 @@ export function useSheetActions({
       : t('document.head.waitRecalculatingNoStep');
   };
   const recalcWaitReason = (month: number | null): string | null =>
-    !ownRecalcPending ? null : waitsForOthers(month) ? t('document.notices.submitWaitsOtherMonths') : t('document.notices.submitWaitsRecalc');
+    !waitsForNumbers ? null : waitsForOthers(month) ? t('document.notices.submitWaitsOtherMonths') : t('document.notices.submitWaitsRecalc');
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1796,7 +1802,7 @@ export function useSheetActions({
       : unapprovedSource !== null
         ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
         : (refreshReason ?? recalcWaitReason(submitPeriod) ?? neverCalculatedReason);
-  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !ownRecalcPending;
+  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !waitsForNumbers;
 
   // A calculation has ended, whoever started it: every sheet that still counts as never calculated is asked again, also one of another tab
   // (its answer would be taken from the cache).
