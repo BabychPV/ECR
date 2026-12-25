@@ -25,7 +25,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
 
         await using var read = Context();
         var found = await MonthReads(read, "Document.View").HandleAsync(
-            document.DocumentId, document.PeriodKey.Value, CancellationToken.None);
+            document.DocumentId, document.PeriodKey.Value, year: false, CancellationToken.None);
 
         var item = Assert.Single(found.Items);
         Assert.Equal("Area", item.FieldName.Values["en"]);
@@ -33,11 +33,18 @@ public sealed partial class RegistryFieldRetirementSqlTests
         Assert.NotEmpty(item.ReaderName);
         Assert.False(item.MayRead);
         Assert.False(found.CanBringBack);
+        Assert.True(found.MonthApproved);
+        Assert.Equal([document.PeriodKey.Value], item.PeriodKeys);
+
+        // The list of a year names only months that are not approved.
+        var ofYear = await MonthReads(read, "Document.View").HandleAsync(
+            document.DocumentId, document.PeriodKey.Value, year: true, CancellationToken.None);
+        Assert.Empty(ofYear.Items);
 
         var administrator = await MonthReads(
                 read, "Document.View", Ecr.Application.Registries.SaveRegistryDefinitionHandler.Permission,
                 Ecr.Application.Registries.PublishRegistryDefinitionHandler.Permission)
-            .HandleAsync(document.DocumentId, document.PeriodKey.Value, CancellationToken.None);
+            .HandleAsync(document.DocumentId, document.PeriodKey.Value, year: false, CancellationToken.None);
 
         Assert.True(administrator.CanBringBack);
     }
@@ -56,7 +63,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
 
         await using var read = Context();
         var found = await MonthReads(read, "Document.View").HandleAsync(
-            document.DocumentId, document.PeriodKey.Value, CancellationToken.None);
+            document.DocumentId, document.PeriodKey.Value, year: true, CancellationToken.None);
 
         Assert.Empty(found.Items);
     }

@@ -901,13 +901,15 @@ public sealed class DocumentsController(
 
     /// <summary>
     /// What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence
-    /// before a month is given back. Right <c>Document.View</c>. Empty when nothing retired is read.
+    /// before a month is given back; with <c>year=true</c>, the months of the year that are not approved. Right
+    /// <c>Document.View</c>. Empty when nothing retired is read.
     /// </summary>
     [HttpGet("{id:long}/retired-field-reads")]
     [ProducesResponseType<Ecr.Application.Registries.Retirement.RetiredFieldReadsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> RetiredFieldReads(long id, [FromQuery] int periodKey, CancellationToken ct)
-        => Ok(await retiredFieldReads.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
+    public async Task<IActionResult> RetiredFieldReads(
+        long id, [FromQuery] int periodKey, CancellationToken ct, [FromQuery] bool year = false)
+        => Ok(await retiredFieldReads.HandleAsync(id, periodKey, year, ct).ConfigureAwait(false));
 
     /// <summary>
     /// ✎ D-565 (PERF-03): кроки розрахунку одного рядка в актуальному прогоні — «який крок упав і з якими входами» для

@@ -36011,6 +36011,78 @@
         ],
         "type": "object"
       },
+      "RetiredFieldReadDto": {
+        "description": "One calculation that reads one retired field.",
+        "properties": {
+          "fieldName": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Field."
+          },
+          "mayRead": {
+            "description": "The name of the field is computed in the text: it may read this field.",
+            "type": "boolean"
+          },
+          "periodKeys": {
+            "description": "The asked months that are calculated with this reader.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "readerName": {
+            "description": "Names of the reader, outermost first: sheet, table, column; or the methodology.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "registryName": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Registry of the field."
+          },
+          "retiredAt": {
+            "description": "When the field was retired.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "readerName",
+          "fieldName",
+          "registryName",
+          "retiredAt",
+          "mayRead",
+          "periodKeys"
+        ],
+        "type": "object"
+      },
+      "RetiredFieldReadsDto": {
+        "description": "What of the calculations of a month, or of the months of a year, reads a retired registry field.",
+        "properties": {
+          "canBringBack": {
+            "description": "The person who asks may bring a field back.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "One entry for each reader and field; empty when no retired field is read.",
+            "items": {
+              "$ref": "#/components/schemas/RetiredFieldReadDto"
+            },
+            "type": "array"
+          },
+          "monthApproved": {
+            "description": "Every sheet is approved for the asked month; false for a year.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "canBringBack",
+          "monthApproved"
+        ],
+        "type": "object"
+      },
       "ReturnEditAssignmentRequest": {
         "description": "Тіло повернення на доопрацювання.",
         "properties": {
@@ -70030,6 +70102,84 @@
         "summary": "✎ perf-missing-inputs-panel: порожні обов'язкові входи методологій УСІХ видимих таблиць документа за період — один\nзапит замість запиту на кожну таблицю; число звернень до бази не залежить від кількості таблиць і рядків. Право\n`Document.View`; невидимий у періоді документ — 404; схованих таблиць у переліку немає, схованих колонок — теж.",
         "tags": [
           "RequiredInputs"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/retired-field-reads": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredFieldReadsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredFieldReadsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredFieldReadsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence\nbefore a month is given back; with `year=true`, the months of the year that are not approved. Right\n`Document.View`. Empty when nothing retired is read.",
+        "tags": [
+          "Documents"
         ]
       }
     },
