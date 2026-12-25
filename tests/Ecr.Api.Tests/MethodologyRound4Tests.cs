@@ -128,10 +128,27 @@ public sealed class MethodologyRound4Tests(SqlServerFixture sql)
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}");
 
-        var entry = Assert.Single(JsonDocument.Parse(body).RootElement.EnumerateArray().ToList());
+        var root = JsonDocument.Parse(body).RootElement;
+        var entry = Assert.Single(root.GetProperty("items").EnumerateArray().ToList());
+        Assert.False(root.TryGetProperty("part", out var whole) && whole.ValueKind == JsonValueKind.Object);
         Assert.Equal("1.0", entry.GetProperty("version").GetString());
         Assert.Equal("R4M: own", entry.GetProperty("changeReason").GetString());
         Assert.False(string.IsNullOrEmpty(entry.GetProperty("changedByName").GetString()));
+
+        // Each entry carries the text of its differences: the newest 500 come, and the answer says of how many.
+        await using (var db = new EcrDbContext(Options()))
+        {
+            await db.Database.ExecuteSqlAsync($$"""
+                INSERT INTO aud.PublicationEvent (ChangedAt, EntityType, EntityId, ResultDiffJson, ChangeReason, ChangedByUserId)
+                SELECT TOP (500) DATEADD(SECOND, 1, SYSUTCDATETIME()), N'calc.MethodologyVersion', {{stand.VersionId}}, N'{}', N'R4M: many', {{signedIn.UserId}}
+                  FROM sys.all_objects
+                """).ConfigureAwait(true);
+        }
+
+        var full = JsonDocument.Parse(await client.GetStringAsync(
+            new Uri($"/api/v1/methodologies/{stand.MethodologyId}/publications", UriKind.Relative)).ConfigureAwait(true)).RootElement;
+        Assert.Equal(500, full.GetProperty("items").GetArrayLength());
+        Assert.Equal(501, full.GetProperty("part").GetProperty("total").GetInt32());
     }
 
     // ── Опора ─────────────────────────────────────────────────────────────

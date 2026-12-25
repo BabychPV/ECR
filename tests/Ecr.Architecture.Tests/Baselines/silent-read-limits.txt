@@ -5,49 +5,21 @@
 # Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
 # A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
 # A new limit: read "limit + 1" and refuse or say so; it needs no row here.
-screen|src/Ecr.Adapters.PiAf/PiSqlClientDataSource.cs|ReadElementsAsync(MaxCatalogRows)|1|source catalogue shown while a mapping is set up
-screen|src/Ecr.Adapters.PiAf/PiSqlClientDataSource.cs|loop<MaxCatalogRows|2|source catalogue shown while a mapping is set up
-screen|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|Take(MaxElementPaths)|1|source catalogue shown while a mapping is set up
-screen|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|loop<MaxElementPaths|1|source catalogue shown while a mapping is set up
-screen|src/Ecr.Adapters.PiAf/PiWebApiDataSource.cs|loop<MaxItemsPerLevel|1|source catalogue shown while a mapping is set up
-screen|src/Ecr.Adapters.Sql/SqlDataSource.cs|loop<MaxCatalogRows|1|source catalogue shown while a mapping is set up
-screen|src/Ecr.Application/Documents/CalculationIssueHints.cs|Take(MaxOptions)|1|list shown to a person; not proven that it says it is a part
-screen|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<20|1|list shown to a person; not proven that it says it is a part
-screen|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MentionScanBudget|1|list shown to a person; not proven that it says it is a part
-screen|src/Ecr.Application/Documents/DocumentQueryHandlers.cs|ListOwnersAsync(MaxOwners)|1|owners offered as a filter; the search narrows them, the list does not say there are more
-screen|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|break at MaxVisibilityProfiles|1|people whose view is worked out; the rest are shown as unknown
-screen|src/Ecr.Application/Documents/VersionMigration/VersionMigrationPlanner.cs|Take(VersionMigrationLookupRemaps.MaxListed)|2|examples or names in a message; that it says there are more is not proven
-screen|src/Ecr.Application/Integration/IntegrationHandlers.cs|Take(MaxPositioned)|1|list shown to a person; not proven that it says it is a part
-screen|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|LinksOfRowAsync(MaxEventLinks)|1|sources of one cell
-screen|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|MapsAsync(MaxMaps)|1|sources of one cell
-screen|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|Take(MaxEvents)|1|events shown in the source panel
-screen|src/Ecr.Application/Notifications/NotificationChannelHandlers.cs|Take(ProbeRecipientLimit)|1|examples or names in a message; that it says there are more is not proven
-screen|src/Ecr.Application/Projects/MyTasks/ListMyProjectTasksHandler.cs|Take(MaxRecipientChecks)|1|list shown to a person; not proven that it says it is a part
-screen|src/Ecr.Application/Projects/MyTasks/ListMyProjectTasksHandler.cs|break at MaxArchiveChecks|1|projects checked for the archive task; that it shows a part is not proven
-screen|src/Ecr.Application/Registries/Nae/NaeHandlers.cs|Take(MaxIssues)|1|examples or names in a message; that it says there are more is not proven
-screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|ReadRegistrySetSwitchesAsync(Limit)|1|the last changes of a registry
-screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|ReadStructureChangesAsync(Limit)|1|the last changes of a registry
-screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|1|list shown to a person; not proven that it says it is a part
-screen|src/Ecr.Application/Sources/MappingPreviewHandlers.cs|break at RowLimit|2|rows of a mapping preview; that it shows a part is not proven
-screen|src/Ecr.Infrastructure/Jobs/DbJobQueuePosition.cs|TOP(200)|1|jobs counted before this one
-screen|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|failures in a mail digest
-screen|src/Ecr.Infrastructure/Persistence/CalcSubjectSyncStore.cs|Take(ICalcSubjectStore.MaxIssues)|2|examples or names in a message; that it says there are more is not proven
-screen|src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs|Take(MaxScanned)|1|candidates of the column search before the filter; the copy has 145,291 columns
-screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
-screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publication history of a methodology, newest first
-screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
-screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
-screen|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
 told|src/Ecr.Api/Health/RecalcOutboxHealthCheck.cs|Take(DocumentsShown)|1|the line ends with "+N" for the documents not named
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at PiAfCatalogReader.MaxNodesPerLevel|2|the listing is marked as cut
+told|src/Ecr.Adapters.PiAf/PiSqlClientDataSource.cs|ReadElementsAsync(MaxCatalogRows)|1|a full list is marked incomplete
+told|src/Ecr.Adapters.PiAf/PiSqlClientDataSource.cs|break at MaxCatalogRows|2|a mark in the catalogue says that it goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|Take(PiAfCatalogReader.MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the listing is marked as cut
 told|src/Ecr.Adapters.PiAf/PiSqlClientViews.cs|ReadEntityRowsAsync(MaxCatalogRows)|1|the answer has a mark or the total
+told|src/Ecr.Adapters.PiAf/PiWebApiDataSource.cs|loop<MaxItemsPerLevel|1|a mark in the catalogue says that it goes on; the check of elements is marked incomplete
+told|src/Ecr.Adapters.Sql/SqlDataSource.cs|break at MaxCatalogRows|1|a mark in the catalogue says that it goes on
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
+told|src/Ecr.Application/Audit/SheetChangesSinceSubmission.cs|ReadCellsAsync(RecordsPerPage)|1|the rest is behind "load more", and the count says "at least"
 told|src/Ecr.Application/Calculations/ApprovedBindingNumbers.cs|Take(Examples)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 told|src/Ecr.Application/Documents/Waiting/WaitingIssues.cs|Take(ShownValues)|1|the answer has the total; the screen says "The first 100 of 250" and that a decision is about all of them
@@ -72,7 +44,13 @@ told|src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs|Take(Max
 told|src/Ecr.Application/DocumentDependencies/CollectionGraph.cs|Take(GetDependencyGraphHandler.MaxEvidencePerEdge)|1|evidence of one edge
 told|src/Ecr.Application/DocumentDependencies/GetDependencyGraphHandler.cs|Take(MaxEdges)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/DocumentDependencies/GetDependencyGraphHandler.cs|Take(MaxEvidencePerEdge)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/CalculationIssueHints.cs|Take(MaxOptions)|1|the part field of the answer says so
+told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|SearchCandidatesAsync(MentionScanBudget)|1|where the check for more begins; the part field of the answer says so
+told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MaxMentions|1|the part field of the answer says so
+told|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MentionScanBudget|1|the part field of the answer says so
+told|src/Ecr.Application/Documents/DocumentQueryHandlers.cs|Take(MaxOwners)|1|the part field of the answer says so
 told|src/Ecr.Application/Documents/DocumentVersionHandlers.cs|Take(MaxItems)|3|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|break at MaxVisibilityProfiles|1|the others are shown as unknown
 told|src/Ecr.Application/Documents/EditAssignments/EditAssignmentIssuerHandlers.cs|ListAsync(MaxItems)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/GetCalculationIssuesHandler.cs|Take(CalculationIssuesDto.MaxFormulaErrors)|2|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|ReadRowStepsAsync(MaxSteps)|1|the answer has a mark or the total
@@ -93,14 +71,21 @@ told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandle
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|4|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(NamedColumns)|1|the text says how many more; the preview lists them all
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/VersionMigrationPlanner.cs|Take(VersionMigrationLookupRemaps.MaxListed)|2|the part field of the answer says so
 told|src/Ecr.Application/Integration/GetJobStatisticsHandler.cs|ReadAsync(MaxRuns)|1|the answer has a mark or the total
 told|src/Ecr.Application/Integration/JobStatistics.cs|Take(MaxGroups)|1|the number of groups stands beside them; the slowest are named as such
 told|src/Ecr.Application/Integration/JobStatistics.cs|Take(SlowestCount)|1|the number of groups stands beside them; the slowest are named as such
+told|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|FoldAsync(FoldMaxPoints)|1|above it there is no number at all, the answer says that there are too many points
+told|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|Take(MaxEventLinks)|1|the part field of the answer says so
+told|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|Take(MaxEvents)|1|the part field of the answer says so
+told|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|Take(MaxMaps)|1|the part field of the answer says so
+told|src/Ecr.Application/Projects/MyTasks/ListMyProjectTasksHandler.cs|Take(MaxRecipientChecks)|1|the part field of the answer says so
 told|src/Ecr.Application/Integration/RawData/PiEventDataHandler.cs|Take(MaxRemovals)|1|the answer has a mark or the total
 told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxIntervals)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxTags)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs|Take(20)|2|the count stands beside the examples
 told|src/Ecr.Application/Permits/Import/PermitImportWorkbookHandler.cs|ReadAsync(MaxRows)|1|a longer file is refused
+told|src/Ecr.Application/Permits/Lists/PermitListCatalog.cs|ListTopActiveEntriesAsync(PreviewSize)|1|the first values beside the number of all of them
 told|src/Ecr.Application/Permits/PermitTypeErrors.cs|Take(shown)|1|examples in a message; the count is named and the list ends with an ellipsis
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
@@ -115,14 +100,17 @@ told|src/Ecr.Application/Registries/GetRegistryUsageHandler.cs|FindDefinitionUsa
 told|src/Ecr.Application/Registries/Impact/RegistryImpactHandlers.cs|ListImpactedAsync(IRegistryImpactStore.MaxRows)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|the count stands beside the examples
+told|src/Ecr.Application/Registries/Nae/NaeHandlers.cs|Take(MaxIssues)|1|the part field of the answer says so
 told|src/Ecr.Application/Registries/Nae/NaeTreeManualHandler.cs|Take(MaxIssues)|1|the count stands beside the examples
 told|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|FindFieldChainConsumersAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
+told|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|1|the part field of the answer says so
 told|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(20)|1|the count stands beside the examples
 told|src/Ecr.Application/ReportDatasets/ReportDatasetCoverageRules.cs|Take(MaxNamedColumns)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Security/AdminBypass.cs|Take(MaxScopes)|1|the count stands beside the examples
 told|src/Ecr.Application/Sources/Deletion/SourceDeleteHandler.cs|Take(20)|1|the whole list goes with the refusal
 told|src/Ecr.Application/Sources/Deletion/SourceDeletionContracts.cs|Take(MaxItems)|3|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Sources/MappingPreviewHandlers.cs|LoadAsync(MaxPoints)|1|the answer has a mark or the total
+told|src/Ecr.Application/Sources/MappingPreviewHandlers.cs|break at RowLimit|2|the part field of the answer says so
 told|src/Ecr.Application/Sources/SourceDryRunHandler.cs|Take(MaxUnmatchedValues)|1|the count stands beside the examples
 told|src/Ecr.Application/Sources/WindowFold.cs|loop<MaxReads|1|the part not read is returned as a gap
 told|src/Ecr.Application/Templates/ColumnUsageHandler.cs|FindColumnUsageAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
@@ -158,14 +146,18 @@ told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|ReadTableAsync(Flert
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|the count stands beside the examples
 told|src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs|Take(DocumentsNotWrittenException.Named)|1|only the names in the text of the failure; the count is of all
+told|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|1|the mail says that there were more
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
+told|src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs|TOP(3)|1|the number of a parameter, not a limit: it is the page asked for, and the answer says that it shows a part
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
 told|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|Take(LimitOf(Ceiling, filter) + 1)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver); the read of one run (ReadRunAsync) is refused above one ceiling
 told|src/Ecr.Infrastructure/Persistence/CampaignDocumentStore.cs|Take(MaxNames)|1|the answer has a mark or the total
 told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)|1|coverage of a run; one more is read to say that there are more
+told|src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs|Take(string.IsNullOrEmpty(trimmed) ? take + 1 : MaxScanned + 1)|1|the part field of the answer says so
+told|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(MaxPublications)|1|the part field of the answer says of how many
 told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|the refusal has the full counts
 told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
 told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMapConversionStore.MaxCandidates + 1)|1|the handler refuses above the limit
@@ -179,9 +171,12 @@ told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value
 told|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|examples in a refusal; the whole step is refused
 bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Adapters.Excel/ImportColumnNames.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|Take(MaxElementPaths)|1|places of one element in the tree
+bounded|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|loop<MaxElementPaths|1|places of one element in the tree
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxMonths)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTables)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fixed size: mentions of a message, bytes of an address, reports of a request
+bounded|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/CalcSubjectStreamService.cs|ReadTableAsync(PreviewRows)|2|the first rows of a preview, named as such in its caption; the sync reads the whole view
 bounded|src/Ecr.Application/Consistency/RunConsistencyCheckHandler.cs|ListRecentAsync(ListJobsHandler.MaxLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Documents/Discussions/TableDiscussionAccess.cs|Take(MaxMentions)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|loop<4|1|guard against a cycle, far above the deepest tree
@@ -189,8 +184,10 @@ bounded|src/Ecr.Application/Documents/TableQuery/TableQueryEngine.cs|Take(Formul
 bounded|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListRecentAsync(ActiveJobScanLimit)|1|unfinished jobs of one kind, picked by the query
 bounded|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListUsersWithGrantsAsync(MaxInvalidatedUsers)|1|more users than an installation has
 bounded|src/Ecr.Application/Integration/DataSourceHandlers.cs|loop<16|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Integration/IntegrationHandlers.cs|Take(MaxPositioned)|1|every job is shown; only the place in the queue is worked out for the first
 bounded|src/Ecr.Application/Integration/JobCompletionWarning.cs|loop<4|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Application/Integration/ProbeSourcePathHandler.cs|Take(MaxSuggestions)|1|suggestions of similar names
+bounded|src/Ecr.Application/Notifications/NotificationChannelHandlers.cs|Take(ProbeRecipientLimit)|1|a test mail goes to a few people on purpose
 bounded|src/Ecr.Application/Notifications/SmtpEndpointPolicy.cs|Take(12)|1|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Notifications/SmtpEndpointPolicy.cs|Take(8)|2|fixed size: mentions of a message, bytes of an address, reports of a request
 bounded|src/Ecr.Application/Permits/Import/PermitImportLookupHandler.cs|loop<64|1|guard against a cycle, far above the deepest tree
@@ -200,6 +197,7 @@ bounded|src/Ecr.Application/Registries/Nae/NaeTreeNodePolicy.cs|loop<64|1|guard 
 bounded|src/Ecr.Application/Templates/Package/Import/TemplateImportRegistryWriter.cs|loop<64|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Domain/Services/CellWindowRule.cs|loop<MaxGap|1|months searched for the nearest window
 bounded|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(60)|1|characters of a code
+bounded|src/Ecr.Infrastructure/Jobs/DbJobQueuePosition.cs|TOP(200)|1|a sample for the usual duration, not a list
 bounded|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(100)|1|months of one year
 bounded|src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs|loop<MaxPasses|1|more passes than the links of a chain times the months of a year
 bounded|src/Ecr.Infrastructure/Jobs/JobWorker.cs|ExpireEndedAsync(JobQueueLimits.MaxReclaims)|1|attempts of one job, not a read
@@ -249,18 +247,24 @@ batch|src/Ecr.Application/Integration/GapFinder.cs|break at MaxGaps|1|gaps colle
 batch|src/Ecr.Application/Integration/RawData/PiEventDataHandler.cs|PageAsync(ExportPageSize)|1|the next page follows until the list ends
 batch|src/Ecr.Application/Integration/RawData/RawDataQuery.cs|Take(ExportPageSize)|1|page of a streamed export; the loop goes on
 batch|src/Ecr.Application/Sources/RowWindowMapHandlers.cs|OpenInstancesAsync(MaxFetchInstances)|1|the next page follows until the list ends
+batch|src/Ecr.Application/Workflow/ApprovalQueue/ListMyApprovalQueueHandler.cs|ListSubmittedAsync(BatchSize)|2|the loop goes on from the last row; a stop is a cursor in the answer
+batch|src/Ecr.Application/Workflow/ReturnedSheets/ListMyReturnedSheetsHandler.cs|ListReturnedAsync(BatchSize)|1|the loop goes on from the last row; a stop is a cursor in the answer
 batch|src/Ecr.Calculations/MethodologyResolver.cs|loop<PrefetchChunk|1|size of one prefetch; the rest is read on demand
 batch|src/Ecr.Calculations/ScriptProgramCache.cs|Take(Math.Max(1, Capacity / 4))|1|eviction from a cache
 batch|src/Ecr.Infrastructure/Integration/OutboxDispatcher.cs|Take(MaxPerRun)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|Take(Chunk)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs|PurgeFinishedAsync(PurgeBatch)|1|deleted in portions until none is left or the time is up; the next pass goes on
+batch|src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs|PurgeRoutineSucceededAsync(PurgeBatch)|1|deleted in portions until none is left or the time is up; the next pass goes on
 batch|src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs|Take(MaxRunsPerSweep)|3|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ArchiveTransferJob.cs|Take(20)|1|projects, boundaries and batches of the archive transfer
+batch|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|RunAsync(ArchiveTamperCheck.Budget)|1|a time, not a number of rows; an unfinished pass is marked and does not close issues
 batch|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|TOP(FairCandidates)|1|candidates of one claim; the next claim looks again
 batch|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|TOP(FairWindow)|1|candidates of one claim; the next claim looks again
 batch|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(EnqueueBatchSize)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(GetSubmissionTargetHandler.MaxSheetsPerBatch)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxActorCandidates)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxWarmSlices)|1|warm-up of a cache; what is not warmed is read on demand
+batch|src/Ecr.Infrastructure/Jobs/DocumentRecalcMarkSweeper.cs|FindStaleAsync(BatchSize)|1|marks taken are removed; the pass of the next minute takes the others
 batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|Take(MaxInstances)|1|a batch; the next pass or chunk goes on

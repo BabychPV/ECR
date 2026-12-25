@@ -127,7 +127,7 @@ test.describe('Permit numbers fit', () => {
     ];
     await paste.getByRole('textbox', { name: 'Rows' }).fill(rows.map((row) => row.join('\t')).join('\n'));
     await paste.getByRole('button', { name: 'Check rows' }).click();
-    await paste.getByRole('button', { name: 'Add 3 rows' }).click();
+    await paste.getByRole('button', { name: 'Add rows: 3' }).click();
     await expect(page.getByRole('row', { name: /Mineral petroleum oil/ })).toBeVisible({ timeout: 15_000 });
 
     const region = page.getByRole('region', { name: /Emission limits/ });

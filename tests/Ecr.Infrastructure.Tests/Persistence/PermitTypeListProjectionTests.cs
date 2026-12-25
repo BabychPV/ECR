@@ -21,8 +21,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// Мутаційний доказ: у <c>PermitTypeStore.ListSummariesAsync</c> віддати <c>t.DraftJson</c> без умови на розмір - червоніє
 /// перший тест (великий текст у відповіді БД) і другий (великий текст розібрано, а не опубліковане зведення).
 /// </remarks>
-[Collection("SqlServer")]
-public sealed class PermitTypeListProjectionTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime
+[Collection(SqlServerLargeCollection.Name)]
+public sealed class PermitTypeListProjectionTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>, IAsyncLifetime
 {
     private readonly string _tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
 

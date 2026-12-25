@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react';
 import { Group, Select, Text, type ComboboxData } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
+import { keepPartOption, listPartOption } from '@/shared/ui/listPart';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { listDocumentOwners } from './documentListApi';
 import type { OwnerFilterValue } from './documentListFilters';
@@ -70,7 +71,7 @@ export function DocumentOwnerFilter({
       ? value === MineValue
         ? t('documents.filterMine')
         : t('documents.ownersAll')
-      : (ownerName ?? people.data?.find((person) => person.userId === owner)?.displayName ?? t('documents.ownerSelected'));
+      : (ownerName ?? people.data?.items.find((person) => person.userId === owner)?.displayName ?? t('documents.ownerSelected'));
 
   const typed = search.trim() === selectedLabel ? '' : search.trim();
   const appliedSearch = useDebouncedFilter(typed);
@@ -81,7 +82,8 @@ export function DocumentOwnerFilter({
     staleTime: 30_000,
   });
 
-  const list = appliedSearch !== '' ? (found.data ?? people.data) : people.data;
+  const answer = appliedSearch !== '' ? (found.data ?? people.data) : people.data;
+  const list = answer?.items;
   const counts = new Map((list ?? []).map((person) => [String(person.userId), person.documentCount]));
   const items = (list ?? []).map((person) => ({ value: String(person.userId), label: person.displayName }));
 
@@ -93,7 +95,7 @@ export function DocumentOwnerFilter({
   const data: ComboboxData = [
     { value: AllValue, label: t('documents.ownersAll') },
     { value: MineValue, label: t('documents.filterMine') },
-    ...(items.length > 0 ? [{ group: t('documents.ownerPeople'), items }] : []),
+    ...(items.length > 0 ? [{ group: t('documents.ownerPeople'), items: [...items, ...listPartOption(answer?.part)] }] : []),
   ];
 
   const loading = requested && (people.isPending || (appliedSearch !== '' && found.isPending));
@@ -108,6 +110,7 @@ export function DocumentOwnerFilter({
       data={data}
       value={value}
       searchable
+      filter={keepPartOption}
       searchValue={search}
       onSearchChange={setSearch}
       allowDeselect={false}

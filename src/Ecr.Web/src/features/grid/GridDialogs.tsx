@@ -68,6 +68,11 @@ export default function GridDialogs({
             {t('grid.rejectedAmbiguousHint')}
           </Text>
         )}
+        {rejected.some((rejection) => rejection.kind === 'entry') && (
+          <Text size="sm" mb="sm">
+            {t('grid.rejectedEntryHint')}
+          </Text>
+        )}
         <List size="sm">
           {rejected.map((rejection) => (
             <List.Item key={cellKey(rejection.rowKey, rejection.columnCode)}>

@@ -24,6 +24,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// актуальних прогонів (нові розрахункові <c>F_&lt;X&gt;</c> = новий актуальний прогін); затверджені місяці.
 /// ⛔ Шляхи, що пишуть комірки БЕЗ піднімання версії рядка (перерахунок формул документа, прив'язка до дозволів), відбитку
 /// невидимі: тому за наявності формули чи прив'язки на таблицях складу завантажувач кеш не вмикає (див. його remarks).
+/// A month that lies in the archive cannot be edited; its numbers change only when the year is given back, corrected and moved again, and
+/// that is another completed run of <c>itg.ArchiveRun</c>, which is part of the fingerprint.
 /// Пряма SQL-правка <c>doc.CellValue</c> без версії рядка також не видна — як і оптимістичному блокуванню рядка.
 /// </para>
 /// <para>
@@ -123,6 +125,7 @@ public sealed class SourceDocumentCompositionCache
         IEnumerable<(int TableDefId, string RowKey, int Ordinal, string Export)> rowDefs,
         IEnumerable<(int Id, int TableDefId, string Code, int Month)> monthColumns,
         IEnumerable<(long DocumentId, int PeriodKey, long RunId)> currentRuns,
+        IEnumerable<(long Id, long? ArchiveRunId, bool HasSnapshot)> archived,
         IEnumerable<(long DocumentId, int TableDefId, int Year, int Month)> approvedMonths)
     {
         var text = new StringBuilder();
@@ -135,6 +138,7 @@ public sealed class SourceDocumentCompositionCache
         Section(text, "c", monthColumns.OrderBy(x => x.Id), x => F($"{x.Id},{x.TableDefId},{x.Code},{x.Month}"));
         Section(text, "u", currentRuns.OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.RunId),
             x => F($"{x.DocumentId},{x.PeriodKey},{x.RunId}"));
+        Section(text, "m", archived.OrderBy(x => x.Id), x => F($"{x.Id},{x.ArchiveRunId},{(x.HasSnapshot ? 1 : 0)}"));
         Section(text, "a", approvedMonths.OrderBy(x => x.DocumentId).ThenBy(x => x.TableDefId).ThenBy(x => x.Year).ThenBy(x => x.Month),
             x => F($"{x.DocumentId},{x.TableDefId},{x.Year},{x.Month}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));

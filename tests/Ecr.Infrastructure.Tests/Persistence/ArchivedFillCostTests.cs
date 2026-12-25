@@ -18,8 +18,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// costs some pages more, not a multiple.
 /// </summary>
 /// <remarks>The rows are put straight into <c>arc.*</c>, into two months no other test uses: a real transfer empties a shared partition.</remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Viewed = 209908;
     private const int Owner = 209911;
@@ -35,6 +36,14 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
     private const int PagesAlone = 200;
 
     private const int SetUpSeconds = 300;
+
+    /// <summary>
+    /// Documents whose cells one command adds (4,000 each). A transaction cannot give its log back before it ends: all 160,000 cells in
+    /// one let the log grow by 96 MB. They stay below the size at which a command writes a compressed row group itself.
+    /// </summary>
+    private const int DocumentsPerPortion = 5;
+
+    private const int CellsPerPortion = 20_000;
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -60,7 +69,13 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
         finally
         {
             await ExecuteAsync($"""
-                DELETE arc.CellValue WHERE PeriodKey IN ({Viewed}, {Owner}) AND TableDefId = {TableDefId};
+                DECLARE @deleted int = 1;
+                WHILE @deleted > 0
+                BEGIN
+                    DELETE TOP ({CellsPerPortion}) arc.CellValue WHERE PeriodKey IN ({Viewed}, {Owner}) AND TableDefId = {TableDefId};
+                    SET @deleted = @@ROWCOUNT;
+                    CHECKPOINT;
+                END;
                 DELETE arc.TableRow WHERE PeriodKey IN ({Viewed}, {Owner}) AND Id >= {rows} AND Id < {rows + (2 * (Others + 1) * Rows)};
                 DELETE arc.TableInstance WHERE PeriodKey IN ({Viewed}, {Owner}) AND TableDefId = {TableDefId};
                 """);
@@ -68,8 +83,8 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
     }
 
     /// <summary>
-    /// A live month without rows is a live month: neither the fill nor the comparison looks into the archive. The archive holds a row
-    /// of the same document and month here, which cannot happen in a real one, so an answer from there would be seen.
+    /// A live month without rows is a live month: neither the fill nor the comparison takes rows or values of the archive. The archive holds a
+    /// row of the same document and month here, as after a move that failed, so an answer from there would be seen.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -99,7 +114,9 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
             Assert.Empty(await new DocumentVersionStore(db, new NormalizedCellStore(db, archive), router: null, archive)
                 .ReadCurrentAsync(doc.DocumentId, month, CancellationToken.None));
             Assert.NotEmpty(recorder.Commands);
-            Assert.DoesNotContain(recorder.Commands, c => c.Text.Contains("arc.", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                recorder.Commands,
+                c => c.Text.Contains("arc.TableRow", StringComparison.Ordinal) || c.Text.Contains("arc.CellValue", StringComparison.Ordinal));
             Assert.Empty(await new TableFillStore(db).GetFillCountsAsync(doc.DocumentId, month, [], CancellationToken.None));
 
             // The same document without its live table is one of the archive: this is what the test would see.
@@ -135,11 +152,17 @@ public sealed partial class ArchivedFillCostTests(SqlServerFixture sql, ITestOut
               FROM #p p CROSS JOIN #d d CROSS JOIN #r r;
 
             CHECKPOINT;
-            INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
-            SELECT p.PeriodKey, {rows} + (p.Shift + d.N) * {Rows} + r.N, c.N + 1, {TableDefId}, r.N, IIF(c.N < {EnteredColumns}, 0, 1), 0
-              FROM #p p CROSS JOIN #d d CROSS JOIN #r r CROSS JOIN (SELECT N FROM #r WHERE N < {2 * EnteredColumns}) c;
+            DECLARE @from int = {first};
+            WHILE @from < {first + count}
+            BEGIN
+                INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                SELECT p.PeriodKey, {rows} + (p.Shift + d.N) * {Rows} + r.N, c.N + 1, {TableDefId}, r.N, IIF(c.N < {EnteredColumns}, 0, 1), 0
+                  FROM #p p CROSS JOIN #d d CROSS JOIN #r r CROSS JOIN (SELECT N FROM #r WHERE N < {2 * EnteredColumns}) c
+                 WHERE d.N >= @from AND d.N < @from + {DocumentsPerPortion};
+                SET @from += {DocumentsPerPortion};
+                CHECKPOINT;
+            END;
 
-            CHECKPOINT;
             ALTER INDEX CCI_arc_TableRow ON arc.TableRow REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             ALTER INDEX CCI_arc_CellValue ON arc.CellValue REORGANIZE WITH (COMPRESS_ALL_ROW_GROUPS = ON);
             UPDATE STATISTICS arc.CellValue; UPDATE STATISTICS arc.TableRow;

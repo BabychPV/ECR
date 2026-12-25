@@ -41,6 +41,7 @@ export class FakeChatServer {
   canWrite = true;
   canModerate = false;
   candidates: { userId: number; name: string }[] = [];
+  candidatesPart: { shown: number; total: number | null } | null = null;
   failNextPost = false;
   readonly requests: RecordedRequest[] = [];
   private readonly byClientId = new Map<string, DiscussionMessage>();
@@ -93,7 +94,7 @@ export class FakeChatServer {
     }
     if (method === 'GET' && path.endsWith('/mention-candidates')) {
       const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
-      return json(this.candidates.filter((candidate) => candidate.name.toLowerCase().includes(q)));
+      return json({ items: this.candidates.filter((candidate) => candidate.name.toLowerCase().includes(q)), part: this.candidatesPart });
     }
 
     return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/problem+json' } });

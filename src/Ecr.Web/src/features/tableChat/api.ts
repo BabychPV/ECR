@@ -8,7 +8,7 @@ import type {
   DiscussionSummary,
   EditMessageRequest,
   MarkReadRequest,
-  MentionCandidate,
+  MentionCandidates,
   MentionTasks,
   PostMessageRequest,
 } from './types';
@@ -202,8 +202,8 @@ export function getMentionCandidates(
   periodKey: number,
   q: string,
   sheetCopyId: number | null = null,
-): Promise<readonly MentionCandidate[]> {
-  return apiFetch<readonly MentionCandidate[]>(
+): Promise<MentionCandidates> {
+  return apiFetch<MentionCandidates>(
     `/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/mention-candidates?q=${encodeURIComponent(q)}&periodKey=${String(periodKey)}&${chatParams(tableCode, sheetCopyId)}`,
   );
 }
@@ -267,7 +267,7 @@ export function useMentionCandidates(
   periodKey: number,
   query: string,
   sheetCopyId: number | null = null,
-): UseQueryResult<readonly MentionCandidate[]> {
+): UseQueryResult<MentionCandidates> {
   const trimmed = query.trim();
 
   return useQuery({

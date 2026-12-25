@@ -41,6 +41,8 @@ public sealed partial class ReaderMonthMarks
 
     private readonly Dictionary<int, int> _versionsOfRun = [];
 
+    private readonly Dictionary<(long DocumentId, int Year, int TemplateVersionId), bool> _resultsRead = [];
+
     /// <summary>Marks the months that read numbers a run has changed; call it in the transaction that makes the run current.</summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month of the run.</param>
@@ -61,6 +63,54 @@ public sealed partial class ReaderMonthMarks
         {
             await MarkReadersAsync(_pass!, columnDefIds.Select(c => (documentId, periodKey, c)), inputs: false, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Whether a script of the document reads the result of a methodology for another month or by the name of its table. If none does, no
+    /// comparison of the results of a month is needed for these marks.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month of the run.</param>
+    /// <param name="templateVersionId">Template version of the month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The rule and the readers of <see cref="OnRunChangedAsync"/>, for every column a methodology can be bound to. The readers are read once
+    /// per job, the rest is in memory: a year of months that nobody reads costs the marks no command per month.
+    /// </remarks>
+    internal async Task<bool> AreResultsReadAsync(long documentId, int periodKey, int templateVersionId, CancellationToken ct)
+    {
+        if (metadata is null || layouts?.IsYearVersion(templateVersionId) != true)
+        {
+            return false; // The months are apart: OnRunChangedAsync marks nothing for them.
+        }
+
+        var key = (documentId, periodKey / 100, templateVersionId);
+        if (_resultsRead.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        MethodologyReaders readers;
+        using (Follow(new EditPass([periodKey], run: new OfRun(null, null)) { Readers = _readersOfRun, Versions = _versionsOfRun }))
+        {
+            readers = await ReadersAsync(documentId, periodKey / 100, ct).ConfigureAwait(false);
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        var results = new ChangedNames { UnknownReadsMonths = true };
+        foreach (var column in snapshot.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => c is { IsComputed: true, IsDeleted: false }))
+        {
+            if (column.IsMonthColumn)
+            {
+                results.AddMonth(snapshot, column, byTable: true);
+            }
+            else
+            {
+                results.AddCode(snapshot, column);
+            }
+        }
+
+        return _resultsRead[key] = readers.Of(results).Count > 0;
     }
 
     /// <summary>
