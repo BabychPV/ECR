@@ -9,7 +9,7 @@ import { formatPeriodKey } from '@/shared/format';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
-import { calcStatusKey, getCalcStatus, refreshRuns } from '../calcStatus/useDocumentCalcStatus';
+import { calcStatusKey, calcStatusQuery, refreshRuns } from '../calcStatus/useDocumentCalcStatus';
 
 type Option = components['schemas']['SourceRefreshOptionDto'];
 type Started = components['schemas']['SourceRefreshStartedDto'];
@@ -26,11 +26,7 @@ interface SourceRefreshProps {
 
 /** The state the chip has already asked for; no request of its own. */
 function useRefreshState({ documentId, statusPeriodKey }: SourceRefreshProps) {
-  return useQuery({
-    queryKey: calcStatusKey(documentId, statusPeriodKey),
-    queryFn: () => getCalcStatus(documentId, statusPeriodKey),
-    enabled: false,
-  }).data?.sourceRefresh;
+  return useQuery({ ...calcStatusQuery(documentId, statusPeriodKey), enabled: false }).data?.sourceRefresh;
 }
 
 function useStart({ documentId, sheetDefId, sheetCopyId, periodKey, statusPeriodKey }: SourceRefreshProps): UseMutationResult<Started, unknown, void> {

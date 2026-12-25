@@ -200,7 +200,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
     }
 
     /// <summary>
-    /// Замкнені періоди за довідниками. ✎ D4 (REVIEW-sg-flaring): вікно періоду — з <c>doc.Period.PeriodStart/PeriodEnd</c>,
+    /// Замкнені періоди за довідниками: їх читає методологія або формула шаблону. ✎ D4 (REVIEW-sg-flaring): вікно періоду — з <c>doc.Period.PeriodStart/PeriodEnd</c>,
     /// а не з арифметики ключа (квартальний і довільний ключі не <c>yyyyMM</c>/<c>yyyy00</c>).
     /// </summary>
     private async Task<IReadOnlyList<GasLockedPeriod>> LockedPeriodsAsync(List<int> registryIds, CancellationToken ct)
@@ -230,10 +230,31 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
                                                        && s.SheetCopyId == null && s.Status == DocumentStatus.Approved),
             };
 
+        // A formula of a template leaves no result of a run: its months are found by its tables, as in Dependents. The approval is that of the
+        // sheet with the formula, or of its copy, which has the formulas too: another approved sheet keeps its number whatever the list says.
+        var byFormula =
+            from read in RegistryImpactStore.FormulaReaders(db, registryIds)
+            join table in db.TableDefs.AsNoTracking() on read.TableDefId equals table.Id
+            join document in db.Documents.AsNoTracking() on read.DocumentId equals document.Id
+            join period in db.Periods.AsNoTracking()
+                on new { document.ProjectId, read.PeriodKey } equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
+            select new
+            {
+                read.PeriodKey,
+                period.PeriodStart,
+                period.PeriodEnd,
+                Closed = period.State == PeriodState.Closed,
+                Approved = db.ApprovalStates.Any(s => s.DocumentId == read.DocumentId && s.PeriodKey == read.PeriodKey
+                                                       && s.SheetDefId == table.SheetDefId && s.SheetCopyId == read.SheetCopyId
+                                                       && s.Status == DocumentStatus.Approved),
+            };
+
         var rows = await used
             .Where(r => r.Closed || r.Approved)
             .Select(r => new { r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed })
-            .Distinct()
+            .Union(byFormula
+                .Where(r => r.Closed || r.Approved)
+                .Select(r => new { r.PeriodKey, r.PeriodStart, r.PeriodEnd, r.Closed }))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

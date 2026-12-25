@@ -433,7 +433,7 @@ public sealed class RegistryImpactStore(
                select new FormulaReader
                {
                    RegistryDefId = table.RegistryDefId, TableDefId = table.TableDefId, DocumentId = instance.DocumentId,
-                   PeriodKey = instance.PeriodKeyValue,
+                   PeriodKey = instance.PeriodKeyValue, SheetCopyId = instance.SheetCopyId,
                };
     }
 
@@ -447,6 +447,8 @@ public sealed class RegistryImpactStore(
         public long DocumentId { get; init; }
 
         public int PeriodKey { get; init; }
+
+        public long? SheetCopyId { get; init; }
     }
 
     /// <summary>Документи дозволених проєктів — фільтр іде в SQL, до <c>TOP</c> (S18).</summary>

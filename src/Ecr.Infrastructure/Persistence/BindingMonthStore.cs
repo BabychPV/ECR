@@ -225,6 +225,58 @@ public sealed class BindingMonthStore(EcrDbContext db, IClock? clock = null) : I
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Which results a month shows: a column of the whole year has those of the first month, a month column only those of its own month. A month
+    /// column whose code is that of the output shows it without the binding. A column of the year keeps its number while a month of it is approved.
+    /// </remarks>
+    public async Task<IReadOnlyList<SubmittedSheetNumbers>> NoteSubmittedAsync(BindingNumbersQuestion change, DateTime now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        var sheets = await db.Database
+            .SqlQuery<SubmittedSheetNumbers>(FormattableStringFactory.Create($$"""
+                SELECT a.DocumentId, a.PeriodKey, a.SheetDefId, a.SheetCopyId, sd.Code AS SheetCode, sd.TemplateVersionId, n.Numbers
+                  FROM {{SheetOfTable}}
+                  JOIN cfg.ColumnDef AS col ON col.Id = {1} AND col.TableDefId = td.Id
+                  JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 1
+                 CROSS APPLY (SELECT CAST(CASE WHEN tv.Layout = 1 AND a.SheetCopyId IS NULL AND td.LayoutKind IN (0, 3) THEN 1 ELSE 0 END AS bit)
+                                     AS IsOne) AS yr
+                 CROSS APPLY (SELECT a.DocumentId AS DocumentId,
+                                     CASE WHEN yr.IsOne = 1 AND col.IsMonthColumn = 0
+                                          THEN (SELECT MIN(pe.PeriodKey)
+                                                  FROM doc.Document AS yd
+                                                  JOIN doc.Period AS pe ON pe.ProjectId = yd.ProjectId
+                                                   AND pe.PeriodKey BETWEEN a.PeriodKey / 100 * 100 + 1 AND a.PeriodKey / 100 * 100 + 99
+                                                 WHERE yd.Id = a.DocumentId)
+                                          ELSE a.PeriodKey END AS PeriodKey) AS src
+                 CROSS APPLY (SELECT COUNT(*) AS Numbers
+                                FROM {{CurrentResultsOf("src")}}
+                                JOIN doc.TableInstance AS ti
+                                  ON ti.Id = cr.TableInstanceId AND ti.PeriodKey = cr.PeriodKey AND ti.TableDefId = {0}
+                                 AND ISNULL(ti.SheetCopyId, 0) = ISNULL(a.SheetCopyId, 0)
+                               WHERE v.MethodologyId = {2} AND cr.OutputCode = {3}) AS n
+                 WHERE td.Id = {0} AND n.Numbers > 0
+                   AND {{NoSnapshot("a.PeriodKey")}}
+                   AND EXISTS (SELECT 1 FROM cfg.CalculationBinding AS o
+                                WHERE o.TableDefId = {0} AND o.MethodologyId = {2} AND o.IsActive = 1
+                                  AND NOT (o.ColumnDefId = {1} AND o.OutputCode = {3}))
+                   AND NOT (col.IsMonthColumn = 1 AND (col.Code = {3} OR (yr.IsOne = 1 AND col.MonthNumber <> a.PeriodKey % 100)))
+                   AND NOT (yr.IsOne = 1 AND col.IsMonthColumn = 0
+                            AND EXISTS (SELECT 1 FROM wf.ApprovalState AS held
+                                         WHERE held.DocumentId = a.DocumentId AND held.SheetDefId = a.SheetDefId AND held.SheetCopyId IS NULL
+                                           AND held.Status = 2
+                                           AND held.PeriodKey BETWEEN a.PeriodKey / 100 * 100 + 1 AND a.PeriodKey / 100 * 100 + 99))
+                """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode))
+            .OrderBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        await SubmittedSheetResultNote
+            .WriteAsync(db, now, [.. sheets.Select(s => (s.DocumentId, s.PeriodKey, s.SheetDefId, s.SheetCopyId ?? 0L, s.Numbers))], ct)
+            .ConfigureAwait(false);
+        return sheets;
+    }
+
+    /// <inheritdoc />
     /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the
     /// change. A run of a whole year names no month: it counts when its project has one of the tables in any month.</remarks>
     public async Task<bool> RunOverlapsAsync(IReadOnlyCollection<int> tableDefIds, DateTime since, bool alsoRunning, CancellationToken ct)
