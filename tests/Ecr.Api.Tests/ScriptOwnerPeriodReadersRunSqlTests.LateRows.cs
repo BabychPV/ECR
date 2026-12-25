@@ -195,22 +195,54 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Equal(marked ? [Period(2)] : [], await MarkedAsync(world));
     }
 
-    /// <summary>A value typed for February into a row that was added later: somebody changed February, and the approved March reads it.</summary>
-    [Fact]
+    /// <summary>
+    /// A value typed for February, which the approved March reads. In a row added later it changes nothing: March neither shows nor counts that row
+    /// (<see cref="Ecr.Application.Security.LateRowRule"/>). In a row of the approval it does, also where March was never opened and has no copy of the
+    /// row, and February got its copy after the approval: the row is in January since before.
+    /// </summary>
+    [Theory]
+    [InlineData("late", false)]
+    [InlineData("of the approval", true)]
+    [InlineData("of the approval, February opened later", true)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", LateRows)]
-    public async Task A_value_typed_into_a_late_row_for_a_month_that_is_read_marks_the_approved_one()
+    public async Task A_value_typed_for_a_month_that_is_read_marks_the_approved_one_only_if_that_had_the_row(string row, bool marked)
     {
+        const string added = "ADDED";
         var world = await ArrangeAsync();
+        if (row == "of the approval, February opened later")
+        {
+            await AddRowOfYearAsync(world, 1, added);
+        }
+
         await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 3);
-        var row = await NewRowIdAsync(world);
-        await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Added, Now.AddMinutes(1), row);
-        Assert.Empty(await MarkedAsync(world));
+        if (row == "late")
+        {
+            var first = await AddRowOfYearAsync(world, 1, added);
+            await RowJournalAsync(world, sheet: null, 1, RowChangeAction.Added, Now.AddMinutes(1), first, rowKey: added);
+            Assert.Empty(await MarkedAsync(world));
+        }
 
-        await JournalAsync(world, month: 2, before: null, "5", minutes: 2, row);
+        var id = row == "of the approval" ? world.Rows[2] : await AddRowOfYearAsync(world, 2, added);
+        await JournalAsync(world, month: 2, before: null, "5", minutes: 2, id);
 
-        Assert.Equal([Period(3)], await MarkedAsync(world));
+        int[] expected = marked ? [Period(3)] : [];
+        var months = await MarkedAsync(world);
+        Assert.True(
+            months.SequenceEqual(expected),
+            $"5 is typed for February into a row ({row}), March is approved and reads February; called out of date: "
+            + (months.Length == 0 ? "none" : string.Join(", ", months)));
+    }
+
+    /// <summary>A row of the table of the document in one month.</summary>
+    private static async Task<long> AddRowOfYearAsync(World world, int month, string key)
+    {
+        var id = await NewRowIdAsync(world);
+        await using var db = world.Builder.CreateContext();
+        db.TableRows.Add(new TableRow(Key(month), id, world.Instances[month], RowKey.Create(key), 9, Now));
+        await db.SaveChangesAsync();
+        return id;
     }
 
     /// <summary>

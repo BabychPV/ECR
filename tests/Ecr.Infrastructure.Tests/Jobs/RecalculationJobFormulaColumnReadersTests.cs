@@ -173,6 +173,69 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         Assert.Equal(formula ? NeighbourMonths : [], queued);
     }
 
+    /// <summary>
+    /// A script that names the formula column of February by its code (<c>row.F_M02</c>) takes the number of February in every month it is
+    /// calculated in. One that fills a column of a single month is calculated in that month only.
+    /// </summary>
+    /// <param name="writes">The month whose column the script fills; 0 - a column of the year.</param>
+    /// <param name="passes">The months that are calculated again after February.</param>
+    [Theory]
+    [Trait("Requirement", "fx-approved-month-later-input")]
+    [InlineData(0, new[] { 1, 3 })]
+    [InlineData(3, new[] { 3 })]
+    [InlineData(2, new int[0])]
+    public async Task A_reader_of_a_month_column_by_its_code_is_run_again(int writes, int[] passes)
+    {
+        ArgumentNullException.ThrowIfNull(passes);
+        var world = await ArrangeAsync(Reader.OwnByCode);
+        if (writes != 0)
+        {
+            await using var db = world.Builder.CreateContext();
+            var filled = await db.ColumnDefs
+                .Where(c => c.TableDefId == world.Doc.TableDefId && c.MonthNumber == writes)
+                .Select(c => c.Id)
+                .SingleAsync();
+            await db.ColumnDefs.Where(c => c.Id == filled).ExecuteUpdateAsync(s => s.SetProperty(c => c.DataType, CellDataType.Calculated));
+            await db.CalculationBindings.Where(b => b.MethodologyId == world.MethodologyId)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.ColumnDefId, filled));
+        }
+
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        await RunAsync(world, scheduler, new Runner(), Request(world, Period(2)));
+
+        var queued = scheduler.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<RecalculationRequest>())
+            .Where(request => request.ForeignOwnerPass)
+            .Select(request => request.PeriodKey!.Value % 100)
+            .Order()
+            .ToList();
+        Assert.True(
+            queued.SequenceEqual(passes),
+            $"The formula column of month 2 has a new number, and a script reads it by its code; months calculated again: "
+            + $"{(queued.Count == 0 ? "none" : string.Join(", ", queued))}, expected {(passes.Length == 0 ? "none" : string.Join(", ", passes))}");
+    }
+
+    /// <summary>A month column counts as read when the script names its code, whether or not it reads anything by the number of a month.</summary>
+    /// <param name="field">The recorded field.</param>
+    /// <param name="otherMonths">The record says that it is read for another month.</param>
+    /// <param name="reads">Whether the column of October is read.</param>
+    [Theory]
+    [Trait("Requirement", "fx-approved-month-later-input")]
+    [InlineData("GAS_M10", false, true)]
+    [InlineData("gas_m10", false, true)]
+    [InlineData("GAS_M11", false, false)]
+    [InlineData("GAS", false, false)] // the column of the month that is calculated
+    [InlineData("GAS", true, true)]
+    public void A_month_column_is_read_by_its_code(string field, bool otherMonths, bool reads)
+    {
+        var october = new ColumnDef(1, EcrCode.Create("GAS_M10"), Name("GAS"), 1, CellDataType.Decimal);
+        october.SetMonth(true, 10);
+        var fields = new RecalculationJob.ScriptFieldReads(
+            false, new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { [field] = otherMonths });
+
+        Assert.Equal(reads, fields.ReadsForeign(october, ["GAS"]));
+    }
+
     /// <summary>ms-bindings-month-metadata: the reader of another month is found by the links of the template, not by the codes.</summary>
     [Theory]
     [Trait("Requirement", "ms-bindings-month-metadata")]
@@ -508,6 +571,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         BoundFormulas,
         OwnOtherMonths,
         OwnOwnMonth,
+        OwnByCode,
         OwnLegacy,
     }
 
@@ -615,7 +679,8 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
             reader == Reader.BoundFormulas ? MethodologyEngine.Formulas : MethodologyEngine.Script);
         if (reader != Reader.BoundFormulas)
         {
-            version.SetScript($"rows from T1; var a = row.{field}[period.Month]; output Z : t = a;", [1]);
+            var read = reader == Reader.OwnByCode ? $"{field}_M02" : $"{field}[period.Month]";
+            version.SetScript($"rows from T1; var a = row.{read}; output Z : t = a;", [1]);
         }
 
         version.Publish(2, "test", new DateOnly(Year, 1, 1), testsPassed: true, Now);
@@ -628,7 +693,7 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         }
 
         // ✎ D-568: перелік полів записано (як при публікації) — крім версії «до D-568».
-        if (reader is Reader.Alias or Reader.OwnOtherMonths or Reader.OwnOwnMonth)
+        if (reader is Reader.Alias or Reader.OwnOtherMonths or Reader.OwnOwnMonth or Reader.OwnByCode)
         {
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
         }
@@ -636,6 +701,11 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
         if (reader is Reader.OwnOtherMonths or Reader.OwnOwnMonth)
         {
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field, otherMonths: reader == Reader.OwnOtherMonths));
+        }
+
+        if (reader == Reader.OwnByCode)
+        {
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, $"{field}_M02", otherMonths: false));
         }
 
         db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, output, methodology.Id, "Z", "{}"));
