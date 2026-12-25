@@ -215,14 +215,16 @@ public sealed partial class ReportViewYearComputedTests
     /// of the months asked for, so there is none.
     /// </summary>
     [Theory]
-    [InlineData("SHARED", 11)]
-    [InlineData("Y_TOTAL", null)]
+    [InlineData("SHARED", true, 11)]
+    [InlineData("SHARED", false, null)] // a formula of the column writes it: a total of the year
+    [InlineData("Y_TOTAL", true, null)]
     [Trait("Requirement", "area-f-owner-month-once")]
-    public async Task Bounds_inside_a_year_give_the_months_inside_them_and_no_total(string shared, int? expected)
+    public async Task Bounds_inside_a_year_give_the_months_inside_them_and_no_total(string shared, bool entered, int? expected)
     {
         try
         {
-            var (tpl, v, doc) = await YearSheetAsync(layout: 0, firstMonth: 1, computed: true);
+            // Entered: the only formula of SHARED is that of the cell in R2.
+            var (tpl, v, doc) = await YearSheetAsync(layout: 0, firstMonth: 1, computed: true, sharedInR2: entered ? FormulaScope.Cell : null);
             await AddCellAsync(doc, v.TableId, 209901, v.Cols["Y_TOTAL"], 16, calculated: true);
             await AddCellAsync(doc, v.TableId, 209901, v.Cols["N_M01"], 7, calculated: false);
             var january = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M01", shared, from: 209901, to: 209906);
@@ -240,6 +242,42 @@ public sealed partial class ReportViewYearComputedTests
             {
                 var row = Assert.Single(await QueryAsync($"SELECT [Shared], [September] FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
                 Assert.Equal(((decimal?)expected, month), ((decimal?)row[0], (decimal?)row[1]));
+            }
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// Bounds from September to December leave out January, where a number common to the year is kept. The report shows it once, like the page of
+    /// each of these months; the number of January itself is outside the bounds.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "area-f-owner-month-once")]
+    public async Task Bounds_from_September_show_a_number_common_to_the_year_once()
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, computed: true, sharedInR2: FormulaScope.Cell);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["N_M01"], 7, calculated: false);
+            await SetLayoutAsync(v.VersionId, 0);
+            await GenerateAsync(v.VersionId, routing: false);
+            var september = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09", from: 209909, to: 209912);
+            var january = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M01", from: 209909, to: 209912);
+            await SetLayoutAsync(v.VersionId, 1);
+            await GenerateAsync(v.VersionId, routing: false);
+            await using (var db = _sql.CreateContext())
+            {
+                await new ReportDatasetViewGenerator(db).GenerateAsync(null, default);
+            }
+
+            foreach (var (view, month) in new[] { (september, (decimal?)5m), (january, null) })
+            {
+                var sums = Assert.Single(await QueryAsync(
+                    $"SELECT SUM([Shared]), SUM([September]) FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'"));
+                Assert.Equal(((decimal?)11m, month), ((decimal?)sums[0], (decimal?)sums[1]));
             }
         }
         finally

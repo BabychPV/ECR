@@ -1,8 +1,13 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewYearComputedTests.OwnerMonthOnce.cs
 using System.Globalization;
 using Ecr.Application.ReportDatasets;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
 using Xunit;
 
@@ -72,6 +77,7 @@ public sealed partial class ReportViewYearComputedTests
             var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
             await InstanceAsync(doc, 209909, v.TableId);
             await InstanceAsync(doc, 209910, v.TableId);
+            await AddHeaderPermitAsync(v.VersionId, doc); // without a permit the view has no row at all
             await AddCellAsync(doc, v.TableId, 209909, v.Cols["PLAIN_M09"], 5, calculated: false);
             await AddCellAsync(doc, v.TableId, 209910, v.Cols["PLAIN_M09"], 2222, calculated: false);
             await GenerateAsync(v.VersionId, routing: false);
@@ -85,6 +91,28 @@ public sealed partial class ReportViewYearComputedTests
         {
             await CleanupAsync();
         }
+    }
+
+    /// <summary>A published permit type with one permit, which the header of the document names.</summary>
+    private async Task AddHeaderPermitAsync(int versionId, long documentId)
+    {
+        await using var db = _sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var registry = new RegistryDef(EcrCode.Create($"PRM_YO{tag}"), Name("Year permits"), isTemporal: true);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync();
+        var type = new PermitTypeDef(EcrCode.Create($"YO{tag}"), Name("Year permits"), PermitCategory.Air, registry.Id);
+        db.PermitTypeDefs.Add(type);
+        await db.SaveChangesAsync();
+        type.Publish(1, Now);
+        var permit = new RegistryEntry(registry.Id, EcrCode.Create($"A{tag}"), Name("A"), 1, Now);
+        db.RegistryEntries.Add(permit);
+        var field = new HeaderFieldDef(versionId, EcrCode.Create("PERMIT_H"), Name("Permit"), 1, CellDataType.Lookup);
+        field.SetLookup(registry.Id);
+        db.HeaderFieldDefs.Add(field);
+        await db.SaveChangesAsync();
+        db.DocumentHeaderValues.Add(new DocumentHeaderValue(documentId, field.Id, new DocumentHeaderValueData { ValueRegistryEntryId = permit.Id }));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>A year table whose rows are months and which has no month column: its rows stand in every month, its values were entered once.</summary>
