@@ -88,15 +88,36 @@ public sealed partial class MonthMirrorRowsApiTests
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula, source: "M1"));
 
     /// <summary>Two people submit two months of one sheet at the same moment. January waits for October, and nobody is refused.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(18)]
+    [InlineData(19)]
+    [InlineData(20)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-late-row-year-number-missing")]
-    public Task January_and_october_are_submitted_at_the_same_moment()
+    public Task January_and_october_are_submitted_at_the_same_moment(int round)
         => OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
             {
+                Assert.InRange(round, 1, 20);
                 await OldNumberOfTheYearAsync(s).ConfigureAwait(true);
 
                 await Task.WhenAll(new[] { Jan, Oct }.Select(period => ExpectAsync(
