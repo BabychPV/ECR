@@ -120,6 +120,33 @@ describe('GridHScroll: синхронізація scrollLeft', () => {
     expect(source.scrollLeft).toBe(500);
   });
 
+  /**
+   * F102: the browser reports a scroll with the next frame only. In the first moments of a table the bar measures itself again meanwhile, and it
+   * went back to where the table still stood, the start: a double click then hit another month.
+   */
+  it('a scroll that is not reported yet is not taken back when the bar measures the table again', () => {
+    vi.useFakeTimers();
+    try {
+      sizes.set(source, { client: 1000, scroll: 1000 });
+      const track = show();
+      sizes.set(source, { client: 1000, scroll: 3000 });
+      (track.firstElementChild as HTMLElement).style.width = '600px';
+
+      act(() => {
+        track.scrollLeft = 100;
+        vi.advanceTimersByTime(250);
+      });
+      act(() => {
+        track.dispatchEvent(new Event('scroll'));
+      });
+
+      expect(track.scrollLeft).toBe(100);
+      expect(source.scrollLeft).toBe(500);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('прокручувати нічого — смуга позначена нескролабельною і не бере фокус', () => {
     sizes.set(source, { client: 1000, scroll: 1000 });
     const track = show();
