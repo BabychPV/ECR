@@ -437,6 +437,43 @@ public sealed class OldNumbersReadTests
         Assert.InRange(all, one, one + 100); // The rows of the month before are read too: once, as those of this month.
     }
 
+    /// <summary>
+    /// A formula of a whole row writes to every column, and a read without a column takes every formula of the table; two named columns have to be the same.
+    /// </summary>
+    /// <param name="ofRow">The formula that is read belongs to a row, not to a column.</param>
+    /// <param name="column">The column that is read: 0 - none is named, 1 - that of the formula, 2 - another one.</param>
+    /// <param name="held">Whether the reader holds the old number.</param>
+    [Theory]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 1, true)]
+    [InlineData(false, 2, false)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 2, true)]
+    public async Task What_is_read_is_found_by_the_column(bool ofRow, int column, bool held)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        var source = builder.Table(builder.Sheet("READ"), "T1", TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        ColumnDef[] columns = [builder.Column(source, "X", CellDataType.Formula), builder.Column(source, "Y", CellDataType.Formula)];
+        var read = ofRow
+            ? builder.Formula(source, "1", FormulaScope.Row, row: builder.Row(source, "R1"))
+            : builder.Formula(source, "1", FormulaScope.Column, columns[0]);
+        var sheet = builder.Sheet("READER");
+        var table = builder.Table(sheet, "T2", TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        var reader = builder.Formula(table, "1", FormulaScope.Column, builder.Column(table, "OUT", CellDataType.Formula));
+        _reads.Add(FormulaDependency.ForFormula(
+            reader.Id, Cell, source.Id, rowKey: null, column == 0 ? null : columns[column - 1].Id, filterJson: null, periodOffset: null, 0));
+        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, DateTime> { [read.Id] = Found });
+        _months[March] = Changed();
+        var question = new OldNumbersRead(_methodologies, _versions, builder.Build(), Version, Document, March, _periods, workflow: _workflow);
+
+        int[] behind = held ? [March] : [];
+        Assert.Equal(behind, await question.MonthsBehindAsync(sheet.Id, CancellationToken.None));
+        int[] causes = held ? [read.Id] : [];
+        Assert.Equal(causes, (await question.CausesAsync(sheet.Id, CancellationToken.None)).Formulas);
+    }
+
     private async Task<long> StepsOfRowsAsync(int rows, bool lost, bool approval, bool readsTheMonthBefore)
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
