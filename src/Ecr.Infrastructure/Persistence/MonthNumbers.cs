@@ -51,34 +51,18 @@ internal static class MonthNumbers
     /// Without TYPE, so that a character XML doesn't allow is written as its code and doesn't stop the run: the text is only hashed.
     /// Only the results of the table of the column: a methodology may fill another sheet too. What the run takes over from the present one is left
     /// out on both sides: at this moment the new run doesn't have it yet, and it doesn't change.
-    /// Only the rows that show the result: B is the condition of the binding at the present run, P the one of now (numbers in <c>@conditions</c>), both by
-    /// the values of today. If a cell of the condition was changed since the present run, today's values don't say which rows showed the old numbers: then
-    /// all of them count, and where the condition is the same one, all new numbers too, or every row that doesn't meet it would look like a change.
+    /// Only the rows that show the result: B is the condition of the binding at the present run, P the one of now, both by the values of today.
     /// The braces of the JSON are NCHAR(123) and NCHAR(125): EF reads a brace in a raw statement as a place for a parameter.
     /// </summary>
     private static readonly string WriteSql = $"""
-        IF NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
-                        WHERE a.DocumentId = @document AND a.Status = @approved AND a.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99)
-            RETURN;
-
-        DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL, B int NULL, P int NULL);
+        DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL, B nvarchar(max) NULL, P nvarchar(max) NULL);
         INSERT INTO @cols (C, T, M, O, S, B, P)
         SELECT DISTINCT C, T, M, O, S, B, P
-          FROM OPENJSON(@columns) WITH (C int, T int, M int, O nvarchar(200), S bit, B int, P int);
-
-        {BindingCondition.PlacesSql}
-
-        DECLARE @since datetime2(3) = (SELECT DATEADD(millisecond, -1, MIN({FullCalculation.SinceOrAssumed("r")}))
-                                         FROM calc.CalculationRun AS r
-                                        WHERE r.Id <> @run AND r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j));
-        DECLARE @moved TABLE (N int NOT NULL PRIMARY KEY);
-        INSERT INTO @moved (N) SELECT DISTINCT a.N FROM @at AS a WHERE {BindingCondition.ChangedSince} OPTION (RECOMPILE, LOOP JOIN);
-        UPDATE c
-           SET B = NULL, P = CASE WHEN c.S IS NULL AND c.P = c.B THEN NULL ELSE c.P END
-          FROM @cols AS c
-         WHERE c.B IN (SELECT m.N FROM @moved AS m);
+          FROM OPENJSON(@columns) WITH (C int, T int, M int, O nvarchar(200), S bit, B nvarchar(max), P nvarchar(max));
 
         DECLARE @lines TABLE (C int NOT NULL, IsNew bit NOT NULL, Line nvarchar(max) COLLATE Latin1_General_BIN2 NOT NULL);
+        IF EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                    WHERE a.DocumentId = @document AND a.Status = @approved AND a.PeriodKey BETWEEN @year * 100 + 1 AND @year * 100 + 99)
         INSERT INTO @lines (C, IsNew, Line)
         SELECT c.C, CASE WHEN r.CalculationRunId = @run THEN 1 ELSE 0 END,
                CONCAT(r.TableInstanceId, N'|', r.SourceRowKey, N'|', r.OutputCode, N'|', r.Kind, N'|', r.SubstanceEntryId, N'|', r.UnitId, N'|',
@@ -92,7 +76,10 @@ internal static class MonthNumbers
            AND r.CalculationRunId IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@runs) AS j)
            AND (r.TableInstanceId IS NULL OR i.TableDefId = c.T)
            AND NOT EXISTS (SELECT 1 FROM OPENJSON(@takenOver) WITH (I bigint, M int) AS x WHERE x.I = r.TableInstanceId AND x.M = c.M)
-           AND {BindingCondition.Meets("CASE WHEN r.CalculationRunId = @run THEN c.P ELSE c.B END", "ISNULL(i.SheetCopyId, 0)", "r.SourceRowKey")}
+           AND (CASE WHEN r.CalculationRunId = @run THEN c.P ELSE c.B END IS NULL
+                OR {BindingCondition.Holds(
+                    "CASE WHEN r.CalculationRunId = @run THEN c.P ELSE c.B END", "c.T", "r.DocumentId", "r.PeriodKey", "ISNULL(i.SheetCopyId, 0)",
+                    "r.SourceRowKey")})
         OPTION (RECOMPILE);
 
         INSERT aud.StructureChange (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, OldJson, NewJson, ChangeReason,
@@ -140,38 +127,14 @@ internal static class MonthNumbers
             .Effective(await CurrentRunSelection.RunsOfDocumentAsync(db, documentId, ct).ConfigureAwait(false), documentId, periodKey)
             .Select(r => r.Id)
             .Where(id => id != runId);
-
-        // Each condition once, with a number: its places are looked for once and not for every result.
-        var conditions = new List<(int TableDefId, string Pairs)>();
-        var places = new List<object>();
-        int? NumberOf(ResultColumn column, string? condition)
-        {
-            if (BindingCondition.PairsOf(condition) is not { } pairs)
-            {
-                return null;
-            }
-
-            var key = (column.TableDefId, JsonSerializer.Serialize(pairs));
-            var number = conditions.IndexOf(key);
-            if (number < 0)
-            {
-                number = conditions.Count;
-                conditions.Add(key);
-                places.AddRange(pairs.Select(p => new { N = number, T = column.TableDefId, p.K, p.V }));
-            }
-
-            return number;
-        }
-
-        var asked = JsonSerializer.Serialize(columns.Select(c => new
-        {
-            C = c.ColumnDefId, T = c.TableDefId, M = c.MethodologyId, O = c.OutputCode, S = c.Shown,
-            B = NumberOf(c, c.ConditionBefore ?? c.Condition), P = NumberOf(c, c.Condition),
-        }));
         object[] parameters =
         [
-            new SqlParameter("@columns", asked),
-            new SqlParameter("@conditions", JsonSerializer.Serialize(places)),
+            new SqlParameter(
+                "@columns", JsonSerializer.Serialize(columns.Select(c => new
+                {
+                    C = c.ColumnDefId, T = c.TableDefId, M = c.MethodologyId, O = c.OutputCode, S = c.Shown,
+                    B = BindingCondition.Pairs(c.ConditionBefore ?? c.Condition), P = BindingCondition.Pairs(c.Condition),
+                }))),
             new SqlParameter("@takenOver", JsonSerializer.Serialize(takenOver.Select(t => new { I = t.Instance, M = t.MethodologyId }))),
             new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Value = now },
             new SqlParameter("@version", templateVersionId),
