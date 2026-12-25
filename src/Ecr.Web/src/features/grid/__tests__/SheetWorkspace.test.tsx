@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, useState, type JSX } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -98,6 +98,17 @@ function renderWorkspace(entry = '/documents/1?periodKey=202401'): void {
 const slot = (id: number): HTMLElement | null => document.querySelector(`[data-table-slot="${String(id)}"]`);
 const treeItem = (ordinal: number): HTMLElement =>
   within(screen.getByRole('tree')).getAllByRole('treeitem')[ordinal - 1]!;
+
+// The tree is a lazy part. Loaded here, it is on the page at once in every test, whichever of them runs first.
+beforeAll(async () => {
+  vi.stubGlobal('IntersectionObserver', VisibleObserver);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [] })));
+  renderWorkspace();
+  await screen.findByRole('tree', undefined, { timeout: 20_000 });
+  cleanup();
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+}, 30_000);
 
 // ⚠ Cleanup BEFORE the test: the unmounting of the previous test (the library's `cleanup`) arrives
 // after our `afterEach`s and would otherwise land in the next test's counters.
