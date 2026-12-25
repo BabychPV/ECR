@@ -179,30 +179,26 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         """;
 
     /// <summary>
-    /// How many records of rows (<c>aud.RowChange</c>) the sheet has since the submission, into <c>@rowRecords</c>. The tables of the sheet are
-    /// found once, and the order of the joins is fixed: the plan is kept, and one made for a sheet without such records looked for the tables
-    /// again for every record. A record of another sheet costs only its entry in the index; one of this sheet is looked up once, for its
-    /// instance. Read before the rest of the mark: a record written in between makes the mark older than the sheet, never newer.
+    /// The tables of the sheet by the month their rows are kept in, found once. The plan is kept, and one made for a sheet without records of
+    /// rows looked for the tables again for every record.
     /// </summary>
-    private const string RowRecordsOfTheSheet = """
+    private const string TablesOfTheSheet = """
         DECLARE @tables TABLE (PeriodKey int NOT NULL, TableDefId int NOT NULL, PRIMARY KEY (PeriodKey, TableDefId));
         INSERT INTO @tables (PeriodKey, TableDefId)
         SELECT DISTINCT o.p, d.TableDefId FROM OPENJSON(@columns) WITH (p int, c int) AS o JOIN cfg.ColumnDef AS d ON d.Id = o.c;
 
-        DECLARE @rowRecords bigint;
-        SELECT @rowRecords = ISNULL(SUM(g.N), 0)
-          FROM (SELECT r.PeriodKey, r.TableInstanceId, COUNT_BIG(*) AS N
-                  FROM @tables AS t
+        """;
+
+    /// <summary>
+    /// The records of rows (<c>e</c>) of those tables since the submission: the index alone, in a fixed order of the joins. The hints also
+    /// fix the order of whatever the statement joins after them.
+    /// </summary>
+    private const string RowRecordsOfTheTables = """
+        @tables AS t
                  INNER HASH JOIN ((SELECT DISTINCT PeriodKey FROM @tables) AS m
                                   INNER LOOP JOIN aud.RowChange AS e WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
                                      ON e.DocumentId = @documentId AND e.PeriodKey = m.PeriodKey AND e.ChangedAt > @since)
                     ON t.PeriodKey = e.PeriodKey AND t.TableDefId = e.TableDefId
-                 INNER LOOP JOIN aud.RowChange AS r WITH (FORCESEEK (PK_RowChange (ChangedAt, Id))) ON r.ChangedAt = e.ChangedAt AND r.Id = e.Id
-                 GROUP BY r.PeriodKey, r.TableInstanceId) AS g
-         INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = g.PeriodKey AND i.Id = g.TableInstanceId
-         WHERE i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)
-        OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
-
         """;
 
     /// <inheritdoc />
@@ -219,7 +215,14 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.Parameters.Add("@known", SqlDbType.BigInt).Value = knownResultNote;
         command.Parameters.Add("@action", SqlDbType.TinyInt).Value = (byte)ApprovalAction.SourceRefreshed;
         command.Parameters.Add("@periods", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(PeriodsOf(scope));
-        command.CommandText = RowRecordsOfTheSheet + $"""
+
+        // The rows first: a record written in between makes the mark older than the sheet, never newer.
+        command.CommandText = TablesOfTheSheet + $"""
+            DECLARE @rowRecords bigint;
+            SELECT @rowRecords = COUNT_BIG(*)
+              FROM {RowRecordsOfTheTables}
+            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
+
             SELECT (SELECT COUNT_BIG(*) FROM aud.CellChange AS c
                      WHERE c.DocumentId = @documentId AND c.ChangedAt > @since
                        AND c.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@periods))),
@@ -239,6 +242,24 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         return new SubmittedSheetMark(
             reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt64(5));
     }
+
+    /// <inheritdoc />
+    /// <remarks>One look-up per record, for its instance: the index doesn't have it.</remarks>
+    public Task<long> CountRowRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
+        => ScalarAsync(
+            scope,
+            $"""
+            SELECT ISNULL(SUM(g.N), 0)
+              FROM (SELECT r.PeriodKey, r.TableInstanceId, COUNT_BIG(*) AS N
+                      FROM {RowRecordsOfTheTables}
+                     INNER LOOP JOIN aud.RowChange AS r WITH (FORCESEEK (PK_RowChange (ChangedAt, Id))) ON r.ChangedAt = e.ChangedAt AND r.Id = e.Id
+                     GROUP BY r.PeriodKey, r.TableInstanceId) AS g
+             INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = g.PeriodKey AND i.Id = g.TableInstanceId
+             WHERE i.SheetCopyId = @copy OR (i.SheetCopyId IS NULL AND @copy IS NULL)
+            OPTION (MAXDOP 1, NO_PERFORMANCE_SPOOL);
+            """,
+            ct,
+            TablesOfTheSheet);
 
     /// <inheritdoc />
     public Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct)
@@ -310,7 +331,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         }
     }
 
-    private async Task<long> ScalarAsync(SubmittedSheetScope scope, string text, CancellationToken ct)
+    private async Task<long> ScalarAsync(SubmittedSheetScope scope, string text, CancellationToken ct, string? prelude = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
@@ -318,7 +339,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         await using var command = connection.CreateCommand();
         AddScope(scope, command);
         AddColumns(scope, command);
-        command.CommandText = Prelude(scope) + text;
+        command.CommandText = (prelude ?? Prelude(scope)) + text;
         return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 

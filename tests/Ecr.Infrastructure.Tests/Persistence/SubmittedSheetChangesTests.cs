@@ -198,9 +198,15 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         await WriteRowRecordsAsync(doc, 1, instance: long.MaxValue); // a sheet copy that is gone
         var store = new AuditReader(db);
 
-        Assert.Equal(3, (await store.ReadMarkAsync(Scope(doc), 0, CancellationToken.None)).RowRecords);
-        Assert.Equal(0, (await store.ReadMarkAsync(Scope(doc) with { SheetCopyId = 1 }, 0, CancellationToken.None)).RowRecords);
-        Assert.Equal(0, (await store.ReadMarkAsync(Scope(doc) with { ColumnDefIds = [] }, 0, CancellationToken.None)).RowRecords);
+        await RowRecordsAsync(Scope(doc), ofTheTables: 4, ofTheSheet: 3);
+        await RowRecordsAsync(Scope(doc) with { SheetCopyId = 1 }, ofTheTables: 4, ofTheSheet: 0);
+        await RowRecordsAsync(Scope(doc) with { ColumnDefIds = [] }, ofTheTables: 0, ofTheSheet: 0);
+
+        async Task RowRecordsAsync(SubmittedSheetScope scope, long ofTheTables, long ofTheSheet)
+        {
+            Assert.Equal(ofTheTables, (await store.ReadMarkAsync(scope, 0, CancellationToken.None)).TableRowRecords);
+            Assert.Equal(ofTheSheet, await store.CountRowRecordsAsync(scope, CancellationToken.None));
+        }
     }
 
     /// <summary>The plan is made for a sheet with one row record and kept; the sheet with thousands must not pay for it.</summary>
@@ -220,17 +226,17 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
         var store = new AuditReader(db);
         await ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
 
-        Assert.Equal(1, (await store.ReadMarkAsync(Wide(small), 0, CancellationToken.None)).RowRecords);
+        Assert.Equal(1, (await store.ReadMarkAsync(Wide(small), 0, CancellationToken.None)).TableRowRecords);
         var before = await PagesOfTheMarkAsync();
-        Assert.Equal(records, (await store.ReadMarkAsync(Wide(large), 0, CancellationToken.None)).RowRecords);
+        Assert.Equal(records, (await store.ReadMarkAsync(Wide(large), 0, CancellationToken.None)).TableRowRecords);
         var after = await PagesOfTheMarkAsync();
 
         // One plan served both, or the test says nothing about a kept one.
         Assert.Equal((1, 2), (after.Plans, after.Runs));
 
-        // A record is looked up by its key once (three or four pages); its table is not looked for again.
+        // The index alone: many records on a page.
         var pages = after.Pages - before.Pages;
-        Assert.True(pages <= (5 * records) + 500, $"{pages} pages for {records} row records; {before.Pages} for one");
+        Assert.True(pages <= (records / 20) + 500, $"{pages} pages for {records} row records; {before.Pages} for one");
 
         // A sheet of the usual width: 60 columns. The numbers beyond those of the document are nobody's.
         static SubmittedSheetScope Wide(TestDocument doc)
