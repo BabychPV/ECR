@@ -18,6 +18,7 @@ import { hasText, t } from '@/shared/i18n';
 import { formatNumber } from '@/shared/format/number';
 import { fetchReadiness, type Readiness } from '@/pages/admin/healthReadiness';
 import { OrphanedAssignmentsBanner } from '@/pages/admin/OrphanedAssignmentsBanner';
+import { ProblemSources } from '@/pages/admin/ProblemSources';
 import './healthPage.css';
 
 type SystemFacts = components['schemas']['SystemFactsResponse'];
@@ -173,23 +174,26 @@ const NeutralDbDescriptions: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * First reason for the banner (`UI-39`, acceptance item 1): `Unhealthy` before
+ * Reasons for the banner (`UI-39`, acceptance item 1): `Unhealthy` before
  * `Degraded`, within a tone — section order.
+ *
+ * ✎ F30: all of them. The banner used to name the first one, so with four yellow parts a person repaired one and found the
+ * banner still there.
  */
-function firstProblem(checks: readonly HealthCheck[]): HealthCheck | undefined {
-  const sorted = ordered(checks);
+function problemsOf(checks: readonly HealthCheck[]): HealthCheck[] {
+  const sorted = ordered(checks).filter((check) => check.status !== 'Healthy');
 
-  return (
-    sorted.find((check) => check.status === 'Unhealthy') ??
-    sorted.find((check) => check.status !== 'Healthy')
-  );
+  return [
+    ...sorted.filter((check) => check.status === 'Unhealthy'),
+    ...sorted.filter((check) => check.status !== 'Unhealthy'),
+  ];
 }
 
 /**
  * Operations dashboard (`UI-39`, mockup `docs/design/hybrid/screens-ops.js`,
  * `/admin/health`; `KIT.md` §3 «page without a table»).
  *
- * On top — one «what is wrong» banner with the first reason, below — a section per
+ * On top — one «what is wrong» banner with every reason, below — a section per
  * check: name, `StatusBadge`, one server sentence and, for the database, a list
  * of details. Header actions — «Check now» and «Copy diagnostics».
  *
@@ -243,7 +247,8 @@ export function HealthPage(): JSX.Element {
   // A2-11) — even after login; the full description comes only from `/health/db` (by right). The page is for the administrator, so
   // the phrase is replaced with the full description when it exists.
   const report = withDbDescription(ready.data?.report, db.data);
-  const problem = report === undefined ? undefined : firstProblem(report.checks);
+  const problems = report === undefined ? [] : problemsOf(report.checks);
+  const problem = problems[0];
   const checkedAt = ready.dataUpdatedAt > 0 ? new Date(ready.dataUpdatedAt).toISOString() : null;
   const dbCheck = report?.checks.find((check) => check.name === 'db');
 
@@ -282,12 +287,22 @@ export function HealthPage(): JSX.Element {
             title={
               problem === undefined
                 ? t('health.notReady')
-                : t('health.banner.title', { check: checkLabel(problem.name) })
+                : problems.length === 1
+                  ? t('health.banner.title', { check: checkLabel(problem.name) })
+                  : t('health.banner.titleMany', { count: String(problems.length) })
             }
             text={
               problem === undefined ? undefined : (
                 <Stack gap="xs">
-                  {problem.description !== null && <Text size="sm">{problem.description}</Text>}
+                  {problems.length === 1
+                    ? problem.description !== null && <Text size="sm">{problem.description}</Text>
+                    : problems.map((part) => (
+                        <Text key={part.name} size="sm" data-health-problem={part.name}>
+                          {part.description === null
+                            ? checkLabel(part.name)
+                            : `${checkLabel(part.name)}: ${part.description}`}
+                        </Text>
+                      ))}
                   {ready.data?.ready === false && (
                     <Text size="sm" data-health-not-ready="">
                       {t('health.notReady')}
@@ -402,7 +417,9 @@ export function HealthPage(): JSX.Element {
                       title={checkLabel(check.name)}
                       check={check}
                       extra={ScheduledCards.has(check.name) ? <JobWindowsLink /> : undefined}
-                    />
+                    >
+                      {check.name === 'sources' && <ProblemSources data={check.data} />}
+                    </HealthSection>
                   ))}
               </Stack>
             )}
