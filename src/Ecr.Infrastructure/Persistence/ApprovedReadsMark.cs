@@ -14,14 +14,15 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// fx-approved-month-mark: the methodologies of an approved sheet are not calculated again, so nobody knows whether their number would be another
-/// one today. What is known: a value of an earlier month of the year that they read is not the one it was at the approval. The month is then shown
-/// as out of date, with the approved numbers in place.
+/// one today. What is known: a value they read, of an earlier month of the year or of another sheet of the same month, is not the one it was at the
+/// approval. The month is then shown as out of date, with the approved numbers in place.
 /// </summary>
 /// <remarks>
 /// A comparison of two states, not a list of events: the old value of the first journal record after the approval against the new value of the last
-/// one, among the newest <see cref="WindowRows"/> records of each earlier month. Nothing is written, so nothing is lost by a failed run,
+/// one, among the newest <see cref="WindowRows"/> records of each month. Nothing is written, so nothing is lost by a failed run,
 /// and a value that was changed back leaves no mark. The reference moves to the last
 /// recalculation of the approved sheet by an administrator. Numbers of methodologies are not in the journal and are not compared.
+/// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved.
 /// </remarks>
 internal static class ApprovedReadsMark
 {
@@ -40,7 +41,16 @@ internal static class ApprovedReadsMark
 
     internal sealed record CacheKey(long DocumentId);
 
-    internal sealed record Kept(string Stamp, IReadOnlyList<Live> Months);
+    /// <summary>
+    /// The state the answer was made of. <paramref name="Last"/> is the last approved month alone: other sheets of it may still be open, and
+    /// their edits matter only when an approved sheet of that month reads another sheet.
+    /// </summary>
+    internal sealed record Stamp(string Before, string Last);
+
+    internal sealed record Kept(Stamp Stamp, bool ReadsLast, IReadOnlyList<Live> Months)
+    {
+        public bool Holds(Stamp now) => Stamp.Before == now.Before && (!ReadsLast || Stamp.Last == now.Last);
+    }
 
     /// <summary>One comparison at a time per document (striped, so bounded): those who wait take the answer of the first.</summary>
     private static readonly SemaphoreSlim[] Gates = [.. Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1))];
@@ -50,8 +60,8 @@ internal static class ApprovedReadsMark
         + "WHERE c.EntityType = @entityType AND c.Operation = @operation AND c.CorrelationId LIKE @head + N'%' GROUP BY c.CorrelationId";
 
     /// <summary>
-    /// The newest journal record of every month before the last approved one of the year. Only those records can change the
-    /// answer, so entering data in the open month does not throw the kept answer away.
+    /// The newest journal record of every month up to the last approved one of the year. Only those records can change the
+    /// answer, so entering data in a later month does not throw the kept answer away.
     /// </summary>
     /// <remarks>
     /// One seek per month and partition. A plain "newest of the month" is not one: the journal is partitioned by the moment, so the
@@ -66,7 +76,7 @@ internal static class ApprovedReadsMark
                       WHERE s.object_id = OBJECT_ID(N'aud.CellChange') AND s.index_id = 1) AS p
          CROSS APPLY (SELECT TOP (1) c.ChangedAt
                         FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey)))
-                       WHERE m.v < @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v
+                       WHERE m.v <= @last AND c.DocumentId = @document AND c.PeriodKey = @year * 100 + m.v
                          AND $PARTITION.pf_AuditByMonth(c.ChangedAt) = p.P
                        ORDER BY c.ChangedAt DESC) AS n
          GROUP BY m.v
@@ -75,13 +85,13 @@ internal static class ApprovedReadsMark
         -- The account can read the journal but not its metadata: no partition list, so the index range of the months is read.
         SELECT CONCAT(c.PeriodKey % 100, N'=', CONVERT(nvarchar(33), MAX(c.ChangedAt), 126)) AS [Value]
           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId)))
-         WHERE c.DocumentId = @document AND c.PeriodKey > @year * 100 AND c.PeriodKey < @year * 100 + @last
+         WHERE c.DocumentId = @document AND c.PeriodKey > @year * 100 AND c.PeriodKey <= @year * 100 + @last
          GROUP BY c.PeriodKey
          ORDER BY c.PeriodKey
         """;
 
     /// <summary>
-    /// How many of the newest journal records of one earlier month are looked at. A month with more records after the approval and no
+    /// How many of the newest journal records of one month are looked at. A month with more records after the approval and no
     /// difference among these counts as changed: the price of a reading does not grow with the journal, at worst a mark is one too many.
     /// </summary>
     internal const int WindowRows = 2000;
@@ -89,7 +99,7 @@ internal static class ApprovedReadsMark
     private const string CalcOrigins = "(N'" + CellChangeOrigins.CalcError + "', N'" + CellChangeOrigins.CalcErrorResolved + "')";
 
     /// <summary>
-    /// The newest records of every month before an approved one. Only their keys are chosen from the index of the month; the records are
+    /// The newest records of every month up to the last approved one. Only their keys are chosen from the index of the month; the records are
     /// looked up after the cut, so a long journal costs index entries and not rows.
     /// </summary>
     private const string WindowSql =
@@ -105,7 +115,7 @@ internal static class ApprovedReadsMark
         SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue
           FROM (SELECT y.Y * 100 + v.V AS PeriodKey
                   FROM (SELECT PeriodKey / 100 AS Y, MAX(PeriodKey % 100) AS Last FROM @t GROUP BY PeriodKey / 100) AS y
-                  JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V < y.Last) AS m
+                  JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V <= y.Last) AS m
          CROSS APPLY (SELECT TOP (@rows + 1) k.ChangedAt, k.Id
                         FROM aud.CellChange AS k
                        WHERE k.DocumentId = @document AND k.PeriodKey = m.PeriodKey AND k.ChangedAt > @since
@@ -121,7 +131,7 @@ internal static class ApprovedReadsMark
         + " UNION SELECT 0 FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;";
 
     /// <summary>
-    /// For every approved sheet the first cell of an earlier month, among the newest records, whose value is not the one of the first record
+    /// For every approved sheet the first cell of an earlier month, or of another sheet of its own month, among the newest records, whose value is not the one of the first record
     /// after the approval: the reading stops at the first hit. Then the sheets whose window was too small to say. The journal is read for the
     /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
     /// named by the second part anyway.
@@ -129,8 +139,8 @@ internal static class ApprovedReadsMark
     private const string DiffersSql =
         WindowSql
         + """
-        DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, PRIMARY KEY (N, ColumnDefId));
-        INSERT INTO @c (N, ColumnDefId) SELECT N, C FROM OPENJSON(@columns) WITH (N int, C int);
+        DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, SameMonth bit NOT NULL, PRIMARY KEY (N, ColumnDefId));
+        INSERT INTO @c (N, ColumnDefId, SameMonth) SELECT N, C, S FROM OPENJSON(@columns) WITH (N int, C int, S bit);
 
         DECLARE @n TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
                           IsNow nvarchar(1000) NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
@@ -160,7 +170,8 @@ internal static class ApprovedReadsMark
         + " " + CalcOrigins + "\n"
         + """
                               ORDER BY c.ChangedAt, c.Id) AS f
-                WHERE v.PeriodKey < t.PeriodKey AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
+                WHERE v.PeriodKey <= t.PeriodKey AND (v.PeriodKey < t.PeriodKey OR k.SameMonth = 1)
+                  AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
                   AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
         """
         + "\n           AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), f.OldValue) IS NOT NULL"
@@ -170,9 +181,10 @@ internal static class ApprovedReadsMark
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
-         WHERE EXISTS (SELECT 1 FROM @c AS k WHERE k.N = t.N AND k.ColumnDefId = 0)
-           AND EXISTS (SELECT 1 FROM @w AS w
-                        WHERE w.PeriodKey < t.PeriodKey AND w.PeriodKey / 100 = t.PeriodKey / 100
+         WHERE EXISTS (SELECT 1 FROM @w AS w
+                         JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
+                        WHERE w.PeriodKey <= t.PeriodKey AND (w.PeriodKey < t.PeriodKey OR k.SameMonth = 1)
+                          AND w.PeriodKey / 100 = t.PeriodKey / 100
                         GROUP BY w.PeriodKey
                        HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.Since)
         OPTION (RECOMPILE, LOOP JOIN);
@@ -200,12 +212,12 @@ internal static class ApprovedReadsMark
 
         if (cache is null)
         {
-            return await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false);
+            return (await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false)).Months;
         }
 
         var key = new CacheKey(documentId);
         var stamp = await StampAsync(db, documentId, targets, ct).ConfigureAwait(false);
-        if (cache.TryGetValue(key, out Kept? kept) && kept?.Stamp == stamp)
+        if (cache.TryGetValue(key, out Kept? kept) && kept?.Holds(stamp) == true)
         {
             return kept.Months;
         }
@@ -214,14 +226,14 @@ internal static class ApprovedReadsMark
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (cache.TryGetValue(key, out kept) && kept?.Stamp == stamp)
+            if (cache.TryGetValue(key, out kept) && kept?.Holds(stamp) == true)
             {
                 return kept.Months;
             }
 
-            var answer = await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false);
-            cache.Set(key, new Kept(stamp, answer), Lifetime);
-            return answer;
+            var (months, readsLast) = await CompareAsync(db, documentId, targets, monthCodes, ct).ConfigureAwait(false);
+            cache.Set(key, new Kept(stamp, readsLast, months), Lifetime);
+            return months;
         }
         finally
         {
@@ -272,25 +284,34 @@ internal static class ApprovedReadsMark
         ];
     }
 
-    private static async Task<string> StampAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
+    private static async Task<Stamp> StampAsync(EcrDbContext db, long documentId, List<Target> targets, CancellationToken ct)
     {
-        var newest = new List<string>();
+        var before = new List<string>();
+        var last = new List<string>();
         foreach (var year in targets.Select(t => new PeriodKey(t.PeriodKey)).GroupBy(k => k.Year))
         {
-            newest.AddRange(await db.Database
+            var lastMonth = year.Max(k => k.Sequence);
+            var newest = await db.Database
                 .SqlQueryRaw<string>(
                     NewestSql,
                     new SqlParameter("@document", documentId),
                     new SqlParameter("@year", year.Key),
-                    new SqlParameter("@last", year.Max(k => k.Sequence)))
+                    new SqlParameter("@last", lastMonth))
                 .ToListAsync(ct)
-                .ConfigureAwait(false));
+                .ConfigureAwait(false);
+            var ofLast = FormattableString.Invariant($"{lastMonth}=");
+            foreach (var month in newest)
+            {
+                (month.StartsWith(ofLast, StringComparison.Ordinal) ? last : before)
+                    .Add(FormattableString.Invariant($"{year.Key}:{month}"));
+            }
         }
 
-        return JsonSerializer.Serialize(new { targets, newest });
+        return new Stamp(JsonSerializer.Serialize(new { targets, before }), JsonSerializer.Serialize(last));
     }
 
-    private static async Task<IReadOnlyList<Live>> CompareAsync(
+    /// <returns>The marked months, and whether an approved sheet of the last approved month reads another sheet.</returns>
+    private static async Task<(IReadOnlyList<Live> Months, bool ReadsLast)> CompareAsync(
         EcrDbContext db, long documentId, List<Target> targets, MonthColumnCodes monthCodes, CancellationToken ct)
     {
         object[] Window() =>
@@ -304,15 +325,19 @@ internal static class ApprovedReadsMark
         var written = (await db.Database.SqlQueryRaw<int>(ColumnsSql, Window()).ToListAsync(ct).ConfigureAwait(false)).Order().ToList();
         if (written.Count == 0)
         {
-            return [];
+            // What the sheets read was not looked at: the next record of the last month asks again.
+            return ([], true);
         }
 
-        // Which of the written columns each approved sheet may read; column 0: the sheet reads an earlier month at all.
+        // Which of the written columns each approved sheet may read; column 0: the sheet reads an earlier month at all. SameMonth: the
+        // column is on another sheet, so its value in the approved month itself counts too.
         var runtime = new ScriptRuntimeStore(db);
         var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
         var versions = new Dictionary<int, VersionReads>();
-        var sheets = new Dictionary<(int, int), List<int>>();
+        var sheets = new Dictionary<(int, int), List<(int Column, bool SameMonth)>>();
         var pairs = new List<object>();
+        var lastMonths = targets.GroupBy(t => t.PeriodKey / 100).Select(y => y.Max(t => t.PeriodKey)).ToHashSet();
+        var readsLast = false;
         for (var n = 0; n < targets.Count; n++)
         {
             var target = targets[n];
@@ -328,23 +353,26 @@ internal static class ApprovedReadsMark
                 if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [.. version.Columns.Select(c => c.Id)], ct)
                         .ConfigureAwait(false))
                 {
-                    read.Add(0);
+                    var ownTables = version.Tables.Where(t => t.SheetDefId == target.SheetDefId).Select(t => t.Id).ToHashSet();
+                    var elsewhere = version.Columns.Where(c => !ownTables.Contains(c.TableDefId)).Select(c => c.Id).ToHashSet();
+                    read.Add((0, await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, elsewhere, ct).ConfigureAwait(false)));
                     foreach (var column in written)
                     {
                         if (await ReadsChangedAsync(runtime, edges, version, target.SheetDefId, [column], ct).ConfigureAwait(false))
                         {
-                            read.Add(column);
+                            read.Add((column, elsewhere.Contains(column)));
                         }
                     }
                 }
             }
 
-            pairs.AddRange(read.Select(c => (object)new { N = n, C = c }));
+            readsLast |= lastMonths.Contains(target.PeriodKey) && read.Exists(c => c.Column == 0 && c.SameMonth);
+            pairs.AddRange(read.Select(c => (object)new { N = n, C = c.Column, S = c.SameMonth }));
         }
 
         if (pairs.Count == 0)
         {
-            return [];
+            return ([], readsLast);
         }
 
         var hits = await db.Database
@@ -352,13 +380,14 @@ internal static class ApprovedReadsMark
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return
-        [
-            .. hits
-                .GroupBy(h => targets[h.N].PeriodKey)
-                .Select(g => new Live(g.Key, g.Min(h => h.Since)))
-                .OrderBy(m => m.PeriodKey),
-        ];
+        return (
+            [
+                .. hits
+                    .GroupBy(h => targets[h.N].PeriodKey)
+                    .Select(g => new Live(g.Key, g.Min(h => h.Since)))
+                    .OrderBy(m => m.PeriodKey),
+            ],
+            readsLast);
     }
 
     /// <summary>What a template version and the methodologies bound to it read; loaded once for all its sheets.</summary>
@@ -408,7 +437,7 @@ internal static class ApprovedReadsMark
     }
 
     /// <summary>
-    /// Whether a methodology bound on the sheet may read, from an earlier month, one of the changed values or a number made of one: a table it
+    /// Whether a methodology bound on the sheet may read, from an earlier month or from another sheet, one of the changed values or a number made of one: a table it
     /// reads by name, a source methodology, or a field of its own table. A script whose reads are not known counts as reading it.
     /// </summary>
     /// <remarks>
