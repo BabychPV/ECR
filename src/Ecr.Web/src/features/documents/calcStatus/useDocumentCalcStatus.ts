@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { lastSavedAtOf } from '../issues/savedEdits';
 import type { DocumentCalcStatus } from './calcStatusModel';
@@ -31,8 +31,68 @@ export const CalcStatusStalePollMs = 15_000;
 export const calcStatusKey = (documentId: number, periodKey: number) =>
   ['document', documentId, periodKey, 'calc-status'] as const;
 
+/**
+ * F80: which question the answer in the cache belongs to. An answer says what was true when the server read it, and answers do not come in the
+ * order of the questions: `readAt` - the server read it not before this moment; `notBefore` - the formulas of an edit ended then, so an older
+ * answer does not know yet which jobs they left behind.
+ */
+interface AnswerMoments {
+  readonly readAt: number;
+  readonly notBefore: number;
+}
+
+/** Documents and months of one tab are few; the oldest are forgotten. */
+const MomentsLimit = 256;
+const momentsByClient = new WeakMap<QueryClient, Map<string, AnswerMoments>>();
+
+function momentsOf(client: QueryClient, documentId: number, periodKey: number): AnswerMoments {
+  return momentsByClient.get(client)?.get(`${String(documentId)}:${String(periodKey)}`) ?? { readAt: 0, notBefore: 0 };
+}
+
+function noteMoments(client: QueryClient, documentId: number, periodKey: number, change: Partial<AnswerMoments>): void {
+  const known = momentsByClient.get(client) ?? new Map<string, AnswerMoments>();
+  momentsByClient.set(client, known);
+  const key = `${String(documentId)}:${String(periodKey)}`;
+  const next = { ...momentsOf(client, documentId, periodKey), ...change };
+  known.delete(key);
+  known.set(key, next);
+  for (const oldest of known.keys()) {
+    if (known.size <= MomentsLimit) break;
+    known.delete(oldest);
+  }
+}
+
+/** The formulas of an edit have ended, and no answer read after that is at hand: ask the server. */
+export function askCalcStatusAgain(client: QueryClient, documentId: number, periodKey: number): void {
+  noteMoments(client, documentId, periodKey, { notBefore: Date.now() });
+  void client.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
+}
+
+/** Whether the answer in the cache was read after the formulas of the last edit had ended. */
+export function knowsJobsOfLastEdit(client: QueryClient, documentId: number, periodKey: number): boolean {
+  const { readAt, notBefore } = momentsOf(client, documentId, periodKey);
+  return readAt >= notBefore;
+}
+
+/** The one question about the calculation state, for everybody who shows it. */
+export function calcStatusQuery(documentId: number, periodKey: number) {
+  return queryOptions({
+    queryKey: calcStatusKey(documentId, periodKey),
+    queryFn: async ({ client }): Promise<DocumentCalcStatus> => {
+      const askedAt = Date.now();
+      const answer = await getCalcStatus(documentId, periodKey);
+      // The state that came with the end of an edit's job (`settle`) is newer than this question.
+      const newer = momentsOf(client, documentId, periodKey).readAt > askedAt ? client.getQueryData<DocumentCalcStatus>(calcStatusKey(documentId, periodKey)) : undefined;
+      if (newer !== undefined) return newer;
+      noteMoments(client, documentId, periodKey, { readAt: askedAt });
+
+      return answer;
+    },
+  });
+}
+
 /** `GET /documents/{id}/calc-status` — without browser cache (`no-store`, like the server). */
-export function getCalcStatus(documentId: number, periodKey: number): Promise<DocumentCalcStatus> {
+function getCalcStatus(documentId: number, periodKey: number): Promise<DocumentCalcStatus> {
   const query = new URLSearchParams({ periodKey: String(periodKey) });
 
   return apiFetch<DocumentCalcStatus>(`/api/v1/documents/${String(documentId)}/calc-status?${query.toString()}`, { cache: 'no-store' });
@@ -115,6 +175,21 @@ export function setCalcStatusIfNotNewer(
   const updatedAt = queryClient.getQueryState(key)?.dataUpdatedAt ?? 0;
   if (updatedAt > askedAt) return false;
   queryClient.setQueryData(key, data);
+  noteMoments(queryClient, documentId, periodKey, { readAt: askedAt });
+  return true;
+}
+
+/**
+ * F80: the calculation state from the answer of `settle` about a job that has ENDED. The server read it after the end, so it knows the jobs
+ * the edit has left behind; an answer the chip got while the server was waiting does not. Before, that one stayed («newer» by the time it
+ * came), the wait window was closed (`markRecalcSeenAfterSave`), and the header learned of the run 15 s later or not at all.
+ *
+ * @returns Whether it was put; `false` - the answer has no state (an older server).
+ */
+export function setCalcStatusOfEndedJob(queryClient: QueryClient, documentId: number, periodKey: number, data: DocumentCalcStatus): boolean {
+  if (validCalcStatus(data) === undefined) return false;
+  queryClient.setQueryData(calcStatusKey(documentId, periodKey), data);
+  noteMoments(queryClient, documentId, periodKey, { readAt: Date.now() });
   return true;
 }
 
@@ -130,8 +205,7 @@ export function useCalcStatusAnswer(
   localActive: boolean,
 ): { readonly data: DocumentCalcStatus | undefined; readonly receivedAt: number } {
   const query = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
+    ...calcStatusQuery(documentId, periodKey),
     retry: false,
     refetchInterval: (state) => {
       // ✎ ux-tester-b48-meds AC-5: the page of a deleted document (404) kept polling calc-status - the document does not exist, nothing to ask.
@@ -154,11 +228,7 @@ const NoMonths: ReadonlySet<number> = new Set();
  * month strip costs no request.
  */
 export function useApprovedChangedLater(documentId: number, periodKey: number): ReadonlySet<number> {
-  const { data } = useQuery({
-    queryKey: calcStatusKey(documentId, periodKey),
-    queryFn: () => getCalcStatus(documentId, periodKey),
-    enabled: false,
-  });
+  const { data } = useQuery({ ...calcStatusQuery(documentId, periodKey), enabled: false });
 
   return useMemo(() => {
     const months = (validCalcStatus(data)?.staleMonths ?? []).filter((month) => !month.recalculable && month.lockedReason === 'approved');
@@ -172,6 +242,6 @@ export function isGone(error: unknown): boolean {
 }
 
 /** A response without the expected shape (older server, proxy, empty body) — "we do not know": the card fallback applies. */
-function validCalcStatus(data: DocumentCalcStatus | null | undefined): DocumentCalcStatus | undefined {
+export function validCalcStatus(data: DocumentCalcStatus | null | undefined): DocumentCalcStatus | undefined {
   return data !== null && data !== undefined && Array.isArray(data.activeJobs) && Array.isArray(data.staleMonths) ? data : undefined;
 }
