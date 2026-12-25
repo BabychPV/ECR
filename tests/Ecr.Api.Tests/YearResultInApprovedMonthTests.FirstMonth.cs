@@ -90,6 +90,46 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>
+    /// F50: May is edited while January is only submitted, nothing is calculated, and January is approved with its old number. A later run of
+    /// January (it has another sheet that is open) carries that number over: the entry stays as long as the number is old.
+    /// </summary>
+    /// <param name="calculated">January was calculated between the edit and the approval: its number is today's and nothing is named.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "F50")]
+    public async Task An_edit_before_the_first_month_was_approved_stays_named_after_the_next_run(bool calculated)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await AddSheetWithYearResultAsync(w, 1);
+        using var app = new EcrApiFactory(sql)
+        {
+            Settings = new Dictionary<string, string> { [Ecr.Infrastructure.Jobs.EditAutoRecalculation.EnabledKey] = "false" },
+        };
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        await PatchMayAsync(app, writer, w, 30m);
+        if (calculated)
+        {
+            await RecalculateAsync(app, writer, w);
+        }
+
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        var before = await SeenAsync();
+
+        await RecalculateAsync(app, writer, w);
+
+        var expected = calculated ? "January 60: " : "January 20: ZRES";
+        Assert.Equal((expected, expected), (before, await SeenAsync()));
+
+        async Task<string> SeenAsync()
+            => $"January {await ShownAsync(writer, w, 1):0.##}: {string.Join(", ", (await HeldAsync(writer, w)).Select(h => h.GetProperty("stepCode").GetString()))}";
+    }
+
+    /// <summary>
     /// No version of the methodology is in effect in the first month: reopening it would give the added row no number, so nobody is asked to.
     /// </summary>
     [Fact]
