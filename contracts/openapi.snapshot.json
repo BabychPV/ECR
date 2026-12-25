@@ -1695,6 +1695,13 @@
               }
             ]
           },
+          "confirmedOutOfDate": {
+            "description": "`outOfDate.hash` of the same answer: the person knows that the numbers are out of date and approves them as they are. Without it,\nor when the facts are different by now, such a sheet is refused (`409 err.ECR-DOC-0409.approvalOutOfDate`,\n`…approvalOutOfDateChanged`) with the facts in `outOfDate`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "expectedStatusRevision": {
             "description": "✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (`statusRevision` з `GET …/changes`); інша на\nмомент рішення — `409 err.ECR-DOC-0409.approvalStateChanged` (з поточною `statusRevision`). Необов'язкова:\nбез неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).",
             "type": [
@@ -7910,6 +7917,17 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "outOfDate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OutOfDateFacts",
+                "description": "The numbers don't hold their inputs any more, and why; `null` - they do. Only on the first page of a submitted sheet."
+              }
             ]
           },
           "submittedAt": {
@@ -24432,6 +24450,171 @@
         ],
         "type": "object"
       },
+      "OutOfDateChange": {
+        "description": "A sheet changed after the calculation the numbers come from.",
+        "properties": {
+          "cause": {
+            "description": "Origin of the change, as in the history of the sheet.",
+            "type": "string"
+          },
+          "changedAt": {
+            "description": "Last change, UTC; `null` - kept back: the person sees only a part of the sheet, in the month approved or in that of the change, and the change may lie in the rest.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedBy": {
+            "description": "Who made it; `null` - the system, or kept back together with the time.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodKey": {
+            "description": "Month the changed value is kept under; `null` - another month, not known which.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetCode": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "sheetDefId": {
+            "description": "Sheet.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetName": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Its name."
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "sheetCode",
+          "sheetName",
+          "periodKey",
+          "changedAt",
+          "changedBy",
+          "cause"
+        ],
+        "type": "object"
+      },
+      "OutOfDateFacts": {
+        "description": "Why the numbers of a submitted sheet are out of date; the dialog and the refusal without a confirmation show the same.",
+        "properties": {
+          "behind": {
+            "description": "Sheets read by this one that were not calculated again.",
+            "items": {
+              "$ref": "#/components/schemas/OutOfDateSource"
+            },
+            "type": "array"
+          },
+          "calculatedAt": {
+            "description": "When the numbers were calculated; `null` - never.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changes": {
+            "description": "Sheets changed since then, newest first; those the person sees only a part of at the end.",
+            "items": {
+              "$ref": "#/components/schemas/OutOfDateChange"
+            },
+            "type": "array"
+          },
+          "hash": {
+            "description": "Mark of these facts; goes back with the approval as the confirmation.",
+            "type": "string"
+          },
+          "hiddenSheets": {
+            "description": "How many more sheets there are that the person may not see.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "registries": {
+            "description": "Registries changed since then, by code.",
+            "items": {
+              "$ref": "#/components/schemas/OutOfDateRegistry"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "string OutOfDateFacts.Changed or string OutOfDateFacts.NeverCalculated.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "state",
+          "calculatedAt",
+          "changes",
+          "behind",
+          "registries",
+          "hiddenSheets"
+        ],
+        "type": "object"
+      },
+      "OutOfDateRegistry": {
+        "description": "A registry the calculation uses and which changed after it.",
+        "properties": {
+          "changedAt": {
+            "description": "Last change, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Its name."
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "changedAt"
+        ],
+        "type": "object"
+      },
+      "OutOfDateSource": {
+        "description": "A sheet whose results are read and which was not calculated after its own inputs changed.",
+        "properties": {
+          "neverCalculated": {
+            "description": "It was never calculated in this month.",
+            "type": "boolean"
+          },
+          "sheetCode": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "sheetDefId": {
+            "description": "Sheet.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetName": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Its name."
+          }
+        },
+        "required": [
+          "sheetDefId",
+          "sheetCode",
+          "sheetName",
+          "neverCalculated"
+        ],
+        "type": "object"
+      },
       "OutOfWindowBehavior": {
         "description": "Поведінка поза вікном доступу до періоду (ФВ-2.16).",
         "enum": [
@@ -36013,6 +36196,78 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "RetiredFieldReadDto": {
+        "description": "One calculation that reads one retired field.",
+        "properties": {
+          "fieldName": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Field."
+          },
+          "mayRead": {
+            "description": "The name of the field is computed in the text: it may read this field.",
+            "type": "boolean"
+          },
+          "periodKeys": {
+            "description": "The asked months that are calculated with this reader.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "readerName": {
+            "description": "Names of the reader, outermost first: sheet, table, column; or the methodology.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "registryName": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Registry of the field."
+          },
+          "retiredAt": {
+            "description": "When the field was retired.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "readerName",
+          "fieldName",
+          "registryName",
+          "retiredAt",
+          "mayRead",
+          "periodKeys"
+        ],
+        "type": "object"
+      },
+      "RetiredFieldReadsDto": {
+        "description": "What of the calculations of a month, or of the months of a year, reads a retired registry field.",
+        "properties": {
+          "canBringBack": {
+            "description": "The person who asks may bring a field back.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "One entry for each reader and field; empty when no retired field is read.",
+            "items": {
+              "$ref": "#/components/schemas/RetiredFieldReadDto"
+            },
+            "type": "array"
+          },
+          "monthApproved": {
+            "description": "Every sheet is approved for the asked month; false for a year.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "canBringBack",
+          "monthApproved"
         ],
         "type": "object"
       },
@@ -70035,6 +70290,84 @@
         "summary": "✎ perf-missing-inputs-panel: порожні обов'язкові входи методологій УСІХ видимих таблиць документа за період — один\nзапит замість запиту на кожну таблицю; число звернень до бази не залежить від кількості таблиць і рядків. Право\n`Document.View`; невидимий у періоді документ — 404; схованих таблиць у переліку немає, схованих колонок — теж.",
         "tags": [
           "RequiredInputs"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/retired-field-reads": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredFieldReadsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredFieldReadsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredFieldReadsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "What the calculations of one month read that has been retired in a registry since: the entry in Issues and the sentence\nbefore a month is given back; with `year=true`, the months of the year that are not approved. Right\n`Document.View`. Empty when nothing retired is read.",
+        "tags": [
+          "Documents"
         ]
       }
     },

@@ -11,6 +11,7 @@ using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
@@ -182,6 +183,8 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         var versions = await (
                 from version in db.MethodologyVersions.AsNoTracking()
                 join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                // Libraries only: a published script of another kind has an output, an importer compiles every import as a
+                // library, where an output is an error, so a script that imports it never calculates.
                 where owner.Kind == MethodologyKind.Library && version.Status != TemplateVersionStatus.Draft
                 orderby version.Id
                 select new { version.Id, owner.Code, version.Status, version.EffectiveFrom, version.Engine, version.ScriptHash })
@@ -307,6 +310,125 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
             .ToListAsync(ct).ConfigureAwait(false);
 
         return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DocumentMonth>> ListDocumentMonthsAsync(
+        long documentId, int periodKey, bool year, CancellationToken ct)
+    {
+        var first = year ? periodKey / 100 * 100 : periodKey;
+        var last = year ? first + 99 : periodKey;
+        var months = await (
+                from document in db.Documents.AsNoTracking()
+                where document.Id == documentId
+                join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
+                where period.PeriodKeyValue >= first && period.PeriodKeyValue <= last
+                orderby period.PeriodKeyValue
+                select new
+                {
+                    document.ProjectId,
+                    document.TemplateId,
+                    period.PeriodKeyValue,
+                    period.PeriodStart,
+                    // The same rule as in ListUnapprovedMonthsAsync.
+                    Approved = db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded)
+                               && !db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded
+                                   && !db.ApprovalStates.Any(a => a.DocumentId == document.Id && a.SheetDefId == s.SheetDefId
+                                                                  && a.PeriodKey == period.PeriodKeyValue
+                                                                  && a.Status == DocumentStatus.Approved
+                                                                  && a.SheetCopyId == (s.CopyOfId == null ? (long?)null : s.Id))),
+                })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return
+        [
+            .. months.Select(m => new DocumentMonth(
+                new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart), m.Approved)),
+        ];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct)
+        => await (
+                from version in db.MethodologyVersions.AsNoTracking()
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                where owner.Kind == MethodologyKind.Library && version.EffectiveFrom != null
+                      && (version.Status == TemplateVersionStatus.Published || version.Status == TemplateVersionStatus.Deprecated)
+                select version.EffectiveFrom!.Value)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<int>> ListBoundMethodologiesAsync(
+        IReadOnlyCollection<int> templateVersionIds, CancellationToken ct)
+    {
+        var ids = templateVersionIds.ToList();
+        var bound = await (
+                from binding in db.CalculationBindings.AsNoTracking()
+                join table in db.TableDefs.AsNoTracking() on binding.TableDefId equals table.Id
+                join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                where ids.Contains(sheet.TemplateVersionId)
+                select binding.MethodologyId)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        return bound.ToHashSet();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(string Kind, int Id), IReadOnlyList<LocalizedText>>> ListReaderNamesAsync(
+        IReadOnlyCollection<int> formulaIds, IReadOnlyCollection<int> ruleIds, IReadOnlyCollection<int> methodologyVersionIds,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<(string, int), IReadOnlyList<LocalizedText>>();
+        if (formulaIds.Count > 0)
+        {
+            var ids = formulaIds.ToList();
+            var formulas = await (
+                    from formula in db.FormulaDefs.AsNoTracking()
+                    where ids.Contains(formula.Id)
+                    join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    from column in db.ColumnDefs.AsNoTracking().Where(c => formula.ColumnDefId == c.Id).DefaultIfEmpty()
+                    select new { formula.Id, Sheet = sheet.NameL10n, Table = table.NameL10n, Column = column == null ? null : column.HeaderL10n })
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var f in formulas)
+            {
+                result[(UsageKinds.TemplateFormula, f.Id)] = f.Column is null ? [f.Sheet, f.Table] : [f.Sheet, f.Table, f.Column];
+            }
+        }
+
+        if (ruleIds.Count > 0)
+        {
+            var ids = ruleIds.ToList();
+            var rules = await (
+                    from rule in db.ValidationRules.AsNoTracking()
+                    where ids.Contains(rule.Id)
+                    join table in db.TableDefs.AsNoTracking() on rule.TableDefId equals table.Id
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    select new { rule.Id, Sheet = sheet.NameL10n, Table = table.NameL10n })
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var r in rules)
+            {
+                result[(UsageKinds.ValidationRule, r.Id)] = [r.Sheet, r.Table];
+            }
+        }
+
+        if (methodologyVersionIds.Count > 0)
+        {
+            var ids = methodologyVersionIds.ToList();
+            var versions = await (
+                    from version in db.MethodologyVersions.AsNoTracking()
+                    where ids.Contains(version.Id)
+                    join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                    select new { version.Id, owner.NameL10n })
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var v in versions)
+            {
+                result[(UsageKinds.MethodologyFormula, v.Id)] = [v.NameL10n];
+            }
+        }
+
+        return result;
     }
 
     /// <inheritdoc />

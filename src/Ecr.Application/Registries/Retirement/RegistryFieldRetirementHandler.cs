@@ -40,7 +40,8 @@ public sealed class RegistryFieldRetirementHandler(
     IAuditWriter audit,
     Security.IAccessDecisionService access,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IPublicationOrder? order = null)
 {
     /// <summary>Tries when versions keep appearing while the scripts are read.</summary>
     private const int Attempts = 3;
@@ -119,6 +120,12 @@ public sealed class RegistryFieldRetirementHandler(
         CancellationToken ct)
         => uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // Turns with a library publication, before any other lock (the order is at IPublicationOrder).
+            if (retire && order is not null)
+            {
+                await order.EnterRetiredFieldsAsync(innerCt).ConfigureAwait(false);
+            }
+
             // The same order as a save of the definition: the shared lock against archiving, then the row of the definition. A
             // publication that reads this registry takes the row too, so it and this retirement cannot both pass.
             _ = await bindingLock.EnterBindAsync(definition.Id, innerCt).ConfigureAwait(false);

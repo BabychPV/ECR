@@ -78,7 +78,7 @@ public static class RetiredFieldGuard
     /// The registries and fields a read can touch: along a literal path; for a computed one (<c>Path</c> = <c>null</c>) every field
     /// of every registry reachable from its start.
     /// </summary>
-    private static IEnumerable<(RegistryDef Registry, RegistryFieldDef? Field)> Walk(
+    internal static IEnumerable<(RegistryDef Registry, RegistryFieldDef? Field)> Walk(
         RegistryFieldRead read, RegistryShapeCatalog shapes, Dictionary<int, RegistryDef> definitions)
     {
         if (shapes.IdOf(read.RegistryCode) is not { } start || !definitions.TryGetValue(start, out var current))

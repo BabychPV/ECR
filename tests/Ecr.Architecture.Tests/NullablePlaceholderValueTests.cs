@@ -86,7 +86,7 @@ public sealed partial class NullablePlaceholderValueTests
             "an Ambiguous reading always carries both readings (CultureNumberReader.Read)",
         ["HeaderValueReader.cs:86: err.ECR-HDR-0422.ambiguousSeparator — {asDecimal}"] =
             "an Ambiguous reading always carries both readings (CultureNumberReader.Read)",
-        ["EntityFieldMapLifecycleHandlers.cs:232: err.ECR-INT-0422.pendingUnitNotInCatalog — {unitCode}"] =
+        ["EntityFieldMapLifecycleHandlers.cs:237: err.ECR-INT-0422.pendingUnitNotInCatalog — {unitCode}"] =
             "under PendingSourceUnitId is { }: EntityFieldMap sets the pending id and code together (PauseForSourceUnitChange)",
     };
 
