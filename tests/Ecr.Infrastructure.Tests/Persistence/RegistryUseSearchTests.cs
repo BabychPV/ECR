@@ -40,7 +40,7 @@ public sealed class RegistryUseDatabase : IAsyncLifetime
 /// complete answer, and the store has to give exactly it. Mutations: drop a source from the statement of the store; leave out the letter case;
 /// drop the search by id. The former search itself is red on the complete answer: it looked for the id not in every source.
 /// </remarks>
-public sealed class RegistryUseSearchTests(RegistryUseDatabase database, ITestOutputHelper output) : IClassFixture<RegistryUseDatabase>
+public sealed partial class RegistryUseSearchTests(RegistryUseDatabase database, ITestOutputHelper output) : IClassFixture<RegistryUseDatabase>
 {
     /// <summary>Codes that are parts of one another, hold characters special to <c>LIKE</c>, letters with look-alikes, Cyrillic; ids likewise.</summary>
     private static readonly (int Id, string Code)[] Registries =
@@ -154,6 +154,54 @@ public sealed class RegistryUseSearchTests(RegistryUseDatabase database, ITestOu
         Assert.Equal(commandsBefore, commandsAfter);
         Assert.True(former > 300, $"The reference is too cheap to compare with: {former} ms.");
         Assert.True(now < former * 0.5, $"The facts of a registry cost {now} ms of processor time, the former search of the texts alone {former} ms.");
+    }
+
+    /// <summary>perf-registry-where-used: the size of a real configuration (420 scripts, 30,000 formulas, 150,000 columns), by command.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-registry-where-used")]
+    public async Task Price_of_the_facts_by_command()
+    {
+        await using var connection = await PrepareAsync();
+        const string code = "PRICE_KIND";
+        await FillAsync(connection, "cfg.RegistryDef", "(SELECT 1 AS n)", new() { ["Id"] = "9200", ["Code"] = "N'PRICE_KIND'" });
+        static string Numbers(int count)
+            => $"(SELECT TOP ({count}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS n FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)";
+        await FillAsync(connection, "cfg.FormulaDef", Numbers(30_000), new()
+        {
+            ["Id"] = "7000000 + s.n",
+            ["Expression"] = "REPLICATE(N'SUM([Sheet].[Table].[Column' + CAST(s.n % 97 AS nvarchar(9)) + N']) * [Row].[Density] / 1000.0 + ', 1 + s.n % 8)",
+        });
+        await FillAsync(connection, "calc.Methodology", Numbers(420), new() { ["Id"] = "7000000 + s.n" });
+        await FillAsync(connection, "calc.MethodologyVersion", Numbers(420), new()
+        {
+            ["Id"] = "7000000 + s.n",
+            ["MethodologyId"] = "7000000 + s.n",
+            ["ScriptText"] = "REPLICATE(CAST(N'var x = row.Volume * row.Density / 1000; // emission of the source' + NCHAR(10) AS nvarchar(max)), 450)",
+        });
+        await FillAsync(connection, "cfg.ColumnDef", Numbers(150_000), new() { ["Id"] = "7000000 + s.n" });
+        await FillAsync(connection, "cfg.RowDef", Numbers(50_000), new() { ["Id"] = "7000000 + s.n" });
+        await FillAsync(connection, "cfg.FormulaDependency", Numbers(150_000), new() { ["Id"] = "7000000 + s.n" });
+
+        await using var db = Context();
+        await db.Database.OpenConnectionAsync();
+        for (var run = 0; run < 4; run++)
+        {
+            var start = await CpuAsync(db);
+            await new RegistryDeletionStore(db).ReadFactsAsync(code, lockForChange: false, CancellationToken.None);
+            output.WriteLine($"run {run}: {await CpuAsync(db) - start} ms CPU");
+        }
+
+        var statements = await db.Database.SqlQueryRaw<string>("""
+            SELECT TOP (15) CONCAT(qs.min_worker_time / 1000, N' ms, ', qs.last_logical_reads, N' pages, dop ', qs.last_dop, N': ',
+                   REPLACE(REPLACE(SUBSTRING(t.text, CHARINDEX(N'SELECT', t.text), 260), NCHAR(13), N' '), NCHAR(10), N' ')) AS Value
+              FROM sys.dm_exec_query_stats AS qs
+             CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS t
+             WHERE qs.last_execution_time > DATEADD(SECOND, -60, GETDATE()) AND qs.execution_count = 4
+             ORDER BY qs.min_worker_time DESC
+            """).ToListAsync();
+        statements.ForEach(output.WriteLine);
     }
 
     /// <summary>What the application takes as a use, by kind and place; the tables of references are left out.</summary>
