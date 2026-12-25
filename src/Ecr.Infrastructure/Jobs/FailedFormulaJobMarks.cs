@@ -117,8 +117,9 @@ public sealed partial class FailedFormulaJobMarks(
             {
                 edited.Add((month, cell.ColumnDefId));
             }
-            else if (cell is { OfEdit: true, SourcePeriod: { } sourcePeriod, TableDefId: { } table })
+            else if (cell is { SourcePeriod: { } sourcePeriod, TableDefId: { } table })
             {
+                // Of an edit or of a recalculation: the month keeps the number of before either way, and only this mark says so.
                 sources.Add((month, new CrossPeriodSource(sourcePeriod, table, cell.ColumnDefId, cell.OwnerInput == true)));
             }
         }
