@@ -193,7 +193,7 @@ test('doc-header-1366-3: a returned document keeps the grid and the action row s
         return { grid: top('revo-grid'), actions: top('[data-testid="document-actions"]'), banner: height('[data-banner-kind="returned"]'), status: top('[data-testid="document-status"]') };
       });
     const triggers: { name: string; open: () => Promise<void> }[] = [
-      { name: 'issues', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/^Issues/]').first().click() },
+      { name: 'issues', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/issue/i]').first().click() },
       { name: 'discussion', open: () => page.locator('[data-discussion-trigger]').click() },
       { name: 'history', open: () => page.locator('[data-inspector-triggers] >> role=button[name=/^History/]').first().click() },
     ];
