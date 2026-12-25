@@ -397,18 +397,33 @@ public sealed class SourceEmptyMonths(
         ];
     }
 
-    /// <summary>Назви записів Lookup-комірок (поле <c>NAME</c> — його читає міст палива).</summary>
+    /// <summary>
+    /// The texts a Lookup cell can be known by: the entry's name as the pages show it (every language), its code, and its text
+    /// values - whatever code the registry gives its name field (no fixed field code). So an entry without a value in that field
+    /// (made after the field was retired) is still matched by its name or code.
+    /// </summary>
     private async Task<ILookup<long, string?>> NamesAsync(List<long> entryIds, CancellationToken ct)
-        => (entryIds.Count == 0
-                ? []
-                : await (
-                        from v in db.RegistryValues.AsNoTracking()
-                        where entryIds.Contains(v.RegistryEntryId) && v.ValueString != null
-                        join f in db.RegistryFieldDefs.AsNoTracking() on v.RegistryFieldDefId equals f.Id
-                        where f.Code == "NAME"
-                        select new { v.RegistryEntryId, v.ValueString })
-                    .ToListAsync(ct).ConfigureAwait(false))
-            .ToLookup(v => v.RegistryEntryId, string? (v) => v.ValueString);
+    {
+        var entries = entryIds.Count == 0
+            ? []
+            : await db.RegistryEntries.AsNoTracking()
+                .Where(e => entryIds.Contains(e.Id))
+                .Select(e => new
+                {
+                    e.Id,
+                    e.Code,
+                    e.DisplayL10n,
+                    Values = db.RegistryValues.Where(v => v.RegistryEntryId == e.Id && v.ValueString != null)
+                        .Select(v => v.ValueString).ToList(),
+                })
+                .ToListAsync(ct).ConfigureAwait(false);
+
+        return entries
+            .SelectMany(
+                e => e.DisplayL10n.Values.Values.Append(e.Code).Concat(e.Values),
+                (e, text) => (e.Id, Text: (string?)text))
+            .ToLookup(x => x.Id, x => x.Text);
+    }
 
     /// <summary>
     /// ✎ no-hardcode PR5: відображення «текст → таблиця джерела» з AST читачів рядків — скриптів і формул версій методологій та

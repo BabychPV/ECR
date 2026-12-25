@@ -131,7 +131,9 @@ public sealed partial class DocumentPermitHistoryTests
         {
             var january = await RequireSeptemberAsync(s, RequiredInputSeverity.Warn).ConfigureAwait(true);
             var permit = await AddHalfYearPermitAsync(s, stored: false).ConfigureAwait(true);
-            using var app = YearApp(sql, RequestCommands.TemplateWindow);
+
+            // As installations run it. The three commands more of the queue in memory are named in PatchCellsQueryCountTests.
+            using var app = YearApp(sql, RequestCommands.TemplateWindow, databaseQueue: true);
             using var client = await SignedInAsync(app, await PermitPickerAsync(s, HistoryReader.January).ConfigureAwait(true)).ConfigureAwait(true);
 
             Task<(string Body, CommandTallySnapshot Commands)> SaveAsync(string value) => SavedAsync(

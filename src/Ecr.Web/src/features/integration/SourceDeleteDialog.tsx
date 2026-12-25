@@ -24,6 +24,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
+import { listOf } from './sourceImpactNames';
 import {
   deleteImpactKey,
   deleteSourceObject,
@@ -340,13 +341,6 @@ function detailOf(kind: string, item: SourceDeleteImpactItem): string {
 /** Item state label (a closed set produced by the consequence collectors on the server). */
 function statusLabel(status: string): string {
   return t(`sources.delete.status.${status}`);
-}
-
-function listOf(items: readonly SourceDeleteImpactItem[]): string {
-  return items
-    .slice(0, 20)
-    .map((item) => (item.detail === null || item.detail === undefined || item.detail === '' ? item.code : `${item.code} (${item.detail})`))
-    .join(', ');
 }
 
 function tiles(data: SourceDeleteImpact): { key: string; value: number }[] {

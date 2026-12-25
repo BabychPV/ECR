@@ -132,7 +132,7 @@ public interface ICalculationResultStore
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
-    /// Пари «методологія × екземпляр таблиці», де хоч одне число додалося, зникло або змінилося; порожньо — прогін
+    /// Трійки «методологія × екземпляр таблиці × вихід», де хоч одне число додалося, зникло або змінилося; порожньо — прогін
     /// нічого не змінив.
     /// </returns>
     /// <remarks>
@@ -235,7 +235,8 @@ public sealed record SupersededRun(long RunId, int PeriodKey, long? DocumentId);
 /// таблиць, до яких методологія прив'язана.
 /// </param>
 /// <param name="Numbers">How many numbers are different (a number that came or went counts too).</param>
-public sealed record ChangedResultScope(int MethodologyId, long? TableInstanceId, int Numbers = 1);
+/// <param name="OutputCode">Output of these numbers; <c>null</c> - not told.</param>
+public sealed record ChangedResultScope(int MethodologyId, long? TableInstanceId, int Numbers = 1, string? OutputCode = null);
 
 /// <summary>Актуальний прогін документа й збережений профіль (D14).</summary>
 /// <param name="RunId">Прогін.</param>

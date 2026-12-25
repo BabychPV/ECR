@@ -1,4 +1,5 @@
 // src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -55,7 +56,11 @@ public sealed class RefreshPermitBindingHandler(
     IRowLockStore? rowLocks = null,
 
     // fx-submitted-sheet-source-data: the refresh of a submitted sheet is a row in its history with the name of the person.
-    IWorkflowStore? workflow = null)
+    IWorkflowStore? workflow = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Оновлює таблицю документа з дозволу.</summary>
     /// <param name="documentId">Документ.</param>
@@ -166,7 +171,7 @@ public sealed class RefreshPermitBindingHandler(
         }
 
         PermitRefreshResult? result = null;
-        var enlist = jobs.EnlistsInCallerTransaction;
+        var recalculation = new ChangeRecalculation(jobs, outbox);
 
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
@@ -177,17 +182,16 @@ public sealed class RefreshPermitBindingHandler(
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): постановка перерахунку - останнім оператором транзакції (черга в базі) або після коміту.
-                if (enlist && result.ChangedCells.Count > 0)
-                {
-                    await EnqueueRecalculationAsync(instance, result, profile.UserId, innerCt).ConfigureAwait(false);
-                }
+                var refreshed = result;
+                await recalculation
+                    .BeforeCommitAsync(
+                        refreshed.ChangedCells.Count > 0 ? [new CalculationTarget(documentId, periodKey)] : [],
+                        token => EnqueueRecalculationAsync(instance, refreshed, profile.UserId, token), innerCt)
+                    .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
-        if (!enlist && result is { ChangedCells.Count: > 0 })
-        {
-            await EnqueueRecalculationAsync(instance, result, profile.UserId, ct).ConfigureAwait(false);
-        }
+        await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
 
         var final = result!;
         return new PermitRefreshResultDto(

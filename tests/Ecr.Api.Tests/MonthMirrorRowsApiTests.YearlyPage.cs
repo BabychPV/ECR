@@ -249,6 +249,11 @@ public sealed partial class MonthMirrorRowsApiTests
                 new Uri($"/api/v1/documents/{S.Doc.DocumentId}/rows", UriKind.Relative), new { tableInstanceId = TableInstanceId, rowKey });
 
         public Task<HttpResponseMessage> PatchNewRowAsync(HttpClient client, string rowKey, params (string Alias, string Value)[] cells)
+            => PatchRowAsync(client, rowKey, baseVersion: null, cells);
+
+        /// <summary>An edit with the version of the row the page has read; <c>null</c> - the row is not there yet.</summary>
+        public Task<HttpResponseMessage> PatchRowAsync(
+            HttpClient client, string rowKey, string? baseVersion, params (string Alias, string Value)[] cells)
             => client.PatchAsJsonAsync(
                 new Uri($"/api/v1/documents/{S.Doc.DocumentId}/cells", UriKind.Relative),
                 new
@@ -261,8 +266,34 @@ public sealed partial class MonthMirrorRowsApiTests
                         new
                         {
                             rowKey,
-                            baseVersion = (string?)null,
+                            baseVersion,
                             cells = cells.Select(c => new { columnCode = S.ColumnCodes[c.Alias], value = c.Value }).ToArray(),
+                        },
+                    },
+                });
+
+        /// <summary>An edit of a row that is on the page, with the values the person sees: a cell of another month is saved only with them.</summary>
+        public Task<HttpResponseMessage> PatchSeenRowAsync(
+            HttpClient client, JsonElement row, params (string Alias, string Value)[] cells)
+            => client.PatchAsJsonAsync(
+                new Uri($"/api/v1/documents/{S.Doc.DocumentId}/cells", UriKind.Relative),
+                new
+                {
+                    tableInstanceId = TableInstanceId,
+                    periodKey = Jan,
+                    origin = "UserEdit",
+                    rows = new[]
+                    {
+                        new
+                        {
+                            rowKey = row.GetProperty("rowKey").GetString(),
+                            baseVersion = row.GetProperty("rowVersion").GetString(),
+                            cells = cells.Select(c => new
+                            {
+                                columnCode = S.ColumnCodes[c.Alias],
+                                value = c.Value,
+                                expected = SeenCell.Of(row, S.ColumnCodes[c.Alias]),
+                            }).ToArray(),
                         },
                     },
                 });
@@ -279,7 +310,8 @@ public sealed partial class MonthMirrorRowsApiTests
 
     /// <summary>A yearly document with tables of January, October and November, opened as its page opens it.</summary>
     private async Task OnYearlyPageAsync(
-        int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null, bool databaseQueue = false)
+        int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null, bool databaseQueue = false,
+        Func<Scenario, Task>? beforeStart = null)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -294,6 +326,11 @@ public sealed partial class MonthMirrorRowsApiTests
                     await db.ColumnDefs.Where(c => c.Id == column)
                         .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsRequired, true)).ConfigureAwait(false);
                 }
+            }
+
+            if (beforeStart is not null)
+            {
+                await beforeStart(s).ConfigureAwait(false);
             }
 
             await MayReopenAsync(s).ConfigureAwait(false);

@@ -8,6 +8,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { MinCandidateQuery, getCandidates } from './api';
 import { levelLabel } from './model';
 import { AssignmentLevels, type AssignmentLevel, type Candidate } from './types';
@@ -84,15 +85,16 @@ function UserPicker({
         ref={input}
         data-autofocus
       />
-      {debounced.length >= MinCandidateQuery && (search.data ?? []).length > 0 ? (
+      {debounced.length >= MinCandidateQuery && (search.data?.items ?? []).length > 0 ? (
         <Group gap="xs" role="group" aria-label={t('editAssign.wizard.found')}>
-          {(search.data ?? []).map((c) => (
+          {(search.data?.items ?? []).map((c) => (
             <Button key={c.userId} size="xs" variant="default" onClick={() => pick(c)}>
               {c.displayName}
             </Button>
           ))}
         </Group>
       ) : null}
+      {debounced.length >= MinCandidateQuery ? <ListPartNote part={search.data?.part} narrow /> : null}
     </Stack>
   );
 }

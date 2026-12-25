@@ -68,6 +68,18 @@ public sealed class ConsistencyCheckHealthDbTests(SqlServerFixture sql)
 
         Assert.Equal(overdue ? HealthStatus.Degraded : HealthStatus.Healthy, card.Status);
         Assert.Equal(overdue, card.Data.ContainsKey("since"));
+        // A card that is fine says when the check last ran: without the date "on schedule" cannot be checked by a person.
+        if (!overdue && status is "Succeeded" or "Degraded")
+        {
+            var ran = Now.AddHours(-hoursAgo);
+            Assert.Contains($"{ran:yyyy-MM-dd HH:mm} UTC ({ran.AddHours(3):yyyy-MM-dd HH:mm} server time)", card.Description, StringComparison.Ordinal);
+        }
+
+        if (!overdue && status is null)
+        {
+            Assert.Contains("No check has finished yet", card.Description, StringComparison.Ordinal);
+        }
+
         if (overdue && status == "Succeeded")
         {
             var since = Now.AddHours(-hoursAgo);

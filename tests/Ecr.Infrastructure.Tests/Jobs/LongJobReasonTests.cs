@@ -1,0 +1,78 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/LongJobReasonTests.cs
+using System.Globalization;
+using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// fx-stored-reason-long-list: the reason of a failed job is kept in 2000 characters as a key with parameters. A long list of
+/// months is cut at whole entries and says how many more there are; the reader never gets a half of the stored envelope.
+/// </summary>
+public sealed class LongJobReasonTests
+{
+    private const int Sheets = 20;
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Static)]
+    public void A_long_list_of_months_is_cut_at_whole_sheets_and_counted()
+    {
+        var names = Enumerable.Range(1, Sheets).ToDictionary(
+            i => $"SHEET{i:00}",
+            i => new LocalizedText(new Dictionary<string, string>
+            {
+                ["en"] = $"Emissions of the plant number {i:00}",
+                ["ru"] = $"Выбросы установки номер {i:00}",
+                ["kz"] = $"{i:00} нөмірлі қондырғының шығарындылары",
+            }),
+            StringComparer.Ordinal);
+        var months = names.Keys
+            .SelectMany(code => Enumerable.Range(1, 12).Where(m => m % 2 == 1).Select(m => (code, 202600 + m)))
+            .ToList();
+        var error = new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted,
+            "The move would change values that approved months show.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0409.migrateLockedMonths",
+                ["months"] = DependentMonthsRule.Describe(months),
+                ["sheetMonths"] = DependentMonthsRule.Describe(months, names),
+            });
+
+        var stored = JobRetryPolicy.FailureText(error, "c-1");
+
+        Assert.True(stored.Length <= IJobProgressStore.MaxErrorLength, stored.Length.ToString(CultureInfo.InvariantCulture));
+        Assert.True(JobProgressMessageCodec.TryDecode(stored, out var envelope), stored);
+        Assert.Equal("err.ECR-DOC-0409.migrateLockedMonths", envelope.Key);
+        var lists = envelope.Params!.Where(p => p.Key.StartsWith("sheetMonths", StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, lists.Count);
+        foreach (var (key, value) in lists)
+        {
+            var parts = value.Split("; ");
+            var more = parts[^1];
+            Assert.StartsWith("… (+", more, StringComparison.Ordinal);
+            Assert.Equal(Sheets, parts.Length - 1 + int.Parse(more[4..^1], CultureInfo.InvariantCulture));
+            Assert.All(parts[..^1], p => Assert.EndsWith(".2026", p, StringComparison.Ordinal));
+            Assert.True(parts.Length > 3, key + ": " + value);
+        }
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Static)]
+    public void A_reason_that_fits_is_stored_whole()
+    {
+        var error = new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted,
+            "x",
+            new Dictionary<string, object?> { ["messageKey"] = "k", ["months"] = "A: 01.2026; B: 02.2026" });
+
+        Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(error, "c-1"), out var envelope));
+        Assert.Equal("A: 01.2026; B: 02.2026", envelope.Params!["months"]);
+    }
+}

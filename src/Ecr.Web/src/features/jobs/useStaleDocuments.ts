@@ -4,12 +4,17 @@ import type { DocumentSummary, PeriodCalendarDto } from '@/api/types';
 import { listDocuments } from '@/features/documents/documentListApi';
 import { openPeriodKeys } from '@/features/documents/newDocumentPeriod';
 import { projectsQuery } from '@/features/projects/allProjects';
+import type { ListPart } from '@/shared/ui/listPart';
 
 /** How many projects to poll for calendars: beyond that, dozens of requests for the "My tasks" block are not justified. */
 const MaxProjects = 20;
 
 /** How many of the LATEST open periods to check: a closed period can no longer be recalculated. */
 const MaxPeriods = 3;
+
+function partOf(shown: number, total: number): ListPart | null {
+  return total > shown ? { shown, total } : null;
+}
 
 export interface StaleDocument {
   readonly document: DocumentSummary;
@@ -18,6 +23,12 @@ export interface StaleDocument {
 
 export interface StaleDocumentsState {
   readonly items: readonly StaleDocument[];
+  /** Projects that were looked at, of all; `null` - every one. */
+  readonly projectsPart: ListPart | null;
+  /** Open months that were looked at, of all open months of those projects; `null` - every one. */
+  readonly periodsPart: ListPart | null;
+  /** The documents of a month did not fit into one page; `null` - all are here. */
+  readonly documentsPart: ListPart | null;
   readonly isPending: boolean;
   readonly error: unknown;
   readonly refetch: () => void;
@@ -35,7 +46,8 @@ export interface StaleDocumentsState {
  */
 export function useStaleDocuments(enabled: boolean): StaleDocumentsState {
   const projects = useQuery({ ...projectsQuery, enabled });
-  const projectList = (projects.data?.items ?? []).slice(0, MaxProjects);
+  const allProjects = projects.data?.items ?? [];
+  const projectList = allProjects.slice(0, MaxProjects);
 
   const calendars = useQueries({
     queries: projectList.map((project) => ({
@@ -47,11 +59,10 @@ export function useStaleDocuments(enabled: boolean): StaleDocumentsState {
   const calendarsReady =
     projects.data !== undefined && calendars.every((calendar) => calendar.data !== undefined);
 
-  const periodKeys = calendarsReady
-    ? [...new Set(calendars.flatMap((calendar) => openPeriodKeys(calendar.data?.periods)))]
-        .sort((a, b) => b - a)
-        .slice(0, MaxPeriods)
+  const openKeys = calendarsReady
+    ? [...new Set(calendars.flatMap((calendar) => openPeriodKeys(calendar.data?.periods)))].sort((a, b) => b - a)
     : [];
+  const periodKeys = openKeys.slice(0, MaxPeriods);
 
   const lists = useQueries({
     queries: periodKeys.map((periodKey) => ({
@@ -72,6 +83,9 @@ export function useStaleDocuments(enabled: boolean): StaleDocumentsState {
 
   return {
     items,
+    projectsPart: calendarsReady ? partOf(projectList.length, allProjects.length) : null,
+    periodsPart: partOf(periodKeys.length, openKeys.length),
+    documentsPart: lists.some((list) => (list.data?.nextCursor ?? null) !== null) ? { shown: items.length, total: null } : null,
     isPending,
     error,
     refetch: () => {

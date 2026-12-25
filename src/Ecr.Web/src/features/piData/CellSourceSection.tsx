@@ -7,6 +7,8 @@ import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import { formatMonthYear } from '@/shared/format/period';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
+import type { ListPart } from '@/shared/ui/listPart';
 import { fetchCellSource, type CellFoldView, type CellRef, type CellSourceItem, type CellSourceView } from './api';
 import { formatProjectTime, formatUtcMoment, piValueText, type CellEventSourceItem } from './eventsApi';
 import { ComparisonCell } from './PiEventAttributes';
@@ -42,7 +44,7 @@ export function CellSourceSection({ cell }: { readonly cell: CellRef }): JSX.Ele
   return (
     <>
       {query.data.sources.length > 0 && <Sources cell={cell} view={query.data} />}
-      {query.data.eventSources.length > 0 && <EventSources items={query.data.eventSources} />}
+      {query.data.eventSources.length > 0 && <EventSources items={query.data.eventSources} part={query.data.eventSourcesPart} />}
     </>
   );
 }
@@ -52,7 +54,13 @@ export function CellSourceSection({ cell }: { readonly cell: CellRef }): JSX.Ele
  * attribute, what was last read from PI, what the sync would write, what is in the cell, comparison with the reason, link state and
  * last sync. Access is exactly access to the cell (server).
  */
-function EventSources({ items }: { readonly items: readonly CellEventSourceItem[] }): JSX.Element {
+function EventSources({
+  items,
+  part,
+}: {
+  readonly items: readonly CellEventSourceItem[];
+  readonly part: ListPart | null | undefined;
+}): JSX.Element {
   return (
     <Box mt="md" data-cell-event-source="">
       <Title order={3} size="h5" mb="xs">
@@ -66,6 +74,7 @@ function EventSources({ items }: { readonly items: readonly CellEventSourceItem[
           <KeyValue key={`${String(item.mapId)}:${String(item.event.linkId)}`} items={eventItems(item)} />
         ))}
       </Stack>
+      <ListPartNote part={part} />
     </Box>
   );
 }
@@ -164,6 +173,7 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
                     </Text>
                   </Group>
                 ))}
+                <ListPartNote part={source.eventsPart} />
               </Stack>
             )}
             <Group>
@@ -174,6 +184,7 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
           </Stack>
         ))}
       </Stack>
+      <ListPartNote part={view.sourcesPart} />
       {opened !== null && (
         <Suspense fallback={null}>
           <CellSourceModal cell={cell} view={view} source={opened} onClose={() => setOpened(null)} />

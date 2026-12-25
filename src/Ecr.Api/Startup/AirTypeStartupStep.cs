@@ -1,5 +1,6 @@
 using Ecr.Application.Errors;
 using Ecr.Application.Permits.AirLimits;
+using Ecr.Domain.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Api.Startup;
@@ -21,6 +22,10 @@ internal static partial class AirTypeStartupStep
 {
     public static async Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
     {
+        // ✎ fx-startup-air-types-retry: a busy lock or a database error passes by itself, so it is repeated; a missing
+        // prerequisite (a registry somebody has to create) is not.
+        var repeat = false;
+
         // ✎ no-hardcode-templates PR8: системні довідники, заведені без ролі, отримують її першими (далі їх знаходять за роллю).
         await AdoptRolesAsync(services, logger, ct).ConfigureAwait(false);
 
@@ -42,6 +47,7 @@ internal static partial class AirTypeStartupStep
             catch (Exception ex) when (ex is BusinessRuleException or ConcurrencyConflictException or NotFoundException
                                            or DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
             {
+                repeat |= Passes(ex);
                 LogNaeSkipped(logger, ex.GetType().Name, ex.Message);
             }
         }
@@ -55,9 +61,25 @@ internal static partial class AirTypeStartupStep
         catch (Exception ex) when (ex is BusinessRuleException or ConcurrencyConflictException or NotFoundException
                                        or DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
         {
+            repeat |= Passes(ex);
             LogSkipped(logger, ex.GetType().Name, ex.Message);
         }
+
+        var status = services.GetRequiredService<AirTypeStartupStatus>();
+        status.Set(repeat, services.GetRequiredService<IClock>().UtcNow);
+        if (repeat)
+        {
+            LogWillRepeat(logger, status.Attempts);
+        }
     }
+
+    /// <summary>Repeats a failed deployment once its pause is over; nothing to do otherwise.</summary>
+    public static Task RetryAsync(IServiceProvider services, CancellationToken ct)
+        => services.GetService<AirTypeStartupStatus>() is { } status && status.Due(services.GetRequiredService<IClock>().UtcNow)
+            ? RunAsync(services, services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AirTypeStartupStep)), ct)
+            : Task.CompletedTask;
+
+    private static bool Passes(Exception ex) => ex is not (BusinessRuleException or NotFoundException);
 
     private static async Task AdoptRolesAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
     {
@@ -78,6 +100,9 @@ internal static partial class AirTypeStartupStep
             LogNaeSkipped(logger, ex.GetType().Name, ex.Message);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of the air permit types will be repeated by the service (failed attempts: {Attempts}). If it keeps failing, remove the cause named above and restart the service.")]
+    private static partial void LogWillRepeat(ILogger logger, int attempts);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "System registries got their roles on start: {Count}.")]
     private static partial void LogRolesAdopted(ILogger logger, int count);

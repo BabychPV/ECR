@@ -255,6 +255,25 @@ public sealed class UnitOfWork(
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.DataChangedAt, (DateTime?)now), ct)
             .ConfigureAwait(false);
 
+        // fx-registry-change-month-without-run: the months without a run that these registries make out of date are marked by a job; the
+        // intent is written here, in the transaction of the change, so it is never lost. Only a registry that template formulas read.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+            SELECT @kind, N'registry' + CAST(j.Id AS nvarchar(20)), (SELECT j.Id AS registryDefId FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), @now, @now, 0
+              FROM OPENJSON(@ids) WITH (Id int '$') AS j
+             WHERE EXISTS (SELECT 1 FROM cfg.RegistryUse AS u WHERE u.RegistryDefId = j.Id AND u.SourceKind = 0)
+               AND NOT EXISTS (SELECT 1 FROM itg.RecalcOutbox AS o WITH (UPDLOCK, HOLDLOCK)
+                                WHERE o.Kind = @kind AND o.DedupKey = N'registry' + CAST(j.Id AS nvarchar(20))
+                                  AND o.DispatchedAt IS NULL AND o.ClaimedUntil IS NULL)
+            """,
+            [
+                new Microsoft.Data.SqlClient.SqlParameter("@kind", System.Data.SqlDbType.VarChar, 40) { Value = Ecr.Application.Calculations.RecalcIntents.RegistryMonthMark },
+                new Microsoft.Data.SqlClient.SqlParameter("@now", now),
+                new Microsoft.Data.SqlClient.SqlParameter("@ids", System.Text.Json.JsonSerializer.Serialize(ids)),
+            ],
+            ct).ConfigureAwait(false);
+
         // D-430: кеш відбитка довідників (60 с) скидається власною правкою - у транзакції епоха піднімається на
         // коміті, поза нею - одразу (після UPDATE).
         StaleCountsEpoch.Find(db)?.Invalidate(db);

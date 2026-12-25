@@ -113,8 +113,8 @@ export interface Arranged {
   emptyRowKey: string;
 }
 
-/** Шаблон, документ, два рядки «Gas» (другий без A), опублікована методологія з правилом і прив'язкою. */
-export async function arrange(page: Page, editor: APIRequestContext): Promise<Arranged> {
+/** Шаблон, документ, два рядки «Gas» (другий без A), опублікована методологія з правилом і прив'язкою. `secondInput`: A of the second row, when the document must lack no input. */
+export async function arrange(page: Page, editor: APIRequestContext, secondInput?: string): Promise<Arranged> {
   const stamp = `${String(Date.now())}${randomBytes(2).toString('hex')}`;
 
   // 1. Шаблон: аркуш S1 з таблицею TCALC.
@@ -229,7 +229,7 @@ export async function arrange(page: Page, editor: APIRequestContext): Promise<Ar
         origin: 'UserEdit',
         rows: [
           { rowKey: filled?.rowKey, baseVersion: filled?.rowVersion, cells: [{ columnCode: 'KIND', value: 'Gas', isEmpty: false }, { columnCode: 'A', value: '4', isEmpty: false }] },
-          { rowKey: empty?.rowKey, baseVersion: empty?.rowVersion, cells: [{ columnCode: 'KIND', value: 'Gas', isEmpty: false }] },
+          { rowKey: empty?.rowKey, baseVersion: empty?.rowVersion, cells: [{ columnCode: 'KIND', value: 'Gas', isEmpty: false }, ...(secondInput === undefined ? [] : [{ columnCode: 'A', value: secondInput, isEmpty: false }])] },
         ],
       },
     }),

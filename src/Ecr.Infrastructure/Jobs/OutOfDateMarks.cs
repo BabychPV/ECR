@@ -20,8 +20,10 @@ namespace Ecr.Infrastructure.Jobs;
 /// the job: the list is the only place to add it (test <c>OutOfDateMarksTests</c>).
 /// </para>
 /// <para>
-/// Not marked: an approved sheet (no calculation would touch it) and a month without a current run. A version without approval has no
-/// approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
+/// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
+/// <see cref="CellChangeOrigins.ReadByOtherMonth"/> of an edit: there the number stays and the mark says that its input is another one now. The formulas of
+/// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. A version
+/// without approval has no approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
 /// </para>
 /// </remarks>
 public static class OutOfDateMarks
@@ -37,14 +39,17 @@ public static class OutOfDateMarks
 
     /// <summary>
     /// The origins of the entries of this kind (a row-less entry, <c>Action = 3</c>). <c>VersionMigration</c> is written by the migration of a
-    /// version itself; the others by <see cref="MarkAsync"/>.
+    /// version itself, <c>RegistryChanged</c> by the job of <c>RegistryMonthMarks</c>; the other two by <see cref="MarkAsync"/>.
     /// </summary>
     public static IReadOnlyList<string> Origins { get; } =
     [
         CellChangeOrigins.SheetReturned,
         CellChangeOrigins.MethodologyPublished,
         CellChangeOrigins.VersionMigration,
+        CellChangeOrigins.RegistryChanged,
         CellChangeOrigins.CalculationSettings,
+        CellChangeOrigins.ReadByOtherMonth,
+        CellChangeOrigins.FormulasNotWorkedOut,
     ];
 
     /// <summary>Says that the results of the sheets are out of date, until a run that starts later.</summary>
@@ -54,18 +59,23 @@ public static class OutOfDateMarks
     /// <param name="sheets">Sheets of documents in months.</param>
     /// <param name="origin">One of <see cref="Origins"/>.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="openOnly">Approved sheets get no entry although the origin allows it: something else decides about them.</param>
+    /// <param name="at">Moment of the entry; <c>null</c> - now. A run that starts later than this takes the entry away.</param>
     /// <returns>How many entries were written.</returns>
     /// <exception cref="ArgumentException">The origin is not in <see cref="Origins"/>.</exception>
     public static async Task<int> MarkAsync(
-        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct)
+        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct,
+        bool openOnly = false, DateTime? at = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(sheets);
         RequireListed(origin);
 
+        var withoutRun = origin == CellChangeOrigins.FormulasNotWorkedOut;
+        var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
         var marked = 0;
-        var now = clock.UtcNow;
+        var now = at ?? clock.UtcNow;
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))
         {
             var json = JsonSerializer.Serialize(portion.Select(m => new { d = m.DocumentId, p = m.PeriodKey, s = m.SheetDefId }));
@@ -80,17 +90,18 @@ public static class OutOfDateMarks
                                     FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE i.PeriodKey = m.p AND i.DocumentId = m.d AND t.SheetDefId = m.s
-                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                     AND ({approvedToo} = 1 OR NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                                                        JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
                                                        JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
                                                                                     AND v.WorkflowMode <> {(byte)WorkflowMode.None}
                                                       WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
-                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                                        AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.Id) AS ti
-                     WHERE EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                     WHERE ({withoutRun} = 1
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                        WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
                     OPTION (RECOMPILE)
                     """,
                     ct)
@@ -118,20 +129,21 @@ public static class OutOfDateMarks
                                       ON i.PeriodKey = (m.p / 100) * 100 + k.n AND i.DocumentId = m.d
                                     JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                                    WHERE t.SheetDefId = m.s
-                                     AND NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                                     AND ({approvedToo} = 1 OR NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
                                                        JOIN cfg.SheetDef AS s ON s.Id = a.SheetDefId
                                                        JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
                                                                                     AND v.WorkflowMode <> {(byte)WorkflowMode.None}
                                                       WHERE a.DocumentId = m.d AND a.SheetDefId = m.s AND a.PeriodKey = m.p
                                                         AND ISNULL(a.SheetCopyId, 0) = ISNULL(i.SheetCopyId, 0)
-                                                        AND a.Status = {(byte)DocumentStatus.Approved})
+                                                        AND a.Status = {(byte)DocumentStatus.Approved}))
                                    ORDER BY t.Ordinal, i.PeriodKey, i.Id) AS ti
                      WHERE NOT EXISTS (SELECT 1 FROM doc.TableInstance AS own WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                          JOIN cfg.TableDef AS ot ON ot.Id = own.TableDefId
                                         WHERE own.DocumentId = m.d AND own.PeriodKey = m.p AND ot.SheetDefId = m.s)
-                       AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
-                                    WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
-                                      AND (r.DocumentId = m.d OR r.DocumentId IS NULL))
+                       AND ({withoutRun} = 1
+                            OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                        WHERE r.ProjectId = {projectId} AND r.PeriodKey = m.p AND r.Status = 'Current'
+                                          AND (r.DocumentId = m.d OR r.DocumentId IS NULL)))
                     OPTION (RECOMPILE)
                     """,
                     ct)

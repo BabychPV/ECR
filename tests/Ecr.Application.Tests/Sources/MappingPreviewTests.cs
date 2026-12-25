@@ -312,6 +312,26 @@ public sealed class MappingPreviewTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void A_preview_with_more_rows_than_it_shows_says_of_how_many()
+    {
+        // A point of two mappings is two rows, a point without a mapping is one.
+        MappingPreview Preview(int points) => PreviewMappingHandler.Compose(
+            Data(
+                maps: [Map(1, "TAG_A", rowKey: "R1", aggregation: "Sum"), Map(2, "TAG_A", rowKey: "R2", aggregation: "Sum")],
+                points: [.. Enumerable.Range(0, points).Select(i => Point("TAG_A", From.AddMinutes(i), 1m)), Point("TAG_B", From, 1m)]),
+            From, To);
+
+        var cut = Preview(100);
+        Assert.Equal(PreviewMappingHandler.RowLimit, cut.Rows.Count);
+        Assert.Equal(new Ecr.Application.Common.ListPart(200, 201), cut.RowsPart);
+
+        var whole = Preview(99);
+        Assert.Equal(199, whole.Rows.Count);
+        Assert.Null(whole.RowsPart);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Перевернуте_вікно_відхиляється_а_не_виправляється()
     {
         // ⛔ Обмін меж дав би правдоподібний перегляд ЗОВСІМ іншого проміжку:

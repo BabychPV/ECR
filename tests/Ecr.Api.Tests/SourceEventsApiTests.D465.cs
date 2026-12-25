@@ -313,6 +313,14 @@ public sealed partial class SourceEventsApiTests
     {
         await using var stand = await ArrangeAsync();
         var mapId = await AddMapAsync(stand);
+
+        // Five earlier links of the row in another month do not take the place of the one of this month.
+        for (var n = 1; n <= 5; n++)
+        {
+            var other = await AddLinkAsync(mapId, $"M{n}", L1Start.AddHours(-n), written: true);
+            await ExecuteAsync($"UPDATE ext.SourceEventLink SET RowKey = N'EF-X1', PeriodKey = 202602 WHERE Id = {other};");
+        }
+
         await AddLinkAsync(mapId, "X1", L1Start, written: true);
 
         // Рядок події й комірка $start (пояс проєкту Asia/Atyrau, +05:00 — як записав би синк).

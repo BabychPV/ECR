@@ -129,6 +129,42 @@ public sealed class SourceEventLink : Entity<long>
         return link;
     }
 
+    /// <summary>
+    /// The event comes through another mapping of the same table now: a link of that mapping to the row the event already has, as it was
+    /// last seen. The link of the first mapping is not changed.
+    /// </summary>
+    /// <param name="sourceEventMapId">Mapping that leads the event now.</param>
+    /// <param name="from">Link of the other mapping; it has a row.</param>
+    /// <returns>New link to the same row.</returns>
+    public static SourceEventLink TakenOver(int sourceEventMapId, SourceEventLink from)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        if (!from.HasRow)
+        {
+            throw new ArgumentException("Only a link with a row can be taken over.", nameof(from));
+        }
+
+        return new SourceEventLink
+        {
+            SourceEventMapId = sourceEventMapId,
+            SourceEventId = from.SourceEventId,
+            PeriodKey = from.PeriodKey,
+            TableInstanceId = from.TableInstanceId,
+            RowKey = from.RowKey,
+            EventName = from.EventName,
+            StartUtc = from.StartUtc,
+            EndUtc = from.EndUtc,
+            SourceModifiedUtc = from.SourceModifiedUtc,
+            PrimaryElement = from.PrimaryElement,
+            Status = from.Status,
+            KeptManualJson = from.KeptManualJson,
+            UnmappedJson = from.UnmappedJson,
+            FirstSeenAt = from.FirstSeenAt,
+            LastSeenAt = from.LastSeenAt,
+            LastSyncAt = from.LastSyncAt,
+        };
+    }
+
     public int SourceEventMapId { get; private set; }
 
     /// <summary>ID події в джерелі; унікальний у межах мапінгу (<c>UQ_SEL_Event</c>).</summary>
@@ -330,6 +366,12 @@ public sealed class SourceEventLink : Entity<long>
 
         SourceEventId = newSourceEventId;
     }
+
+    /// <summary>
+    /// Another event of the mapping has the same start on the same equipment: the key "start + equipment" is not unique, and this link is
+    /// recognised by its identifier only until the key is free again.
+    /// </summary>
+    public void ForgetElement() => PrimaryElement = null;
 
     private void MoveTo(SourceEventLinkStatus target)
     {

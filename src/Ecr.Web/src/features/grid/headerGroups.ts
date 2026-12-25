@@ -39,7 +39,8 @@ type PropsFn = (...args: never[]) => unknown;
 /** Group path label for the screen reader: "Group / Subgroup". */
 export const PathSeparator = ' / ';
 
-function pathOf(
+/** The groups a column stands under, the outer one first. */
+export function groupPathOf(
   groupId: number | null | undefined,
   byId: ReadonlyMap<number, HeaderGroupInput>,
 ): readonly HeaderGroupInput[] {
@@ -126,7 +127,7 @@ function redundantGroupIds(
   for (const group of groups) if (group.parentId !== null && group.parentId !== undefined) hasChildGroup.add(group.parentId);
 
   for (const column of gridColumns) {
-    for (const group of pathOf(groupIdByCode.get(String(column.prop)), byId)) {
+    for (const group of groupPathOf(groupIdByCode.get(String(column.prop)), byId)) {
       columnsOf.set(group.id, [...(columnsOf.get(group.id) ?? []), column]);
     }
   }
@@ -163,7 +164,7 @@ export function withHeaderGroups(
   const headerByCode = new Map(columns.map((column) => [column.code, column.header ?? null] as const));
   const collapsed = redundantGroupIds(gridColumns, groups, groupIdByCode, byId, headerByCode);
   const paths = gridColumns.map((column) =>
-    pathOf(groupIdByCode.get(String(column.prop)), byId).filter((group) => !collapsed.has(group.id)),
+    groupPathOf(groupIdByCode.get(String(column.prop)), byId).filter((group) => !collapsed.has(group.id)),
   );
   const depth = paths.reduce((max, path) => Math.max(max, path.length), 0);
 

@@ -270,9 +270,9 @@ public sealed class RegistriesController(
     /// «чому тут з'явилося це поле».
     /// </remarks>
     [HttpGet("{code}/history")]
-    [ProducesResponseType<IReadOnlyList<RegistryHistoryEntryDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<RegistryHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<RegistryHistoryEntryDto>>> History(
+    public async Task<ActionResult<RegistryHistoryDto>> History(
         string code, CancellationToken ct)
         => Ok(await getHistory.HandleAsync(code, ct).ConfigureAwait(false));
 
@@ -428,6 +428,20 @@ public sealed class RegistriesController(
     public async Task<ActionResult<RegistryEntryDetailDto>> Entry(
         string code, long id, CancellationToken ct, [FromQuery] long? accessDocumentId = null)
         => Ok(await getEntry.HandleAsync(code, id, ct, accessDocumentId).ConfigureAwait(false));
+
+    /// <summary>Names of several registry entries, closed ones too, without field values. Permission <c>Registry.View</c>.</summary>
+    /// <param name="code">Registry code.</param>
+    /// <param name="ids">Entries, at most 200. An entry that is not there is left out of the answer.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="accessDocumentId">
+    /// Document in which the names are shown: <c>Registry.View</c> also counts from a role on its project. A document that is not visible: 404.
+    /// </param>
+    [HttpGet("{code}/entries/names")]
+    [ProducesResponseType<IReadOnlyList<RegistryEntryNameDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<RegistryEntryNameDto>>> EntryNames(
+        string code, [FromQuery] long[] ids, CancellationToken ct, [FromQuery] long? accessDocumentId = null)
+        => Ok(await getEntry.NamesAsync(code, ids ?? [], accessDocumentId, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Змінює вікно дії запису. Право <c>Registry.EditData</c>.

@@ -13,6 +13,9 @@ public interface IRowWindowMapStore
     /// <summary>Колонки за ідентифікаторами (без видалених); відсутні в словнику не повертаються.</summary>
     public Task<IReadOnlyDictionary<int, ColumnDef>> FindColumnsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
 
+    /// <summary>A table that is not deleted, for the text of a refusal; <c>null</c> - there is none.</summary>
+    public Task<TableDef?> FindTableAsync(int id, CancellationToken ct);
+
     /// <summary>Прив'язка з джерелами — відстежувана; <c>null</c> — немає.</summary>
     public Task<RowWindowMap?> FindMapAsync(int id, CancellationToken ct);
 

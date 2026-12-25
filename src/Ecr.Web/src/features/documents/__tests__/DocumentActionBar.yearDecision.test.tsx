@@ -104,6 +104,8 @@ interface MockOptions {
   /** Відповідь `GET …/approver-edit` (якірний режим). */
   readonly approverEdit?: boolean;
   readonly user?: typeof CurrentUser;
+  /** `staleMonths` of `GET …/calc-status`. */
+  readonly staleMonths?: readonly unknown[];
 }
 
 /** `months`: стан (і права) за номером місяця; решта (1..6) — `Draft`. */
@@ -162,6 +164,10 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
         return new Response(null, { status: 204 });
       }
 
+      if (url.includes('/calc-status') && options.staleMonths !== undefined) {
+        return json({ activeJobs: [], calculatedAt: '2026-05-01T00:00:00Z', resultsStale: false, resultsStaleSince: null, lastFailure: null, staleMonths: options.staleMonths });
+      }
+
       if (url.includes('/recall')) return json({ canRecall: false });
       if (url.includes('/workflow/history')) {
         // ✎ fx-returned-reason-year-strip: річний документ читає журнал ОДНИМ запитом за рік — подія несе свій місяць.
@@ -191,6 +197,7 @@ interface ShowOptions extends MockOptions {
   readonly decideMonth?: number | null;
   readonly onDecideConsumed?: () => void;
   readonly recalculatedAfterSubmission?: boolean;
+  readonly recalculatedAfterInputClosed?: boolean;
   readonly extra?: JSX.Element;
   readonly periods?: readonly HeadPeriod[];
 }
@@ -235,6 +242,7 @@ function show(months: Months, options: ShowOptions = {}): Shown {
           yearLayout={options.yearLayout ?? true}
           decideMonth={options.decideMonth ?? null}
           recalculatedAfterSubmission={options.recalculatedAfterSubmission ?? false}
+          recalculatedAfterInputClosed={options.recalculatedAfterInputClosed ?? false}
           {...(options.periods === undefined ? {} : { periods: options.periods })}
           {...(options.onDecideConsumed === undefined ? {} : { onDecideConsumed: options.onDecideConsumed })}
         />
@@ -305,6 +313,30 @@ const targetGets = (): number => gets.filter((u) => u.includes('/submission-targ
 async function openMore(): Promise<void> {
   fireEvent.click(await screen.findByTestId('document-more'));
 }
+
+describe('an approved month whose data was changed later (fx-approved-input-changed-same-document)', () => {
+  it('the month strip names it, without opening the month; the other months stay as they were', async () => {
+    show(
+      { 1: 'Approved', 2: 'Approved', 3: 'Submitted' },
+      {
+        staleMonths: [
+          { periodKey: Feb, since: '2026-05-02T00:00:00Z', recalculable: false, lockedReason: 'approved' },
+          { periodKey: Mar, since: '2026-05-02T00:00:00Z', recalculable: true, lockedReason: null },
+          { periodKey: Apr, since: '2026-05-02T00:00:00Z', recalculable: false, lockedReason: 'closed' },
+        ],
+      },
+    );
+
+    const named = (): string[] =>
+      [...(screen.queryByTestId('document-month-strip')?.querySelectorAll<HTMLElement>('[data-action-month]') ?? [])]
+        .filter((cell) => cell.getAttribute('aria-label')?.includes('document.head.strip.changedLater') === true)
+        .map((cell) => cell.getAttribute('data-action-month') ?? '');
+    await waitFor(() => expect(named()).toEqual([String(Feb)]));
+    expect(document.querySelectorAll('.ecr-month-strip-changed')).toHaveLength(1);
+    // The strip reads the answer of the chip: no request of its own.
+    expect(gets.filter((u) => u.includes('/calc-status'))).toHaveLength(1);
+  });
+});
 
 describe('річний документ: Approve над поданим місяцем (D-6)', () => {
   it('квітень поданий, січень — чернетка: «Approve: April 2026», запити — за 202604, не за якорем', async () => {
@@ -689,6 +721,39 @@ describe('банер річної розкладки (рецензія №3)', (
     });
     expect(warn.getAttribute('data-tone')).toBe('check');
     expect(within(warn).getByTestId('document-head-warn-recalculatedAfterSubmit').textContent).toBe('⟦document.head.compareSubmitted⟧');
+  });
+
+  /** The card says it about the month the page stands on (January); the rest of the year has nothing to do with it. */
+  const closedMark = (): Element | null => document.querySelector('[data-recalculated-after-input-closed]');
+
+  it.each([
+    ['submitted', { 4: 'Submitted' }, Apr],
+    ['returned', { 4: 'Submitted', 5: 'Rejected' }, May],
+    ['approved', { 3: 'Approved' }, Mar],
+    ['still open for input', { 1: 'Approved' }, Feb],
+  ] as const)('"recalculated after input closed" of the closed January is not said over another month: %s', async (_, months, chosen) => {
+    show(months, { recalculatedAfterInputClosed: true });
+    const strip = await screen.findByTestId('document-month-strip');
+    fireEvent.click(strip.querySelector(`[data-action-month="${String(chosen)}"]`) as HTMLElement);
+    await waitFor(() => expect(screen.getByTestId('document-head-month').getAttribute('data-period-key')).toBe(String(chosen)));
+    expect(closedMark()).toBeNull();
+  });
+
+  it('"recalculated after input closed" is said when that closed month itself is on the screen, and in a document of one month', async () => {
+    show({ 4: 'Submitted' }, { recalculatedAfterInputClosed: true });
+    const strip = await screen.findByTestId('document-month-strip');
+    fireEvent.click(strip.querySelector(`[data-action-month="${String(Jan)}"]`) as HTMLElement);
+    await waitFor(() => expect(closedMark()).not.toBeNull());
+    cleanup();
+
+    show({}, { yearLayout: false, recalculatedAfterInputClosed: true });
+    await waitFor(() => expect(closedMark()).not.toBeNull());
+  });
+
+  it('while the months are on their way nothing is said about the closed one', async () => {
+    show({ 4: 'Submitted' }, { recalculatedAfterInputClosed: true, hold: new Promise<void>(() => undefined) });
+    await screen.findByTestId('document-head');
+    expect(closedMark()).toBeNull();
   });
 
   it('ширша причина (період закрито) важливіша за стан місяця', async () => {

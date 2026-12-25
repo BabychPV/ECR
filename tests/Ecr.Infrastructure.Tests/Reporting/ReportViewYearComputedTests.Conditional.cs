@@ -37,7 +37,10 @@ public sealed partial class ReportViewYearComputedTests
     [Theory]
     [InlineData(BindingCondition.None, false)]
     [InlineData(BindingCondition.None, true)]
+    [InlineData(BindingCondition.InEveryMonth, false)]
+    [InlineData(BindingCondition.InEveryMonth, true)]
     [InlineData(BindingCondition.InJanuaryOnly, false)]
+    [InlineData(BindingCondition.InJanuaryOnly, true)]
     public async Task A_calculated_column_of_another_month_is_the_same_number_in_the_views_and_in_the_grid(BindingCondition condition, bool approved)
     {
         try

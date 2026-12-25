@@ -29,6 +29,8 @@ import {
   type RuleDraft,
 } from './definition';
 import { localized } from '@/shared/i18n/localized';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
+import type { ListPart } from '@/shared/ui/listPart';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import { useListFocus } from '@/shared/a11y/focusHooks';
@@ -753,10 +755,14 @@ export function RegistryMappings({
  */
 export function RegistryHistory({
   entries,
+  part,
   userNames,
   usersResolved,
 }: {
   readonly entries: readonly RegistryHistoryEntryDto[];
+
+  /** The list is a part (the newest changes); absent - whole. */
+  readonly part?: ListPart | null | undefined;
 
   /** Map `userId → displayName` — built by the page from the `/api/v1/users` response. */
   readonly userNames: ReadonlyMap<number, string>;
@@ -829,6 +835,7 @@ export function RegistryHistory({
           ))}
         </Table.Tbody>
       </Table>
+      <ListPartNote part={part} />
     </Stack>
   );
 }

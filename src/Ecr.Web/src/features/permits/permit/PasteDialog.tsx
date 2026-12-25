@@ -491,6 +491,9 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
             ))}
           </ul>
         )}
+        {failures.length > ShownIssues && (
+          <Text size="xs" c="dimmed">{t('permits.page.paste.moreIssues', { count: failures.length - ShownIssues })}</Text>
+        )}
         <Group justify="flex-end" gap="xs">
           <Button variant="default" onClick={onClose}>
             {t('common.cancel')}

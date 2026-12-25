@@ -419,10 +419,11 @@ public sealed class ConsistencyIssueReader(EcrDbContext db) : IConsistencyIssueR
     /// numbers of documents (<c>documentId</c>, <c>sourceDocumentId</c>): a reader who is shown a dash must not confirm the number.
     /// </summary>
     private const string QueryPredicate = """
-        AND ((ISJSON(Message) = 0 AND Message LIKE @q ESCAPE N'\')
+        AND ((ISJSON(Message) = 0 AND RuleCode <> N'PERMIT_HISTORY_STALE_VERSION' AND Message LIKE @q ESCAPE N'\')
              OR (ISJSON(Message) = 1 AND EXISTS (
                     SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(Message) = 1 THEN Message ELSE N'{}' END, N'$.p')
-                     WHERE [key] NOT IN (N'documentId', N'sourceDocumentId') AND [value] LIKE @q ESCAPE N'\'))
+                     WHERE [key] NOT IN (N'documentId', N'sourceDocumentId') AND NOT (RuleCode = N'RECALCULATION_UNREADABLE' AND [key] = N'key')
+                       AND [value] LIKE @q ESCAPE N'\'))
              OR RuleCode LIKE @q ESCAPE N'\'
              OR CAST(EntityId AS nvarchar(20)) LIKE @q ESCAPE N'\')
         """;

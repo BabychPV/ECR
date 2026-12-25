@@ -7,6 +7,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -32,7 +33,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "fx-doc-list-year-issue-counts")]
-public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
+public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Cap = "CAP";
     private const string EmptyRequiredCell = "ECR-CELL-0422";
@@ -157,6 +158,62 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
                 CalculationIssue.YearResultHeldKind, column, "001000000000", 1);
     }
 
+    /// <summary>
+    /// A row added after the approval of the first month has no result of the year: one warning per column, the same in the list of issues,
+    /// the row of the document and the summary. A row older than the approval, another month and a returned month give none.
+    /// </summary>
+    [Fact]
+    public async Task Row_added_after_the_approval_of_the_first_month_is_one_warning_per_column()
+    {
+        var f = await ArrangeAsync(202901, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, []);
+        string[] codes = ["Z1", "Z2"];
+        var columns = codes
+            .Select(code => new ColumnDef(f.Document.TableDefId, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), 90, CellDataType.Calculated))
+            .ToArray();
+        db.ColumnDefs.AddRange(columns);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(f.Document.TableDefId, c.Id, f.MethodologyId, c.Code, "{}")));
+        // Without a version in effect in that month a reopening gives no number either, and nobody is asked.
+        (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
+            .Publish(publishedByUserId: 1, "synthetic", new DateOnly(2028, 1, 1), testsPassed: true, T0);
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
+        state.Submit(1, T0);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        var (first, last) = (f.Document.RowIds.Min(), f.Document.RowIds.Max());
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.TableRow SET RowDefId = NULL WHERE PeriodKey = {f.Period} AND Id >= {first} AND Id <= {last}");
+
+        await SetAsync(DocumentStatus.Approved, last);
+        Assert.Empty(await ListedAsync());
+        Assert.Equal((0, 0), await RowAsync(f, year: 2029));
+
+        await SetAsync(DocumentStatus.Approved, last - 1);
+        Assert.Equal([("Z1", "100000000000", 1), ("Z2", "100000000000", 1)], await ListedAsync());
+        Assert.Equal((0, 2), await RowAsync(f, year: 2029));
+        Assert.Equal((0, 2), await RowAsync(f, new PeriodKeyFilter(f.Period)));
+        Assert.Equal(1, await YearSummaryAsync(f, 2029));
+
+        await SetAsync(DocumentStatus.Submitted, null);
+        Assert.Empty(await ListedAsync());
+        Assert.Equal((0, 0), await RowAsync(f, year: 2029));
+
+        async Task SetAsync(DocumentStatus status, long? mark)
+            => Assert.Equal(1, await db.ApprovalStates.Where(a => a.Id == state.Id).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, status).SetProperty(a => a.ApprovedRowMark, mark)));
+
+        async Task<List<(string?, string?, int?)>> ListedAsync()
+        {
+            var store = new CalculationIssueStore(db, new TestClock(T0));
+            var rows = await store.ListAsync(f.Document.DocumentId, f.Period, null, CancellationToken.None);
+            var ofYear = await store.ListForPeriodsAsync(f.Document.DocumentId, [f.Period, f.Period + 1], null, CancellationToken.None);
+            Assert.Equal(rows.Select(r => (r.Kind, r.RowKey, r.StepCode)), ofYear[f.Period].Select(r => (r.Kind, r.RowKey, r.StepCode)));
+            Assert.Empty(ofYear[f.Period + 1]);
+            return [.. rows.Select(r => (r.StepCode, r.ErrorCode, r.AffectedCount))];
+        }
+    }
+
     /// <summary>A rule of a table relation is saved as <c>REL-</c> and the code of the relation, which may be long.</summary>
     [Fact]
     public async Task Finding_with_a_long_rule_code_is_counted()
@@ -253,14 +310,16 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
     }
 
     /// <summary>fx-approved-month-mark: a warning for each cell - also next to a cell that waits for the same source, and to an error in that source.</summary>
-    [Fact]
+    [Theory]
+    [InlineData(FormulaError.ApprovedCode)]
+    [InlineData(FormulaError.NotCalculatedCode)]
     [Trait("Requirement", "fx-approved-month-mark")]
-    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell()
+    public async Task Marks_of_an_approved_month_are_warnings_one_for_each_cell(string code)
     {
         var f = await ArrangeAsync(202603, yearLayout: false);
         await using var db = f.Builder.CreateContext();
         db.FormulaErrors.AddRange(
-            Approved(f, 21, (f.Period, "F1", 11)), Approved(f, 22, (f.Period - 1, "F9", 11)), Approved(f, 23, (f.Period - 1, "F9", 11)),
+            Mark(f, code, 21, (f.Period, "F1", 11)), Mark(f, code, 22, (f.Period - 1, "F9", 11)), Mark(f, code, 23, (f.Period - 1, "F9", 11)),
             Error(f, f.Period, "F1", 11), Waiting(f, f.Period, "F1", 24, (f.Period - 1, "F9", 11)));
         await db.SaveChangesAsync();
 
@@ -317,6 +376,109 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         var hundred = await CommandsAsync(f, documents: 100);
 
         Assert.True(one == hundred, $"1 document: {one}; 100 documents: {hundred}");
+    }
+
+    /// <summary>
+    /// Late rows: a page of 200 documents costs as many commands as one of 10, and no more pages of the database for each document; a row
+    /// the methodology leaves out is not counted.
+    /// </summary>
+    [Fact]
+    public async Task Price_of_the_late_rows_grows_with_the_documents_only()
+    {
+        const int PerDocument = 5;
+        var f = await ArrangeAsync(203001, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        var columns = Enumerable.Range(1, 3)
+            .Select(i => new ColumnDef(
+                f.Document.TableDefId, EcrCode.Create($"Z{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Z" }), 90 + i, CellDataType.Calculated))
+            .ToArray();
+        db.ColumnDefs.AddRange(columns);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.AddRange(columns.Select(c => new CalculationBinding(f.Document.TableDefId, c.Id, f.MethodologyId, c.Code, "{}")));
+        var documents = Enumerable.Range(0, 200).Select(i => new Document(f.Document.ProjectId, $"LATE{i:D3}{f.Document.DocumentId}", 1, T0)).ToList();
+        db.Documents.AddRange(documents);
+        await db.SaveChangesAsync();
+        foreach (var id in documents.Select(d => d.Id))
+        {
+            var month = new PeriodKey(f.Period);
+            db.TableInstances.Add(new TableInstance(month, id * 1000, id, f.Document.TableDefId, T0));
+            db.TableRows.AddRange(Enumerable.Range(1, PerDocument).Select(r => new TableRow(month, (id * 1000) + r, id * 1000, RowKey.Create($"R{r}"), r, T0)));
+            var state = new ApprovalState(id, f.Document.SheetDefId, f.Period);
+            state.Submit(1, T0);
+            db.ApprovalStates.Add(state);
+        }
+
+        await db.SaveChangesAsync();
+        await SetApprovedAsync(long.MaxValue);
+        var without = await MeasureAsync(200);
+        await SetApprovedAsync(0L);
+
+        // The rule of a methodology is that of its version in force at the end of the month.
+        (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
+            .Publish(publishedByUserId: 1, "synthetic", new DateOnly(2029, 1, 1), testsPassed: true, T0);
+        await db.SaveChangesAsync();
+
+        var few = await MeasureAsync(10);
+        var many = await MeasureAsync(200);
+
+        var withoutRule = await MeasureAsync(200, new NoRule());
+        var report = $"10 documents: {few}; 200 documents: {many}, approved without late rows {without}, with late rows and no rule {withoutRule}";
+        output.WriteLine(report);
+        Assert.True(few.Commands == many.Commands && many.Pages / 200.0 <= few.Pages / 10.0, report);
+
+        // Everybody opens the list. Measured on two servers with 3 columns and 5 late rows in every document: 59,138 and 70,981 pages with
+        // a rule, 33,299 and 39,015 without one. When the late rows were looked for twice it was 79,711 and 54,370 on the first of them.
+        // Approved documents without late rows cost one command. To ask whether an input of their year results changed since costs about
+        // 10 pages for each of them (F21): 10,218 without the question and 12,184 with it.
+        Assert.True(many.Pages <= 80_000 && withoutRule.Pages <= 45_000 && without is { Commands: 1, Pages: <= 15_000 }, report);
+
+        Task SetApprovedAsync(long mark)
+            => db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedRowMark, mark));
+
+        async Task<(int Commands, long Pages)> MeasureAsync(int count, IRowExclusion? other = null)
+        {
+            var counter = new CommandCounter();
+            await using var read = sql.CreateContext(counter);
+            await read.Database.OpenConnectionAsync();
+            var ids = documents.Take(count).Select(d => d.Id).ToList();
+            var months = IssueMonths.Year(f.Period / 100);
+            _ = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
+            var before = await PagesAsync(read);
+            counter.Count = 0;
+            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
+            var commands = counter.Count;
+            Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
+            return (commands, await PagesAsync(read) - before);
+        }
+
+        static Task<long> PagesAsync(EcrDbContext read)
+            => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    private sealed class NoRule : IRowExclusion
+    {
+        public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+            int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<int, RowExclusionRule>>(versions.ToDictionary(v => v.MethodologyVersionId, _ => RowExclusionRule.None));
+    }
+
+    /// <summary>A methodology that leaves out every row, whatever the column says.</summary>
+    private sealed class NoRows(int statusColumnId) : IRowExclusion
+    {
+        public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+            int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<int, RowExclusionRule>>(
+                versions.ToDictionary(v => v.MethodologyVersionId, _ => (RowExclusionRule)new Rule(statusColumnId)));
+
+        private sealed class Rule(int column) : RowExclusionRule
+        {
+            public override bool HasActivity => true;
+
+            public override IReadOnlyList<int> ColumnIds => [column];
+
+            public override RowExclusionOutcome Classify(Func<int, string?> valueOf) => RowExclusionOutcome.ExcludedEmpty;
+        }
     }
 
     private async Task<string> CommandsAsync(PurgeStand f, int documents)
@@ -397,9 +559,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         => new(f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
             column, 1, FormulaError.BlockedKind, "#DIV/0", null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
-    private static FormulaError Approved(PurgeStand f, int column, (int Period, string Row, int Column) source)
+    private static FormulaError Mark(PurgeStand f, string code, int column, (int Period, string Row, int Column) source)
         => new(f.Document.DocumentId, f.Period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], "F1",
-            column, 1, FormulaError.BlockedKind, FormulaError.ApprovedCode, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
+            column, 1, FormulaError.BlockedKind, code, null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
 
     private async Task<(int Errors, int Warnings)?> RowAsync(
         PurgeStand f, PeriodKeyFilter period = default, int? year = null, long? document = null)
