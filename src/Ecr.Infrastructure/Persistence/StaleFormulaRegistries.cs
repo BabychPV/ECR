@@ -45,6 +45,8 @@ internal static class StaleFormulaRegistries
     /// taken for one row of the step before it, however many rows the statistics promise.
     /// ⛔ The index of the journal is named with its key: the <c>TOP</c> alone does not ask for a seek. The server read the whole journal
     /// into a spool and sought there (80,228 rows and 227,638 pages for a month of 421 documents; with the seek 220 rows, 3,795 pages).
+    /// <see cref="Runless"/> does not ask for the month of the project. They agree: a month a document has tables in cannot be removed
+    /// (<c>ProjectDeletionStoreTests</c>).
     /// </remarks>
     /// <param name="period">Period as it is written in the statement (a parameter).</param>
     public static string RunlessOfMonth(string period) => $"""
