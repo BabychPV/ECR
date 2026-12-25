@@ -211,13 +211,13 @@ internal static class DocumentIssueCounts
         WHERE q.Kind <> N'{CalculationIssue.RowInactiveKind}'
           AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
 
-        -- Rows without a result of the year, because the first month was approved before them: one per column, as in the list.
-        DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo, @calculated tinyint = @issueCalculated;
-        INSERT INTO @problems (d, p, t, copy, r, kind, s)
-        SELECT DISTINCT a.DocumentId, a.PeriodKey, t.Id, 0, c.Code, N'{ICalculationIssueStore.YearResultMissing}', s.Id
+        -- Documents with rows added after the approval of the first month: the columns without a result are counted by LateRowYearResults.
+        DECLARE @lateFrom int = @issueFrom, @lateTo int = @issueTo;
+        DECLARE @late TABLE (d bigint NOT NULL PRIMARY KEY);
+        INSERT INTO @late (d)
+        SELECT DISTINCT a.DocumentId
         FROM @docs x
-        {LateRowYearResults.ColumnsSql}
-          AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = a.DocumentId AND h.code = s.Code AND h.copy = 0);
+        {LateRowYearResults.DocumentsSql};
 
         -- Submitted or approved, once per sheet and month that has something to count.
         DECLARE @locked TABLE (d bigint NOT NULL, p int NOT NULL, s int NOT NULL, copy bigint NOT NULL, yearly bit NOT NULL, PRIMARY KEY (d, p, s, copy));
@@ -363,8 +363,8 @@ internal static class DocumentIssueCounts
                    OR CHARINDEX(CONCAT(N',"st":"', k.st, N'","run":', run.id, @issueNoteEnd), LEFT(h.head, 200)) = 0);
 
         SELECT n.d AS DocumentId, SUM(n.errors) AS Errors, SUM(n.warnings) AS Warnings,
-               (SELECT COUNT(*) FROM @problems y WHERE y.d = n.d AND y.kind = N'{ICalculationIssueStore.YearResultMissing}') AS LateColumns,
-               CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast
+               CAST(CASE WHEN EXISTS (SELECT 1 FROM @older o WHERE o.d = n.d) THEN 1 ELSE 0 END AS bit) AS AtLeast,
+               CAST(0 AS bit) AS HasLateRows
         FROM (
             SELECT k.d, k.na + k.ms AS errors, 0 AS warnings FROM @sources k WHERE k.na + k.ms > 0
             UNION ALL
@@ -399,7 +399,9 @@ internal static class DocumentIssueCounts
                OR NOT EXISTS (SELECT 1 FROM @errors e
                               WHERE e.isRoot = 1 AND e.d = i.d AND e.p = i.p AND e.t = i.t AND e.copy = i.copy AND e.r = i.r)
         ) n
-        GROUP BY n.d;
+        GROUP BY n.d
+        UNION ALL
+        SELECT l.d, 0, 0, CAST(0 AS bit), CAST(1 AS bit) FROM @late l;
         """;
 
     /// <summary>
@@ -457,7 +459,6 @@ internal static class DocumentIssueCounts
                 Text("@issueCountsMarker", CheckIssueCounts.CountsMarker),
                 Text("@issueSavedStart", CheckIssueCounts.SavedStart),
                 new SqlParameter("@issueApproved", (int)DocumentStatus.Approved),
-                new SqlParameter("@issueCalculated", (byte)CellDataType.Calculated),
                 Text("@issueNoteEnd", "}"),
                 Text("@issueRowsMarker", CheckIssueCounts.RowsMarker),
                 new SqlParameter("@issueExact", exact),
@@ -467,20 +468,25 @@ internal static class DocumentIssueCounts
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Entries whose rows the methodology leaves out: only a document that has late rows asks for them.
-        var late = rows.Where(r => r.LateColumns > 0).Select(r => r.DocumentId).ToList();
-        var leftOut = late.Count == 0
-            ? new Dictionary<long, int>()
-            : await LateRowYearResults.LeftOutAsync(db, exclusion, late, months.From, months.To, ct).ConfigureAwait(false);
-        return rows.ToDictionary(
-            r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings - leftOut.GetValueOrDefault(r.DocumentId), r.AtLeast));
+        var counts = rows.Where(r => !r.HasLateRows).ToDictionary(r => r.DocumentId, r => new DocumentIssueCount(r.Errors, r.Warnings, r.AtLeast));
+        var late = rows.Where(r => r.HasLateRows).Select(r => r.DocumentId).ToList();
+        if (late.Count > 0)
+        {
+            foreach (var (document, columns) in await LateRowYearResults.CountAsync(db, exclusion, late, months.From, months.To, ct).ConfigureAwait(false))
+            {
+                var other = counts.GetValueOrDefault(document);
+                counts[document] = new DocumentIssueCount(other.Errors, other.Warnings + columns, other.AtLeast);
+            }
+        }
+
+        return counts;
     }
 
     private static SqlParameter Text(string name, string? value)
         => new(name, System.Data.SqlDbType.NVarChar, -1) { Value = (object?)value ?? DBNull.Value };
 
     /// <summary>Row of the query; the column names are the property names.</summary>
-    public sealed record Row(long DocumentId, int Errors, int Warnings, int LateColumns, bool AtLeast);
+    public sealed record Row(long DocumentId, int Errors, int Warnings, bool AtLeast, bool HasLateRows);
 }
 
 /// <summary>Months whose issues are counted, both ends included.</summary>
