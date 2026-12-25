@@ -620,7 +620,7 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
     private static SharedReadQuestion Question(
         long documentId, IReadOnlyCollection<int> entered, IReadOnlyCollection<int> calculated, IReadOnlyCollection<int> formulas,
         IReadOnlyList<SharedReadSheet> sheets, bool far)
-        => new(documentId, Period, Approved, entered, calculated, formulas, sheets);
+        => new(documentId, Period, Approved, entered, calculated, formulas, sheets[0].SheetDefId, sheets, far);
 
     private async Task RunAsync(TestDocument doc, DateTime startedAt, string scope, (int SheetDefId, DateTime At)? recorded = null)
     {

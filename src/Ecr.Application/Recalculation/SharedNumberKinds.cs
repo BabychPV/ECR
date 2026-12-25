@@ -46,10 +46,11 @@ internal readonly record struct SharedRead(int TableDefId, int ColumnDefId, stri
 /// <param name="ManualCells">Calculated from months, but a person may type a value over it: only that value is a change.</param>
 /// <param name="RegistryFormulas">The formulas that read a registry.</param>
 /// <param name="Sheets">The sheets of the formulas that take part, this one included.</param>
+/// <param name="FarSheets">A formula of another sheet that takes part reads one of a third sheet, or of this one again.</param>
 /// <param name="Unknown">It reads something whose changes nobody records for this document: another document, another year.</param>
 internal sealed record SharedInputs(
     IReadOnlyList<SharedRead> Cells, IReadOnlySet<int> CalculatedColumns, IReadOnlyList<SharedRead> ManualCells, IReadOnlySet<int> RegistryFormulas,
-    IReadOnlySet<int> Sheets, bool Unknown);
+    IReadOnlySet<int> Sheets, bool FarSheets, bool Unknown);
 
 /// <summary>
 /// The three kinds of formulas of a shared number (<see cref="SharedNumberKind"/>). The one place of this question: the calculation and the
@@ -403,7 +404,7 @@ internal sealed class SharedNumberKinds
         var (cells, manual) = (new HashSet<SharedRead>(), new HashSet<SharedRead>());
         var (calculated, sheets) = (new HashSet<int>(), new HashSet<int>());
         var registries = new HashSet<int>();
-        var unknown = false;
+        var (unknown, far) = (false, false);
         var seen = new HashSet<(int, string?, bool)>();
         var queue = new Queue<(Node Node, string? RowKey, bool OwnRow)>([(formula, formula.RowKey, formula.RowKey is null)]);
         while (queue.TryDequeue(out var at))
@@ -440,6 +441,7 @@ internal sealed class SharedNumberKinds
 
                     if (writer.Kind == SharedNumberKind.OfMonths)
                     {
+                        far |= at.Node.SheetDefId != formula.SheetDefId && writer.SheetDefId != at.Node.SheetDefId;
                         queue.Enqueue((writer, writer.RowKey ?? read.RowKey, writer.RowKey is null && read.OwnRow));
                     }
                 }
@@ -451,7 +453,7 @@ internal sealed class SharedNumberKinds
             }
         }
 
-        return new SharedInputs([.. cells], calculated, [.. manual], registries, sheets, unknown);
+        return new SharedInputs([.. cells], calculated, [.. manual], registries, sheets, far, unknown);
     }
 
     private static HashSet<int>? ConditionColumns(string? filterJson, TableDef table)

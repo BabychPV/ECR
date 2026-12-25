@@ -9005,11 +9005,15 @@ reopened, or a person leaves the approved one.
 - `Unknown` means "can't tell": more records than that, a part of the journal is in the archive, or a column of an earlier template version
   has no namesake in the present one. The caller treats it as changed.
 - A change in the same millisecond as the moment counts. A value that was changed back is not a change. An added or deleted row changes
-  every asked column of its table. What the calculation wrote counts only in the columns asked as calculated.
+  every asked column of its table. What the calculation wrote counts only in the columns asked as calculated; more than 10,000 records of the
+  calculation, or more than 1,000 moments of them, are `Unknown`.
 - A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
   that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
-  younger. A calculation counts from five minutes earlier than its moment. A formula whose registries are not recorded (`cfg.RegistryUse`) counts
-  as changed.
+  younger. A calculation counts from five minutes earlier than its moment, and a job of it only if it began five minutes before the approval. A
+  formula whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
+- A submission calculates its own sheet and reads what the others hold. So another sheet counts only if it was calculated before the sheet that
+  holds the number, or by the same calculation; when a formula of that other sheet reads a further sheet, only by the same calculation. A calculated
+  number of another sheet is compared since the number itself was calculated, and not since the approval.
 - A lost job of formulas (`FormulasNotWorkedOut` of the first month) that no such calculation followed makes the answer unknown.
 - A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
   asked: such a formula is `Unknown` for the caller.

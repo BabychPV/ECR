@@ -27,10 +27,12 @@ public sealed record SharedReadSheet(int SheetDefId, DateTime? SubmittedAt)
 /// <param name="EnteredColumns">Columns that are typed or collected, or typed over: what the calculation writes there is no change.</param>
 /// <param name="CalculatedColumns">Columns where a number of the calculation is a change too.</param>
 /// <param name="RegistryFormulas">Formulas whose registries count.</param>
-/// <param name="Sheets">The sheets of the formulas that take part.</param>
+/// <param name="SheetDefId">The sheet that holds the numbers.</param>
+/// <param name="Sheets">The sheets of the formulas that take part, that one included.</param>
+/// <param name="FarSheets">A formula of another sheet that takes part reads one of a third sheet, or of the first one again.</param>
 public sealed record SharedReadQuestion(
     long DocumentId, int FirstPeriodKey, DateTime Since, IReadOnlyCollection<int> EnteredColumns, IReadOnlyCollection<int> CalculatedColumns,
-    IReadOnlyCollection<int> RegistryFormulas, IReadOnlyCollection<SharedReadSheet> Sheets);
+    IReadOnlyCollection<int> RegistryFormulas, int SheetDefId, IReadOnlyCollection<SharedReadSheet> Sheets, bool FarSheets);
 
 /// <summary>
 /// Whether what a shared number of a year template reads changed since the oldest approval in force. The number itself is kept while a
@@ -44,6 +46,12 @@ public sealed record SharedReadQuestion(
 /// takes part was calculated after it, the answer is unknown. A changed registry only marks the document: a month can be approved with a number
 /// that is older than the registry (the approver confirms it). So a registry is unchanged only if its data are older than a calculation of every
 /// sheet that takes part, or than the document.
+/// </para>
+/// <para>
+/// ⛔ A submission, like a calculation of one sheet, calculates that sheet alone and reads what the others hold. So the order counts: another
+/// sheet that was calculated after the sheet of the number says nothing about the number, and a number without a month that another sheet got
+/// after it is a change, also when it was there before the approval. Through more than two sheets in a row nobody can follow the order: there
+/// only a calculation of all of them together counts.
 /// </para>
 /// <para>
 /// Only a calculation from BEFORE the approval counts. A later one works with what is there then, and its number may agree with the approved one
