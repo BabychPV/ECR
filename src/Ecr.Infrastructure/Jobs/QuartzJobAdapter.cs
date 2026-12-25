@@ -287,6 +287,12 @@ public sealed partial class QuartzJobAdapter(
 
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
             await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
+            if (context.Get(QuartzJobScheduler.StaysOpenKey) is true)
+            {
+                LogRowStaysOpen(logger, jobId, typeName ?? "—");
+                throw;
+            }
+
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
                 .ConfigureAwait(false);
 
@@ -922,7 +928,10 @@ public sealed partial class QuartzJobAdapter(
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) runs despite the maintenance window pause (year {Year}): it is allow-listed.")]
     private static partial void LogRunsDuringMaintenance(ILogger logger, string jobId, string typeName, int year);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) was interrupted.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) was interrupted by the stop of the service and is not stored: its row stays open, and the next start queues it again.")]
+    private static partial void LogRowStaysOpen(ILogger logger, string jobId, string typeName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) was interrupted.")]
     private static partial void LogJobInterrupted(ILogger logger, string jobId, string typeName, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ended without a result, and the months that read the edit could not be marked: their results look valid and are not.")]

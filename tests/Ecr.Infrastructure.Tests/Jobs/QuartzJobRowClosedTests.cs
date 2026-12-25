@@ -63,6 +63,24 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         await scheduler.DidNotReceive().ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The storing for the next process failed: the open row is all that is left of the recalculation.</summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_interrupted_job_that_is_not_stored_keeps_its_row_open(bool byToken)
+    {
+        using var interrupt = new CancellationTokenSource();
+        var (jobId, provider) = Build(byToken ? new OperationCanceledException() : new TimeoutException(), _ => { }, interrupt.Cancel);
+        await using var _ = provider;
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => ExecuteAsync(provider, jobId, attempt: 0, interrupt: interrupt.Token, staysOpen: true));
+
+        Assert.Equal("Running", await StateAsync(jobId));
+    }
+
     /// <summary>The service stops, and its open jobs are not stored yet: one that is closed now would be missed, and with it its recalculation.</summary>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -102,7 +120,8 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
     }
 
     private static Task ExecuteAsync(
-        ServiceProvider provider, string jobId, int attempt, IScheduler? scheduler = null, CancellationToken interrupt = default)
+        ServiceProvider provider, string jobId, int attempt, IScheduler? scheduler = null, CancellationToken interrupt = default,
+        bool staysOpen = false)
     {
         var detail = Substitute.For<IJobDetail>();
         detail.Key.Returns(new JobKey(jobId));
@@ -124,6 +143,7 @@ public sealed class QuartzJobRowClosedTests(SqlServerFixture sql)
         context.Trigger.Returns(trigger);
         context.Scheduler.Returns(scheduler ?? Substitute.For<IScheduler>());
         context.CancellationToken.Returns(interrupt);
+        context.Get(QuartzJobScheduler.StaysOpenKey).Returns(staysOpen ? (object)true : null);
         return new QuartzJobAdapter(provider, NullLogger<QuartzJobAdapter>.Instance).Execute(context);
     }
 
