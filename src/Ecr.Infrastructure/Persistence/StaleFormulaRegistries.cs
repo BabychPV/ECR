@@ -80,13 +80,13 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
-    /// The changed registries of one document as one value (JSON of <c>MethodologyStore.RegistryChangeRow</c>, at most 50): it is a column
+    /// The changed registries of one document as one value (JSON of <c>MethodologyStore.RegistryChangeRow</c>): it is a column
     /// of a statement that runs anyway.
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
-        (SELECT DISTINCT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
+        (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
            FROM {ChangedOf($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)}
           ORDER BY rd.Code
             FOR JSON PATH)

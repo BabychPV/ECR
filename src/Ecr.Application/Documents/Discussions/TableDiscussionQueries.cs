@@ -24,6 +24,9 @@ public sealed class TableDiscussionQueries(
     IEditAssignmentManagementStore candidateSource,
     IClock clock)
 {
+    /// <summary>People offered at once; a longer name narrows the list.</summary>
+    private const int MaxMentions = 20;
+
     /// <summary>Скільки кандидатів перевіряється на одну відповідь (P-7, аудит 2026-11-10).</summary>
     /// <remarks>Кожна перевірка — профіль + видимість + межі (4–10 звернень); 80 = дві сторінки пошуку.</remarks>
     public const int MentionScanBudget = 80;
@@ -194,7 +197,7 @@ public sealed class TableDiscussionQueries(
     }
 
     /// <summary>Кандидати у згадки: лише користувачі, які бачать таблицю (в періоді, якщо заданий).</summary>
-    public async Task<IReadOnlyList<TableDiscussionMentionCandidateDto>> MentionCandidatesAsync(
+    public async Task<TableDiscussionMentionCandidatesDto> MentionCandidatesAsync(
         long documentId, string tableCode, string? q, int? periodKey, long? sheetCopyId, string? sheetCode, CancellationToken ct)
     {
         var chat = await TableDiscussionAccess
@@ -205,12 +208,12 @@ public sealed class TableDiscussionQueries(
         var query = q?.Trim();
         if (string.IsNullOrEmpty(query) || query.Length < 2)
         {
-            return [];
+            return new TableDiscussionMentionCandidatesDto([]);
         }
 
         if (periodKey is { } pk && (!new PeriodKey(pk).IsValid || !chat.CanSeePeriod(pk)))
         {
-            return [];
+            return new TableDiscussionMentionCandidatesDto([]);
         }
 
         PeriodKey? period = periodKey is { } v ? new PeriodKey(v) : null;
@@ -218,19 +221,26 @@ public sealed class TableDiscussionQueries(
 
         // Страничний перебір: кандидатів без доступу відсіює CanSee, тож береться більше, ніж потрібно.
         // P-7 (рішення PO 11.11, варіант А): доступ перевіряється лише для MentionScanBudget найближчих збігів.
-        for (var skip = 0; skip < MentionScanBudget && result.Count < 20; skip += 40)
+        var whole = false;
+        for (var skip = 0; skip < MentionScanBudget && result.Count < MaxMentions; skip += 40)
         {
             var page = await candidateSource.SearchCandidatesAsync(query, skip, 40, ct).ConfigureAwait(false);
             if (page.Count == 0)
             {
+                whole = true;
                 break;
             }
 
             foreach (var candidate in page)
             {
-                if (candidate.Id == chat.UserId || result.Count >= 20)
+                if (candidate.Id == chat.UserId)
                 {
                     continue;
+                }
+
+                if (result.Count >= MaxMentions)
+                {
+                    return new TableDiscussionMentionCandidatesDto(result, Common.ListPart.Open(result.Count, more: true));
                 }
 
                 if (await TableDiscussionAccess
@@ -242,11 +252,14 @@ public sealed class TableDiscussionQueries(
 
             if (page.Count < 40)
             {
+                whole = true;
                 break;
             }
         }
 
-        return result;
+        // The last page read may be full and yet the last one: one row more answers it, without an access decision.
+        whole = whole || (await candidateSource.SearchCandidatesAsync(query, MentionScanBudget, 1, ct).ConfigureAwait(false)).Count == 0;
+        return new TableDiscussionMentionCandidatesDto(result, Common.ListPart.Open(result.Count, more: !whole));
     }
 
     /// <summary>Непрочитані згадки поточного користувача в таблицях і періодах, які він досі бачить.</summary>

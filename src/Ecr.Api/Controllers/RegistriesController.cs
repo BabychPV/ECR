@@ -270,9 +270,9 @@ public sealed class RegistriesController(
     /// «чому тут з'явилося це поле».
     /// </remarks>
     [HttpGet("{code}/history")]
-    [ProducesResponseType<IReadOnlyList<RegistryHistoryEntryDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<RegistryHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<RegistryHistoryEntryDto>>> History(
+    public async Task<ActionResult<RegistryHistoryDto>> History(
         string code, CancellationToken ct)
         => Ok(await getHistory.HandleAsync(code, ct).ConfigureAwait(false));
 

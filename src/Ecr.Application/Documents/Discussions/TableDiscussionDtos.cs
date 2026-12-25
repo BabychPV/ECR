@@ -106,6 +106,12 @@ public sealed record MarkTableDiscussionReadRequest(long LastReadMessageId);
 /// <param name="Name">Відображуване ім'я.</param>
 public sealed record TableDiscussionMentionCandidateDto(int UserId, string Name);
 
+/// <summary>People who can be mentioned.</summary>
+/// <param name="Items">The first of them.</param>
+/// <param name="Part">The list is a part, a longer name narrows it; <c>null</c> - whole.</param>
+public sealed record TableDiscussionMentionCandidatesDto(
+    IReadOnlyList<TableDiscussionMentionCandidateDto> Items, Common.ListPart? Part = null);
+
 /// <summary>Непрочитана згадка поточного користувача («Мої задачі»).</summary>
 /// <param name="MessageId">Повідомлення.</param>
 /// <param name="DocumentId">Документ.</param>

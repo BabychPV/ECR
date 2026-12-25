@@ -214,8 +214,15 @@ public sealed partial class PiSqlClientDataSource(
         var hasElementId = Enumerable.Range(0, reader.FieldCount)
             .Any(i => string.Equals(reader.GetName(i), "ElementId", StringComparison.OrdinalIgnoreCase));
 
-        while (result.Count < MaxCatalogRows && await reader.ReadRowAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
+            if (result.Count >= MaxCatalogRows)
+            {
+                // The person sees a mark that the catalogue goes on, as on a cut level of the tree.
+                result.Add(PiAfCatalogReader.TruncatedMarker(result.Count));
+                break;
+            }
+
             var element = reader["ElementName"] as string ?? string.Empty;
             var attribute = reader["AttributeName"] as string ?? string.Empty;
 
@@ -855,11 +862,8 @@ public sealed partial class PiSqlClientDataSource(
 
         var order = new List<string>();
         var byName = new Dictionary<string, List<SourceEventAttributeDescriptor>>(StringComparer.Ordinal);
-        var rows = 0;
-
-        while (rows < MaxCatalogRows && await reader.ReadRowAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
-            rows++;
             var row = Row(reader);
             var name = Text(Column(row, "Template"));
             if (string.IsNullOrWhiteSpace(name))

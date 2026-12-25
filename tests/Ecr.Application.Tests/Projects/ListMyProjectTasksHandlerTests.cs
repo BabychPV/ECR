@@ -128,6 +128,30 @@ public sealed class ListMyProjectTasksHandlerTests
         Assert.Empty((await Handler().HandleAsync(null, null, default)).Items);
     }
 
+    /// <summary>The readiness of ten ended projects is read; with one more the answer says of how many.</summary>
+    [Theory]
+    [InlineData(ListMyProjectTasksHandler.MaxArchiveChecks, false)]
+    [InlineData(ListMyProjectTasksHandler.MaxArchiveChecks + 1, true)]
+    [Trait("Requirement", "project-window")]
+    public async Task The_ended_projects_not_checked_are_named_by_number(int ended, bool cut)
+    {
+        var projects = Enumerable.Range(0, ended).Select(i => Closed() with { Id = 300 + i, Code = $"E-{i}" }).ToArray();
+        Projects(projects);
+        Profile(b =>
+        {
+            foreach (var project in projects)
+            {
+                Lifecycle(b, project.Id);
+            }
+        });
+
+        var answer = await Handler().HandleAsync(null, null, default);
+
+        Assert.Equal(cut ? new Ecr.Application.Common.ListPart(ended - 1, ended) : null, answer.ArchivePart);
+        await _readiness.Received(ListMyProjectTasksHandler.MaxArchiveChecks)
+            .ReadAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+    }
+
     // ── «Подати/погодити аркуші для архівації» ──
 
     [Fact]
