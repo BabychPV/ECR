@@ -1,6 +1,7 @@
 // tests/Ecr.Application.Tests/Documents/VersionMigrationLateColumnsTests.cs
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Permits.Validity;
+using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
