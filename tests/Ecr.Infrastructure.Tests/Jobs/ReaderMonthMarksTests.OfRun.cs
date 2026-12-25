@@ -43,7 +43,8 @@ public sealed partial class ReaderMonthMarksTests
         var first = await CostOfAsync(Jan);
         var next = await CostOfAsync(Feb);
         await transaction.CommitAsync();
-        Assert.Equal([Feb, Mar], (await MarkedAsync(s)).Distinct());
+        // The run of February changed the column too, so January, which reads it, is marked as well.
+        Assert.Equal([Jan, Feb, Mar], (await MarkedAsync(s)).Distinct());
         return (first, next);
 
         async Task<(int Commands, long Pages)> CostOfAsync(int period)
