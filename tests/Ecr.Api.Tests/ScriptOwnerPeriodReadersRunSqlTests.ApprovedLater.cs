@@ -48,17 +48,17 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", ApprovedLater)]
     public async Task A_kept_answer_depends_on_the_later_months_that_are_read()
     {
-        var world = await ArrangeReadingAsync("row.X[3]");
+        var world = await ArrangeReadingAsync("row.IN[3]");
         await ApproveAsync(world, 1);
         using var cache = new CountingCache();
         await JournalAsync(world, month: 2, "10", "11", minutes: 1);
-        await MarkedAsync(world, cache);
+        Assert.Empty(await MarkedAsync(world, cache));
         await JournalAsync(world, month: 2, "11", "12", minutes: 2);
-        await MarkedAsync(world, cache);
+        Assert.Empty(await MarkedAsync(world, cache));
         Assert.Equal(1, cache.Kept);
 
         await JournalAsync(world, month: 3, "10", "11", minutes: 3);
-        await MarkedAsync(world, cache);
+        Assert.Equal([Period(1)], await MarkedAsync(world, cache));
         Assert.Equal(2, cache.Kept);
     }
 
