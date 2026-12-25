@@ -36,6 +36,8 @@ import { gateOf } from './documentIssueGates';
 import { distinctWaiting, waitingMarksOf } from './waitingIssues';
 import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
+import { getRetiredFieldReads, retiredFieldReadsKey } from '../retiredReads/api';
+import { retiredReadIssues } from '../retiredReads/retiredReadIssues';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 
 export interface DocumentIssuesArgs {
@@ -131,6 +133,14 @@ export function useDocumentIssues({
     return keys;
   }, [saved, tables]);
 
+  // One request for the panel; nothing to show unless a field that the month reads was retired.
+  const retiredReads = useQuery({
+    queryKey: retiredFieldReadsKey(documentId, periodKey, yearLayout),
+    queryFn: () => getRetiredFieldReads(documentId, periodKey, yearLayout),
+    retry: false,
+  }).data;
+  const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout), [retiredReads, yearLayout]);
+
   const issues = useMemo(
     () =>
       buildDocumentIssues({
@@ -147,12 +157,13 @@ export function useDocumentIssues({
         lockedMonths,
         submittedTables,
         waiting,
+        retired,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired],
   );
 
   // The same list marks the cells and the months; a document without such values publishes nothing.

@@ -193,23 +193,25 @@ public sealed class RegistryFieldReaders(
     }
 
     /// <summary>
-    /// What the calculations of one month of a document read: the formulas and rules of its template version and the methodology
-    /// versions that month takes, of the methodologies bound to that template version. The number of commands does not grow with
-    /// the formulas or the versions.
+    /// What the calculations of some months of one document read: the formulas and rules of the template versions and the
+    /// methodology versions those months take, of the methodologies bound to these template versions. The number of commands does
+    /// not grow with the months, formulas or versions.
     /// </summary>
-    /// <param name="month">The month.</param>
+    /// <param name="months">Months of one document.</param>
     /// <param name="registryDefIds">Registries that matter and every registry that links to them.</param>
     /// <param name="shapes">Registry definitions.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Kind and id of each reader (a script version or a formula) with what it reads.</returns>
-    public async Task<IReadOnlyList<(string Kind, int Id, IReadOnlyList<RegistryFieldRead> Reads)>> ReadsOfMonthAsync(
-        UnapprovedMonth month, IReadOnlyCollection<int> registryDefIds, RegistryShapeCatalog shapes, CancellationToken ct)
+    /// <returns>Kind and id of each reader (a script version or a formula), what it reads and in which of the months.</returns>
+    public async Task<IReadOnlyList<MonthReader>> ReadsOfMonthsAsync(
+        IReadOnlyList<UnapprovedMonth> months, IReadOnlyCollection<int> registryDefIds, RegistryShapeCatalog shapes, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(month);
-        var result = new List<(string, int, IReadOnlyList<RegistryFieldRead>)>();
-        var templates = (await store.ListCurrentTemplateVersionsAsync([month], ct).ConfigureAwait(false))
-            .Where(v => v.Value.Contains(month.PeriodKey))
-            .ToDictionary(v => v.Key, _ => string.Empty);
+        ArgumentNullException.ThrowIfNull(months);
+        var result = new List<MonthReader>();
+        var asked = months.Select(m => m.PeriodKey).ToHashSet();
+        var monthsOfTemplate = (await store.ListCurrentTemplateVersionsAsync(months, ct).ConfigureAwait(false))
+            .Where(v => v.Value.Any(asked.Contains))
+            .ToDictionary(v => v.Key, v => (IReadOnlyList<int>)[.. v.Value.Where(asked.Contains)]);
+        var templates = monthsOfTemplate.ToDictionary(v => v.Key, _ => string.Empty);
         if (templates.Count == 0)
         {
             return result;
@@ -226,9 +228,10 @@ public sealed class RegistryFieldReaders(
                 // A text that does not parse is shown as a formula error, not here.
                 if (formulaEngine.Parse(text.Expression, text.Dialect).Expression is { } parsed)
                 {
-                    result.Add((
+                    result.Add(new MonthReader(
                         text.Kind, int.Parse(text.Id, CultureInfo.InvariantCulture),
-                        TemplateRegistryUses.FieldReadsOf(parsed.Root, [.. columns[text.TemplateVersionId]], shapes)));
+                        TemplateRegistryUses.FieldReadsOf(parsed.Root, [.. columns[text.TemplateVersionId]], shapes),
+                        monthsOfTemplate[text.TemplateVersionId]));
                 }
             }
         }
@@ -238,15 +241,19 @@ public sealed class RegistryFieldReaders(
             ? []
             : (await store.ListMethodologyVersionsAsync(registryDefIds, ct).ConfigureAwait(false))
                 .Where(v => bound.Contains(v.MethodologyId)).ToList();
-        var taken = CurrentMethodologyVersions.Of(versions, [month.Start])
-            .Where(v => v.Months.Count > 0).Select(v => v.Version).ToList();
+        var current = CurrentMethodologyVersions.Of(versions, [.. months.Select(m => m.Start).Distinct()])
+            .Where(v => v.Months.Count > 0).ToList();
+        var taken = current.Select(v => v.Version).ToList();
+        var monthsOfVersion = current.ToDictionary(
+            v => v.Version.Id,
+            v => (IReadOnlyList<int>)[.. months.Where(m => v.Months.Contains(m.Start)).Select(m => m.PeriodKey)]);
         var candidates = taken.Where(v => v.MayReadField).ToList();
         var scriptReads = (await ScriptsAsync(candidates, shapes, new ScriptReadSet(), readScripts: true, ct).ConfigureAwait(false))!;
         foreach (var candidate in candidates)
         {
             if (scriptReads[candidate.Id] is { } reads)
             {
-                result.Add((UsageKinds.MethodologyFormula, candidate.Id, reads));
+                result.Add(new MonthReader(UsageKinds.MethodologyFormula, candidate.Id, reads, monthsOfVersion[candidate.Id]));
             }
         }
 
@@ -259,7 +266,10 @@ public sealed class RegistryFieldReaders(
             var id = int.Parse(use.Id.Split(':')[0], CultureInfo.InvariantCulture);
             if (shapes.CodeOf(use.RegistryDefId) is { } code)
             {
-                result.Add((use.Kind, id, [new RegistryFieldRead(code, use.FieldPath.Split('.'))]));
+                var of = use.Kind == UsageKinds.MethodologyFormula
+                    ? monthsOfVersion.GetValueOrDefault(id, [])
+                    : [.. asked.Order()];
+                result.Add(new MonthReader(use.Kind, id, [new RegistryFieldRead(code, use.FieldPath.Split('.'))], of));
             }
         }
 
@@ -429,3 +439,10 @@ public sealed class RegistryFieldReaders(
 
     private static string Text(int id) => id.ToString(CultureInfo.InvariantCulture);
 }
+
+/// <summary>One calculation of some months with what it reads.</summary>
+/// <param name="Kind">Kind of the reader (<see cref="UsageKinds"/>).</param>
+/// <param name="Id">Formula, rule or methodology version.</param>
+/// <param name="Reads">What it reads.</param>
+/// <param name="Months">Period keys of the months that are calculated with it.</param>
+public sealed record MonthReader(string Kind, int Id, IReadOnlyList<RegistryFieldRead> Reads, IReadOnlyList<int> Months);

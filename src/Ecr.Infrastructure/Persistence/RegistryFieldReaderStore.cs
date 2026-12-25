@@ -311,14 +311,39 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
-    public async Task<UnapprovedMonth?> FindDocumentMonthAsync(long documentId, int periodKey, CancellationToken ct)
-        => await (
+    public async Task<IReadOnlyList<DocumentMonth>> ListDocumentMonthsAsync(
+        long documentId, int periodKey, bool year, CancellationToken ct)
+    {
+        var first = year ? periodKey / 100 * 100 : periodKey;
+        var last = year ? first + 99 : periodKey;
+        var months = await (
                 from document in db.Documents.AsNoTracking()
                 where document.Id == documentId
                 join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
-                where period.PeriodKeyValue == periodKey
-                select new UnapprovedMonth(document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart))
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                where period.PeriodKeyValue >= first && period.PeriodKeyValue <= last
+                orderby period.PeriodKeyValue
+                select new
+                {
+                    document.ProjectId,
+                    document.TemplateId,
+                    period.PeriodKeyValue,
+                    period.PeriodStart,
+                    // The same rule as in ListUnapprovedMonthsAsync.
+                    Approved = db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded)
+                               && !db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded
+                                   && !db.ApprovalStates.Any(a => a.DocumentId == document.Id && a.SheetDefId == s.SheetDefId
+                                                                  && a.PeriodKey == period.PeriodKeyValue
+                                                                  && a.Status == DocumentStatus.Approved
+                                                                  && a.SheetCopyId == (s.CopyOfId == null ? (long?)null : s.Id))),
+                })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return
+        [
+            .. months.Select(m => new DocumentMonth(
+                new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart), m.Approved)),
+        ];
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlySet<int>> ListBoundMethodologiesAsync(

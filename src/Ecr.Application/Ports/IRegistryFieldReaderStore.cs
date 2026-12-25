@@ -69,11 +69,16 @@ public interface IRegistryFieldReaderStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<UnapprovedMonth>> ListUnapprovedMonthsAsync(DateTime utcNow, CancellationToken ct);
 
-    /// <summary>One month of one document, whatever its status; <c>null</c> - no such month.</summary>
+    /// <summary>
+    /// One month of one document, or with <paramref name="year"/> every month of its calendar year, with whether every sheet is
+    /// approved for it. One command.
+    /// </summary>
     /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period key.</param>
+    /// <param name="periodKey">Period key of the month.</param>
+    /// <param name="year">All months of the year of <paramref name="periodKey"/>.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<UnapprovedMonth?> FindDocumentMonthAsync(long documentId, int periodKey, CancellationToken ct);
+    public Task<IReadOnlyList<DocumentMonth>> ListDocumentMonthsAsync(
+        long documentId, int periodKey, bool year, CancellationToken ct);
 
     /// <summary>Methodologies with a binding to a table of these template versions.</summary>
     /// <param name="templateVersionIds">Versions.</param>
@@ -151,6 +156,11 @@ public interface IRegistryFieldReaderStore
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="Start">First day of the period.</param>
 public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start);
+
+/// <summary>A month of a document.</summary>
+/// <param name="Month">The month.</param>
+/// <param name="Approved">Every included sheet is approved for it.</param>
+public sealed record DocumentMonth(UnapprovedMonth Month, bool Approved);
 
 /// <summary>A field of a permit table that a binding puts on a sheet.</summary>
 /// <param name="Reader">The place, as a person knows it.</param>
