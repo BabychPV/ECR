@@ -60,6 +60,23 @@
   }
 }
 
+/*
+ * On a phone the row does not hold the name and all its buttons: none of them gives way, and the page scrolled sideways. The name takes the
+ * first line, whole, and the buttons stand under it.
+ */
+@media (max-width: 640px) {
+  .ecr-tablebar.ecr-tablebar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .ecr-tablebar.ecr-tablebar > [data-table-title] {
+    flex: 1 1 calc(100% - 3rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 640px) {
   .ecr-keyhint-text,
   .ecr-keyhint-label {
