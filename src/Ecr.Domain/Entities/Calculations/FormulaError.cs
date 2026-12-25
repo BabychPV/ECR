@@ -32,6 +32,12 @@ public sealed class FormulaError : Entity<long>
     /// </summary>
     public const string NotCalculatedCode = "#NOTCALCULATED";
 
+    /// <summary>
+    /// As <see cref="ApprovedCode"/>, for a number that all months of the year share: some of them are approved, so it stays for all. A code of
+    /// its own, because a person renews it only by returning every approved month of the sheet, not the month in front of them.
+    /// </summary>
+    public const string YearApprovedCode = "#YEARAPPROVED";
+
     /// <summary>Стеля ключа рядка.</summary>
     public const int MaxRowKeyLength = 100;
 
@@ -45,7 +51,7 @@ public sealed class FormulaError : Entity<long>
 
     /// <summary>Whether a code is a mark of an approved month: a warning, never an error.</summary>
     /// <param name="errorCode">Code of an entry.</param>
-    public static bool IsMark(string? errorCode) => errorCode is ApprovedCode or NotCalculatedCode;
+    public static bool IsMark(string? errorCode) => errorCode is ApprovedCode or NotCalculatedCode or YearApprovedCode;
 
     /// <summary>Створює стан помилки комірки.</summary>
     /// <param name="documentId">Документ.</param>

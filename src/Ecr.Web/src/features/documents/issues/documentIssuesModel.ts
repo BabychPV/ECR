@@ -1086,6 +1086,8 @@ function calcText(
       };
     case 'notCalculated':
       return { problem: t('inspector.issues.calc.notCalculated.problem'), why: t('inspector.issues.calc.notCalculated.why') };
+    case 'yearNumber':
+      return { problem: t('inspector.issues.calc.yearNumber.problem'), why: t('inspector.issues.calc.yearNumber.why') };
     case 'approvedNumber':
       return { problem: t('inspector.issues.calc.approvedNumber.problem'), why: t('inspector.issues.calc.approvedNumber.why') };
     case 'blocked':

@@ -18,7 +18,7 @@ namespace Ecr.Application.Recalculation;
 /// cell that is not calculated now. Never true for a pass over a part of the cells.
 /// </param>
 /// <param name="HasNumber">Whether a cell has a stored number: without one there is nothing approved that could stay.</param>
-/// <param name="Rows">Rows of approved months in tables that hold their months in rows; <c>null</c> - the pass has none.</param>
+/// <param name="Rows">Kept rows of approved months, and kept numbers of the year; <c>null</c> - the pass has none.</param>
 internal sealed record ApprovedMonthMarks(
     IReadOnlyList<FormulaErrorRow> Stored,
     IReadOnlyDictionary<CellAddress, FormulaCellOutcome> Outcomes,
@@ -59,7 +59,8 @@ internal sealed record ApprovedMonthMarks(
                     continue;
                 }
 
-                var code = HasNumber(outcome) ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
+                var code = Rows?.OfYear.Contains(address) == true ? FormulaError.YearApprovedCode
+                    : HasNumber(outcome) ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
                 if (known.TryGetValue(address, out var mark) && mark.ErrorCode == code)
                 {
                     continue;
@@ -85,13 +86,16 @@ internal sealed record ApprovedMonthMarks(
 }
 
 /// <summary>
-/// Rows of approved months in a table that is kept once for the year. ⛔ They are worked out apart from the pass: neither their numbers nor their
-/// errors get into it, because the rows after them calculate with the approved number.
+/// What an approved month keeps in a table that is kept once for the year: rows of the month, and numbers all months share. ⛔ They are worked
+/// out apart from the pass: neither their numbers nor their errors get into it, because what is calculated after them reads the approved number.
 /// </summary>
-/// <param name="Keys">The rows.</param>
+/// <param name="Keys">The rows of approved months.</param>
 internal sealed record ApprovedRows(IReadOnlySet<(int TableDefId, string RowKey)> Keys)
 {
-    /// <summary>What the rows would be today.</summary>
+    /// <summary>Kept cells that all months share (<see cref="SharedNumberLocks"/>).</summary>
+    public HashSet<CellAddress> OfYear { get; } = [];
+
+    /// <summary>What the cells would be today.</summary>
     public FormulaErrorTracker WorkedOut { get; } = new();
 
     /// <summary>Cells whose number differs from the stored one, by instance.</summary>

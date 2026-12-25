@@ -26,14 +26,15 @@ internal sealed record RowMonthLocks(
     /// <param name="tables">Tables of the pass that are kept once for the year.</param>
     /// <param name="year">Months of the year.</param>
     /// <param name="documentId">Document.</param>
-    /// <param name="workflow">States of the sheets.</param>
+    /// <param name="states">States of the sheets in the months of the year.</param>
     /// <param name="periods">States of the months.</param>
     /// <param name="writable">Whether this pass writes a sheet in that state.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>Two commands, however many rows and months there are.</remarks>
     public static async Task<RowMonthLocks?> ReadAsync(
         TemplateVersionSnapshot snapshot, IEnumerable<TableDef> tables, IReadOnlyList<int> year, long documentId,
-        IWorkflowStore? workflow, IPeriodStore periods, Func<DocumentStatus, int, bool> writable, CancellationToken ct)
+        Func<Task<IReadOnlyDictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>>> states, IPeriodStore periods,
+        Func<DocumentStatus, int, bool> writable, CancellationToken ct)
     {
         var periodOfRow = new Dictionary<(int, string), int>();
         var sheetOf = new Dictionary<int, int>();
@@ -56,19 +57,16 @@ internal sealed record RowMonthLocks(
         }
 
         var months = periodOfRow.Values.Distinct().Order().ToList();
-        var sheets = workflow is null
-            ? new Dictionary<int, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>()
-            : await workflow.GetSheetsForPeriodsAsync(documentId, months, ct).ConfigureAwait(false);
-        var kept = sheets
+        var kept = (await states().ConfigureAwait(false))
             .SelectMany(m => m.Value.Where(s => s.SheetCopyId is null && !writable(s.Status, s.SheetDefId)).Select(s => (Key: (s.SheetDefId, Period: m.Key), s.Status)))
             .ToDictionary(s => s.Key, s => s.Status);
-        var states = await periods.FindPeriodStatesAsync(documentId, months, ct).ConfigureAwait(false);
+        var open = await periods.FindPeriodStatesAsync(documentId, months, ct).ConfigureAwait(false);
 
         return new RowMonthLocks(
             periodOfRow,
             periodOfRow.Where(r => kept.ContainsKey((sheetOf[r.Key.Item1], r.Value))).Select(r => r.Key).ToHashSet(),
             periodOfRow.Where(r => kept.TryGetValue((sheetOf[r.Key.Item1], r.Value), out var status) && status == DocumentStatus.Approved)
                 .Select(r => r.Key).ToHashSet(),
-            states.Where(s => s.Value == PeriodState.Grace).Select(s => s.Key).ToHashSet());
+            open.Where(s => s.Value == PeriodState.Grace).Select(s => s.Key).ToHashSet());
     }
 }

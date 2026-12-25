@@ -114,6 +114,16 @@ describe('buildDocumentIssues', () => {
     expect(item.technical[0]?.rows.formulaErrors.map((error) => error.errorCode)).toEqual(['#APPROVED', '#APPROVED']);
   });
 
+  it('a number all months share — a warning of its own', () => {
+    const shared: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#YEARAPPROVED', sourceTemplateCode: null };
+    const issues = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ formulaErrors: [shared], formulaErrorTotal: 1 }) }] }),
+    );
+
+    expect(issues.items.map((item) => [item.causeKind, item.severity, item.count])).toEqual([['yearNumber', 'warning', 1]]);
+    expect(issues.items[0]!.why).toContain('inspector.issues.calc.yearNumber.why');
+  });
+
   it('numbers an approved month never had — a warning of their own, not "approved numbers" and not an error', () => {
     const empty: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#NOTCALCULATED', sourceTemplateCode: null };
     const issues = buildDocumentIssues(

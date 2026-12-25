@@ -36,7 +36,8 @@ internal sealed class LockedMonthChanges
     /// <summary>Kind of a report item: empty rows an approved month would no longer show; the number is the rows.</summary>
     internal const string RowsDisappearKind = "LockedMonthRowsDisappear";
 
-    /// <summary>Kind of a report item: a total of the year with another formula; approved months show the new number.</summary>
+    /// <summary>Kind of a report item: a total of the year that is calculated in another way: by another formula, or from
+    /// months that are; approved months show the new number.</summary>
     internal const string YearTotalKind = "YearTotalFormula";
 
     /// <summary>What changes in the months without a refusal: empty rows, and totals of the year calculated by another formula.</summary>
@@ -155,24 +156,29 @@ internal sealed class LockedMonthChanges
                 => graph.Find(column) is { } c
                    && (!writes.TryGetValue(c.SheetDefId, out var written) || (graph.IsWrittenByYear(column) ? written.Year : written.FirstMonth));
 
-            foreach (var total in plan.SharedFormulaColumnIds.Where(c => graph.IsTotal(c) && !plan.UnseenColumnIds.Contains(c)))
+            // A static table and a result of a methodology follow the first month alone. A column whose formulas write only rows of months is left
+            // out: there the calculation goes by the month of the row, and an approved one keeps its rows.
+            bool IsRefused(int column)
+                => graph.IsWrittenByYear(column)
+                    ? SheetWriteRule.RefusesNewFormula(graph.KindOf(column), IsWritten(column))
+                    : !graph.IsTotal(column) && IsWritten(column);
+            var changed = plan.SharedFormulaColumnIds.Where(c => !graph.WritesOnlyRowsOfMonths(c)).ToList();
+            var formulas = changed.Where(IsRefused).ToList();
+            var copied = changesOf[year.Key].Where(c => c.Kind == LockedChangeKind.CopiedIntoFirstMonth).Select(c => c.ColumnDefId).Distinct().ToList();
+            var rewritten = graph.Downstream(formulas.Concat(copied), IsWritten).Where(c => !graph.WritesOnlyRowsOfMonths(c)).Concat(formulas).ToHashSet();
+
+            // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it: also a total that gets another
+            // number only because the open months are calculated with a changed shared one.
+            foreach (var total in graph.TotalsReached(changed.Concat(copied), IsWritten).Concat(changed.Where(graph.IsTotal)).Distinct()
+                         .Where(c => IsWritten(c) && !plan.UnseenColumnIds.Contains(c)))
             {
-                // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it.
                 var column = graph.Find(total)!;
-                if (IsWritten(total))
+                foreach (var month in year.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
                 {
-                    foreach (var month in year.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
-                    {
-                        result.Notice(column.Path, YearTotalKind, 0, month.PeriodKey);
-                    }
+                    result.Notice(column.Path, YearTotalKind, 0, month.PeriodKey);
                 }
             }
 
-            var formulas = plan.SharedFormulaColumnIds
-                .Where(c => !graph.IsTotal(c) && IsWritten(c))
-                .ToList();
-            var copied = changesOf[year.Key].Where(c => c.Kind == LockedChangeKind.CopiedIntoFirstMonth).Select(c => c.ColumnDefId).Distinct();
-            var rewritten = graph.Downstream(formulas.Concat(copied), IsWritten).Concat(formulas).ToHashSet();
             if (rewritten.Count == 0)
             {
                 continue;

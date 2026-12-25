@@ -109,6 +109,8 @@ function causeTitle(cause: IssueCause): string {
       return t('document.calcIssues.approvedNumber.title');
     case 'notCalculated':
       return t('document.calcIssues.notCalculated.title');
+    case 'yearNumber':
+      return t('document.calcIssues.yearNumber.title');
     case 'blocked':
       return t('document.calcIssues.blocked.title');
     case 'missingInputs':
@@ -276,7 +278,11 @@ export function CalculationIssuesPanel({
               <Badge
                 variant="light"
                 color={
-                  cause.unit === 'rows' || cause.unit === 'issues' || cause.kind === 'approvedNumber' || cause.kind === 'notCalculated'
+                  cause.unit === 'rows' ||
+                  cause.unit === 'issues' ||
+                  cause.kind === 'approvedNumber' ||
+                  cause.kind === 'notCalculated' ||
+                  cause.kind === 'yearNumber'
                     ? 'brand'
                     : 'statusError'
                 }

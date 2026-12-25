@@ -14,8 +14,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.migrateKindLockedMonthRowsAppear', N'kz', N'Бекітілген айларда бос жолдар пайда болады'),
     (N'documents.migrateKindLockedMonthRowsDisappear', N'ru', N'В утверждённых месяцах исчезнут пустые строки'),
     (N'documents.migrateKindLockedMonthRowsDisappear', N'kz', N'Бекітілген айларда бос жолдар жойылады'),
-    (N'documents.migrateKindYearTotalFormula', N'ru', N'Итог за год: другая формула, в утверждённых месяцах он может измениться'),
-    (N'documents.migrateKindYearTotalFormula', N'kz', N'Жылдық қорытынды: басқа формула, бекітілген айларда ол өзгеруі мүмкін')
+    (N'documents.migrateKindYearTotalFormula', N'ru', N'Итог за год: считается иначе, в утверждённых месяцах он может измениться'),
+    (N'documents.migrateKindYearTotalFormula', N'kz', N'Жылдық қорытынды: басқаша есептеледі, бекітілген айларда ол өзгеруі мүмкін')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -28,8 +28,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.migrateKindLockedMonthValue', N'en', N'Would change or disappear in approved months', 1),
     (N'documents.migrateKindLockedMonthRowsAppear', N'en', N'Empty rows will appear in approved months', 1),
     (N'documents.migrateKindLockedMonthRowsDisappear', N'en', N'Empty rows will disappear from approved months', 1),
-    (N'documents.migrateKindYearTotalFormula', N'en', N'Total of the year: another formula, it may change in approved months', 1)
+    (N'documents.migrateKindYearTotalFormula', N'en', N'Total of the year: calculated in another way, it may change in approved months', 1)
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'documents.migrateKindYearTotalFormula', N'en', N'Total of the year: another formula, it may change in approved months', N'Total of the year: calculated in another way, it may change in approved months'),
+    (N'documents.migrateKindYearTotalFormula', N'ru', N'Итог за год: другая формула, в утверждённых месяцах он может измениться', N'Итог за год: считается иначе, в утверждённых месяцах он может измениться'),
+    (N'documents.migrateKindYearTotalFormula', N'kz', N'Жылдық қорытынды: басқа формула, бекітілген айларда ол өзгеруі мүмкін', N'Жылдық қорытынды: басқаша есептеледі, бекітілген айларда ол өзгеруі мүмкін')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- DOC:migrate-locked-months -- end of section --
