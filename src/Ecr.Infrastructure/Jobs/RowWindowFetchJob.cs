@@ -58,6 +58,7 @@ public sealed partial class RowWindowFetchJob(
     private long? _mark;
     private bool _conflicts;
     private DateTime? _conflictsSince;
+    private HashSet<long> _emptied = [];
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
@@ -189,6 +190,11 @@ public sealed partial class RowWindowFetchJob(
         var periodKey = new PeriodKey(request.PeriodKey);
 
         var context = await LoadRowsAsync(instance.Id, request.PeriodKey, views, ct).ConfigureAwait(false);
+        if (context.Current.Count > 0)
+        {
+            _emptied = await EmptiedWindowCells.OfTableAsync(db, instance.Id, request.PeriodKey, ct).ConfigureAwait(false);
+        }
+
         var units = await new UnitCatalog(db).GetAsync(ct).ConfigureAwait(false);
 
         await progress.ReportKeyAsync(20, "jobs.rowWindowReading", ct).ConfigureAwait(false);
@@ -511,7 +517,8 @@ public sealed partial class RowWindowFetchJob(
             var expected = new RowWindowProvenance(
                 map.Id, source.SourceEntityId, source.SourceField, map.Summary, map.TargetUnitId);
             var since = current is { Status: RowWindowValueStatus.SourceError, ErrorCode: WriteConflictCode } ? _conflictsSince ?? triedSince : triedSince;
-            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since))
+            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since)
+                && !(current is not null && _emptied.Contains(current.Id)))
             {
                 continue;
             }

@@ -126,6 +126,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs"] =
             "The instance comes from the task (OriginalOnly); a sheet returned to work, a copy too, only leads to one more fold",
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
         ["src/Ecr.Infrastructure/Persistence/ApprovableMonths.cs"] =

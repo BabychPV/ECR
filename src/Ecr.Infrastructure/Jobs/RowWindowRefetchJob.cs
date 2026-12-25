@@ -53,7 +53,14 @@ public sealed class RowWindowRefetchJob(EcrDbContext db, IBackgroundJobScheduler
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        foreach (var instance in instances)
+        // F145: a person emptied a cell whose window was read to its end; nothing else would bring its table here.
+        var emptied = await EmptiedWindowCells.TablesAsync(db, MaxInstances, ct).ConfigureAwait(false);
+        var tables = instances
+            .Select(i => new EmptiedWindowCells.Table(i.TableInstanceId, i.PeriodKey))
+            .Union(emptied)
+            .ToList();
+
+        foreach (var instance in tables)
         {
             await jobs
                 .EnqueueCoalescedAsync<IRowWindowFetchJob>(
@@ -70,7 +77,7 @@ public sealed class RowWindowRefetchJob(EcrDbContext db, IBackgroundJobScheduler
                 "jobs.rowWindowRefetchDone",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["instances"] = instances.Count.ToString(CultureInfo.InvariantCulture),
+                    ["instances"] = tables.Count.ToString(CultureInfo.InvariantCulture),
                 },
                 ct)
             .ConfigureAwait(false);

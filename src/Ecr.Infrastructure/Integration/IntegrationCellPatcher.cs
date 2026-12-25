@@ -1617,10 +1617,13 @@ public sealed partial class IntegrationCellPatcher(
     /// and every cell of the one-at-a-time fallback. The semantics are the same: the log of an instance row always
     /// belongs to the instance's document, and the join with <c>r.Id</c> already discarded the audit of
     /// deleted/recreated rows.
+    /// <para>
+    /// F145: a cell a person emptied (<c>NewValue</c> NULL or an empty text) is not held: the next load writes the number of the source again.
+    /// </para>
     /// </remarks>
     public const string ManualCellsSql = $"""
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, c.Origin,
+            SELECT c.RowKey, c.ColumnDefId, c.Origin, CASE WHEN DATALENGTH(c.NewValue) > 0 THEN 1 ELSE 0 END AS HasValue,
                    ROW_NUMBER() OVER (PARTITION BY c.RowKey, c.ColumnDefId
                                           ORDER BY c.ChangedAt DESC, c.Id DESC) AS rn
               FROM doc.TableRow AS r
@@ -1633,7 +1636,7 @@ public sealed partial class IntegrationCellPatcher(
         SELECT lc.RowKey, cd.Code
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
-         WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql});
+         WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND lc.HasValue = 1;
         """;
 
     /// <summary>
@@ -1646,7 +1649,7 @@ public sealed partial class IntegrationCellPatcher(
     /// </remarks>
     public const string ManualCellsRoutedSql = $"""
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, c.Origin,
+            SELECT c.RowKey, c.ColumnDefId, c.Origin, CASE WHEN DATALENGTH(c.NewValue) > 0 THEN 1 ELSE 0 END AS HasValue,
                    ROW_NUMBER() OVER (PARTITION BY c.RowKey, c.ColumnDefId
                                           ORDER BY c.ChangedAt DESC, c.Id DESC) AS rn
               FROM doc.TableInstance AS i
@@ -1662,7 +1665,7 @@ public sealed partial class IntegrationCellPatcher(
         SELECT lc.RowKey, cd.Code
           FROM last_change AS lc
           JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
-         WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql});
+         WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND lc.HasValue = 1;
         """;
 
     /// <summary>Cells of a table with Q-17 routing whose last change was made by a human (D-462).</summary>
