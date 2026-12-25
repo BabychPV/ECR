@@ -97,6 +97,56 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         _ = await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(approver, s, b, confirmed: null)).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// A person who approves may edit the submitted sheet itself. The job of the formulas of that edit is lost: nothing works them out before the
+    /// approval, so it asks. A job lost before the submission is no reason: the submission has calculated the sheet.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-old-number-of-other-sheet")]
+    public async Task A_formula_job_of_the_sheet_itself_lost_after_its_submission_needs_a_confirmation(bool lostBefore, bool lostAfter)
+    {
+        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var a = b with { SheetDefId = s.Document.SheetDefId };
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        var value = Input;
+        if (lostBefore)
+        {
+            await LoseAnEditAsync(app, s, from: value, to: 2 * Input).ConfigureAwait(true);
+            value = 2 * Input;
+        }
+
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, a.SheetDefId)).ConfigureAwait(true);
+        if (lostAfter)
+        {
+            await LoseAnEditAsync(app, s, from: value, to: 3 * Input).ConfigureAwait(true);
+        }
+
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        var expected = lostAfter ? HttpStatusCode.Conflict : HttpStatusCode.NoContent;
+        var answer = await ExpectAsync(app, expected, ApproveAsync(approver, s, a, confirmed: null)).ConfigureAwait(true);
+        if (lostAfter)
+        {
+            Assert.Contains($"\"{OutOfDateApproval.RequiredMessageKey}\"", answer, StringComparison.Ordinal);
+            var change = Assert.Single(JsonDocument.Parse(answer).RootElement.GetProperty("outOfDate").GetProperty("changes").EnumerateArray());
+            Assert.Equal(a.SheetDefId, change.GetProperty("sheetDefId").GetInt32());
+            Assert.Equal(CellChangeOrigins.FormulasNotWorkedOut, change.GetProperty("cause").GetString());
+        }
+    }
+
     private static Task<HttpResponseMessage> ApproveAsync(HttpClient client, Scenario s, Reader b, string? confirmed)
         => client.PostAsJsonAsync(
             new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Document.DocumentId}/approve"), UriKind.Relative),
