@@ -54,6 +54,8 @@ public sealed class LookupTargetComparisonGuardTests
         },
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = new(StringComparer.Ordinal)
         {
+            ["where field.LookupRegistryDefId == registryDefId"] =
+                "the list of uses of a registry (fields of the document header that read it): a choice by the target, not a check whose entry it is",
             ["where column.LookupRegistryDefId == registryDefId"] =
                 "SQL «де використовується довідник» (колонки шаблонів з ціллю = registryDefId); вибірка за цілю, а не перевірка належності запису",
         },
