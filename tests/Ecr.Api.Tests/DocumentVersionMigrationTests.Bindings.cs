@@ -153,4 +153,51 @@ public sealed partial class DocumentVersionMigrationTests
             .Content.ReadAsStringAsync().ConfigureAwait(true)).RootElement;
         Assert.DoesNotContain("bindingsNotMapped", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
     }
+
+    /// <summary>
+    /// The rows of the new version have formulas of their own, so the column would not stay empty; the numbers would still come from elsewhere, and
+    /// nobody has said so. The move is refused, and the refusal names the column and the result that is not bound there.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task The_refusal_names_the_binding_that_the_formulas_of_the_rows_would_replace()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, publishTarget: false).ConfigureAwait(true);
+        await AddBindingAsync(s.Doc.TableDefId, s.Doc.ColumnDefIds[1]).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            // Results are not kept among the typed cells; a typed value there would be the first reason of the refusal.
+            var column = s.Doc.ColumnDefIds[1];
+            _ = await db.CellValues.Where(c => c.ColumnDefId == column).ExecuteDeleteAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE cfg.ColumnDef SET DataType = 8 WHERE Id = {1}; UPDATE cfg.ColumnDef SET DataType = 6, IsReadOnly = 1 WHERE Id = {0};",
+                [s.TargetColumns["C2"], s.Doc.ColumnDefIds[1]]).ConfigureAwait(true);
+            Assert.NotEqual(0, await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO cfg.FormulaDef (TableDefId, RowDefId, Scope, Dialect, Expression) " +
+                "SELECT TableDefId, Id, 1, 0, N'1+1' FROM cfg.RowDef WHERE TableDefId = {0} AND IsDeleted = 0",
+                [s.TargetTableDefId]).ConfigureAwait(true));
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE v SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 FROM cfg.TemplateVersion v " +
+                "JOIN cfg.SheetDef sd ON sd.TemplateVersionId = v.Id JOIN cfg.TableDef td ON td.SheetDefId = sd.Id WHERE td.Id = {0};",
+                [s.TargetTableDefId]).ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var body = await AssertProblemAsync(
+            await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true), HttpStatusCode.UnprocessableEntity, "ECR-SCHM-0422",
+            "err.ECR-SCHM-0422.migrateBindingsNotMapped").ConfigureAwait(true);
+        await using var read = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var name = await (
+            from b in read.CalculationBindings
+            join c in read.ColumnDefs on b.ColumnDefId equals c.Id
+            join t in read.TableDefs on c.TableDefId equals t.Id
+            join m in read.Methodologies on b.MethodologyId equals m.Id
+            where c.Id == s.Doc.ColumnDefIds[1]
+            select $"{t.Code}.{c.Code} ({m.Code}: {b.OutputCode})").SingleAsync().ConfigureAwait(true);
+        Assert.Contains(name, JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
 }

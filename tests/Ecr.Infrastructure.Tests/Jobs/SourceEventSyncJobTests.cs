@@ -1842,11 +1842,17 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             await RunAsync(stand, source);
 
             Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
-            Assert.Equal(["E2"], (await LinksAsync(stand)).Select(l => l.SourceEventId));
+
+            // Until the sibling mapping has a link of its own, this one is all that leads to the row (sweep-N-3).
+            Assert.Equal(["E1", "E2"], (await LinksAsync(stand)).Select(l => l.SourceEventId).Order(StringComparer.Ordinal));
 
             await RunAsync(stand, source, entityId: sibling.EntityId);
             Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
             Assert.Equal(["E1"], (await LinksOfMapAsync(sibling.MapId)).Select(l => l.SourceEventId));
+
+            await RunAsync(stand, source);
+            Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+            Assert.Equal(["E2"], (await LinksAsync(stand)).Select(l => l.SourceEventId));
         }
         finally
         {

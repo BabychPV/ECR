@@ -288,7 +288,8 @@ internal sealed class CalculationRejectionReasons(
 
         // ⚡ Структура таблиці й джерела формул обчислюваних колонок — раз на таблицю, не на кожну з ~1000 проблем.
         var shapeOf = new Dictionary<int, (List<ColumnDef> Columns, Dictionary<string, ColumnDef> ByCode)>();
-        var sourcesOf = new Dictionary<(int Table, int Column), List<ColumnDef>>();
+        var sourcesOf = new Dictionary<(int Table, int Column, int? Formula), List<ColumnDef>>();
+        var formulasOf = new Dictionary<int, ILookup<int?, FormulaDef>>();
         IReadOnlyDictionary<(long TableInstanceId, string RowKey, int? MethodologyId), IReadOnlyList<string>>? runArguments = null;
 
         // AN-164b: місячна колонка іншого місяця, ніж період, людині не потрібна — прогін її не читав.
@@ -479,10 +480,16 @@ internal sealed class CalculationRejectionReasons(
                     // Обчислювана колонка: людина заповнює джерела її формули. Джерела вже заповнені — колонка
                     // порахується наступним перерахунком, називати нічого (сама вона лише для читання). Місячні джерела —
                     // лише місяця періоду: формула шаблону бере один із 12 (doc 96 @202610: «Running hours per month» ×12).
-                    if (!sourcesOf.TryGetValue((table.Id, column.Id), out var sources))
+                    if (!formulasOf.TryGetValue(table.Id, out var byColumn))
                     {
-                        sources = [.. TemplateSources(table, column, byCode)];
-                        sourcesOf[(table.Id, column.Id)] = sources;
+                        formulasOf[table.Id] = byColumn = table.Formulas.Where(f => !f.IsDeleted).ToLookup(f => f.ColumnDefId);
+                    }
+
+                    var formula = FormulaOfCell(table, byColumn, issue.RowKey, column);
+                    if (!sourcesOf.TryGetValue((table.Id, column.Id, formula?.Id), out var sources))
+                    {
+                        sources = [.. TemplateSources(formula, column, byCode)];
+                        sourcesOf[(table.Id, column.Id, formula?.Id)] = sources;
                     }
 
                     named.AddRange(sources.Count > 0
@@ -848,11 +855,23 @@ internal sealed class CalculationRejectionReasons(
         return found;
     }
 
+    /// <summary>The formula that writes the cell: of the cell or of the row, otherwise of the column; the publication refuses two for one cell.</summary>
+    /// <param name="table">Table.</param>
+    /// <param name="byColumn">Its live formulas by column; those of a row without a column are under <c>null</c>.</param>
+    /// <param name="rowKey">Row.</param>
+    /// <param name="column">Column.</param>
+    private static FormulaDef? FormulaOfCell(TableDef table, ILookup<int?, FormulaDef> byColumn, string rowKey, ColumnDef column)
+    {
+        var ofRows = column.DataType is CellDataType.Calculated or CellDataType.Lookup or CellDataType.Unit ? [] : byColumn[null];
+        return byColumn[column.Id].Concat(ofRows)
+                   .FirstOrDefault(f => f.Scope != FormulaScope.Column && Recalculation.FormulaOutputs.RowKeyOf(table, f) == rowKey)
+               ?? byColumn[column.Id].FirstOrDefault(f => f.Scope == FormulaScope.Column);
+    }
+
     /// <summary>Колонки цього рядка, з яких рахується обчислювана колонка шаблону (посилання <c>[Code]</c> її формули).</summary>
     private IEnumerable<ColumnDef> TemplateSources(
-        TableDef table, ColumnDef column, Dictionary<string, ColumnDef> byCode)
+        FormulaDef? formula, ColumnDef column, Dictionary<string, ColumnDef> byCode)
     {
-        var formula = table.Formulas.FirstOrDefault(f => !f.IsDeleted && f.ColumnDefId == column.Id);
         if (formula is null
             || formulaEngine.Parse(formula.Expression, formula.Dialect).Expression?.Root is not { } root)
         {

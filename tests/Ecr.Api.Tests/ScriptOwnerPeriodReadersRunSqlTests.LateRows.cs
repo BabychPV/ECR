@@ -181,6 +181,56 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
+    /// A year table with its months in rows on the approved sheet: January is approved, and its script adds up the rows of all months, kept in January.
+    /// A value of the row of March counts, also when the row got a new id. A row that somebody adds while June is open has no month: January does
+    /// not get it, and its value marks nothing, neither while the row is there nor when it is gone.
+    /// </summary>
+    [Theory]
+    [InlineData("of March, added again", true)]
+    [InlineData("of the approval, gone", true)]
+    [InlineData("late", false)]
+    [InlineData("late, gone", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", LateRows)]
+    [Trait("Requirement", StillMissing)]
+    public async Task With_the_months_in_rows_a_value_marks_January_only_if_its_row_belongs_to_the_approved_year(string row, bool marked)
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var months = await AddTableAsync(world, TableLayoutKind.PerPeriodInstance, ownSheet: true, [1, 3], "V");
+        await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
+            $"rows from {world.TableCode};\ntable Src = {months.Code};\noutput Z: kg = Sum(Src.V) * 2;");
+        await ApproveWithMarkAsync(world, world.Doc.SheetDefId, 1);
+        var march = months.Rows[1][1];
+        var id = row == "of the approval, gone" ? march : await NewRowIdAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var old = await db.TableRows.AsNoTracking().SingleAsync(r => r.PeriodKeyValue == Period(1) && r.Id == march);
+            if (id == march || row == "of March, added again")
+            {
+                await db.TableRows.Where(r => r.PeriodKeyValue == Period(1) && r.Id == march).ExecuteDeleteAsync();
+            }
+
+            if (row == "of March, added again")
+            {
+                db.TableRows.Add(new TableRow(Key(1), id, old.TableInstanceId, RowKey.Create(old.RowKeyValue), old.Ordinal, Now, old.RowDefId));
+            }
+            else if (row == "late")
+            {
+                db.TableRows.Add(new TableRow(Key(1), id, old.TableInstanceId, RowKey.Create("LATE"), old.Ordinal + 1, Now));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        await JournalOfAsync(
+            world, months with { Rows = new Dictionary<int, long[]> { [1] = [id] } }, month: 1, row: 0, "V", "6", "26", minutes: 1);
+
+        Assert.Equal(marked ? [Period(1)] : [], await MarkedAsync(world));
+    }
+
+    /// <summary>
     /// Rows are entered in February while January is approved and may read March alone: the answer is made once and kept. A row of March makes it anew.
     /// </summary>
     [Fact]

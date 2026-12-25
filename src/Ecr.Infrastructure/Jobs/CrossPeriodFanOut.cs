@@ -1,5 +1,8 @@
 ﻿using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Templates;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -182,10 +185,10 @@ public sealed class CrossPeriodFanOut(
             var dependencies = await DependenciesAsync(shared, versionId, ct).ConfigureAwait(false);
 
             var relevant = CrossPeriodReaders.ReadAcrossPeriods(dependencies, changed);
-            var routed = CrossPeriodReaders.ReadsRoutedInput(
-                dependencies,
-                await RoutedInputsAsync(documentId, source, versionId, inputChanged, changed, ct).ConfigureAwait(false));
-            if (relevant.Count == 0 && routed.Count == 0)
+            var inputs = await RoutedInputsAsync(documentId, source, versionId, inputChanged, changed, ct).ConfigureAwait(false);
+            var routed = CrossPeriodReaders.ReadsRoutedInput(dependencies, inputs);
+            var summed = await SummedInputsAsync(documentId, source, versionId, inputs, ct).ConfigureAwait(false);
+            if (relevant.Count == 0 && routed.Count == 0 && summed.Count == 0)
             {
                 continue;
             }
@@ -195,6 +198,11 @@ public sealed class CrossPeriodFanOut(
             readers.UnionWith(CrossPeriodReaders.ReaderSequences(dependencies, relevant, routed, source.Sequence, existing));
             carried.UnionWith(relevant);
             carriedInputs.UnionWith(routed);
+            foreach (var (input, writer) in summed)
+            {
+                carriedInputs.Add(input);
+                readers.UnionWith(existing.Where(month => month != source.Sequence && (writer is null || writer == month)));
+            }
         }
 
         // Одні й ті самі «джерела» для кожного читача: відбір читача залежить лише від змінених колонок.
@@ -379,6 +387,62 @@ public sealed class CrossPeriodFanOut(
                     result.Add((tableDefId, columnDefId, column.IsMonthColumn ? column.MonthNumber : null));
                 }
             }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The changed columns that an active Rollup reads, and the month that writes its number: no dependency of a formula knows about it.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Month with the change.</param>
+    /// <param name="templateVersionId">Version.</param>
+    /// <param name="inputs">The changed columns that every month of the year reads (<see cref="RoutedInputsAsync"/>).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A column and the month; without a month every month has a number of its own.</returns>
+    /// <remarks>One read of the relations, and only for a version that has some and a change that other months read.</remarks>
+    private async Task<List<((int TableDefId, int ColumnDefId, int? MonthNumber) Input, int? Writer)>> SummedInputsAsync(
+        long documentId, PeriodKey period, int templateVersionId,
+        List<(int TableDefId, int ColumnDefId, int? MonthNumber)> inputs, CancellationToken ct)
+    {
+        var result = new List<((int TableDefId, int ColumnDefId, int? MonthNumber) Input, int? Writer)>();
+        if (inputs.Count == 0 || router is null || metadata is null)
+        {
+            return result;
+        }
+
+        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
+        if (!snapshot.HasActiveRollupOrCheck
+            || await router.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false) is not { } document)
+        {
+            return result;
+        }
+
+        var tables = snapshot.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).ToDictionary(t => t.Id);
+        foreach (var relation in await versions.ListTableRelationsAsync(templateVersionId, ct).ConfigureAwait(false))
+        {
+            if (!relation.IsActive || relation.RelationKind != TableRelationKind.Rollup
+                || RelationSpecParser.ParseRollup(relation.MapJson) is not { IsOk: true, Value: { } spec }
+                || RelationSpecParser.ParseMatch(relation.MatchJson) is not { IsOk: true, Value: { } match }
+                || !tables.TryGetValue(relation.TargetTableDefId, out var target)
+                || target.Columns.FirstOrDefault(c => !c.IsDeleted && c.Code == spec.TargetColumn) is not { } column)
+            {
+                continue;
+            }
+
+            var read = inputs.FindAll(i => i.TableDefId == relation.SourceTableDefId
+                                           && snapshot.ColumnsById.TryGetValue(i.ColumnDefId, out var changed)
+                                           && (changed.Code == spec.SourceColumn || match.Keys.Any(k => k.Source == changed.Code)));
+            if (read.Count == 0)
+            {
+                continue;
+            }
+
+            int? writer = router.AppliesToTable(target)
+                ? (await router.OwnerPeriodAsync(document, target, column, period, ct).ConfigureAwait(false)).Sequence
+                : null;
+            result.AddRange(read.Select(i => (i, writer)));
         }
 
         return result;

@@ -145,7 +145,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static void Install(IServiceCollection services, TailRecordingScheduler jobs, AbortAfterCommitProbe? probe)
     {
-        services.AddScoped<IBackgroundJobScheduler>(_ => jobs);
+        RecordedQueue.Install(services, jobs);
         if (probe is null)
         {
             return;
