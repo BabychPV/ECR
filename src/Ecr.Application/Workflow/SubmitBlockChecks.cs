@@ -138,7 +138,7 @@ public static class SubmitBlockChecks
     /// </summary>
     /// <remarks>
     /// <c>boundMethodologyIds</c> — методології, прив'язані до таблиць аркуша (порожньо — перевірки немає); <c>sheetTableIds</c> —
-    /// живі таблиці аркуша.
+    /// живі таблиці аркуша. <c>year</c> - the caller asks several months in one request; <c>null</c> - only this one.
     /// </remarks>
     public static async Task<BusinessRuleException?> FindStaleMethodologyResultsAsync(
         IMethodologyStore methodologies,
@@ -153,7 +153,8 @@ public static class SubmitBlockChecks
         long documentId,
         int periodKey,
         CancellationToken ct,
-        OldNumbersRead? oldNumbers = null)
+        OldNumbersRead? oldNumbers = null,
+        Documents.Issues.SheetsOfYear? year = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(boundMethodologyIds);
@@ -171,7 +172,7 @@ public static class SubmitBlockChecks
         // At most two sources: from the second on only the whole document helps.
         var found = await FreshnessOfSheetAsync(
             methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, documentId, periodKey,
-            mostSources: 2, ct).ConfigureAwait(false);
+            mostSources: 2, ct, year).ConfigureAwait(false);
         if (found is null)
         {
             return null;
@@ -250,7 +251,8 @@ public static class SubmitBlockChecks
         long documentId,
         int periodKey,
         int mostSources,
-        CancellationToken ct)
+        CancellationToken ct,
+        Documents.Issues.SheetsOfYear? year = null)
     {
         if (boundMethodologyIds.Count == 0)
         {
@@ -262,9 +264,10 @@ public static class SubmitBlockChecks
             versions, scriptRuntime, snapshot, templateVersionId, sheetTableIds, boundMethodologyIds, ct).ConfigureAwait(false);
         // ✎ P-1204-ISSUES-ONE-SOURCE: свіжість — лише через SheetMonthState (одна функція для подання, «Перевірити», Issues, чипа).
         // One sheet asks: the last run may have calculated another one only.
-        var ofMonth = await Documents.Issues.SheetMonthState
-            .FreshnessAsync(methodologies, documentId, periodKey, freshnessTables, ct)
-            .ConfigureAwait(false);
+        var ofMonth = year is null
+            ? await Documents.Issues.SheetMonthState
+                .FreshnessAsync(methodologies, documentId, periodKey, freshnessTables, ct).ConfigureAwait(false)
+            : await year.FreshnessAsync(periodKey, freshnessTables, ct).ConfigureAwait(false);
         if (snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => sheetTableIds.Contains(t.Id))) is not { } sheet)
         {
             return new SheetFreshness(ofMonth, [], freshnessTables);

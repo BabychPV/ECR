@@ -339,7 +339,7 @@ public sealed class OldNumbersRead(
         var freshness = _months.Count == 1
             ? new Dictionary<int, CalculationFreshness>
             {
-                [periodKey] = asked ?? await Documents.Issues.SheetMonthState
+                [periodKey] = asked ?? known?.GetValueOrDefault(periodKey) ?? await Documents.Issues.SheetMonthState
                     .FreshnessAsync(methodologies, documentId, periodKey, tableDefIds: null, ct).ConfigureAwait(false),
             }
             : known is not null && _months.TrueForAll(known.ContainsKey) ? known

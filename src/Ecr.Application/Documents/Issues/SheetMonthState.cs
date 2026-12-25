@@ -354,6 +354,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="bindings">Bindings of these tables that the caller has read for several months; <c>null</c> - they are read here.</param>
     /// <param name="known">State of the months that the caller has read; <c>null</c> - it is read here.</param>
     /// <param name="readerCopy">A copy of the only sheet that is asked; <c>null</c> - the originals.</param>
+    /// <param name="year">What the sheets are asked for in all months of the request; <c>null</c> - only this month is read.</param>
     public static async Task<IReadOnlyList<ValidationMessage>> LiveStaleMessagesAsync(
         StaleCheckDependencies deps,
         TemplateVersionSnapshot snapshot,
@@ -364,7 +365,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         CancellationToken ct,
         ResultBindings? bindings = null,
         IReadOnlyDictionary<int, CalculationFreshness>? known = null,
-        (int SheetDefId, long SheetCopyId)? readerCopy = null)
+        (int SheetDefId, long SheetCopyId)? readerCopy = null,
+        SheetsOfYear? year = null)
     {
         ArgumentNullException.ThrowIfNull(deps);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -396,7 +398,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
-                tableIds, bound, documentId, periodKey, ct, oldNumbers).ConfigureAwait(false);
+                tableIds, bound, documentId, periodKey, ct, oldNumbers, year).ConfigureAwait(false);
             if (stale is null)
             {
                 continue;
