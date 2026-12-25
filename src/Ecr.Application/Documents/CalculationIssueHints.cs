@@ -45,13 +45,14 @@ internal sealed record CalculationIssueHintSet(
 /// а не фізичне <c>ReadCellsAsync</c>: у таблицях «місяці в колонках» значення власника видно і в не-власному місяці (B10).
 /// </para>
 /// </remarks>
-internal sealed class CalculationIssueHints(
+internal sealed partial class CalculationIssueHints(
     IRowStore rowStore,
     ICellStore cellStore,
     IMetadataCache metadata,
     IPeriodStore periods,
     IMethodologyStore methodologies,
-    IColumnPathMapper? columnMapper)
+    IColumnPathMapper? columnMapper,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Стеля варіантів на таблицю (клієнт показує 8 і «+N» з переліком решти).</summary>
     public const int MaxOptions = 500;
@@ -73,10 +74,8 @@ internal sealed class CalculationIssueHints(
             return CalculationIssueHintSet.Empty;
         }
 
-        var instances = (await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false))
-            .Where(i => i.SheetCopyId == sheetCopyId && tableIds.Contains(i.TableDefId))
-            .GroupBy(i => i.TableDefId)
-            .ToDictionary(g => g.Key, g => g.First());
+        var instances = InstancesOf(
+            await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false), sheetCopyId, tableIds);
         if (instances.Count == 0)
         {
             return CalculationIssueHintSet.Empty;
@@ -96,14 +95,7 @@ internal sealed class CalculationIssueHints(
 
         var published = (await methodologies.GetPublishedVersionsOfAsync(methodologyIds, ct).ConfigureAwait(false))
             .ToLookup(v => v.MethodologyId);
-        var chosenVersions = methodologyIds
-            .Select(id => published[id]
-                .Where(v => v.EffectiveFrom is not null && v.EffectiveFrom <= bounds.PeriodEnd)
-                .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
-                .FirstOrDefault())
-            .OfType<MethodologyVersion>()
-            .DistinctBy(v => v.Id)
-            .ToList();
+        var chosenVersions = ChooseVersions(methodologyIds, published, bounds.PeriodEnd);
         var chosen = chosenVersions.Select(v => v.Id).ToList();
         if (chosen.Count == 0)
         {
@@ -116,9 +108,7 @@ internal sealed class CalculationIssueHints(
 
         // ✎ integ-ms-script-rules: версія-скрипт, з умови якої правил не виведено, — чесна підказка «умову не розпізнано»
         // з її текстом (MethodologyVersion.UnrecognizedCondition), а не порожнеча.
-        var unrecognized = chosenVersions
-            .Where(v => v.UnrecognizedCondition is not null && !rules.Exists(r => r.MethodologyVersionId == v.Id))
-            .ToDictionary(v => v.MethodologyId);
+        var unrecognized = UnrecognizedAmong(chosenVersions, rules);
         if (rules.Count == 0 && unrecognized.Count == 0)
         {
             return CalculationIssueHintSet.Empty;
@@ -131,13 +121,64 @@ internal sealed class CalculationIssueHints(
                 ? await methodologies.GetMethodologyIdsBoundPerTableAsync(tableIds, ct).ConfigureAwait(false)
                 : tableIds.ToDictionary(t => t, t => ofMonth.MethodologiesOf(period.Value, sheetCopyId, t));
 
+        var (tables, columnsOf) = await TablesAsync(
+                issues, instances, rules, unrecognized, labels, boundPerTable, canReadColumn, _ => Task.FromResult(columnMapper), ct)
+            .ConfigureAwait(false);
+        if (tables.Count == 0)
+        {
+            return CalculationIssueHintSet.Empty;
+        }
+
+        var current = await CurrentValuesAsync(period, issues, instances, columnsOf, ct).ConfigureAwait(false);
+
+        return new CalculationIssueHintSet(tables, current);
+    }
+
+    /// <summary>The instance of each table with issues: of the original or of the asked sheet copy.</summary>
+    private static Dictionary<int, TableInstanceRef> InstancesOf(
+        IReadOnlyList<TableInstanceRef> ofPeriod, long? sheetCopyId, List<int> tableIds)
+        => ofPeriod
+            .Where(i => i.SheetCopyId == sheetCopyId && tableIds.Contains(i.TableDefId))
+            .GroupBy(i => i.TableDefId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+    /// <summary>The version of each methodology in effect at the end of the period.</summary>
+    private static List<MethodologyVersion> ChooseVersions(
+        IReadOnlyList<int> methodologyIds, ILookup<int, MethodologyVersion> published, DateOnly periodEnd)
+        => methodologyIds
+            .Select(id => published[id]
+                .Where(v => v.EffectiveFrom is not null && v.EffectiveFrom <= periodEnd)
+                .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
+                .FirstOrDefault())
+            .OfType<MethodologyVersion>()
+            .DistinctBy(v => v.Id)
+            .ToList();
+
+    /// <summary>By methodology: the versions whose condition was not recognised and which have no rules.</summary>
+    private static Dictionary<int, MethodologyVersion> UnrecognizedAmong(List<MethodologyVersion> versions, List<MethodologyRule> rules)
+        => versions
+            .Where(v => v.UnrecognizedCondition is not null && !rules.Exists(r => r.MethodologyVersionId == v.Id))
+            .ToDictionary(v => v.MethodologyId);
+
+    /// <summary>The hints of the tables of one period and the columns whose present values go with them.</summary>
+    private async Task<(List<CalculationIssueTableHintDto> Tables, Dictionary<int, IReadOnlyList<ColumnDef>> ColumnsOf)> TablesAsync(
+        IReadOnlyList<CalculationIssueRow> issues,
+        Dictionary<int, TableInstanceRef> instances,
+        List<MethodologyRule> rules,
+        Dictionary<int, MethodologyVersion> unrecognized,
+        IReadOnlyDictionary<int, MethodologyVersionLabel> labels,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> boundPerTable,
+        Func<int, bool> canReadColumn,
+        Func<int, Task<IColumnPathMapper?>> mapperOf,
+        CancellationToken ct)
+    {
         var tables = new List<CalculationIssueTableHintDto>();
         var columnsOf = new Dictionary<int, IReadOnlyList<ColumnDef>>();
         foreach (var group in instances.Values.GroupBy(i => i.TemplateVersionId))
         {
             var snapshot = await metadata.GetAsync(group.Key, ct).ConfigureAwait(false);
             var localized = await MethodologyKeyLocalizer
-                .LocalizeAsync(columnMapper, group.Key, rules, requiredInputs: null, ct)
+                .LocalizeAsync(await mapperOf(group.Key).ConfigureAwait(false), group.Key, rules, requiredInputs: null, ct)
                 .ConfigureAwait(false);
 
             foreach (var instance in group.OrderBy(i => i.TableDefId))
@@ -167,14 +208,7 @@ internal sealed class CalculationIssueHints(
             }
         }
 
-        if (tables.Count == 0)
-        {
-            return CalculationIssueHintSet.Empty;
-        }
-
-        var current = await CurrentValuesAsync(period, issues, instances, columnsOf, ct).ConfigureAwait(false);
-
-        return new CalculationIssueHintSet(tables, current);
+        return (tables, columnsOf);
     }
 
     /// <summary>

@@ -207,6 +207,10 @@ internal sealed partial class DocumentSourceIssues
     private static string OwnState(SheetApproval sheet) => SheetPrefix((sheet.SheetDefId, null));
 
     /// <summary>What <see cref="SourceChangedAtAsync"/> asks for one month, for many months and documents in one command.</summary>
+    /// <remarks>
+    /// The run of the consumer is named with its project: the index of the current runs begins with it, and without it the runs of all
+    /// documents are walked. A run belongs to the project of its document (<see cref="LoadRecordedAsync"/> relies on the same).
+    /// </remarks>
     private async Task LoadChangesAsync(
         Dictionary<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod), SourceYear> wanted, CancellationToken ct)
     {

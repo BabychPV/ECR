@@ -42,6 +42,21 @@ public sealed record CellValueData
     /// </summary>
     public CellValueData Normalized() => !IsEmpty && IsBlankText() ? new CellValueData { IsEmpty = true, IsCalculated = IsCalculated } : this;
 
+    /// <summary>
+    /// The one rule "the cell carries a value of the type of its column", the same as COALESCE over the typed slots in the report views: a
+    /// calculated cell without it (empty, or an error kept in another slot) does not hide what was entered in the owner month.
+    /// </summary>
+    /// <param name="type">Type of the column.</param>
+    public bool CarriesValueOf(CellDataType type) => type switch
+    {
+        CellDataType.String => ValueString is not null,
+        CellDataType.Bool => ValueBool is not null,
+        CellDataType.Date => ValueDate is not null,
+        CellDataType.Lookup => ValueRegistryEntryId is not null,
+        CellDataType.Unit => ValueUnitId is not null,
+        _ => ValueNumeric is not null,
+    };
+
     private bool IsBlankText()
         => ValueString is { } text && string.IsNullOrWhiteSpace(text)
            && ValueNumeric is null && ValueDate is null && ValueBool is null && ValueRegistryEntryId is null && ValueUnitId is null;

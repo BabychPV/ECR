@@ -1,4 +1,5 @@
-﻿using Ecr.Domain.ValueObjects;
+﻿using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Xunit;
 
@@ -86,5 +87,35 @@ public sealed class CellValueDataTests
         // порожнечі підставляти його заборонено.
         Assert.True(explicitlyEmpty.IsEmpty);
         Assert.False((explicitlyEmpty with { IsEmpty = false }).IsWellFormed());
+    }
+
+    /// <summary>
+    /// A cell carries a value only in the slot of the type of its column: an empty one, or one kept in another slot, does not.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [InlineData(CellDataType.String, 0)]
+    [InlineData(CellDataType.Int, 1)]
+    [InlineData(CellDataType.Decimal, 1)]
+    [InlineData(CellDataType.Formula, 1)]
+    [InlineData(CellDataType.Calculated, 1)]
+    [InlineData(CellDataType.Bool, 2)]
+    [InlineData(CellDataType.Date, 3)]
+    [InlineData(CellDataType.Lookup, 4)]
+    [InlineData(CellDataType.Unit, 5)]
+    public void A_cell_carries_a_value_only_in_the_slot_of_its_type(CellDataType type, int slot)
+    {
+        CellValueData[] bySlot =
+        [
+            new() { ValueString = "text" },
+            new() { ValueNumeric = 0m },
+            new() { ValueBool = false },
+            new() { ValueDate = new DateTime(2026, 1, 31) },
+            new() { ValueRegistryEntryId = 42 },
+            new() { ValueUnitId = 7 },
+        ];
+
+        Assert.Equal(Enumerable.Range(0, bySlot.Length).Select(i => i == slot), bySlot.Select(v => v.CarriesValueOf(type)));
+        Assert.False(CellValueData.Empty.CarriesValueOf(type));
     }
 }

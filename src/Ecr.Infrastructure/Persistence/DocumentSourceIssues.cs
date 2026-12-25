@@ -683,40 +683,13 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     private async Task<DateTime?> SourceChangedAtAsync(
         SourceYear source, int year, int month, DateTime approvedAt, long consumerId, int consumerPeriod, CancellationToken ct)
     {
-        var owner = OwnerPeriod(source.PeriodKind, year, month);
-        var since = approvedAt - ApprovalRaceMargin;
-        if (changes.TryGetValue((source.DocumentId, owner, since, consumerId, consumerPeriod), out var cached))
+        var key = (source.DocumentId, OwnerPeriod(source.PeriodKind, year, month), approvedAt - ApprovalRaceMargin, consumerId, consumerPeriod);
+        if (!changes.ContainsKey(key))
         {
-            return cached;
+            await LoadChangesAsync(new() { [key] = source }, ct).ConfigureAwait(false);
         }
 
-        source.ColumnIds ??= await db.ColumnDefs.AsNoTracking()
-            .Where(c => source.TableIds.Contains(c.TableDefId))
-            .Select(c => c.Id)
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var found = await db.Database
-            .SqlQueryRaw<DateTime?>(
-                """
-                SELECT MAX(c.ChangedAt) AS Value
-                  FROM aud.CellChange AS c
-                 WHERE c.DocumentId = @doc AND c.PeriodKey = @period AND c.ChangedAt > @since
-                   AND c.Id > ISNULL((SELECT MAX(r.InputsCellChangeWatermark) FROM calc.CalculationRun AS r
-                                       WHERE r.DocumentId = @consumer AND r.PeriodKey = @consumerPeriod AND r.Status = N'Current'), 0)
-                   AND c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
-                   AND c.ColumnDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@columns) AS j)
-                """,
-                new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
-                new Microsoft.Data.SqlClient.SqlParameter("@period", owner),
-                new Microsoft.Data.SqlClient.SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = since },
-                new Microsoft.Data.SqlClient.SqlParameter("@consumer", consumerId),
-                new Microsoft.Data.SqlClient.SqlParameter("@consumerPeriod", consumerPeriod),
-                new Microsoft.Data.SqlClient.SqlParameter("@columns", System.Text.Json.JsonSerializer.Serialize(source.ColumnIds)))
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var result = found.FirstOrDefault() is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : (DateTime?)null;
-        changes[(source.DocumentId, owner, since, consumerId, consumerPeriod)] = result;
-        return result;
+        return changes[key];
     }
 
     /// <summary>Період-власник місяця за періодичністю проєкту (те саме правило, що <see cref="DocumentSourceGate.OwnedMonths"/>).</summary>
