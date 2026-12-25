@@ -31,15 +31,23 @@ public sealed class SourceEventSiblingFilterPriceTests(SqlServerFixture sql, ITe
         }
 
         // The first one only warms the caches of the process.
-        var least = measured[1].Runs.Select(r => r.Commands).ToList();
-        foreach (var (events, siblings, runs) in measured.Skip(2))
+        foreach (var events in new[] { 1, 1_000 })
         {
-            for (var run = 0; run < runs.Count; run++)
-            {
-                Assert.True(
-                    runs[run].Commands - least[run] < 50,
-                    $"Run {run + 1}, {events} events, {siblings} other templates: {runs[run].Commands} commands; with one and one: {least[run]}.");
-            }
+            var one = Commands(events, 1);
+            var five = Commands(events, 5);
+            Assert.True(
+                one.SequenceEqual(five),
+                $"{events} events: {string.Join(", ", one)} commands with one other template, {string.Join(", ", five)} with five.");
         }
+
+        var few = Commands(1, 1);
+        var many = Commands(1_000, 1);
+        for (var run = 0; run < few.Count; run++)
+        {
+            Assert.True(many[run] - few[run] < 10, $"Run {run + 1}: {few[run]} commands with one event, {many[run]} with 1,000.");
+        }
+
+        List<int> Commands(int events, int siblings)
+            => [.. measured.Skip(1).Single(m => m.Events == events && m.Siblings == siblings).Runs.Select(r => r.Commands)];
     }
 }

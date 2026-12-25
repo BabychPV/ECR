@@ -221,6 +221,145 @@ public sealed partial class SourceEventSyncJobTests
         }
     }
 
+    /// <summary>
+    /// The template of the higher rank has the event without the attribute of its filter (renamed in the source, or empty): it does not write
+    /// it, so the other one has to. When the attribute is back the first template takes the row over, and there is one row all the time.
+    /// </summary>
+    /// <param name="siblingFirst">Which of the two templates is synchronised first after each change.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-F105")]
+    public async Task Event_without_the_filter_attribute_in_the_first_template_is_written_by_the_other(bool siblingFirst)
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, HigherPriority);
+        try
+        {
+            await FilterByCategoryAsync(sibling.MapId, TakenCategory);
+            var source = new FakeEventSource();
+            foreach (var (category, volume, firstLeads) in new[] { ((string?)null, 10m, false), (TakenCategory, 25m, true), ((string?)null, 30m, false) })
+            {
+                source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End, category: category, volume: volume));
+                source.ByTemplate[sibling.Code] = Read(Ev("E1", Start, End, category: category, volume: volume));
+                await RunInTurnAsync(stand, sibling, source, siblingFirst);
+
+                var rows = string.Join(", ", (await RowsAsync(stand)).Select(r => r.RowKey));
+                Assert.True(rows == "EF-E1", $"Category {category ?? "not read"}: one row expected, the table has [{rows}].");
+                Assert.Equal(volume, (await CellsAsync(stand, "EF-E1"))[stand.VolumeColumn].Numeric);
+                Assert.Equal(firstLeads ? 1 : 0, (await LinksOfMapAsync(sibling.MapId)).Count);
+                Assert.Equal(firstLeads ? 0 : 1, (await LinksAsync(stand)).Count);
+            }
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    /// <summary>
+    /// Nobody takes the event: a note. The filter is changed and its row is updated again; the filter is changed back: that is news, and a
+    /// second note is made.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-F105")]
+    public async Task Row_that_had_a_leader_meanwhile_is_reported_again()
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            await FilterByCategoryAsync(sibling.MapId, TakenCategory);
+            await FilterByCategoryAsync(stand.MapId, TakenCategory);
+            var source = new FakeEventSource();
+            source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End, category: TakenCategory, volume: 10m));
+            source.ByTemplate[sibling.Code] = Read();
+            await RunAsync(stand, source);
+
+            var changed = Ev("E1", Start, End, category: OtherCategory, volume: 25m);
+            source.ByTemplate[stand.EntityCode] = Read(changed);
+            source.ByTemplate[sibling.Code] = Read(changed);
+            await StepAsync(TakenCategory, volume: 10m, notes: 1);
+            await StepAsync(OtherCategory, volume: 25m, notes: 1);
+            await StepAsync(TakenCategory, volume: 25m, notes: 2);
+
+            // The journal has the time of the container, so the runs must have the present time too.
+            async Task StepAsync(string filter, decimal volume, int notes)
+            {
+                await FilterByCategoryAsync(stand.MapId, filter);
+                for (var run = 0; run < 2; run++)
+                {
+                    await RunAsync(stand, source, now: DateTime.UtcNow);
+                    await RunAsync(stand, source, entityId: sibling.EntityId, now: DateTime.UtcNow);
+                }
+
+                Assert.Equal(volume, (await CellsAsync(stand, "EF-E1"))[stand.VolumeColumn].Numeric);
+                var told = (await NotesAsync(stand, sibling, "eventNoTemplateTakes")).Count;
+                Assert.True(told == notes, $"The filter is {filter}: {notes} notes expected so far, there are {told}.");
+            }
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    /// <summary>
+    /// A filter that rejects many events at once: one line per month with their number, once; and no new line when some of them have a
+    /// leader again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-F105")]
+    public async Task Many_events_that_no_template_takes_are_one_line_per_month()
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            await FilterByCategoryAsync(sibling.MapId, TakenCategory);
+            SourceEvent[] Many(string category) =>
+            [
+                .. Enumerable.Range(0, 8).Select(i => Ev($"J{i}", Start.AddSeconds(i), End.AddSeconds(i), category: category)),
+                .. Enumerable.Range(0, 7).Select(i => Ev($"F{i}", Start.AddDays(5).AddSeconds(i), End.AddDays(5).AddSeconds(i), category: category)),
+            ];
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1), category: TakenCategory);
+            var source = new FakeEventSource();
+            source.ByTemplate[stand.EntityCode] = Read([.. Many(TakenCategory), other]);
+            source.ByTemplate[sibling.Code] = Read();
+            await RunAsync(stand, source);
+            Assert.Equal(16, (await RowsAsync(stand)).Count);
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Many(OtherCategory));
+            await RunInTurnAsync(stand, sibling, source, siblingFirst: false);
+            await AssertLinesAsync();
+
+            source.ByTemplate[sibling.Code] = Read([.. Many(TakenCategory).Take(6), .. Many(OtherCategory).Skip(6)]);
+            await RunInTurnAsync(stand, sibling, source, siblingFirst: false);
+            Assert.Equal(6, (await LinksOfMapAsync(sibling.MapId)).Count);
+            await AssertLinesAsync();
+
+            async Task AssertLinesAsync()
+            {
+                Assert.Empty(await NotesAsync(stand, sibling, "eventNoTemplateTakes"));
+                var lines = await NotesAsync(stand, sibling, "eventsNoTemplateTakes");
+                Assert.True(lines.Count == 2, $"One line for January and one for February expected, there are {lines.Count}.");
+                Assert.Single(lines, l => l.Contains("\"count\":\"8\"", StringComparison.Ordinal));
+                Assert.Single(lines, l => l.Contains("\"count\":\"7\"", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
     /// <summary>The values differ, but the mapping of the other template rejects the event: it is not taken twice, and no choice is reported.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -323,7 +462,7 @@ public sealed partial class SourceEventSyncJobTests
             runs.Add(await MeasuredRunAsync(stand, source));
             runs.Add(await MeasuredRunAsync(stand, source));
             Assert.Equal(events + 1, (await RowsAsync(stand)).Count);
-            return (runs, (await NotesAsync(stand, others[0], "eventNoTemplateTakes")).Count);
+            return (runs, (await NotesAsync(stand, others[0], "NoTemplateTakes")).Count);
         }
         finally
         {
