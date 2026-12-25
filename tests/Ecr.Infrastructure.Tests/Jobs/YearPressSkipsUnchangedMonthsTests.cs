@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -228,7 +229,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         await (rewritten
             ? CellChangeAsync(document, 202602, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddHours(-6))
             : CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6)));
-        await FebruaryWasLastOfOneSheetAsync(document, document.SheetDefId, fullAgo, since);
+        await WasLastOfOneSheetAsync(document, 202602, document.SheetDefId, fullAgo, since);
 
         var run = await PressAsync(builder, document, screen: 202605, Press);
 
@@ -254,18 +255,42 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         await (rewritten
             ? CellChangeAsync(document, 202602, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddHours(-6))
             : CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6)));
-        await FebruaryWasLastOfOneSheetAsync(document, document.SheetDefId + 1, fullAgo: 24, since);
+        await WasLastOfOneSheetAsync(document, 202602, document.SheetDefId + 1, fullAgo: 24, since);
 
         var run = await PressAsync(builder, document, screen: 202605, Press, sheet: document.SheetDefId);
 
         Assert.Equal([202602, 202605], run.Steps);
     }
 
+    /// <summary>
+    /// Every month reads the one before it. A month is calculated only because its present run was of one sheet: no change is known, so it wakes nobody by
+    /// itself. If its numbers do change by it, the month after it follows, and so on.
+    /// </summary>
+    /// <param name="month">The month last calculated for one sheet.</param>
+    /// <param name="newNumbers">Whether a calculation gives other numbers than the present ones.</param>
+    /// <param name="expected">The months calculated; May is on the screen.</param>
+    [Theory]
+    [InlineData(202601, false, new[] { 202601, 202605 })]
+    [InlineData(202602, false, new[] { 202602, 202605 })]
+    [InlineData(202601, true, new[] { 202601, 202602, 202603, 202604, 202605, 202606 })]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_month_last_calculated_for_one_sheet_wakes_the_later_ones_only_with_new_numbers(int month, bool newNumbers, int[] expected)
+    {
+        var (builder, document) = await ArrangeAsync();
+        await CrossReadAsync(document, DependencyExtractor.KindCrossPeriod, offset: -1);
+        await WasLastOfOneSheetAsync(document, month, document.SheetDefId, fullAgo: 24, new Dictionary<string, string> { ["whole"] = HoursBefore(24) });
+        _valueShift = newNumbers ? 1 : 0;
+
+        var run = await PressAsync(builder, document, screen: 202605, Press);
+
+        Assert.Equal(expected, run.Steps);
+    }
+
     private static string HoursBefore(int hours)
         => Baseline.AddHours(-hours).ToString("yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The present run of February becomes one of one sheet that carried nothing over and began after everything the journal holds.</summary>
-    private async Task FebruaryWasLastOfOneSheetAsync(TestDocument document, int sheetDefId, int? fullAgo, Dictionary<string, string> since)
+    /// <summary>The present run of the month becomes one of one sheet that carried nothing over and began after everything the journal holds.</summary>
+    private async Task WasLastOfOneSheetAsync(TestDocument document, int month, int sheetDefId, int? fullAgo, Dictionary<string, string> since)
     {
         DateTime? fullAsOf = fullAgo is { } full ? Baseline.AddHours(-full) : null;
         var profile = JsonSerializer.Serialize(new Dictionary<string, object>
@@ -278,8 +303,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
             UPDATE calc.CalculationRun
                SET InputsAsOfUtc = NULL, FullAsOfUtc = {fullAsOf}, ModulesProfileJson = {profile},
-                   CellChangeWatermark = (SELECT MAX(Id) FROM aud.CellChange)
-            WHERE DocumentId = {document.DocumentId} AND PeriodKey = 202602 AND Status = N'Current';
+                   CellChangeWatermark = COALESCE((SELECT MAX(Id) FROM aud.CellChange), 0)
+            WHERE DocumentId = {document.DocumentId} AND PeriodKey = {month} AND Status = N'Current';
             """));
     }
 
