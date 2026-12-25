@@ -25,6 +25,11 @@ export function sinceSubmissionMark(submittedValue: string | null, source: strin
   };
 }
 
+/** The server answered with a refusal; otherwise the connection was lost on the way. */
+function answered(error: unknown): boolean {
+  return (error as { problem?: { status?: number } } | null)?.problem?.status !== undefined;
+}
+
 export interface SinceSubmissionProps {
   readonly documentId: number;
   readonly periodKey: number;
@@ -42,8 +47,8 @@ export interface SinceSubmissionProps {
 export default function SinceSubmission({ documentId, periodKey, tables }: SinceSubmissionProps): JSX.Element | null {
   const sheetDefId = tables[0]?.sheetDefId ?? 0;
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
-  // A failed read is silent: the frame is an accessory, the list in the approval window reports its own errors.
-  const { data } = useQuery({
+  // A failed read is said in the line of the number: silence would mean «nothing was changed after the submission».
+  const { data, dataUpdatedAt, errorUpdatedAt, isFetching, refetch } = useQuery({
     queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId),
     queryFn: () =>
       apiFetch<ChangedCells>(
@@ -51,6 +56,8 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
           + `?periodKey=${String(periodKey)}${sheetCopyId === null ? '' : `&sheetCopyId=${String(sheetCopyId)}`}`,
       ),
     gcTime: 0,
+    // The server may have worked on it until its time limit: once it has answered, only the person asks again.
+    retry: (failures, error) => !answered(error) && failures < 2,
     refetchOnWindowFocus: false,
   });
   const cells = useMemo(() => (Array.isArray(data?.cells) ? data.cells : []), [data]);
@@ -88,6 +95,32 @@ export default function SinceSubmission({ documentId, periodKey, tables }: Since
       return;
     }
   };
+
+  // Also while it is read again: the line leaves when an answer has come, not when the person asks for one.
+  if (errorUpdatedAt > dataUpdatedAt) {
+    const failed = t('grid.sinceSubmission.failed');
+    const again = (): void => {
+      if (!isFetching) void refetch();
+    };
+
+    return (
+      <NoticeSlot
+        id={`since-submission:${String(sheetDefId)}`}
+        priority={6}
+        tone="info"
+        text={failed}
+        actions={[{ label: t('common.retry'), run: again, testId: 'since-submission-retry' }]}
+        testId="notice-since-submission"
+      >
+        <div data-testid="since-submission-failed">
+          <Text size="sm">{failed}</Text>
+          <button type="button" className="ecr-full-btn" aria-busy={isFetching} onClick={again} data-testid="since-submission-retry">
+            {t('common.retry')}
+          </button>
+        </div>
+      </NoticeSlot>
+    );
+  }
 
   const notCompared = data?.resultsNotCompared ?? 0;
   const more = data?.moreCells === true;
