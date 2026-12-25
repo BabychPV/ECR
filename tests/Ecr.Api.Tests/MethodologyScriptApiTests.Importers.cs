@@ -76,20 +76,27 @@ public sealed partial class MethodologyScriptApiTests
         var seeded = await SeedImporterAsync().ConfigureAwait(true);
         var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
         Task<HttpResponseMessage>? rival = null;
-        audit.WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                rival = Task.Run(() => PublishEditionAsync(publisher, seeded, draft));
-                await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
-            });
+        try
+        {
+            audit.WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>())
+                .Returns(async _ =>
+                {
+                    rival = Task.Run(() => PublishEditionAsync(publisher, seeded, draft));
+                    await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
+                });
 
-        using var retired = await RetireAreaAsync(administrator, seeded).ConfigureAwait(true);
-        Assert.True(retired.IsSuccessStatusCode, await retired.Content.ReadAsStringAsync().ConfigureAwait(true));
+            using var retired = await RetireAreaAsync(administrator, seeded).ConfigureAwait(true);
+            Assert.True(retired.IsSuccessStatusCode, await retired.Content.ReadAsStringAsync().ConfigureAwait(true));
 
-        Assert.NotNull(rival);
-        using var response = await rival.ConfigureAwait(true);
-        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
+            Assert.NotNull(rival);
+            using var response = await rival.ConfigureAwait(true);
+            using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+            Assert.Equal("err.ECR-REG-0422.publishReadsRetired", problem.RootElement.GetProperty("messageKey").GetString());
+        }
+        finally
+        {
+            await BringAreaBackAsync(seeded).ConfigureAwait(true);
+        }
     }
 
     /// <summary>The edition has passed its check and hasn't committed yet: now the field is retired.</summary>
@@ -105,20 +112,27 @@ public sealed partial class MethodologyScriptApiTests
         var seeded = await SeedImporterAsync().ConfigureAwait(true);
         var draft = await SeedEditionAsync(seeded, "2.0", "P2", effectiveFrom: null).ConfigureAwait(true);
         Task<HttpResponseMessage>? rival = null;
-        audit.WritePublicationEventAsync(Arg.Any<PublicationEventRecord>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                rival = Task.Run(() => RetireAreaAsync(administrator, seeded));
-                await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
-            });
+        try
+        {
+            audit.WritePublicationEventAsync(Arg.Any<PublicationEventRecord>(), Arg.Any<CancellationToken>())
+                .Returns(async _ =>
+                {
+                    rival = Task.Run(() => RetireAreaAsync(administrator, seeded));
+                    await Task.WhenAny(rival, Task.Delay(RaceWindow)).ConfigureAwait(false);
+                });
 
-        using var published = await PublishEditionAsync(publisher, seeded, draft).ConfigureAwait(true);
-        Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync().ConfigureAwait(true));
+            using var published = await PublishEditionAsync(publisher, seeded, draft).ConfigureAwait(true);
+            Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync().ConfigureAwait(true));
 
-        Assert.NotNull(rival);
-        using var response = await rival.ConfigureAwait(true);
-        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
-        Assert.Equal("err.ECR-REG-0422.retireRead", problem.RootElement.GetProperty("messageKey").GetString());
+            Assert.NotNull(rival);
+            using var response = await rival.ConfigureAwait(true);
+            using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+            Assert.Equal("err.ECR-REG-0422.retireRead", problem.RootElement.GetProperty("messageKey").GetString());
+        }
+        finally
+        {
+            await BringAreaBackAsync(seeded).ConfigureAwait(true);
+        }
     }
 
     /// <summary>How long the first one holds its transaction open for the second to get through, if nothing stops it.</summary>
@@ -128,6 +142,19 @@ public sealed partial class MethodologyScriptApiTests
         => PostAsync(
             publisher, $"/api/v1/methodologies/{seeded.LibraryId}/versions/{draft}/publish",
             new { changeReason = "next edition", effectiveFrom = "2099-03-01" });
+
+    private async Task BringAreaBackAsync(Importer seeded)
+    {
+        await using var db = Context();
+        var field = await db.RegistryFieldDefs
+            .SingleAsync(f => f.Code == "Area" && db.RegistryDefs.Any(r => r.Id == f.RegistryDefId && r.Code == seeded.Target))
+            .ConfigureAwait(false);
+        if (field.IsRetired)
+        {
+            field.BringBack();
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+    }
 
     private sealed record Importer(string Library, int LibraryId, string Target, int TargetVersion);
 
