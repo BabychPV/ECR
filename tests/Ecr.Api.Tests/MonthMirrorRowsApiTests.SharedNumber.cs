@@ -90,6 +90,60 @@ public sealed partial class MonthMirrorRowsApiTests
             });
 
     /// <summary>
+    /// The sum of the months times a factor follows October as long as the factor is the one of the approval. With another factor the whole number
+    /// stays, with a mark: a part of it can't be written.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-number-of-approved-months")]
+    [InlineData("nothing", new[] { 1, 2, 3 }, 12)]
+    [InlineData("a registry", new[] { 1, 2, 3 }, 10)]
+    [InlineData("a registry", new[] { 2 }, 10)]
+    [InlineData("a registry", new int[0], 24)]
+    [InlineData("a typed factor", new[] { 1, 2, 3 }, 10)]
+    [InlineData("a typed factor", new int[0], 24)]
+    public Task A_total_times_a_factor_follows_the_months_only_while_the_factor_is_the_approved_one(string changed, int[] approved, int expected)
+        => OnSharedNumberAsync(
+            approved, total: true, expected, registry: changed == "a registry",
+            async (s, app, client, page) =>
+            {
+                if (changed == "a registry")
+                {
+                    await AddEntryAsync(s, app, client).ConfigureAwait(false);
+                    await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                }
+                else if (changed == "a typed factor")
+                {
+                    var before = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
+                    await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, before, ("PLAIN", "2"))).ConfigureAwait(false);
+                    await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                }
+
+                var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
+                await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, ("M10", "7"))).ConfigureAwait(false);
+            },
+            factor: true);
+
+    /// <summary>A kept number is a warning: nobody can renew it without returning the approved months, so an open month may be submitted with it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-number-of-approved-months")]
+    public Task An_open_month_is_submitted_with_a_kept_shared_number()
+        => OnSharedNumberAsync(
+            [1, 2, 3], total: false, expected: 10, registry: true,
+            async (s, app, client, page) =>
+            {
+                await AddEntryAsync(s, app, client).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await ExpectAsync(
+                    app, HttpStatusCode.NoContent,
+                    WorkflowStepAsync(client, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = Oct, acknowledgeWarnings = true }))
+                    .ConfigureAwait(false);
+            });
+
+    /// <summary>
     /// 5 is typed, the formula makes 10 of it, the months are approved; then <paramref name="change"/>, and a person has everything calculated.
     /// </summary>
     /// <param name="approved">Approved months.</param>
@@ -97,14 +151,18 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <param name="expected">What January shows in the end.</param>
     /// <param name="registry">The factor of the formula is 2 and one more for every entry of a registry.</param>
     /// <param name="change">What changes after the approval.</param>
+    /// <param name="factor">The sum of the months is multiplied: by a shared value, or by one more than the entries of the registry.</param>
     private Task OnSharedNumberAsync(
-        int[] approved, bool total, int expected, bool registry, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> change)
+        int[] approved, bool total, int expected, bool registry, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> change,
+        bool factor = false)
         => OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
             {
                 var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
-                (string, string)[] typed = total ? [("M1", "5"), ("M10", "5")] : [("PLAIN", "5")];
+                (string, string)[] typed = total
+                    ? factor && !registry ? [("M1", "5"), ("M10", "5"), ("PLAIN", "1")] : [("M1", "5"), ("M10", "5")]
+                    : [("PLAIN", "5")];
                 await ExpectAsync(app, HttpStatusCode.OK, page.PatchSeenRowAsync(client, row, typed)).ConfigureAwait(false);
                 await UntilAsync(async () => await SharedAsync(client, page).ConfigureAwait(false) == 10m).ConfigureAwait(false);
                 await AfterTheMoveAsync(client, page).ConfigureAwait(false);
@@ -134,7 +192,7 @@ public sealed partial class MonthMirrorRowsApiTests
                            + $"{byItself}, after a calculation {shown}; January is marked: {marked}, its issues: [{string.Join(", ", entries)}]. ";
                 output.WriteLine("SHARED-FACT " + seen);
                 Assert.True(shown == expected, $"{seen}Expected {expected}. {await StateAsync(s).ConfigureAwait(false)}");
-                if (total)
+                if (approved.Length > 0 && (total || registry))
                 {
                     Assert.True(marked || entries.Count > 0, $"{seen}Nothing says so in an approved month.");
                 }
@@ -143,17 +201,24 @@ public sealed partial class MonthMirrorRowsApiTests
             {
                 await AddYearFormulaAsync(s, SharedNumber, readsRegistry: registry, monthFormula: false, source: total ? "M10" : "PLAIN").ConfigureAwait(false);
                 await using var db = s.Builder.CreateContext();
+                var formula = $"[{s.ColumnCodes["PLAIN"]}]";
                 if (total)
                 {
-                    await SetFormulaAsync(
-                        db, s, s.Doc.TemplateVersionId, SharedNumber, $"[{s.ColumnCodes["M1"]}] + [{s.ColumnCodes["M10"]}]", [new FormulaRead("M1"), new FormulaRead("M10")])
-                        .ConfigureAwait(false);
+                    formula = $"[{s.ColumnCodes["M1"]}] + [{s.ColumnCodes["M10"]}]";
+                    FormulaRead[] reads = [new FormulaRead("M1"), new FormulaRead("M10")];
+                    if (factor && !registry)
+                    {
+                        formula = $"({formula}) * [{s.ColumnCodes["PLAIN"]}]";
+                        reads = [.. reads, new FormulaRead("PLAIN")];
+                    }
+
+                    await SetFormulaAsync(db, s, s.Doc.TemplateVersionId, SharedNumber, formula, reads).ConfigureAwait(false);
                 }
 
                 if (registry)
                 {
                     var code = await RegistryOfAsync(db, s).ConfigureAwait(false);
-                    var expression = $"[{s.ColumnCodes["PLAIN"]}] * (2 + REGCOUNT('{code.Code}', 1 = 1))";
+                    var expression = $"({formula}) * ({(total ? 1 : 2)} + REGCOUNT('{code.Code}', 1 = 1))";
                     await db.FormulaDefs.Where(f => f.Id == code.FormulaId)
                         .ExecuteUpdateAsync(u => u.SetProperty(f => f.Expression, expression)).ConfigureAwait(false);
                 }
