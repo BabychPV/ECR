@@ -65,6 +65,11 @@ public sealed record StaleDocumentRow(long DocumentId, DateTime? Since);
 /// ⛔ fx-stale-on-row-delete: "input changed" is <see cref="StaleInputChanges.Journal"/> - cell edits AND row inserts, deletes
 /// and restores (<c>aud.RowChange</c>); the period and origin filters live there, the join keeps the document and the run start.
 ///
+/// ⛔ outdated-results-old-statistics: the <c>TOP (2147483647)</c> of <see cref="Documents"/> cuts nothing, it is a barrier for the
+/// optimizer. The filter of the list asks for a page of documents that are in this answer. Without the barrier the server moved the
+/// document into each part and worked all of them out again for every document the page went through, 80,060 times for a page of 50
+/// (1.4 million pages instead of 5,900).
+///
 /// ⚠ Сирий SQL: <c>aud.*</c> поза моделлю EF. Результат лишається <c>IQueryable</c> — компонується в
 /// підзапит <c>IN</c> до <c>Take</c> (фільтр) або звужується до сторінки (позначка).
 /// </remarks>
@@ -83,7 +88,7 @@ internal static class StaleResultsQuery
 
         return db.Database
             .SqlQuery<StaleDocumentRow>(FormattableStringFactory.Create($$"""
-                SELECT t.DocumentId AS DocumentId, MIN(t.At) AS Since
+                SELECT TOP (2147483647) t.DocumentId AS DocumentId, MIN(t.At) AS Since
                   FROM (
                         SELECT x.DocumentId AS DocumentId, c.ChangedAt AS At
                           FROM (SELECT cr.DocumentId AS DocumentId, MAX(r0.Id) AS RunId
@@ -124,8 +129,8 @@ internal static class StaleResultsQuery
                           FROM ({{StaleFormulaRegistries.BranchOfMonth("{0}")}}) AS f
                          WHERE {1} = 0
                         UNION ALL
-                        {{StaleFormulaRegistries.Runless("doc.Document AS dd", "{0}")}}
-                         WHERE {1} = 0
+                        {{StaleFormulaRegistries.RunlessOfMonth("{0}")}}
+                           AND {1} = 0
                        ) AS t
                  GROUP BY t.DocumentId
                 """, periodKey, hasBy, by));
