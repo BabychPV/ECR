@@ -33,7 +33,8 @@ internal sealed class ChangedNames
         /// <param name="filledColumnDefId">Column the methodology fills.</param>
         /// <param name="outputs">Codes of its outputs.</param>
         /// <param name="takenByAnother">Another methodology depends on it.</param>
-        public bool IsTakenBy(int filledColumnDefId, IReadOnlySet<string> outputs, bool takenByAnother)
+        /// <param name="hasCopy">The document has a copy of the sheet of the column.</param>
+        public bool IsTakenBy(int filledColumnDefId, IReadOnlySet<string> outputs, bool takenByAnother, bool hasCopy)
             => Version is not { } version
                || !version.ColumnsById.TryGetValue(filledColumnDefId, out var filled)
                || MonthColumnReads.MonthOf(filled) != Month
@@ -41,7 +42,7 @@ internal sealed class ChangedNames
                    Month,
                    MonthColumnReads.OnlyMonthOf(
                        filled, version.ColumnsById.Values.Where(c => c.TableDefId == filled.TableDefId), outputs, takenByAnother,
-                       version.YearLayout));
+                       version.YearLayout && !hasCopy));
     }
 
     /// <summary>Codes of the tables of <see cref="Codes"/>: a script may read them from another table (<c>calc.MethodologyReadTable</c>).</summary>
@@ -117,12 +118,12 @@ internal sealed class MethodologyReaders
 {
     private sealed record Version(int Id, int MethodologyId, MethodologyEngine Engine);
 
-    private readonly record struct Binding(int MethodologyId, int TableDefId, int ColumnDefId);
+    private readonly record struct Binding(int MethodologyId, int TableDefId, int ColumnDefId, bool HasCopy);
 
     private readonly record struct Field(int VersionId, string Code, bool OtherMonths);
 
     private readonly List<Binding> _bindings;
-    private readonly ILookup<int, int> _filled;
+    private readonly ILookup<int, Binding> _filled;
     private readonly List<Version> _versions;
     private readonly ILookup<int, Field> _fields;
     private readonly ILookup<int, string> _tables;
@@ -154,7 +155,7 @@ internal sealed class MethodologyReaders
         List<Binding> bindings, List<Version> versions, List<Field> fields, List<Recorded> recorded, List<Version> libraries)
     {
         _bindings = bindings;
-        _filled = bindings.ToLookup(b => b.MethodologyId, b => b.ColumnDefId);
+        _filled = bindings.ToLookup(b => b.MethodologyId);
         _versions = versions;
         _fields = fields.ToLookup(f => f.VersionId);
         _tables = recorded.Where(t => t.Kind == ReadTable).ToLookup(t => t.VersionId, t => t.Code);
@@ -190,15 +191,22 @@ internal sealed class MethodologyReaders
              WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
             """;
         var tableDefIds = await db.Database.SqlQueryRaw<int>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
+        var copied = MonthColumnReads.CopiedSheets(db, documentId);
         var bindings = tableDefIds.Count == 0
             ? []
             : (await db.CalculationBindings
                 .AsNoTracking()
                 .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
-                .Select(b => new { b.MethodologyId, b.TableDefId, b.ColumnDefId })
+                .Select(b => new
+                {
+                    b.MethodologyId,
+                    b.TableDefId,
+                    b.ColumnDefId,
+                    HasCopy = db.TableDefs.Any(t => t.Id == b.TableDefId && copied.Contains(t.SheetDefId)),
+                })
                 .Distinct()
                 .ToListAsync(ct)
-                .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId, b.ColumnDefId));
+                .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId, b.ColumnDefId, b.HasCopy));
         if (bindings.Count == 0)
         {
             return new MethodologyReaders([], [], [], [], []);
@@ -331,6 +339,6 @@ internal sealed class MethodologyReaders
                                   || (f.OtherMonths && changed.MonthBases.Contains(f.Code))
                                   || (changed.MonthCodes.TryGetValue(f.Code, out var column)
                                       && _filled[methodologyId].Any(c => column.IsTakenBy(
-                                          c, _outputs[methodologyId], _taken.Contains(methodologyId)))));
+                                          c.ColumnDefId, _outputs[methodologyId], _taken.Contains(methodologyId), c.HasCopy)))));
     }
 }

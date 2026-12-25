@@ -3060,6 +3060,7 @@ public sealed partial class RecalculationJob(
         {
             var month = new PeriodKey(inPeriod.Key).Sequence;
             var tableDefIds = inPeriod.Select(i => i.TableDefId).ToHashSet();
+            var copied = inPeriod.Where(i => i.HasCopy).Select(i => i.TableDefId).ToHashSet();
             var periodReaders = bound.Where(b => tableDefIds.Contains(b.TableDefId)).Select(b => b.MethodologyId).ToHashSet();
             var readCodes = readers
                 .Where(r => periodReaders.Contains(r.MethodologyId))
@@ -3092,10 +3093,10 @@ public sealed partial class RecalculationJob(
                     .Select(b => b.MethodologyId)
                     .ToHashSet();
                 var consumers = edges.Where(e => sources.Contains(e.ToMethodologyId)).Select(e => e.FromMethodologyId).ToHashSet();
-                // A number that counts in one month only is not worth a pass in another (MonthColumnReads.OnlyMonthOf).
+                // A number that counts in one month only is not worth a pass in another (MonthColumnReads.OnlyMonthOf). A copy shows it in every month.
                 var ownReader = readersOfTable.GetValueOrDefault(table.Id, [])
                     .Any(r => consumers.Contains(r.MethodologyId)
-                              || ((r.OnlyMonth is null || r.OnlyMonth == month) && fieldReads.TryGetValue(r.MethodologyId, out var reads)
+                              || ((r.OnlyMonth is null || r.OnlyMonth == month || copied.Contains(table.Id)) && fieldReads.TryGetValue(r.MethodologyId, out var reads)
                                   && owned.Exists(f => ReadsForeignOf(r.MethodologyId, reads, f))));
                 if (ownReader || readCodes.Contains(table.Code))
                 {
@@ -3140,7 +3141,7 @@ public sealed partial class RecalculationJob(
     /// ✎ recalc-perf: екземпляри (період, таблиця) документа з прив'язаними таблицями — раз на (документ, рік) за виконання;
     /// кожен власник фільтрує свої періоди-кандидати в пам'яті.
     /// </summary>
-    private readonly Dictionary<(long DocumentId, int Year), List<(int PeriodKeyValue, int TableDefId)>> _ownerReaderInstances = [];
+    private readonly Dictionary<(long DocumentId, int Year), List<(int PeriodKeyValue, int TableDefId, bool HasCopy)>> _ownerReaderInstances = [];
 
     /// <summary>Лічильник завантажень метаданих проходу читачів (лише тести: стеля запитів не росте з числом власників).</summary>
     internal int OwnerReaderMetadataLoads { get; private set; }
@@ -3158,10 +3159,11 @@ public sealed partial class RecalculationJob(
         return loaded;
     }
 
-    private async Task<List<(int PeriodKeyValue, int TableDefId)>> OwnerReaderInstancesAsync(
+    private async Task<List<(int PeriodKeyValue, int TableDefId, bool HasCopy)>> OwnerReaderInstancesAsync(
         MonthRoutingDocument routing, OwnerReaderMetadata meta, IReadOnlyCollection<int> candidates, CancellationToken ct)
     {
-        var result = new List<(int PeriodKeyValue, int TableDefId)>();
+        var result = new List<(int PeriodKeyValue, int TableDefId, bool HasCopy)>();
+        var copied = MonthColumnReads.CopiedSheets(db, routing.DocumentId);
         foreach (var year in candidates.Select(p => new PeriodKey(p).Year).Distinct())
         {
             var key = (routing.DocumentId, year);
@@ -3175,13 +3177,18 @@ public sealed partial class RecalculationJob(
                         .Where(i => i.DocumentId == routing.DocumentId
                                     && yearKeys.Contains(i.PeriodKeyValue)
                                     && boundTableDefIds.Contains(i.TableDefId))
-                        .Select(i => new { i.PeriodKeyValue, i.TableDefId })
+                        .Select(i => new
+                        {
+                            i.PeriodKeyValue,
+                            i.TableDefId,
+                            HasCopy = db.TableDefs.Any(t => t.Id == i.TableDefId && copied.Contains(t.SheetDefId)),
+                        })
                         .Distinct()
                         .OrderBy(i => i.PeriodKeyValue)
                         .ThenBy(i => i.TableDefId)
                         .ToListAsync(ct)
                         .ConfigureAwait(false))
-                    .Select(i => (i.PeriodKeyValue, i.TableDefId))];
+                    .Select(i => (i.PeriodKeyValue, i.TableDefId, i.HasCopy))];
                 _ownerReaderInstances[key] = ofYear;
             }
 
@@ -3321,7 +3328,8 @@ public sealed partial class RecalculationJob(
         return new OwnerReaderMetadata(
             tables, readers, edges,
             MonthColumnReads.Bound(
-                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId)), tables, fieldReads, edges, bound.Exists(b => b.YearLayout)),
+                // Whether the document has a copy is asked with its instances: these are the data of the version.
+                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId, b.YearLayout)), tables, fieldReads, edges),
             fieldReads, monthNames);
     }
 

@@ -542,7 +542,7 @@ internal static partial class ApprovedReadsMark
         var readsLater = 0;
         foreach (var id in targets.Select(t => t.TemplateVersionId).Distinct())
         {
-            versions[id] = await VersionAsync(db, id, monthCodes, edges, ct).ConfigureAwait(false);
+            versions[id] = await VersionAsync(db, id, documentId, monthCodes, edges, ct).ConfigureAwait(false);
         }
 
         var newVersions = since.Versions is null
@@ -668,8 +668,15 @@ internal static partial class ApprovedReadsMark
         public Dictionary<int, Dictionary<string, MonthIndexes>?>? Indexes { get; set; }
     }
 
+    /// <param name="db">Context.</param>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="documentId">Document; <c>null</c> - not known, so every number counts in every month.</param>
+    /// <param name="monthCodes">Names of months in columns.</param>
+    /// <param name="edges">Which methodology depends on which.</param>
+    /// <param name="ct">Cancellation token.</param>
     private static async Task<VersionReads> VersionAsync(
-        EcrDbContext db, int templateVersionId, MonthColumnCodes monthCodes, IReadOnlyList<MethodologyEdge> edges, CancellationToken ct)
+        EcrDbContext db, int templateVersionId, long? documentId, MonthColumnCodes monthCodes, IReadOnlyList<MethodologyEdge> edges,
+        CancellationToken ct)
     {
         var tables = await db.TableDefs
             .AsNoTracking()
@@ -678,6 +685,7 @@ internal static partial class ApprovedReadsMark
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var tableIds = tables.Select(t => t.Id).ToList();
+        var copied = MonthColumnReads.CopiedSheets(db, documentId ?? 0);
         var bindings = await db.CalculationBindings
             .AsNoTracking()
             .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
@@ -686,7 +694,9 @@ internal static partial class ApprovedReadsMark
                 b.TableDefId,
                 b.ColumnDefId,
                 b.MethodologyId,
-                YearLayout = db.TemplateVersions.Any(v => v.Id == templateVersionId && v.Layout == Domain.Enums.TemplateLayout.YearWithMonthColumns),
+                OnePage = documentId != null
+                          && db.TemplateVersions.Any(v => v.Id == templateVersionId && v.Layout == Domain.Enums.TemplateLayout.YearWithMonthColumns)
+                          && !db.TableDefs.Any(t => t.Id == b.TableDefId && copied.Contains(t.SheetDefId)),
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -695,7 +705,7 @@ internal static partial class ApprovedReadsMark
                 db, RecalculationJob.DefaultReadFieldsCap, [.. bindings.Select(b => b.MethodologyId).Distinct()], ct)
             .ConfigureAwait(false);
         var bound = MonthColumnReads.Bound(
-            bindings.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId)), tables, fields, edges, bindings.Exists(b => b.YearLayout));
+            bindings.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OnePage)), tables, fields, edges);
         var links = (await db.MonthInputAliases
                 .AsNoTracking()
                 .Where(a => tableIds.Contains(a.TableDefId))

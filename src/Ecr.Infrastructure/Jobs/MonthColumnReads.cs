@@ -24,7 +24,10 @@ internal static class MonthColumnReads
     /// <param name="tableColumns">Columns of its table.</param>
     /// <param name="outputs">Codes of the outputs of the methodology; none - not known.</param>
     /// <param name="takenByAnother">Another methodology depends on it.</param>
-    /// <param name="yearLayout">The document has one table for the year. With a table per month every month shows its own number in every month column.</param>
+    /// <param name="onePage">
+    /// The document has one table for the year and no copy of the sheet (<see cref="CopiedSheets"/>). With a table per month, and in a copy in every
+    /// layout, each month shows its own number in every month column. <c>false</c> also if it is not known.
+    /// </param>
     /// <remarks>
     /// A run calculates every bound methodology in every month; a month column only shows the number of its own one. The number of another month
     /// has two more ways out: a methodology that depends on this one takes it there, and a column of that month with the code of an output shows
@@ -33,22 +36,26 @@ internal static class MonthColumnReads
     /// shows, and nothing here says when that one is old.
     /// </remarks>
     public static byte? OnlyMonthOf(
-        ColumnDef filled, IEnumerable<ColumnDef> tableColumns, IReadOnlySet<string> outputs, bool takenByAnother, bool yearLayout)
-        => yearLayout && MonthOf(filled) is { } month && !takenByAnother && outputs.Count > 0
+        ColumnDef filled, IEnumerable<ColumnDef> tableColumns, IReadOnlySet<string> outputs, bool takenByAnother, bool onePage)
+        => onePage && MonthOf(filled) is { } month && !takenByAnother && outputs.Count > 0
            && !tableColumns.Any(c => !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != month && outputs.Contains(c.Code))
             ? month
             : null;
 
+    /// <summary>The sheets a document has a copy of. Not by <c>SheetDef.IsCopyable</c>: that may be taken away while copies are there.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    public static IQueryable<int> CopiedSheets(EcrDbContext db, long documentId)
+        => db.DocumentSheets.Where(s => s.DocumentId == documentId && s.CopyOfId != null).Select(s => s.SheetDefId);
+
     /// <summary>The bindings of a template version, each with its <see cref="OnlyMonthOf"/>.</summary>
-    /// <param name="bindings">Table, column, methodology.</param>
+    /// <param name="bindings">Table, column, methodology, and whether the table is one for the year (<see cref="OnlyMonthOf"/>).</param>
     /// <param name="tables">Tables with their columns.</param>
     /// <param name="fields">What the scripts read, with their outputs; one that is not a script reads no month column of another month.</param>
     /// <param name="edges">Which methodology depends on which.</param>
-    /// <param name="yearLayout">The version has one table for the year.</param>
     public static List<RecalculationJob.OwnerReaderBinding> Bound(
-        IEnumerable<(int TableDefId, int ColumnDefId, int MethodologyId)> bindings, IEnumerable<TableDef> tables,
-        Dictionary<int, RecalculationJob.ScriptFieldReads> fields, IReadOnlyList<Application.Ports.MethodologyEdge> edges,
-        bool yearLayout)
+        IEnumerable<(int TableDefId, int ColumnDefId, int MethodologyId, bool OnePage)> bindings, IEnumerable<TableDef> tables,
+        Dictionary<int, RecalculationJob.ScriptFieldReads> fields, IReadOnlyList<Application.Ports.MethodologyEdge> edges)
     {
         var columns = tables.ToDictionary(t => t.Id, t => t.Columns);
         var taken = edges.Select(e => e.ToMethodologyId).ToHashSet();
@@ -58,7 +65,7 @@ internal static class MonthColumnReads
             {
                 OnlyMonth = fields.TryGetValue(b.MethodologyId, out var script)
                             && columns.TryGetValue(b.TableDefId, out var ofTable) && ofTable.FirstOrDefault(c => c.Id == b.ColumnDefId) is { } filled
-                    ? OnlyMonthOf(filled, ofTable, script.Outputs, taken.Contains(b.MethodologyId), yearLayout)
+                    ? OnlyMonthOf(filled, ofTable, script.Outputs, taken.Contains(b.MethodologyId), b.OnePage)
                     : null,
             }),
         ];
@@ -66,10 +73,13 @@ internal static class MonthColumnReads
 
     /// <summary>The month <see cref="OnlyMonthOf"/> gives for the bindings of some methodologies, asked of the database: the same rule.</summary>
     /// <param name="db">Context.</param>
-    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefIds">Its tables.</param>
     /// <param name="methodologyIds">Methodologies.</param>
-    public static IQueryable<OnlyMonth> OnlyMonthsQuery(EcrDbContext db, List<int> tableDefIds, List<int> methodologyIds)
-        => (from b in db.CalculationBindings.AsNoTracking()
+    public static IQueryable<OnlyMonth> OnlyMonthsQuery(EcrDbContext db, long documentId, List<int> tableDefIds, List<int> methodologyIds)
+    {
+        var copied = CopiedSheets(db, documentId);
+        return (from b in db.CalculationBindings.AsNoTracking()
             where b.IsActive && tableDefIds.Contains(b.TableDefId) && methodologyIds.Contains(b.MethodologyId)
             join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
             let outputs = db.MethodologyOutputs.Where(
@@ -77,7 +87,7 @@ internal static class MonthColumnReads
             select new OnlyMonth(
                 b.MethodologyId,
                 c.IsMonthColumn
-                && db.TableDefs.Any(t => t.Id == b.TableDefId && db.SheetDefs.Any(
+                && db.TableDefs.Any(t => t.Id == b.TableDefId && !copied.Contains(t.SheetDefId) && db.SheetDefs.Any(
                     s => s.Id == t.SheetDefId
                          && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId && v.Layout == TemplateLayout.YearWithMonthColumns)))
                 && outputs.Any() && !db.MethodologyDependencies.Any(d => d.ToMethodologyId == b.MethodologyId)
@@ -86,6 +96,7 @@ internal static class MonthColumnReads
                     ? c.MonthNumber
                     : null))
             .Distinct();
+    }
 
     /// <summary>A methodology and the only month in which its number counts.</summary>
     /// <param name="MethodologyId">Methodology.</param>
