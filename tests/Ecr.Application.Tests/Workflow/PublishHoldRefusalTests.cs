@@ -78,6 +78,28 @@ public sealed class PublishHoldRefusalTests
         Assert.DoesNotContain(refusal.Values, v => v is string text && text.Contains("SRC", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Months are a statement about a document: without an answer that the reader sees them none is named, of the document or of a source that is
+    /// not named either; no text leaves a hole for them.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "err.ECR-SUB-4221.publishFailingHidden")]
+    [InlineData(true, "err.ECR-SUB-4221.publishSourceFailingHidden")]
+    [Trait("Requirement", "fx-named-months-by-right")]
+    public async Task Months_are_not_named_without_the_right_to_see_them(bool ofSource, string key)
+    {
+        var refusal = await FindAsync(
+            ofSource ? Failing with { SourceDocument = "P1 / SRC", SourceDocumentId = 9 } : Failing, _ => Task.FromResult(true));
+
+        Assert.Equal((key, "5"), (refusal["messageKey"], refusal["attempts"]));
+        Assert.False(refusal.ContainsKey("months"));
+        var texts = Texts();
+        foreach (var language in new[] { "en", "ru", "kz" })
+        {
+            Assert.Equal("attempts,methodology,minutes", Names(texts[(key, language)]));
+        }
+    }
+
     /// <summary>«Validate» and Issues show the same refusal and count it anew every time.</summary>
     [Fact]
     [Trait("Card", "integ-recalc-self-heal")]

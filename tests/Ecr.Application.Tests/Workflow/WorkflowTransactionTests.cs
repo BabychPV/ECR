@@ -183,7 +183,7 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
         World world, EcrDbContext db, IAccessDecisionService access, ISheetEditGate? gate = null,
         SheetWorkflowNotifier? notifier = null,
         IDocumentStore? documents = null, ISourceMonthApprovalGate? sourceMonthGate = null,
-        ISourceCascadePendingGate? cascadeGate = null)
+        ISourceCascadePendingGate? cascadeGate = null, Ecr.Application.Recalculation.ISubmitRecalculation? recalculation = null)
     {
         var cells = Substitute.For<ICellStore>();
         cells.ReadSliceAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
@@ -239,7 +239,7 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
             new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()),
             headers,
             new UnitOfWork(db), User(), new TestClock(Now), gate ?? new SheetEditGate(db),
-            NSubstitute.Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>(),
+            recalculation ?? NSubstitute.Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>(),
             methodologies,
             NSubstitute.Substitute.For<ITemplateVersionStore>(),
             NSubstitute.Substitute.For<IRegistryStore>(),
