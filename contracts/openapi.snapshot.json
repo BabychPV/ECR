@@ -44573,6 +44573,17 @@
             "description": "The sheet has calculated results and was never calculated for this month: the submission is refused (neverCalculated) until somebody recalculates it.",
             "type": "boolean"
           },
+          "outOfDate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ValidationMessage",
+                "description": "What the submission is refused with because a number of the sheet is older than what it is made of: the same finding as \"Check\" gives.\nAsked for the month the button submits and the month on screen; `null` - nothing, or another month (the submission says it)."
+              }
+            ]
+          },
           "periodKey": {
             "description": "Ключ періоду.",
             "format": "int32",
@@ -51312,6 +51323,105 @@
           },
           "tableDefId": {
             "description": "Таблиця, у якій знайдено зауваження.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "severity",
+          "ruleCode",
+          "message",
+          "tableDefId",
+          "rowKey",
+          "columnCode",
+          "blocksSave"
+        ],
+        "type": "object"
+      },
+      "ValidationMessage": {
+        "description": "Повідомлення валідації.",
+        "properties": {
+          "blocksSave": {
+            "description": "Чи блокує збереження. `true` **лише** для коміркового `Error` (R-B3).",
+            "type": "boolean"
+          },
+          "columnCode": {
+            "description": "Колонка; `null` — рівень рядка і вище.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columnHeader": {
+            "description": "✎ D-584: заголовок колонки ColumnCode мовою читача (ValidationColumnHeaders) — лише у\nвідповіді клієнту; у збережений підсумок не пишеться (`null`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "description": "Локалізований текст.",
+            "type": "string"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу `sys_ecr.UiString` (ValidationMessageTemplates) для повідомлень двигуна\n(Check, структурні, зламане правило): читання підставляє Params у шаблон МОВОЮ ЧИТАЧА\n(T2-07 / T3-03 / T4-06). `null` — старий збережений результат або текст правила (його мови несе\n`MessageL10n`): тоді працює Message як є.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologies": {
+            "description": "✎ 25.11 (банер обов'язкових колонок): коди методологій, яким потрібна колонка ColumnCode\nрядка (`ECR-CALC-0437`) — одне повідомлення на (рядок, колонку), а не на кожну методологію. Клієнт зводить\nїх по колонці між рядками й будує текст мовою інтерфейсу. `null` — для решти повідомлень.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Підстановки шаблону (значення вже текстом за інваріантною культурою). ⛔ Містять значення джерела Check:\nназовні НЕ віддаються (DTO несе лише текст), а повідомлення, приховане за `HiddenValidationIssues.CanSee`,\nдо локалізації не доходить.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "rowKey": {
+            "description": "Рядок; `null` — рівень таблиці або документа.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleCode": {
+            "description": "Код правила з `cfg.ValidationRule`.",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/ValidationSeverity",
+            "description": "Рівень."
+          },
+          "sourceColumnCode": {
+            "description": "Колонка джерела зв'язку Check; `null` — лише рівень таблиці.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceTableDefId": {
+            "description": "Таблиця ДРУГОЇ сторони зв'язку Check (джерело); текст містить її значення, тож читач без права на неї\nне бачить повідомлення (T1-01). `null` — повідомлення однобічне.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableDefId": {
+            "description": "Таблиця.",
             "format": "int32",
             "type": "integer"
           }
