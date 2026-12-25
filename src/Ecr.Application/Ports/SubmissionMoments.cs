@@ -18,8 +18,8 @@ public static class SubmissionReadAt
     private const string Key = "readAt";
 
     /// <summary>
-    /// For a submission that began while a registry was being saved: no change counts as contained in its numbers. The moment of that change may be earlier
-    /// than anything the submission could name.
+    /// For a submission that began while a registry was being saved, for longer than it waited: no change counts as contained in its numbers. The
+    /// moment of that change may be earlier than anything the submission could name.
     /// </summary>
     public static readonly DateTime BeforeAnyChange = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
 

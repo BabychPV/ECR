@@ -7862,7 +7862,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   **`….staleSourceMonthsHidden`** without them when the reader may not see one. Approved sheets and months that no recalculation may
   write don't count. In a year layout only the month itself is looked at.
   A submission counts as calculated with a change only if the change was committed before it began. One that begins while a registry read by the calculations
-  is being saved contains no change, whatever its moment: the sheets that read it are told so until it is submitted or calculated again.
+  is being saved waits for that save first, as long as a recalculation does (5 seconds for a registry), and holds nobody up meanwhile. If the save takes
+  longer, the submission contains no change, whatever its moment: the sheets that read it are told so until it is submitted or calculated again.
 - ✎ F21: `calculation-issues`, `items[].kind = YearResultOutdated`: a methodology result of the whole year stays, because its first month is approved, and what the
   sheet reads in another month was changed after the calculation. One item per column (`columns[0]`, `stepCode`), `errorCode` - the approved months as twelve
   digits, as in `YearResultHeld`. Nobody has compared the numbers. Read from the approval and the mark `ReadByOtherMonth`, never stored; no migration.

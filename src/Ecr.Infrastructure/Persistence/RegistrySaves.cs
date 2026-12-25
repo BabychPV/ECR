@@ -4,6 +4,7 @@ using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,11 +20,36 @@ public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySave
 {
     /// <inheritdoc />
     /// <remarks>
+    /// Every registry was free once after the moment that is returned, so a save that is open when the wait ends has begun later and gets a later moment
+    /// (it is taken under the lock of its registry).
+    /// </remarks>
+    public async Task<DateTime?> ReadAtAsync(CancellationToken ct)
+    {
+        if (await FreeAtAsync(ct).ConfigureAwait(false) is { } free)
+        {
+            return free;
+        }
+
+        var asked = clock.UtcNow;
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await EachWrittenAsync(RecalculationJob.RegistryWriterWaitMs, ct).ConfigureAwait(false) ? asked : null;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A moment at which nobody was changing any registry the calculations read; <c>null</c> - somebody is.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
     /// A registry checked by itself says nothing about the ones checked before it, so all are held together, shared, for as long as the moment is taken:
     /// a change commits before it and is read, or begins after it and marks the month (its moment is taken under the lock of its registry).
     /// ⛔ Without any wait: whoever holds one lock and waits for another can meet a save with two registries in a deadlock.
     /// </remarks>
-    public async Task<DateTime?> FreeAtAsync(CancellationToken ct)
+    internal async Task<DateTime?> FreeAtAsync(CancellationToken ct)
         => !db.Database.IsSqlServer()
             ? clock.UtcNow
             : await db.Database.CreateExecutionStrategy()
@@ -42,7 +68,7 @@ public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySave
     /// Waits until every registry was free once, each by itself; <c>false</c> - one was not in time. ⛔ The connection has to be open: the limit of the
     /// wait is a setting of the session.
     /// </summary>
-    /// <param name="waitMs">How long, milliseconds.</param>
+    /// <param name="waitMs">How long for one registry, milliseconds.</param>
     /// <param name="ct">Cancellation token.</param>
     internal Task<bool> EachWrittenAsync(int waitMs, CancellationToken ct) => ReadAsync("READCOMMITTEDLOCK", waitMs, ct);
 

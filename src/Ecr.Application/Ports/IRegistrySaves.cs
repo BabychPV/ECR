@@ -5,10 +5,10 @@ namespace Ecr.Application.Ports;
 public interface IRegistrySaves
 {
     /// <summary>
-    /// A moment at which nobody was changing any registry the calculations read; <c>null</c> - somebody is. A change is committed before that moment and is
-    /// read by whoever begins now, or its own moment is later. It waits for nobody.
+    /// The moment up to which whoever reads the registries now sees every change: one with an earlier moment is committed. A save under way is waited for,
+    /// as long as a recalculation waits for it; <c>null</c> - it takes longer, and its change may have any moment.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
-    /// <remarks>⛔ Outside a transaction: the registries are held, shared, until it ends.</remarks>
-    public Task<DateTime?> FreeAtAsync(CancellationToken ct);
+    /// <remarks>⛔ Outside a transaction: nobody may wait for the one who waits here.</remarks>
+    public Task<DateTime?> ReadAtAsync(CancellationToken ct);
 }

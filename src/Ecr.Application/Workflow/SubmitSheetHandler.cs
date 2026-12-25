@@ -252,11 +252,12 @@ public sealed class SubmitSheetHandler(
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
 
         // A change that comes while the submission calculates, checks and stores isn't in these numbers: the sheets that read them compare with
-        // this moment, not with the later one of the submission (OldNumbersRead). A registry that is being saved now has its moment already and can't be
-        // read yet. ⛔ Before the transaction: inside it every save of a registry would wait until the submission ends.
+        // this moment, not with the later one of the submission (OldNumbersRead). A registry that is being saved now may have its moment already and can't
+        // be read yet, so its save is waited for; one that takes too long leaves no moment that is safe.
+        // ⛔ Before the transaction: inside it every save of a registry would wait until the submission ends.
         var readAt = registrySaves is null
             ? clock.UtcNow
-            : await registrySaves.FreeAtAsync(ct).ConfigureAwait(false) ?? SubmissionReadAt.BeforeAnyChange;
+            : await registrySaves.ReadAtAsync(ct).ConfigureAwait(false) ?? SubmissionReadAt.BeforeAnyChange;
 
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
