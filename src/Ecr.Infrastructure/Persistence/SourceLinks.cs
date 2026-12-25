@@ -130,7 +130,7 @@ public static class SourceLinks
                   JOIN cfg.SheetDef AS s ON s.Id = td.SheetDefId AND s.IsDeleted = 0
                   JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.TemplateId = t.Id
                  WHERE td.Id = i.TableDefId AND td.IsDeleted = 0
-                   AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS c
+                   AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS c WITH (FORCESEEK (UQ_ColumnDef (TableDefId)))
                                 WHERE c.TableDefId = td.Id AND c.IsDeleted = 0 AND c.IsMonthColumn = 1 AND c.MonthNumber IS NOT NULL))
         """;
 

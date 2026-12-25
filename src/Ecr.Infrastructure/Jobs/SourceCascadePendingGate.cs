@@ -703,14 +703,14 @@ public sealed partial class SourceCascadePendingGate(
     /// source in the year (as <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>). The query over all years reads the instances of every document.
     /// </summary>
     /// <remarks>
-    /// A document without a template of its own has the main one of the project. Documents of other projects are met only when they have the
-    /// same template and were created between the documents of this one. The second list of periods is a key that is not month 1-12 (normally none).
+    /// A document without a template of its own has the main one of the project. When no document has a table in the year, every one is looked at.
+    /// The second list of periods is a key that is not month 1-12 (normally none).
     /// </remarks>
     private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenOfYearAsync(
         HashSet<int> edgeKeys, int projectId, int year, CancellationToken ct)
     {
-        // TOP keeps the question about one document in its place, and LOOP JOIN keeps the order: otherwise the server read the tables of every
-        // document first and looked them up in a work table (333 pages for 1,000 documents).
+        // TOP keeps the question about one document in its place: otherwise the server read the tables of every document first and looked them up
+        // in a work table (333 pages for 1,000 documents).
         const string withTable = $"""
             CROSS APPLY (SELECT TOP (1) f.Found FROM (
                     SELECT 1 AS Found
@@ -725,29 +725,30 @@ public sealed partial class SourceCascadePendingGate(
                            ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = d.Id
                      WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql}) AS f) AS has
             """;
-        const string statement = $"""
+
+        // The own documents of the template, the newest first: both indexes hold the key of the document, so none is opened, also not the documents of
+        // other projects between them.
+        static string Newest(string ofTemplate) => $"""
+            SELECT TOP (1) d.Id
+              FROM (SELECT TOP (2147483647) mine.Id
+                      FROM doc.Document AS named WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                     INNER HASH JOIN doc.Document AS mine WITH (INDEX(UQ_Document), FORCESEEK) ON mine.Id = named.Id
+                     WHERE {ofTemplate} AND named.Id BETWEEN own.FirstId AND own.LastId AND mine.ProjectId = p.Id
+                     ORDER BY mine.Id DESC) AS d
+                   {withTable}
+             ORDER BY d.Id DESC
+            """;
+        var statement = $"""
             SELECT t.Id AS TemplateId, chosen.Id AS DocumentId
               FROM OPENJSON(@templates) WITH (Id int '$') AS t
              CROSS JOIN (SELECT p.Id, (SELECT v.TemplateId FROM cfg.TemplateVersion AS v WHERE v.Id = p.TemplateVersionId) AS MainTemplateId
                            FROM doc.Project AS p WHERE p.Id = @project AND p.ExcludeFromSources = 0) AS p
              CROSS APPLY (SELECT MIN(o.Id) AS FirstId, MAX(o.Id) AS LastId FROM doc.Document AS o WHERE o.ProjectId = p.Id) AS own
              CROSS APPLY (SELECT MAX(x.Id) AS Id
-                            FROM (SELECT named.Id
-                                    FROM (SELECT TOP (1) d.Id
-                                            FROM doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId)))
-                                                 {withTable}
-                                           WHERE d.TemplateId = t.Id AND d.Id BETWEEN own.FirstId AND own.LastId AND d.ProjectId = p.Id
-                                           ORDER BY d.Id DESC) AS named
+                            FROM (SELECT ({Newest("named.TemplateId = t.Id")}) AS Id
                                   UNION ALL
-                                  SELECT plain.Id
-                                    FROM (SELECT TOP (1) d.Id
-                                            FROM doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId)))
-                                                 {withTable}
-                                           WHERE p.MainTemplateId = t.Id AND d.TemplateId IS NULL AND d.Id BETWEEN own.FirstId AND own.LastId
-                                             AND d.ProjectId = p.Id
-                                           ORDER BY d.Id DESC) AS plain) AS x) AS chosen
+                                  SELECT ({Newest("p.MainTemplateId = t.Id AND named.TemplateId IS NULL")})) AS x) AS chosen
              WHERE chosen.Id IS NOT NULL
-            OPTION (LOOP JOIN)
             """;
         var rows = await db.Database.SqlQueryRaw<ChosenRow>(
                 statement,
