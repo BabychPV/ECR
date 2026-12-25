@@ -363,10 +363,13 @@ public sealed partial class MonthMirrorRowsApiTests
     private static async Task CollectAsync(EcrApiFactory app, YearlyPage page, string alias, decimal value)
     {
         var s = page.S;
+
+        // A column of October is collected through the table of October, as the jobs do it: a month outside the period is no cell of that period.
+        var (instance, period) = alias == "M10" ? (InstanceOf(s, Oct), Oct) : (page.TableInstanceId, Jan);
         await using var scope = app.Services.CreateAsyncScope();
         using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(false);
         await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationRowsAsync(
-            s.Doc.DocumentId, page.TableInstanceId, new PeriodKey(Jan),
+            s.Doc.DocumentId, instance, new PeriodKey(period),
             [new IntegrationRowUpsert(s.RowKey, [new IntegrationRowCell(s.ColumnIds[alias], IntegrationValue.Number(value))])],
             CancellationToken.None).ConfigureAwait(false);
     }
