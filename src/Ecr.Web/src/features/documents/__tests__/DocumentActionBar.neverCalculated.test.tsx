@@ -4,7 +4,9 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { calcStatusKey } from '../calcStatus/useDocumentCalcStatus';
 import { submissionTargetKey } from '@/features/workflow/api';
+import { NarrowScreenQuery } from '@/shared/narrowScreen';
 import { DocumentActionBar } from '../DocumentActionBar';
+import type { DocumentLock } from '../documentLock';
 
 /**
  * A sheet nobody has calculated for the month is refused by the server (`ECR-SUB-4221.neverCalculated`). The person hears it before the
@@ -27,7 +29,14 @@ function calcStatus(calculatedAt: string | null, jobs: readonly string[] = []): 
   };
 }
 
-function show(options: { readonly permissions?: readonly string[]; readonly target?: number } = {}): QueryClient {
+interface Options {
+  readonly permissions?: readonly string[];
+  readonly target?: number;
+  readonly lock?: DocumentLock;
+  readonly yearLayout?: boolean;
+}
+
+function show(options: Options = {}): QueryClient {
   never = true;
   targetReads = 0;
   recalculations = [];
@@ -66,8 +75,8 @@ function show(options: { readonly permissions?: readonly string[]; readonly targ
     <MantineProvider>
       <QueryClientProvider client={client}>
         <DocumentActionBar
-          documentId={1} periodKey={Jan} sheetDefId={42} sheetCode="S1" sheetName="Water" state="Draft" lock={null} readOnly={false} language="en"
-          canImport={false} canExport={false} validate={{ loading: false, run: () => undefined }} documentItems={[]} yearLayout={false}
+          documentId={1} periodKey={Jan} sheetDefId={42} sheetCode="S1" sheetName="Water" state="Draft" lock={options.lock ?? null} readOnly={false} language="en"
+          canImport={false} canExport={false} validate={{ loading: false, run: () => undefined }} documentItems={[]} yearLayout={options.yearLayout ?? false}
           decideMonth={null} recalculatedAfterSubmission={false}
         />
       </QueryClientProvider>
@@ -141,5 +150,35 @@ describe('Submit of a sheet never calculated for the month', () => {
     show({ target: Feb });
     expect(await blockedSubmit()).toContain('workflow.submitNeverCalculated.open (period=February 2026)');
     expect(screen.queryByTestId('document-head-recalculate-first')).toBeNull();
+  });
+
+  it.each([
+    ['periodClosed', false],
+    ['periodNotOpen', false],
+    ['periodClosed', true],
+    ['periodNotOpen', true],
+  ] as const)('the month on the page is %s, yearly: %s: the way is the month of the button, not another person', async (lock, yearLayout) => {
+    show({ target: Feb, lock, yearLayout });
+    const why = await blockedSubmit();
+    expect(why).toContain('workflow.submitNeverCalculated.open (period=February 2026)');
+    expect(why).not.toContain('workflow.submitNeverCalculated.ask');
+    expect(screen.queryByTestId('document-head-recalculate-first')).toBeNull();
+  });
+
+  it('on a narrow screen the way is a wider one, not another person', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === NarrowScreenQuery, media: query, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }));
+    show();
+    const why = await blockedSubmit();
+    expect(why).toContain('workflow.submitNeverCalculated.narrow');
+    expect(why).not.toContain('workflow.submitNeverCalculated.ask');
+    expect(screen.queryByTestId('document-head-recalculate-first')).toBeNull();
+  });
+
+  it('without the right the way is another person, also in a closed month', async () => {
+    show({ permissions: [], target: Feb, lock: 'periodClosed' });
+    expect(await blockedSubmit()).toContain('workflow.submitNeverCalculated.ask');
   });
 });
