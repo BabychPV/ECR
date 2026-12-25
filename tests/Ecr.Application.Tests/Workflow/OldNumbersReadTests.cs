@@ -700,6 +700,32 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// The same with the list of the sheets the document has. The move "from month" writes the sheets of the new version into that one list, which every
+    /// month gets. So a month before the move is asked with a list that names none of its own sheets, and they are in the document all the same.
+    /// </summary>
+    /// <param name="readerIsMoved">
+    /// The reader stands on the new version and the month it reads on the old one; otherwise the other way round.
+    /// </param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lost_job_on_another_template_version_is_a_cause_with_the_list_of_the_sheets_too(bool readerIsMoved)
+    {
+        const int ofAnotherVersion = 9000;
+        var read = readerIsMoved ? March - 1 : March + 1;
+        int[] sheetsOfNewVersion = readerIsMoved ? [_a.Sheet, _b.Sheet, _c.Sheet, _d.Sheet] : [9001, 9002, 9003, 9004];
+        Reads(_b, _a, CrossPeriod, readerIsMoved ? (short)-1 : (short)1);
+        _months[March] = Fresh() with { IncludedSheets = sheetsOfNewVersion };
+        _months[read] = Fresh() with
+        {
+            IncludedSheets = sheetsOfNewVersion,
+            LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
+        };
+
+        Assert.Equal([read], await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
     /// A table with a formula in each row, each reading the column of the table and another sheet: twice the rows cost twice the steps, not four times.
     /// Asked by the submission with nothing old, by the submission after a lost job, and by the approval after a lost job.
     /// </summary>
