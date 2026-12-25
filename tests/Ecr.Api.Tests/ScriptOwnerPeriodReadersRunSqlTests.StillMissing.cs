@@ -3,6 +3,7 @@ using Ecr.Application.Calculations.Scripting;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -102,6 +103,78 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         Assert.Empty(await MarkedAsync(world));
         Assert.Equal(0, await NumbersRecordedAsync(world));
+    }
+
+    /// <summary>
+    /// One methodology fills two sheets, and one of them is approved: the run calculates the open one and takes the numbers of the other over. A
+    /// calculation that changes nothing marks nobody, whichever of the two the approved sheet reads.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task A_methodology_shared_with_an_approved_sheet_records_nothing_without_a_change(bool readsTheApproved)
+    {
+        var (world, _) = await SharedMethodologyAsync(readsTheApproved);
+
+        await RunMonthAsync(world, 2, minutes: 10);
+        await RunMonthAsync(world, 2, minutes: 20);
+
+        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal(0, await NumbersRecordedAsync(world));
+    }
+
+    /// <summary>The same two sheets: the number of the open one changes and comes back, and so does the mark.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task A_number_of_a_shared_methodology_that_came_back_leaves_no_mark()
+    {
+        var (world, open) = await SharedMethodologyAsync(readsTheApproved: false);
+
+        await SetCellAsync(world, open, month: 2, row: 0, Code("V", 2), 30m);
+        await RunMonthAsync(world, 2, minutes: 10);
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+
+        await SetCellAsync(world, open, month: 2, row: 0, Code("V", 2), 10m);
+        await RunMonthAsync(world, 2, minutes: 20);
+        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal(2, await NumbersRecordedAsync(world));
+    }
+
+    /// <summary>The binding of the other sheet is switched off: its number is gone, and the approved sheet would add up to nothing today.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task A_number_of_another_sheet_that_is_gone_marks_the_approved_one(bool somethingElseIsCalculated)
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.PerMonthCopies);
+        var (other, source) = await OtherSheetInFebruaryAsync(world, reader: "Sum(Src.Q[period.Month])", dependent: true);
+        if (somethingElseIsCalculated)
+        {
+            var third = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("Q", 2));
+            await PublishOnAsync(
+                world, third.TableDefId, third.Columns[Code("Q", 2)], "Q02", $"rows from {third.Code};\noutput Q02: kg = row.V[period.Month] * 2;");
+            await SetCellAsync(world, third, month: 2, row: 0, Code("V", 2), 10m);
+            await RunMonthAsync(world, 2, minutes: 0);
+        }
+
+        await ApproveAsync(world, 2);
+        await using (var db = world.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.CalculationBindings.Where(b => b.TableDefId == other.TableDefId && b.MethodologyId == source)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.IsActive, false)));
+        }
+
+        await RunMonthAsync(world, 2, minutes: 10);
+
+        await NewOrOutOfDateAsync(world, "Z", 2);
     }
 
     /// <summary>
@@ -254,6 +327,44 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await RunMonthAsync(world, 2, minutes: 0);
         Assert.Equal("Z|20", await ReaderValueAsync(world, 2));
         return (other, source);
+    }
+
+    /// <summary>
+    /// Two sheets filled by one methodology, 20 each in February, and a third that reads one of them. The first and the third are approved.
+    /// </summary>
+    private async Task<(World World, AddedTable Open)> SharedMethodologyAsync(bool readsTheApproved)
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.PerMonthCopies);
+        var first = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("Q", 2));
+        var open = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("Q", 2));
+        var shared = await PublishOnAsync(
+            world, first.TableDefId, first.Columns[Code("Q", 2)], "Q02",
+            $"rows from {first.Code};\nrows from {open.Code};\noutput Q02: kg = row.V[period.Month] * 2;");
+        await using (var db = world.Builder.CreateContext())
+        {
+            db.CalculationBindings.Add(new CalculationBinding(open.TableDefId, open.Columns[Code("Q", 2)], shared, "Q02", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        var reader = await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
+            $"rows from {world.TableCode};\ntable Src = {(readsTheApproved ? first : open).Code};\noutput Z: kg = Sum(Src.Q[period.Month]);");
+        await DependAsync(world, reader, shared);
+        await SetCellAsync(world, first, month: 2, row: 0, Code("V", 2), 10m);
+        await SetCellAsync(world, open, month: 2, row: 0, Code("V", 2), 10m);
+        await RunMonthAsync(world, 2, minutes: 0);
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 2));
+        await ApproveAsync(world, 2);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var state = new ApprovalState(world.Doc.DocumentId, first.SheetDefId, Period(2));
+            state.Submit(5, Now);
+            state.Approve(6, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        return (world, open);
     }
 
     private async Task RunMonthAsync(World world, int month, int minutes)
