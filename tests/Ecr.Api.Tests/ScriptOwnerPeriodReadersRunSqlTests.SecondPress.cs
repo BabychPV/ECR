@@ -101,6 +101,43 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(await StaleMonthsAsync(world));
     }
 
+    /// <summary>
+    /// January is marked and nothing waits for it: its pass was lost. The pass of February changes the number it reads, so January gets a pass, although
+    /// it needs no other mark.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-year-needs-no-second-press")]
+    public async Task A_month_that_has_its_mark_already_gets_the_pass_all_the_same()
+    {
+        var world = await ArrangeLaterReadersAsync(Way.Scripts);
+        await SetInputAsync(world, month: 3, 10m);
+        await PressYearAsync(world, minutes: 0);
+        await SetInputAsync(world, month: 3, 30m);
+        await using var harness = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await harness.RefreshRegistryAsync();
+        await harness.RunAsync(world, Period(3));
+        foreach (var target in harness.Queue.Where(q => q.Value.PeriodKey == Period(1)).Select(q => q.Key).ToList())
+        {
+            harness.Queue.Remove(target);
+        }
+
+        // Otherwise the test would say nothing: January is marked, only February waits for a pass, and January still has the old number.
+        Assert.Contains(Period(1), await StaleMonthsAsync(world));
+        Assert.Contains(harness.Passes, p => p.PeriodKey == Period(2));
+        Assert.Equal("M01|20", await ReaderValueAsync(world, 1, "M01"));
+        var marks = await MarksWrittenAsync(world);
+
+        var passes = await harness.DrainAsync();
+
+        Assert.Equal(
+            "M01|60; out of date: ",
+            $"{await ReaderValueAsync(world, 1, "M01")}; out of date: {string.Join(", ", await StaleMonthsAsync(world))}");
+        Assert.Equal(1, passes.Count(p => p == Period(1)));
+        Assert.InRange(await MarksWrittenAsync(world), marks, marks + 1); // At most the mark February writes for March, which is calculated.
+    }
+
     /// <summary>A number that is the same after rounding as it is stored is no change: nothing is marked and January gets no pass.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
