@@ -282,7 +282,10 @@ public sealed class CellSourceHandler(
         }
 
         // The answer that came after the clearing is final, also when the source had no data.
-        return read.Failed ? WindowStillAsked : read.RetrievedAt < last.ChangedAt ? WindowComesBack : null;
+        // Cleared after a reading without data: it is asked once more, but there is no number to promise.
+        return read.Failed ? WindowStillAsked
+            : read.RetrievedAt >= last.ChangedAt ? null
+            : read.NoData ? WindowStillAsked : WindowComesBack;
     }
 
     private static decimal Round(decimal value, int? scale)
