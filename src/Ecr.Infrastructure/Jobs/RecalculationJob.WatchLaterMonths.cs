@@ -81,7 +81,7 @@ public sealed partial class RecalculationJob
         verdicts.Add(string.Create(CultureInfo.InvariantCulture, $"{period}:{verdict}"));
         if (verdict == LeftOutWrong && logger is not null)
         {
-            var columns = string.Join(',', change.Columns!.Order().Take(20));
+            var columns = string.Join(',', change.Columns!.Order());
             LogMonthLeftOutWrong(logger, request.DocumentId, period, columns, change.Columns!.Count);
         }
     }

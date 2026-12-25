@@ -289,14 +289,17 @@ public sealed partial class RecalculationJob
                           FROM cfg.CalculationBinding AS b
                           JOIN used AS u ON u.Id = b.TableDefId)
                     SELECT CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
-                               (SELECT STRING_AGG(CAST(u.Id AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY u.Id) FROM used AS u), N'|',
-                               (SELECT STRING_AGG(CAST(CONCAT(b.Id, N':', b.ColumnDefId, N':', b.MethodologyId, N':', b.OutputCode, N':', b.IsActive, N':', b.MatchJson)
-                                                       AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY b.Id)
-                                  FROM bound AS b), N'|',
-                               (SELECT STRING_AGG(CAST(CONCAT(v.Id, N':', v.Status) AS nvarchar(max)), N',') WITHIN GROUP (ORDER BY v.Id)
+                               (SELECT CONCAT(u.Id, N',') AS [text()] FROM used AS u ORDER BY u.Id
+                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'|',
+                               (SELECT CONCAT(b.Id, N':', b.ColumnDefId, N':', b.MethodologyId, N':', b.OutputCode, N':', b.IsActive, N':', b.MatchJson, N',') AS [text()]
+                                  FROM bound AS b ORDER BY b.Id
+                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N'|',
+                               (SELECT CONCAT(v.Id, N':', v.Status, N',') AS [text()]
                                   FROM calc.MethodologyVersion AS v
                                  WHERE v.Status <> {(byte)Domain.Enums.TemplateVersionStatus.Draft}
-                                   AND v.MethodologyId IN (SELECT b.MethodologyId FROM bound AS b)))), 2) AS Value
+                                   AND v.MethodologyId IN (SELECT b.MethodologyId FROM bound AS b)
+                                 ORDER BY v.Id
+                                   FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'))), 2) AS Value
                     """)
                 .ToListAsync(ct).ConfigureAwait(false))
             .FirstOrDefault();
@@ -541,8 +544,8 @@ public sealed partial class RecalculationJob
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
-            var state = await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").ToListAsync(ct).ConfigureAwait(false);
-            if (state is not [1])
+            var state = await db.Database.SqlQuery<int>($"SELECT CAST(XACT_STATE() AS int) AS Value").SingleAsync(ct).ConfigureAwait(false);
+            if (state != 1)
             {
                 throw;
             }
