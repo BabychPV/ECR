@@ -46,7 +46,8 @@ public sealed class CrossPeriodFanOut(
     // Q-17: необов'язкові — прямі `new CrossPeriodFanOut(...)` у тестах їх не передають (правило власності вимкнено);
     // DI підставляє обидва, а роутер без прапора повертає «не застосовується».
     IMonthColumnRouter? router = null,
-    IMetadataCache? metadata = null)
+    IMetadataCache? metadata = null,
+    IColumnRenameMap? columnRenames = null)
 {
     /// <summary>
     /// Стеля довжини ланцюжка читачів. Місячний рік дає не більше 12 ланок у ациклічному графі;
@@ -257,14 +258,16 @@ public sealed class CrossPeriodFanOut(
             }
         }
 
-        // Одні й ті самі «джерела» для кожного читача: відбір читача залежить лише від змінених колонок.
-        var sources = carried
-            .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
-            .Select(c => new CrossPeriodSource(source.Sequence, c.TableDefId, c.ColumnDefId))
-            .Concat(carriedInputs
-                .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
-                .Select(c => new CrossPeriodSource(source.Sequence, c.TableDefId, c.ColumnDefId, OwnerInput: true)))
-            .ToList();
+        var sources = new ReaderSources(
+            [.. instances.Select(t => t.TemplateVersionId).Distinct()],
+            [
+                .. carried
+                    .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
+                    .Select(c => new CrossPeriodSource(source.Sequence, c.TableDefId, c.ColumnDefId))
+                    .Concat(carriedInputs
+                        .OrderBy(c => c.TableDefId).ThenBy(c => c.ColumnDefId)
+                        .Select(c => new CrossPeriodSource(source.Sequence, c.TableDefId, c.ColumnDefId, OwnerInput: true))),
+            ]);
 
         foreach (var reader in readers)
         {
@@ -298,13 +301,10 @@ public sealed class CrossPeriodFanOut(
             }
 
             // L1: не ставимо задачу, яка б повернулася з `written = 0` (порожні цілі в періоді-читачі).
-            if (!await ReaderHasWorkAsync(documentId, readerKey, source.Sequence, carried, carriedInputs, shared, ct)
-                    .ConfigureAwait(false))
+            if (await SourcesWithWorkAsync(documentId, readerKey, sources, shared, ct).ConfigureAwait(false) is { } ofReader)
             {
-                continue;
+                result.Add((readerKey, ofReader));
             }
-
-            result.Add((readerKey, sources));
         }
 
         return result;
@@ -326,33 +326,38 @@ public sealed class CrossPeriodFanOut(
     /// ⛔ Помилитися можна лише в бік «так»: немає метаданих (<c>metadata is null</c>) — так; версія з активним
     /// Rollup/Check — так (<c>RecalculationService</c> йде далі й за порожніх цілей); у періоді немає екземплярів — ні
     /// (задача повернула б 0). Таблиця формули без екземпляра в періоді-читачі цілі не дає: сервіс її пропускає.
+    /// <para>
+    /// A month on another template version has its own ids of the same tables and columns, and its formulas are looked up by them: it gets the changed
+    /// columns with those ids. A column it has no counterpart of is read by none of its formulas.
+    /// </para>
     /// </remarks>
-    private async Task<bool> ReaderHasWorkAsync(
+    /// <returns>The changed columns by the ids of the month that reads them; <c>null</c> - nothing to calculate there.</returns>
+    private async Task<IReadOnlyList<CrossPeriodSource>?> SourcesWithWorkAsync(
         long documentId,
         PeriodKey reader,
-        int sourceSequence,
-        IReadOnlyCollection<(int TableDefId, int ColumnDefId)> carried,
-        IReadOnlyCollection<(int TableDefId, int ColumnDefId, int? MonthNumber)> carriedInputs,
+        ReaderSources changed,
         RecalculationSharedLoad? shared,
         CancellationToken ct)
     {
         if (metadata is null)
         {
-            return true;
+            return changed.Columns;
         }
 
-        var sources = carried
-            .Select(c => new CrossPeriodSource(sourceSequence, c.TableDefId, c.ColumnDefId))
-            .Concat(carriedInputs.Select(c => new CrossPeriodSource(sourceSequence, c.TableDefId, c.ColumnDefId, OwnerInput: true)))
-            .ToList();
-
+        var found = new List<CrossPeriodSource>();
+        var hasWork = false;
         var instances = await InstancesAsync(shared, documentId, reader, ct).ConfigureAwait(false);
         foreach (var group in instances.GroupBy(i => i.TemplateVersionId))
         {
             var snapshot = await metadata.GetAsync(group.Key, ct).ConfigureAwait(false);
-            if (snapshot.HasActiveRollupOrCheck)
+            var sources = changed.Versions.Contains(group.Key)
+                ? changed.Columns
+                : await OfVersionAsync(documentId, changed, snapshot, ct).ConfigureAwait(false);
+            found.AddRange(sources.Except(found).ToList());
+            if (hasWork || snapshot.HasActiveRollupOrCheck)
             {
-                return true;
+                hasWork = true;
+                continue;
             }
 
             var dependencies = await DependenciesAsync(shared, group.Key, ct).ConfigureAwait(false);
@@ -363,13 +368,47 @@ public sealed class CrossPeriodFanOut(
                 .ToDictionary(g => g.Key, g => g.First().Table);
             var presentTables = group.Select(i => i.TableDefId).ToHashSet();
 
-            if (CrossPeriodReaders.HasTargets(dependencies, sources, reader.Sequence, liveFormulaTables, presentTables))
+            hasWork = CrossPeriodReaders.HasTargets(dependencies, sources, reader.Sequence, liveFormulaTables, presentTables);
+        }
+
+        return hasWork && found.Count > 0 ? found : null;
+    }
+
+    /// <summary>The changed columns by the ids of another template version; those it doesn't have are left out.</summary>
+    private async Task<IReadOnlyList<CrossPeriodSource>> OfVersionAsync(
+        long documentId, ReaderSources changed, TemplateVersionSnapshot version, CancellationToken ct)
+    {
+        if (changed.OfVersions.TryGetValue(version.TemplateVersionId, out var known))
+        {
+            return known;
+        }
+
+        var renames = await VersionCounterpart.RenamesAsync(columnRenames, documentId, ct).ConfigureAwait(false);
+        var result = new List<CrossPeriodSource>();
+        foreach (var from in changed.Versions)
+        {
+            var snapshot = await metadata!.GetAsync(from, ct).ConfigureAwait(false);
+            foreach (var table in changed.Columns.GroupBy(c => c.TableDefId))
             {
-                return true;
+                if (VersionCounterpart.Of(snapshot, table.Key, version, renames) is { } counterpart)
+                {
+                    result.AddRange(table
+                        .Where(c => counterpart.Columns.ContainsKey(c.ColumnDefId))
+                        .Select(c => c with { TableDefId = counterpart.TableDefId, ColumnDefId = counterpart.Columns[c.ColumnDefId] }));
+                }
             }
         }
 
-        return false;
+        return changed.OfVersions[version.TemplateVersionId] = result;
+    }
+
+    /// <summary>What changed in a month, for the months that read it.</summary>
+    /// <param name="Versions">Template versions of the month; <paramref name="Columns"/> has their ids.</param>
+    /// <param name="Columns">The changed columns that others read.</param>
+    private sealed record ReaderSources(IReadOnlyList<int> Versions, IReadOnlyList<CrossPeriodSource> Columns)
+    {
+        /// <summary>The same columns by the ids of other versions, worked out once for all months.</summary>
+        public Dictionary<int, IReadOnlyList<CrossPeriodSource>> OfVersions { get; } = [];
     }
 
     /// <summary>

@@ -3267,62 +3267,19 @@ public sealed partial class RecalculationService(
     /// таблиці й колонки; код, що змінився, - через збережену мапу перейменувань). Екземпляр без таблиці-відповідника
     /// у результат не потрапляє.
     /// </summary>
-    private async Task<Dictionary<long, (int TableDefId, Dictionary<int, int> Columns)>> TranslateForeignInstancesAsync(
+    private async Task<Dictionary<long, VersionCounterpart>> TranslateForeignInstancesAsync(
         IReadOnlyList<TableInstanceRef> all, int currentVersion, long documentId, CancellationToken ct)
     {
-        var result = new Dictionary<long, (int, Dictionary<int, int>)>();
+        var result = new Dictionary<long, VersionCounterpart>();
         var current = await metadata.GetAsync(currentVersion, ct).ConfigureAwait(false);
-        var (forward, backward) = columnRenames is null
-            ? ((IReadOnlyDictionary<int, int>)new Dictionary<int, int>(), (IReadOnlyDictionary<int, int>)new Dictionary<int, int>())
-            : await columnRenames.GetAsync(documentId, ct).ConfigureAwait(false);
-
+        var renames = await VersionCounterpart.RenamesAsync(columnRenames, documentId, ct).ConfigureAwait(false);
         foreach (var foreign in all.Where(t => t.TemplateVersionId != currentVersion))
         {
             var other = await metadata.GetAsync(foreign.TemplateVersionId, ct).ConfigureAwait(false);
-            var source = other.Sheets
-                .SelectMany(s => s.Tables.Select(t => (Sheet: s, Table: t)))
-                .FirstOrDefault(x => x.Table.Id == foreign.TableDefId);
-            if (source.Table is null)
+            if (VersionCounterpart.Of(other, foreign.TableDefId, current, renames) is { } counterpart)
             {
-                continue;
+                result[foreign.TableInstanceId] = counterpart;
             }
-
-            var target = current.Sheets
-                .Where(s => !s.IsDeleted && string.Equals(s.Code, source.Sheet.Code, StringComparison.Ordinal))
-                .SelectMany(s => s.Tables)
-                .FirstOrDefault(t => !t.IsDeleted && string.Equals(t.Code, source.Table.Code, StringComparison.Ordinal));
-
-            // R-2: таблицю перейменовано переносом — відповідник за збереженою мапою колонок (будь-яка колонка таблиці).
-            target ??= source.Table.Columns
-                .Select(c => forward.TryGetValue(c.Id, out var n) || backward.TryGetValue(c.Id, out n) ? n : (int?)null)
-                .Where(n => n is not null && current.ColumnsById.ContainsKey(n.Value))
-                .Select(n => current.ColumnsById[n!.Value].TableDefId)
-                .Distinct()
-                .Select(id => current.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == id && !t.IsDeleted))
-                .FirstOrDefault(t => t is not null);
-            if (target is null)
-            {
-                continue;
-            }
-
-            var targetByCode = target.Columns.Where(c => !c.IsDeleted).ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal);
-            var map = new Dictionary<int, int>();
-            foreach (var column in source.Table.Columns)
-            {
-                if (targetByCode.TryGetValue(column.Code, out var same))
-                {
-                    map[column.Id] = same;
-                }
-                else if ((forward.TryGetValue(column.Id, out var renamed)
-                          && current.ColumnsById.TryGetValue(renamed, out var asNew) && asNew.TableDefId == target.Id)
-                         || (backward.TryGetValue(column.Id, out renamed)
-                             && current.ColumnsById.TryGetValue(renamed, out asNew) && asNew.TableDefId == target.Id))
-                {
-                    map[column.Id] = renamed;
-                }
-            }
-
-            result[foreign.TableInstanceId] = (target.Id, map);
         }
 
         return result;
@@ -3379,7 +3336,7 @@ public sealed partial class RecalculationService(
         // ✎ RPT-STABLE Part B: суміжний період на ІНШІЙ версії шаблону (шкала версій проєкту) - таблиця й колонки
         // розвʼязуються за КОДОМ у версію періоду, що рахується (+ збережена мапа перейменувань як псевдонім); колонка,
         // якої в тій версії немає, дає NULL (не 0 і не помилку) - ключа в `values` просто немає.
-        Dictionary<long, (int TableDefId, Dictionary<int, int> Columns)>? translations = null;
+        Dictionary<long, VersionCounterpart>? translations = null;
         if (currentVersionId is { } currentVersion && all.Any(t => t.TemplateVersionId != currentVersion))
         {
             translations = await TranslateForeignInstancesAsync(all, currentVersion, documentId, ct).ConfigureAwait(false);

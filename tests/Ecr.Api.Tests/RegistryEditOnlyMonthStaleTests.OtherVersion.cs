@@ -66,6 +66,47 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
     }
 
+    /// <summary>An ordinary edit in one month: the number that the other month makes of it comes by itself, though that month stands on another version.</summary>
+    /// <remarks>Mutation: the changed columns keep the ids of the month they were changed in - B stays at 63, and nobody says that it is old.</remarks>
+    /// <param name="read">The month that is edited.</param>
+    /// <param name="readFrom">The month of B.</param>
+    [Theory]
+    [InlineData(209905, 209906)]
+    [InlineData(209906, 209905)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task An_edit_reaches_the_month_on_another_template_version_that_reads_it(int read, int readFrom)
+    {
+        const string variable = "ECR_Documents__VersionMigration__FromMonthEnabled";
+        Environment.SetEnvironmentVariable(variable, "true");
+        try
+        {
+            var s = await ArrangeAsync(rowCount: 1, month: read, level: GrantLevel.Manage).ConfigureAwait(true);
+            var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+            var (other, otherB) = await AddReaderMonthAsync(s, b, readFrom).ConfigureAwait(true);
+            using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+            using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+            await PublishReaderAsync(app, author, s, b, MonthRead(s, other, byNumberOfMonth: false)).ConfigureAwait(true);
+            await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+            await ExpectOutAsync(app, other, otherB, OutWithOneEntry).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+            await MoveAsync(app, author, s, from: Math.Max(s.PeriodKey, other.PeriodKey)).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+            var (edited, _) = await StandsNowAsync(s, otherB).ConfigureAwait(true);
+            var (reader, readerB) = await StandsNowAsync(other, otherB).ConfigureAwait(true);
+            Assert.NotEqual(edited.Document.TemplateVersionId, reader.Document.TemplateVersionId);
+
+            await PatchAsync(app, author, edited, 0, edited.InputCode, 2 * Input).ConfigureAwait(true);
+
+            await ExpectOutAsync(app, reader, readerB, 2 * OutWithOneEntry).ConfigureAwait(true);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
     /// <summary>The months from this one on go to a copy of the version, published by the screen as the first one was; the move asks for Manage on the project.</summary>
     private static async Task MoveAsync(EcrApiFactory app, HttpClient author, Scenario s, int from)
     {

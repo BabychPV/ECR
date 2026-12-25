@@ -277,6 +277,26 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
 
     private const int OtherVersion = 2;
 
+    /// <summary>All months but the first one stand on another version: the same codes, other ids, the same formula.</summary>
+    private (TableDef Table, ColumnDef Column) ArrangeOtherVersion(TestDocument document, int tableOfFirstMonth, byte kind, short offset)
+    {
+        var other = new TemplateBuilder { TemplateVersionId = OtherVersion, NextId = 501 };
+        var table = other.Table(other.Sheet("S"), "T1");
+        var column = other.Column(table, "C1");
+        var formula = other.Formula(table, "[C1] * 2");
+        _versions.ListFormulaDependenciesAsync(OtherVersion, Arg.Any<CancellationToken>()).Returns(
+            [FormulaDependency.ForFormula(formula.Id, kind, table.Id, "R1", column.Id, null, offset, 0)]);
+        _metadata!.GetAsync(OtherVersion, Arg.Any<CancellationToken>()).Returns(other.Build());
+        _rows.GetTableInstancesAsync(document.DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<TableInstanceRef>)
+            [
+                call.ArgAt<PeriodKey>(1).Value == 202601
+                    ? new TableInstanceRef(1, document.DocumentId, tableOfFirstMonth, Version, 202601)
+                    : new TableInstanceRef(2, document.DocumentId, table.Id, OtherVersion, call.ArgAt<PeriodKey>(1).Value),
+            ]);
+        return (table, column);
+    }
+
     /// <summary>Шаблон з однією формулою «[C1] * 2» у таблиці T1; залежності й екземпляри — на розсуд тесту.</summary>
     private (TemplateBuilder Template, TableDef Table, ColumnDef Column, FormulaDef Formula) ArrangeNarrow(
         TestDocument document,
@@ -446,22 +466,7 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
     {
         var (document, builder) = await ArrangeAsync();
         var (_, table, column, _) = ArrangeNarrow(document, kind: 3, offset: -1, tableOfPeriod: _ => 0);
-        var other = new TemplateBuilder { TemplateVersionId = OtherVersion, NextId = 501 };
-        var otherTable = other.Table(other.Sheet("S"), "T1");
-        var otherColumn = other.Column(otherTable, "C1");
-        var otherFormula = other.Formula(otherTable, "[C1] * 2");
-        _versions.ListFormulaDependenciesAsync(OtherVersion, Arg.Any<CancellationToken>()).Returns(
-        [
-            FormulaDependency.ForFormula(otherFormula.Id, 3, otherTable.Id, "R1", otherColumn.Id, null, -1, 0),
-        ]);
-        _metadata!.GetAsync(OtherVersion, Arg.Any<CancellationToken>()).Returns(other.Build());
-        _rows.GetTableInstancesAsync(document.DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyList<TableInstanceRef>)
-            [
-                call.ArgAt<PeriodKey>(1).Value == 202601
-                    ? new TableInstanceRef(1, document.DocumentId, table.Id, Version, 202601)
-                    : new TableInstanceRef(2, document.DocumentId, otherTable.Id, OtherVersion, call.ArgAt<PeriodKey>(1).Value),
-            ]);
+        var (otherTable, otherColumn) = ArrangeOtherVersion(document, table.Id, kind: 3, offset: -1);
 
         await using var db = builder.CreateContext();
         var count = await Narrow(db).EnqueueReadersAsync(
@@ -475,6 +480,53 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
             (otherTable.Id, otherColumn.Id, 1, 202602),
             (cell.GetProperty("TableDefId").GetInt32(), cell.GetProperty("ColumnDefId").GetInt32(),
                 cell.GetProperty("SourcePeriod").GetInt32(), cell.GetProperty("PeriodKey").GetInt32()));
+    }
+
+    /// <summary>The kept renames are read once, however many months read the change, and not at all while the whole year stands on one version.</summary>
+    [Theory]
+    [InlineData(1, true, 1)]
+    [InlineData(11, true, 1)]
+    [InlineData(11, false, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task The_renames_are_read_once_for_all_months_and_only_with_two_versions(int months, bool twoVersions, int reads)
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 5, offset: 1, tableOfPeriod: _ => 0);
+        ArrangeAllPeriodsHave(document, table.Id);
+        if (twoVersions)
+        {
+            _ = ArrangeOtherVersion(document, table.Id, kind: 5, offset: 1);
+        }
+
+        await using var db = builder.CreateContext();
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        for (var month = 4; month <= 12; month++)
+        {
+            var key = new PeriodKey(202600 + month);
+            db.Periods.Add(new Period(document.ProjectId, key, (byte)month, new DateOnly(2026, month, 1), new DateOnly(2026, month, 28)));
+            db.TableInstances.Add(new TableInstance(
+                key, await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None), document.DocumentId, document.TableDefId, DateTime.UtcNow));
+        }
+
+        await db.SaveChangesAsync();
+        for (var month = 2; month <= 12; month++)
+        {
+            _periods.FindPeriodStateAsync(document.DocumentId, 202600 + month, Arg.Any<CancellationToken>())
+                .Returns(month <= months + 1 ? PeriodState.Open : PeriodState.Closed);
+        }
+
+        IReadOnlyDictionary<int, int> none = new Dictionary<int, int>();
+        var renames = Substitute.For<IColumnRenameMap>();
+        renames.GetAsync(Arg.Any<long?>(), Arg.Any<CancellationToken>()).Returns((none, none));
+
+        var count = await new CrossPeriodFanOut(_rows, _versions, _periods, _jobs, db, null, _metadata, renames).EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)],
+            onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+
+        Assert.Equal(months, count);
+        _ = renames.Received(reads).GetAsync(document.DocumentId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
