@@ -1,5 +1,7 @@
 // tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.CopiesBusy.cs
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -44,6 +46,57 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     {
         var seen = await EditWhileACopyIsSubmittedAsync().ConfigureAwait(true);
         Assert.True(seen.OtherCopyAtOnce == OutWithTwoEntries, $"the other copy after the first run: {ShowNumber(seen.OtherCopyAtOnce)}; {seen}");
+    }
+
+    /// <summary>
+    /// A copy fails for another reason. The error goes on to the queue, which tries again, and month two gets its number by a job of its own: the
+    /// retry has only the typed cell and finds FX unchanged.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public async Task A_copy_that_fails_is_an_error_of_the_job_and_keeps_no_other_month_on_the_old_number()
+    {
+        var failing = new StrongBox<bool>();
+        var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (two, _) = await AddReaderMonthAsync(s, b).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql)
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+            ExtraServices = services =>
+            {
+                var registered = services.Last(d => d.ServiceType == typeof(ISheetEditGate));
+                services.Remove(registered);
+                services.AddScoped(sp => CopyThatFails.Wrap(
+                    (ISheetEditGate)(registered.ImplementationFactory?.Invoke(sp)
+                                     ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
+                    failing));
+            },
+        };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await SaveFormulaAsync(
+            app, author, s, s.IndirectColumnId!.Value, MonthRead(s, two, byNumberOfMonth: false) + await AddressOfAsync(s, s.FormulaCode).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        _ = await AddCopyAsync(s, b.SheetDefId, b.TableDefId, "B1").ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        var payload = await StoredEditAsync(s).ConfigureAwait(true);
+        failing.Value = true;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunEditAsync(app, payload)).ConfigureAwait(true);
+        Assert.Equal(CopyThatFails.Text, error.Message);
+        failing.Value = false;
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        var number = await db.CellValues.AsNoTracking()
+            .Where(c => c.PeriodKeyValue == two.PeriodKey && c.ColumnDefId == s.IndirectColumnId)
+            .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(true);
+        Assert.True(number == 2 * Input, $"month two reads {2 * Input} of month one and shows {ShowNumber(number)}");
     }
 
     /// <summary>
@@ -175,5 +228,37 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         _ = await db.SaveChangesAsync().ConfigureAwait(false);
         var table = await db.TableDefs.Where(t => t.Id == second.TableDefId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
         return $"[{s.Document.SheetCode}].[{table}].[{row}].[SUM]";
+    }
+}
+
+/// <summary>The real gate; while the box says so, no copy can be entered.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from it at run time.
+internal class CopyThatFails : DispatchProxy
+#pragma warning restore CA1852
+{
+    public const string Text = "a copy that fails";
+
+    private ISheetEditGate _inner = null!;
+    private StrongBox<bool> _failing = null!;
+
+    public static ISheetEditGate Wrap(ISheetEditGate inner, StrongBox<bool> failing)
+    {
+        var proxy = Create<ISheetEditGate, CopyThatFails>();
+        var self = (CopyThatFails)(object)proxy;
+        self._inner = inner;
+        self._failing = failing;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        if (_failing.Value && targetMethod.Name is nameof(ISheetEditGate.EnterCopyEditAsync) or nameof(ISheetEditGate.EnterCopyEditNoWaitAsync))
+        {
+            throw new InvalidOperationException(Text);
+        }
+
+        return targetMethod.Invoke(_inner, args);
     }
 }
