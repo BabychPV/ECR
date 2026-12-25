@@ -151,7 +151,7 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
         Assert.Empty(status.Snapshot());
     }
 
-    /// <summary>The time runs out in the middle of the changes: every view of the template is as it was.</summary>
+    /// <summary>The time runs out in the middle of the changes of a table: every view of that table is as it was.</summary>
     [Fact]
     public async Task A_run_that_is_cut_off_leaves_the_old_views()
     {
@@ -168,6 +168,7 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
             await using var generate = new SqlCommand($"EXEC rpt.usp_GenerateStableViews {t.VersionId}, 0, 0, @DdlLockTimeoutMs = 120000", run) { CommandTimeout = 20 };
             var cut = await Assert.ThrowsAsync<SqlException>(() => generate.ExecuteNonQueryAsync());
             Assert.Equal(-2, cut.Number);
+            SqlConnection.ClearPool(run);   // as the application does: the lock of the template belongs to this session
         }
 
         Assert.Contains(t.Column, await ColumnsAsync(t.View));
@@ -236,10 +237,10 @@ public sealed class ReportViewsJobRepeatTests : IAsyncLifetime
         await new ReportViewsJob(db, new ReportViewGenerator(db, status), status).ExecuteAsync(task, Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
-    /// <summary>The versions (V) and templates (S) whose views were made since the last question.</summary>
+    /// <summary>The versions (V) and templates (S) whose views were made since the last question; T marks a single table of a template under way.</summary>
     private async Task<List<string>> MadeAsync()
     {
-        var made = await ListAsync("SELECT DISTINCT Kind + CAST(Id AS varchar(12)) FROM dbo.ViewsMade");
+        var made = await ListAsync("SELECT DISTINCT Kind + CAST(Id AS varchar(12)) FROM dbo.ViewsMade WHERE Kind <> 'T'");
         await ExecuteAsync("DELETE FROM dbo.ViewsMade");
         made.Sort(StringComparer.Ordinal);
         return made;

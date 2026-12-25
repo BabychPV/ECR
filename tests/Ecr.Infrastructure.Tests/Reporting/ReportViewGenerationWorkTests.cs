@@ -334,7 +334,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     /// <summary>
     /// The worker stops while the views are being changed (here: the connection is cut when the LAST view of the set is written). Every
-    /// view is then whole, old or new; the stable set of a template is all old; and the next run builds what is missing instead of
+    /// view is then whole, old or new; the stable views of a table are all old or all new (F41: table by table, not the whole template); and the next run builds what is missing instead of
     /// taking the set for finished.
     /// </summary>
     [Theory]
@@ -398,8 +398,9 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(before.Views[last], cut.Views[last]);
         if (stable)
         {
-            Assert.Equal(before.Views, cut.Views);
-            Assert.Equal(before.Slots, cut.Slots);
+            // The table under way is as before, with all its views; the one before it is done.
+            Assert.All(before.Views.Where(v => v.Key.StartsWith($"{prefix}SH_YT", StringComparison.Ordinal)), v => Assert.Equal(v.Value, cut.Views[v.Key]));
+            Assert.NotEqual(before.Views[$"{prefix}SH_TB"], cut.Views[$"{prefix}SH_TB"]);
         }
 
         // The next run finishes the work: the same views as a build that nobody asked to skip anything.
@@ -417,6 +418,11 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Contains(again.Stable, x => x.View == $"{prefix}SH_YT" && x.Action == "Altered");
         var finished = await SnapshotAsync([prefix]);
         Assert.NotEqual(before.Views[last], finished.Views[last]);
+        if (stable)
+        {
+            Assert.All(finished.Views.Where(v => v.Key.StartsWith($"{prefix}SH_TB", StringComparison.Ordinal)), v => Assert.Equal(v.Value, cut.Views[v.Key]));
+        }
+
         await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews", 2);
         await ActionsAsync("EXEC rpt.usp_GenerateStableViews", 1);
         var forced = await SnapshotAsync([prefix]);
