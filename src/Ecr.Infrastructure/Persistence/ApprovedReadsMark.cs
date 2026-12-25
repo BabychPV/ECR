@@ -24,7 +24,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// one, among the newest <see cref="WindowRows"/> records of each month. Nothing is written, so nothing is lost by a failed run,
 /// and a value that was changed back leaves no mark. What people changed is compared from the calculation of the approved numbers on: such a change may
 /// have taken its moment before the approval and its commit after it. What a calculation wrote is compared from the approval on, which has judged all
-/// before it; of an approval confirmed with old numbers from their calculation on too, so what was wrong at the approval stays marked
+/// that was committed before it (⚠ not one that was being committed just then); of an approval confirmed with old numbers from their calculation on
+/// too, so what was wrong at the approval stays marked
 /// (<see cref="ApprovedNumbersMoment"/>). The reference moves to the last
 /// recalculation of the approved sheet by an administrator. Numbers of methodologies are not in the journal: the run that changes one an approved
 /// sheet may read writes how it was and how it is (<see cref="MonthNumbers"/>), and that is compared the same way, all records since the approval.
@@ -169,7 +170,9 @@ internal static partial class ApprovedReadsMark
     /// <summary>
     /// How many of the newest journal records of one month are looked at; what a calculation wrote before the first approval is not one of them. A month
     /// with more records after the approval and no difference among these counts as changed: the price of a reading does not grow with the journal, at
-    /// worst a mark is one too many.
+    /// worst a mark is one too many. ⚠ Between the calculation and the approval it is the other way round: of a month with more records than this since
+    /// the calculation, but not since the approval, the older ones are not looked at and the month is not named for them, so a change that was being
+    /// saved during the approval is missed when that many records follow it.
     /// </summary>
     internal const int WindowRows = 2000;
 

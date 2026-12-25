@@ -540,7 +540,8 @@ public sealed class ApproveSheetHandler(
                 ct).ConfigureAwait(false);
 
             // A change that is being saved now has taken its moment already: later than the calculation, not later than this approval.
-            if (state.Status == DocumentStatus.Approved && judged?.Since is { } since && since < now)
+            // ⛔ Not of a copy: methodologies calculate the original only, and its moment, maybe from before a change the copy holds, is not the copy's.
+            if (sheetCopyId is null && state.Status == DocumentStatus.Approved && judged?.Since is { } since && since < now)
             {
                 await audit
                     .WriteStructureChangeAsync(ApprovedNumbersRecord.Of(state, outOfDateAhead!.TemplateVersionId, since, now, userId), ct)
