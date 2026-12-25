@@ -132,20 +132,38 @@ public sealed partial class ReaderMonthMarksTests
     public async Task A_failure_of_a_month_is_named_until_that_month_is_calculated(string? payload, int calculatedLater, bool named)
     {
         var s = await ArrangeAsync();
-        var id = $"rm-{s.Doc.DocumentId}";
-        await using var db = s.Builder.CreateContext();
-        await db.Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], DocumentId, Payload, StartedAt, UpdatedAt)
-            VALUES ({id}, {JobListKinds.RecalculationJobCode}, N'Failed', 0, {s.Doc.DocumentId}, {payload}, {EditAt}, {EditAt})
-            """);
-        var status = new DocumentCalcStatusStore(db);
-        Task<RecalculationFailureFact?> LastAsync()
-            => status.LastFailureOfYearAsync(s.Doc.DocumentId, s.Doc.ProjectId, Jan / 100, RunAt, CancellationToken.None);
+        var id = await FailAsync(s, payload, EditAt);
 
-        Assert.Equal(id, (await LastAsync())?.JobId);
+        Assert.Equal(id, await LastFailureAsync(s, Jan / 100));
         await CalculateAsync(s, calculatedLater, EditAt.AddMinutes(1));
-        Assert.Equal(named ? id : null, (await LastAsync())?.JobId);
+        Assert.Equal(named ? id : null, await LastFailureAsync(s, Jan / 100));
+    }
+
+    /// <summary>
+    /// A project of two years: the failure of a month is named in its own year only. In the next one it could not be told when that month was
+    /// calculated, and it would hide the failure of a month that is shown there.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "sweep-A-4")]
+    public async Task A_failure_of_a_month_is_not_named_in_another_year()
+    {
+        var s = await ArrangeAsync();
+        var id = await FailAsync(s, """{"periodKey":209601}""", EditAt);
+
+        Assert.Equal(id, await LastFailureAsync(s, Jan / 100));
+        Assert.Null(await LastFailureAsync(s, (Jan / 100) + 1));
+    }
+
+    /// <summary>A calculation that ended in the same millisecond as the failure is not one after it. CalculateAsync ends one minute after its start.</summary>
+    [Fact]
+    [Trait("Requirement", "sweep-A-4")]
+    public async Task A_calculation_that_ended_at_the_moment_of_the_failure_does_not_take_it_away()
+    {
+        var s = await ArrangeAsync();
+        var id = await FailAsync(s, """{"periodKey":209601}""", EditAt);
+        await CalculateAsync(s, Jan, EditAt.AddMinutes(-1));
+
+        Assert.Equal(id, await LastFailureAsync(s, Jan / 100));
     }
 
     /// <summary>The commands of a header change do not grow with the months.</summary>
@@ -165,6 +183,25 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
+
+    private static async Task<string> FailAsync(Scenario s, string? payload, DateTime at)
+    {
+        var id = $"rm-{s.Doc.DocumentId}";
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], DocumentId, Payload, StartedAt, UpdatedAt)
+            VALUES ({id}, {JobListKinds.RecalculationJobCode}, N'Failed', 0, {s.Doc.DocumentId}, {payload}, {at}, {at})
+            """);
+        return id;
+    }
+
+    private static async Task<string?> LastFailureAsync(Scenario s, int year)
+    {
+        await using var db = s.Builder.CreateContext();
+        return (await new DocumentCalcStatusStore(db)
+            .LastFailureOfYearAsync(s.Doc.DocumentId, s.Doc.ProjectId, year, RunAt, CancellationToken.None))?.JobId;
+    }
 
     private async Task<int> HeaderCostAsync(Scenario s, int[] months)
     {

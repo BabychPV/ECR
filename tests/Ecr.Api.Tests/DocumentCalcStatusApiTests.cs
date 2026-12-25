@@ -423,7 +423,10 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>An ordinary role limited to January: jobs and the failure of September are not named; a reader of the whole year sees them.</summary>
+    /// <summary>
+    /// An ordinary role limited to January: jobs and the failure of September are not named; a reader of the whole year sees them. A failure of
+    /// January stays named for the role, though the one of September is newer.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -437,6 +440,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         var january = JobId(Anchor, string.Empty);
         var september = JobId(Month, string.Empty);
         var failedId = JobId(Month, "-auto");
+        var olderId = JobId(Anchor, "-auto");
         try
         {
             await using (var db = s.Builder.CreateContext())
@@ -449,11 +453,14 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
                     db.JobProgresses.Add(job);
                 }
 
-                var failed = new JobProgress(failedId, JobListKinds.RecalculationJobCode, now.AddMinutes(-5), createdByUserId: null);
-                failed.Queue(now.AddMinutes(-5), "corr-failed", s.Document.DocumentId);
-                failed.Begin(now.AddMinutes(-4));
-                failed.Finish("Failed", "boom", now.AddMinutes(-3), "ECR-SYS-0500");
-                db.JobProgresses.Add(failed);
+                foreach (var (id, at) in new[] { (failedId, now.AddMinutes(-5)), (olderId, now.AddMinutes(-15)) })
+                {
+                    var failed = new JobProgress(id, JobListKinds.RecalculationJobCode, at, createdByUserId: null);
+                    failed.Queue(at, "corr-failed", s.Document.DocumentId);
+                    failed.Begin(at.AddMinutes(1));
+                    failed.Finish("Failed", "boom", at.AddMinutes(2), "ECR-SYS-0500");
+                    db.JobProgresses.Add(failed);
+                }
 
                 var reader = new User(readerName, readerName, AuthProvider.Local);
                 reader.SetPassword(new PasswordHasher().Hash(Password));
@@ -471,7 +478,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
                 db.RoleAssignments.Add(assignment);
                 await db.SaveChangesAsync().ConfigureAwait(true);
 
-                foreach (var (jobId, period) in new[] { (january, Anchor), (september, Month), (failedId, Month) })
+                foreach (var (jobId, period) in new[] { (january, Anchor), (september, Month), (failedId, Month), (olderId, Anchor) })
                 {
                     var payload = string.Create(CultureInfo.InvariantCulture, $"{{\"periodKey\":{period}}}");
                     await db.JobProgresses.Where(p => p.JobId == jobId)
@@ -485,7 +492,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
 
             var own = await StatusAsync(limited, s.Document.DocumentId, Anchor).ConfigureAwait(true);
             Assert.Equal(january, Assert.Single(own.GetProperty("activeJobs").EnumerateArray()).GetProperty("jobId").GetString());
-            Assert.Equal(JsonValueKind.Null, own.GetProperty("lastFailure").ValueKind);
+            Assert.Equal(olderId, own.GetProperty("lastFailure").GetProperty("jobId").GetString());
 
             var all = await StatusAsync(whole, s.Document.DocumentId, Anchor).ConfigureAwait(true);
             Assert.Equal(2, all.GetProperty("activeJobs").GetArrayLength());
@@ -494,7 +501,7 @@ public sealed class DocumentCalcStatusApiTests(SqlServerFixture sql)
         finally
         {
             await using var db = s.Builder.CreateContext();
-            await db.JobProgresses.Where(p => p.JobId == january || p.JobId == september || p.JobId == failedId)
+            await db.JobProgresses.Where(p => p.JobId == january || p.JobId == september || p.JobId == failedId || p.JobId == olderId)
                 .ExecuteDeleteAsync().ConfigureAwait(true);
             await ReleaseAsync(s).ConfigureAwait(true);
         }
