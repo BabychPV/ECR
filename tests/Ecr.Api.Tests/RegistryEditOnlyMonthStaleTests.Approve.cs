@@ -1,0 +1,104 @@
+// tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.Approve.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// The approval asks the same question as the submission: a submitted sheet with formulas only, whose number is made from an old number of another
+/// sheet or another month, is approved only by a person who was told so and confirms it. Its number stays.
+/// </summary>
+public sealed partial class RegistryEditOnlyMonthStaleTests
+{
+    /// <remarks><paramref name="lost"/>: the job of the formulas of an edit was lost; otherwise the registry changed.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-old-number-of-other-sheet")]
+    public async Task A_submitted_sheet_that_reads_an_old_number_is_approved_only_with_a_confirmation(bool otherMonth, bool lost)
+    {
+        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        var (later, laterB) = otherMonth ? await AddReaderMonthAsync(s, b).ConfigureAwait(true) : (s, b);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b, otherMonth ? MonthRead(s, later, byNumberOfMonth: false) : string.Empty).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, later, laterB, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, later, laterB.SheetDefId)).ConfigureAwait(true);
+
+        if (lost)
+        {
+            await LoseAnEditAsync(app, s, from: Input, to: 2 * Input).ConfigureAwait(true);
+        }
+        else
+        {
+            await AddEntryAsync(s, "E2").ConfigureAwait(true);
+            await ChangeRegistryAsync(s).ConfigureAwait(true);
+        }
+
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        Assert.Equal(OutWithOneEntry, await OutAsync(later, laterB).ConfigureAwait(true));
+
+        var refused = await ExpectAsync(app, HttpStatusCode.Conflict, ApproveAsync(approver, later, laterB, confirmed: null)).ConfigureAwait(true);
+        Assert.Contains($"\"{OutOfDateApproval.RequiredMessageKey}\"", refused, StringComparison.Ordinal);
+        var facts = JsonDocument.Parse(refused).RootElement.GetProperty("outOfDate");
+        if (lost)
+        {
+            var change = Assert.Single(facts.GetProperty("changes").EnumerateArray());
+            Assert.Equal(s.Document.SheetDefId, change.GetProperty("sheetDefId").GetInt32());
+            Assert.Equal(s.PeriodKey, change.GetProperty("periodKey").GetInt32());
+            Assert.Equal(CellChangeOrigins.FormulasNotWorkedOut, change.GetProperty("cause").GetString());
+        }
+        else
+        {
+            Assert.Equal(s.RegistryCode, Assert.Single(facts.GetProperty("registries").EnumerateArray()).GetProperty("code").GetString());
+        }
+
+        _ = await ExpectAsync(
+            app, HttpStatusCode.NoContent, ApproveAsync(approver, later, laterB, facts.GetProperty("hash").GetString())).ConfigureAwait(true);
+        Assert.Equal(DocumentStatus.Approved, await StatusOfAsync(later, laterB).ConfigureAwait(true));
+        Assert.Equal(OutWithOneEntry, await OutAsync(later, laterB).ConfigureAwait(true));
+    }
+
+    /// <summary>Nothing it reads changed: no question.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-approve-old-number-of-other-sheet")]
+    public async Task A_submitted_sheet_that_reads_a_number_of_today_is_approved_without_a_question()
+    {
+        var s = await ArrangeAsync(rowCount: 1).ConfigureAwait(true);
+        var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, await PersonAsync(s, GrantLevel.Approve).ConfigureAwait(true)).ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithOneEntry).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, ApproveAsync(approver, s, b, confirmed: null)).ConfigureAwait(true);
+    }
+
+    private static Task<HttpResponseMessage> ApproveAsync(HttpClient client, Scenario s, Reader b, string? confirmed)
+        => client.PostAsJsonAsync(
+            new Uri(string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.Document.DocumentId}/approve"), UriKind.Relative),
+            new { sheetDefId = b.SheetDefId, periodKey = s.PeriodKey, approved = true, confirmedOutOfDate = confirmed });
+}
