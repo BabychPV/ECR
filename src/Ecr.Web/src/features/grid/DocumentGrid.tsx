@@ -2141,9 +2141,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     lastFrozenCount.current = frozenCount;
     const node = gridContainer.current;
     const chosen = selection.current;
-    const active = document.activeElement;
-    // Only what is drawn stays chosen: nothing while the person is elsewhere (in the menu of the frozen columns), and of several cells the first.
-    if (node === null || chosen === null || (active !== null && active !== document.body && !node.contains(active))) {
+    // The chosen cell stays chosen wherever the person is: the menu of the frozen columns is where the change comes from (fx-copy-after-freeze).
+    // It is drawn again, so nothing is chosen that is not seen; of several cells the first.
+    if (node === null || chosen === null) {
       selection.current = null;
       totalsSelection.current = null;
       publishFocus(tableInstanceId, periodKey, null);
@@ -2156,7 +2156,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     selection.current = one;
     totalsSelection.current = null;
     publishSelection(tableInstanceId, periodKey, range);
-    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false).then((revealed) => {
+    const active = document.activeElement;
+    const elsewhere = active !== null && active !== document.body && !node.contains(active);
+    // Elsewhere: the page stays where the person is.
+    void revealGridCell(node, { x: anchor.columnIndex, y: anchor.rowIndex }, frozenCount, false, elsewhere).then((revealed) => {
       if (revealed && selection.current === one) publishFocus(tableInstanceId, periodKey, anchor);
     });
   }, [frozenCount, tableInstanceId, periodKey]);
@@ -2952,7 +2955,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, pinnedTotals],
   );
 
-  /** The block a copy takes: the selected rows and columns, or the whole table when nothing is selected. */
+  /** The block a copy takes: the selected rows and columns. With nothing chosen no copy is made (`nothingChosen`). */
   const selectedBlock = useCallback((data: TableSliceDto) => {
     // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
     // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
@@ -2997,9 +3000,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * `event.clipboardData` no longer accepts writes — waiting here is physically
    * impossible (`selection.ts`).
    *
-   * ⚠ "Nothing selected" stays "the whole table" — a deliberate degradation:
-   * an empty buffer on Ctrl+C would look like a malfunction, and in Excel Ctrl+C without
-   * a selection likewise works on everything under focus.
+   * ⚠ Nothing selected - nothing copied (fx-copy-after-freeze): the whole table went to the clipboard of a person who had a cell chosen.
    */
   // T4-08: the buffer text is separate from the event, because a deferred copy (after the commit window)
   // no longer has the event and writes via `navigator.clipboard`.
@@ -3359,12 +3360,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       : { rows: data.rows.length, columns: columns.length, pageRows: pageRowsOf(node, rowSize) };
   };
 
+  /** No cell and no total is chosen: there is nothing to copy. */
+  const nothingChosen = (): boolean => selection.current === null && totalsSelection.current === null;
+
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
   // ⛔ fx-head-preview-raw-codes with paging: what is typed for a row that is still loading must not land when the row arrives («851» → «51»).
   useLoadingRowGuard(gridContainer, (kind) => {
     if (kind === 'copy' || kind === 'cut') {
-      const reach = copyReach();
+      const reach = nothingChosen() ? null : copyReach();
       if (reach === null || copyPiece.now()?.isPutting() === true) return null;
       // ⛔ A cut is refused: it clears the cells right after the copy, and here the person has not seen the values, and the copy may still fail.
       // The total row is never cleared: there a cut is a copy.
@@ -3456,6 +3460,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   copyTextRef.current = copyText;
   const writeDeferredCopyRef = useRef((): void => undefined);
   writeDeferredCopyRef.current = (): void => {
+    if (nothingChosen()) return;
     if ((copyReach()?.why ?? null) !== null) {
       startUnreadCopy();
       return;
@@ -3465,6 +3470,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   };
   const onCopyGated = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
+      // fx-copy-after-freeze: nothing chosen - nothing copied, never the whole table without a word.
+      if (nothingChosen()) return;
       const container = gridContainer.current;
       const deferred =
         container !== null && deferWhileCommitting(container, () => writeDeferredCopyRef.current());
