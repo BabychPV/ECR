@@ -335,21 +335,17 @@ public sealed class DocumentStore(
     private async Task<IReadOnlyList<DocumentSheetState>> MarkRecalculatedAfterInputClosedAsync(
         long documentId, PeriodKeyFilter period, IReadOnlyList<DocumentSheetState> sheets, CancellationToken ct)
     {
-        // Позначка — лише НЕ поданим і НЕ затвердженим аркушам; без таких запиту немає.
-        if (period.Value is not { } periodKey || !sheets.Any(Unsettled))
+        // A sheet settled in the month of the card may be a draft in another closed month of the year: the query looks at the state of each month.
+        if (period.Value is not { } periodKey || sheets.Count == 0)
         {
             return sheets;
         }
 
-        var codes = await RecalculatedAfterSubmissionMark.InputClosedStateKeysAsync(db, documentId, periodKey, ct)
-            .ConfigureAwait(false);
-        if (codes.Count == 0)
-        {
-            return sheets;
-        }
-
-        var marked = codes.ToHashSet(StringComparer.Ordinal);
-        return [.. sheets.Select(s => Unsettled(s) && marked.Contains(s.Code) ? s with { RecalculatedAfterInputClosed = true } : s)];
+        var marks = (await RecalculatedAfterSubmissionMark.InputClosedMarksAsync(db, documentId, periodKey / 100, ct).ConfigureAwait(false))
+            .ToLookup(m => m.Code, m => new InputClosedMark(m.PeriodKey, m.Kind, m.CausePeriodKey), StringComparer.Ordinal);
+        return marks.Count == 0 ? sheets : [.. sheets.Select(s => marks.Contains(s.Code)
+            ? s with { RecalculatedAfterInputClosed = Unsettled(s) && marks[s.Code].Any(m => m.PeriodKey == periodKey), InputClosedMarks = [.. marks[s.Code]] }
+            : s)];
 
         static bool Unsettled(DocumentSheetState s)
             => s.State is not (nameof(DocumentStatus.Submitted) or nameof(DocumentStatus.Approved));

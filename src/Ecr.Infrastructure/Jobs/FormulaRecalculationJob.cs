@@ -316,7 +316,9 @@ public sealed partial class FormulaRecalculationJob(
 
                 // ✎ recalc-window (план §6 п. 4): чернетки місяця, закритого для вводу, чиї числа змінив каскад.
                 await SubmittedSheetRecalcLog
-                    .WriteInputClosedAsync(db, audit, clock, documentId, slot, inputClosedTables, ct)
+                    .WriteInputClosedAsync(
+                        db, audit, clock, documentId, slot, [.. changed.Where(c => inputClosedTables.Contains(c.TableDefId))],
+                        item.Sources.Select(s => (slot / 100 * 100) + s.SourceSequence).Distinct().ToList() is [var cause] && cause != slot ? cause : null, ct)
                     .ConfigureAwait(false);
 
                 // WW-03: ланцюжок читачів — зміни цього прогону (насіння й похідні) йдуть в інші періоди року.

@@ -307,7 +307,31 @@ public enum ResultsStaleUndeterminedReason
 /// </param>
 public sealed record DocumentSheetState(
     string Code, LocalizedText NameL10n, string State, bool RecalculatedAfterSubmission = false,
-    bool RecalculatedAfterInputClosed = false);
+    bool RecalculatedAfterInputClosed = false)
+{
+    /// <summary>
+    /// The months of the year of the card that were closed for input when a recalculation changed this sheet in them, with what changed; empty in
+    /// the list of documents. <c>recalculatedAfterInputClosed</c> says it of the month of the card only.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<InputClosedMark>? InputClosedMarks { get; init; }
+}
+
+/// <summary>"Recalculated after input closed": the month, and what happened in it.</summary>
+/// <param name="PeriodKey">Month closed for input.</param>
+/// <param name="Kind">
+/// <c>month</c>: a number of the month itself changed; <c>yearTotal</c>: only figures of the year kept in it, its total for example; <c>null</c>: an
+/// entry written before the kind was kept.
+/// </param>
+/// <param name="CausePeriodKey">For <c>yearTotal</c>: the one other month whose change moved them; <c>null</c>: not one, or not known.</param>
+public sealed record InputClosedMark(int PeriodKey, string? Kind, int? CausePeriodKey)
+{
+    /// <summary>A number of the closed month itself changed.</summary>
+    public const string MonthKind = "month";
+
+    /// <summary>Only figures of the year that are kept in the month changed: its total, for example.</summary>
+    public const string YearTotalKind = "yearTotal";
+}
 
 /// <summary>Document list filters (<c>BE-09b</c>); <c>default</c> — no filters.</summary>
 /// <param name="State">

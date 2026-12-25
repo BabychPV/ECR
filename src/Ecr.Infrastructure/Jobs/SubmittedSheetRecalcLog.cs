@@ -2,6 +2,7 @@ using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,30 +31,24 @@ internal static class SubmittedSheetRecalcLog
     /// <param name="clock">Годинник; <c>null</c> — так само.</param>
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць, закритий для вводу.</param>
-    /// <param name="changedTableDefIds">Таблиці, у яких прогін змінив збережені числа.</param>
+    /// <param name="changed">Колонки (таблиця × колонка), у яких прогін змінив збережені числа.</param>
+    /// <param name="causePeriodKey">The one month whose change was read; <c>null</c>: several months, or not known.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Скільки записів зроблено.</returns>
     /// <remarks>Два короткі запити — і лише коли каскад справді змінив числа закритого для вводу місяця.</remarks>
     public static async Task<int> WriteInputClosedAsync(
         EcrDbContext db, IAuditWriter? audit, IClock? clock, long documentId, int periodKey,
-        IReadOnlyCollection<int> changedTableDefIds, CancellationToken ct)
+        IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed, int? causePeriodKey, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        ArgumentNullException.ThrowIfNull(changedTableDefIds);
+        ArgumentNullException.ThrowIfNull(changed);
 
-        if (audit is null || clock is null || changedTableDefIds.Count == 0)
+        if (audit is null || clock is null || changed.Count == 0)
         {
             return 0;
         }
 
-        var scopes = await db.TableInstances
-            .AsNoTracking()
-            .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == periodKey && changedTableDefIds.Contains(i.TableDefId))
-            .Join(db.TableDefs, i => i.TableDefId, td => td.Id, (i, td) => new { td.SheetDefId, i.SheetCopyId })
-            .Distinct()
-            .OrderBy(s => s.SheetDefId).ThenBy(s => s.SheetCopyId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var scopes = await InputClosedScopesAsync(db, documentId, periodKey, changed, ct).ConfigureAwait(false);
         var decided = (await db.ApprovalStates
                 .AsNoTracking()
                 .ExceptWorkflowNone(db)
@@ -70,8 +65,51 @@ internal static class SubmittedSheetRecalcLog
         return await WriteAsync(
                 db, audit, clock, documentId, periodKey,
                 [.. scopes.Select(s => (s.SheetDefId, CopyId: s.SheetCopyId)).Where(s => !decided.Contains(s))], ct,
-                inputClosed: true)
+                inputClosed: true,
+                onlyYearTotal: scopes.Where(s => s.OnlyYearTotal).Select(s => (s.SheetDefId, s.SheetCopyId)).ToHashSet(),
+                causePeriodKey: causePeriodKey)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sheets (with copies) whose numbers changed in a month closed for input, and what changed: a number of the month itself, or only a number of
+    /// the year that is kept in this month (a template of a year with columns of months). One command, as before.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month closed for input.</param>
+    /// <param name="changed">Changed columns.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyList<(int SheetDefId, long? SheetCopyId, bool OnlyYearTotal)>> InputClosedScopesAsync(
+        EcrDbContext db, long documentId, int periodKey, IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(changed);
+
+        var tableIds = changed.Select(c => c.TableDefId).Distinct().ToList();
+        var columnIds = changed.Select(c => c.ColumnDefId).Distinct().ToList();
+        var month = new PeriodKey(periodKey).Sequence; // a copy of a sheet keeps the columns of all months in every month
+        var found = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && tableIds.Contains(i.TableDefId)
+                join td in db.TableDefs on i.TableDefId equals td.Id
+                join sd in db.SheetDefs on td.SheetDefId equals sd.Id
+                join v in db.TemplateVersions on sd.TemplateVersionId equals v.Id
+                select new
+                {
+                    td.SheetDefId,
+                    i.SheetCopyId,
+                    OfMonth = v.Layout != Domain.Enums.TemplateLayout.YearWithMonthColumns
+                        || db.ColumnDefs.Any(c => c.TableDefId == td.Id && c.IsMonthColumn && (c.MonthNumber == null || c.MonthNumber == month) && columnIds.Contains(c.Id)),
+                })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. found
+            .GroupBy(s => (s.SheetDefId, s.SheetCopyId))
+            .OrderBy(g => g.Key.SheetDefId).ThenBy(g => g.Key.SheetCopyId)
+            .Select(g => (g.Key.SheetDefId, g.Key.SheetCopyId, g.All(s => !s.OfMonth)))];
     }
 
     /// <summary>Пише по запису на кожен поданий аркуш (і копію), перерахований каскадом за період.</summary>
@@ -88,11 +126,14 @@ internal static class SubmittedSheetRecalcLog
     /// ✎ recalc-window (план §6 п. 4): той самий запис, інший вид причини — «перераховано після закриття вводу»
     /// (<see cref="RecalculationSkips.AuditRecalculatedAfterInputClosed"/>) для чернетки місяця, закритого для вводу.
     /// </param>
+    /// <param name="onlyYearTotal">Sheets of <paramref name="sheets"/> in which only figures of the year kept in this month (its total, for example) changed.</param>
+    /// <param name="causePeriodKey">The one other month whose change caused it; <c>null</c>: not one, or not known (a run started for a month, a year or by night).</param>
     /// <returns>Скільки записів зроблено.</returns>
     public static async Task<int> WriteAsync(
         EcrDbContext db, IAuditWriter? audit, IClock? clock, long documentId, int periodKey,
         IReadOnlyCollection<(int SheetDefId, long? CopyId)> sheets, CancellationToken ct,
-        int changedByUserId = 0, string source = "cascade", bool inputClosed = false)
+        int changedByUserId = 0, string source = "cascade", bool inputClosed = false,
+        IReadOnlySet<(int SheetDefId, long? CopyId)>? onlyYearTotal = null, int? causePeriodKey = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(sheets);
@@ -118,6 +159,8 @@ internal static class SubmittedSheetRecalcLog
             // «аркуша немає» тут немає — її неможливо було б покрити тестом (мутація 37).
             var def = defs[sheetDefId];
 
+            var kind = !inputClosed ? null
+                : onlyYearTotal?.Contains((sheetDefId, copyId)) == true ? InputClosedMark.YearTotalKind : InputClosedMark.MonthKind;
             entries.Add(new StructureChangeRecord(
                 now,
                 TemplateVersionId: def.TemplateVersionId,
@@ -138,6 +181,8 @@ internal static class SubmittedSheetRecalcLog
                     state = inputClosed ? nameof(Domain.Enums.DocumentStatus.Draft) : nameof(Domain.Enums.DocumentStatus.Submitted),
                     reason = inputClosed ? "recalculatedAfterInputClosed" : "recalculatedAfterSubmission",
                     source,
+                    kind,
+                    causePeriodKey = kind == InputClosedMark.YearTotalKind ? causePeriodKey : null,
                 }),
                 ChangeReason: inputClosed ? "recalc-after-input-closed" : "recalc-after-submission",
                 ChangedByUserId: changedByUserId,
