@@ -8983,7 +8983,9 @@ reopened, or a person leaves the approved one.
 
 ### Approval of a sheet whose numbers are out of date (fx-approve-outdated)
 
-- The numbers got old after the submission: whoever approves is told and may approve them all the same. The mark and the numbers stay.
+- The numbers got old after the submission: whoever approves is told and may approve them all the same. The mark and the numbers stay: what the
+  sheet reads is compared from the start of the calculation that was confirmed (`calculatedAt`, kept in the history), not from the approval, so a
+  later recalculation of the document does not take the mark away. It goes when the values read are the old ones again, or the sheet is returned.
 - `GET …/changes-since-submission` has `outOfDate: { hash, state, calculatedAt, changes[], behind[], hiddenSheets } | null` on its first page.
   `state`: `changed`, `neverCalculated`. `changes`: per sheet the last change after the calculation (month, moment, person, cause as in the
   history of the sheet). `behind`: sheets that are read and were not calculated again. Sheets the person may not see are only counted.

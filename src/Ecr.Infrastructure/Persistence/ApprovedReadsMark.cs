@@ -22,7 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// A comparison of two states, not a list of events: the old value of the first journal record after the approval against the new value of the last
 /// one, among the newest <see cref="WindowRows"/> records of each month. Nothing is written, so nothing is lost by a failed run,
-/// and a value that was changed back leaves no mark. The reference moves to the last
+/// and a value that was changed back leaves no mark. An approval confirmed with old numbers is compared from their calculation on
+/// (<see cref="ApprovedNumbersMoment"/>): what was wrong at the approval stays marked. The reference moves to the last
 /// recalculation of the approved sheet by an administrator. Numbers of methodologies are not in the journal: the run that changes one an approved
 /// sheet may read writes how it was and how it is (<see cref="MonthNumbers"/>), and that is compared the same way, all records since the approval.
 /// A later month counts only for a script that may read it: which months, its text says (<see cref="ScriptMonthIndexes"/>).
@@ -341,10 +342,11 @@ internal static partial class ApprovedReadsMark
                         && db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == a.SheetCopyId
                                                       && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == a.SheetDefId)
                                                       && db.CalculationBindings.Any(b => b.IsActive && b.TableDefId == i.TableDefId)))
-            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => new Target(
-                a.PeriodKey, a.SheetDefId, a.SheetCopyId, s.TemplateVersionId, a.ApprovedAt ?? DateTime.MinValue,
+            .Join(ApprovedNumbersMoment.OfDocument(db, documentId), a => a.Id, m => m.Id, (a, m) => new { Approval = a, m.Since })
+            .Join(db.SheetDefs, a => a.Approval.SheetDefId, s => s.Id, (a, s) => new Target(
+                a.Approval.PeriodKey, a.Approval.SheetDefId, a.Approval.SheetCopyId, s.TemplateVersionId, a.Since ?? DateTime.MinValue,
                 // May a script of the sheet read another month: it says so, its reads are not recorded, or it reads a table or a library.
-                db.CalculationBindings.Any(b => b.IsActive && db.TableDefs.Any(t => t.Id == b.TableDefId && t.SheetDefId == a.SheetDefId)
+                db.CalculationBindings.Any(b => b.IsActive && db.TableDefs.Any(t => t.Id == b.TableDefId && t.SheetDefId == a.Approval.SheetDefId)
                     && db.MethodologyVersions.Any(v => v.MethodologyId == b.MethodologyId && v.Engine == Domain.Enums.MethodologyEngine.Script
                         && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
                             || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id && (f.OtherMonths || f.FieldCode == "*"))
