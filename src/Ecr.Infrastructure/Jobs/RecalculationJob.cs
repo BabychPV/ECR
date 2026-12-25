@@ -1589,7 +1589,7 @@ public sealed partial class RecalculationJob(
                                     }
 
                                     await MarkReaderMonthsAsync(
-                                            request, period, guards, formulaOutputs?.ChangedColumns ?? [], StepResultsAsync,
+                                            request, period, run.Id, guards, formulaOutputs?.ChangedColumns ?? [], StepResultsAsync,
                                             YearInMemoryOf(chainScope, request, period), token)
                                         .ConfigureAwait(false);
 

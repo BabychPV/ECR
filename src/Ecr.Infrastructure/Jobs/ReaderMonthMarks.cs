@@ -174,14 +174,17 @@ public sealed partial class ReaderMonthMarks(
         return readers;
     }
 
-    private async Task MarkReadersAsync(
+    /// <returns>Whether another month reads one of the changed columns and was not marked before.</returns>
+    private async Task<bool> MarkReadersAsync(
         EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
     {
         var asked = cells.Distinct().ToList();
         if (metadata is null || StaysInItsMonths(pass, asked))
         {
-            return;
+            return false;
         }
+
+        var found = false;
 
         foreach (var ofYear in asked.GroupBy(c => (c.DocumentId, Year: c.PeriodKey / 100)).ToList())
         {
@@ -241,12 +244,14 @@ public sealed partial class ReaderMonthMarks(
                 }
             }
 
-            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
+            found |= await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
             foreach (var (period, names) in months)
             {
-                await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
+                found |= await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
             }
         }
+
+        return found;
     }
 
     /// <summary>
@@ -285,14 +290,15 @@ public sealed partial class ReaderMonthMarks(
     /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
     /// <paramref name="marked"/>, and adds them there.
     /// </summary>
-    private async Task MarkAsync(
+    /// <returns>Whether there was a sheet without a mark; an approved one stays without it when a run marks.</returns>
+    private async Task<bool> MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
         HashSet<(int, int)>? marked = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
         {
-            return;
+            return false;
         }
 
         // A methodology that reads the RESULTS of one of these is calculated from the old value too, maybe on another sheet.
@@ -313,6 +319,8 @@ public sealed partial class ReaderMonthMarks(
                     CellChangeOrigins.ReadByOtherMonth, ct, openOnly: _pass?.Run is not null, at: part.Key ? year?.Before : null)
                 .ConfigureAwait(false);
         }
+
+        return missing.Count > 0;
     }
 
     /// <summary>

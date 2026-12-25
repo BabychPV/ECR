@@ -48,18 +48,19 @@ public sealed partial class ReaderMonthMarks
     /// <param name="jobId">Job of the run; <c>null</c> - not known.</param>
     /// <param name="year">The year in memory the run is a step of; <c>null</c> - it has a start of its own.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal async Task OnRunChangedAsync(
+    /// <returns>Whether another month that is not marked yet reads one of the columns. An approved month is never marked here, so it always counts.</returns>
+    internal async Task<bool> OnRunChangedAsync(
         long documentId, int periodKey, IReadOnlyCollection<int> columnDefIds, string? jobId, YearInMemory? year,
         CancellationToken ct)
     {
         if (columnDefIds.Count == 0 || layouts is not { HasAny: true })
         {
-            return;
+            return false;
         }
 
         using (Follow(new EditPass([periodKey], run: new OfRun(jobId, year)) { Readers = _readersOfRun, Versions = _versionsOfRun }))
         {
-            await MarkReadersAsync(_pass!, columnDefIds.Select(c => (documentId, periodKey, c)), inputs: false, ct).ConfigureAwait(false);
+            return await MarkReadersAsync(_pass!, columnDefIds.Select(c => (documentId, periodKey, c)), inputs: false, ct).ConfigureAwait(false);
         }
     }
 
