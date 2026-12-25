@@ -37,7 +37,8 @@ public static class RegistryMonthMarks
     /// <summary>Documents in one statement.</summary>
     public const int DocumentsPerStatement = 2000;
 
-    // Two seeks, by the template of the document and by the main template of its project (NULL in the document).
+    // Two seeks, by the template of the document and by the main template of its project (NULL in the document). They are named: left to
+    // itself the server looked up every document without a template, of all projects (4,500 of them: 9,000 to 30,000 pages).
     private const string DocumentsSql = """
         WITH reading AS (
             SELECT DISTINCT v.TemplateId AS TemplateId
@@ -49,13 +50,13 @@ public static class RegistryMonthMarks
              WHERE u.RegistryDefId = {0} AND u.SourceKind = 0)
         SELECT d.Id AS DocumentId, d.ProjectId AS ProjectId
           FROM reading AS r
-          JOIN doc.Document AS d ON d.TemplateId = r.TemplateId
+          JOIN doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON d.TemplateId = r.TemplateId
         UNION ALL
         SELECT d.Id, d.ProjectId
           FROM reading AS r
           JOIN cfg.TemplateVersion AS v ON v.TemplateId = r.TemplateId
           JOIN doc.Project AS p ON p.TemplateVersionId = v.Id
-          JOIN doc.Document AS d ON d.ProjectId = p.Id AND d.TemplateId IS NULL
+          JOIN doc.Document AS d WITH (FORCESEEK (UQ_Document (ProjectId))) ON d.ProjectId = p.Id AND d.TemplateId IS NULL
         """;
 
     private const string MonthsSql = """
