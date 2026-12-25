@@ -210,6 +210,33 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// A formula of a sheet reads another one of the same sheet, which reads the registry. The submission began to calculate after the change, was done a minute
+    /// later, and calculated both: what reads the second one elsewhere is held by nobody.
+    /// </summary>
+    [Fact]
+    public async Task Formulas_of_one_sheet_that_read_each_other_are_new_with_its_submission()
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = Version };
+        var sheet = builder.Sheet("READ");
+        var source = builder.Table(sheet, "T1", TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        ColumnDef[] columns = [builder.Column(source, "X", CellDataType.Formula), builder.Column(source, "Y", CellDataType.Formula)];
+        var ofRegistry = builder.Formula(source, "1", FormulaScope.Column, columns[0]);
+        var ofFormula = builder.Formula(source, "1", FormulaScope.Column, columns[1]);
+        var readerSheet = builder.Sheet("READER");
+        var table = builder.Table(readerSheet, "T2", TableRowMode.Fixed, TableLayoutKind.PerPeriodInstance);
+        var reader = builder.Formula(table, "1", FormulaScope.Column, builder.Column(table, "OUT", CellDataType.Formula));
+        _reads.Add(FormulaDependency.ForFormula(ofFormula.Id, Cell, source.Id, rowKey: null, columns[0].Id, filterJson: null, periodOffset: null, 0));
+        _reads.Add(FormulaDependency.ForFormula(reader.Id, Cell, source.Id, rowKey: null, columns[1].Id, filterJson: null, periodOffset: null, 1));
+        _versions.ListFormulasReadingRegistriesAsync(Version, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, DateTime> { [ofRegistry.Id] = Found });
+        _months[March] = Changed();
+        _submitted[(sheet.Id, March)] = new(Found.AddMinutes(1), Found.AddMinutes(2));
+
+        Assert.Empty(await new OldNumbersRead(_methodologies, _versions, builder.Build(), Version, Document, March, _periods, workflow: _workflow)
+            .MonthsBehindAsync(readerSheet.Id, CancellationToken.None));
+    }
+
+    /// <summary>
     /// The registry has two readers, A and an approved sheet. The run after the change has calculated A; the approved sheet keeps its number, so the
     /// month stays marked for ever. That mark holds nobody.
     /// </summary>
