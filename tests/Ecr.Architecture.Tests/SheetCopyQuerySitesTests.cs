@@ -164,7 +164,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "the document of ONE instance by its id, the original or a copy; the marks it asks for are per sheet and month, the original and "
             + "its copies together, because one run calculates all of them (ReaderMonthMarksTests.SheetCopies)",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs"] =
-            "which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
+            "the document of ONE instance by its id, the original or a copy; which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
             "D-577 (Q2): «чи є в документі методологія» — будь-який екземпляр (оригінал чи копія) у періодах правки з прив'язаною таблицею: копії мають ту саму таблицю шаблону, а перерахунок документа рахує обидві",
         ["src/Ecr.Infrastructure/Jobs/SourceDocumentChangeHook.cs"] =
@@ -197,7 +197,6 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.InProcessChain.cs"] =
             "is this document a source - instances of the ORIGINAL only (SheetCopyId == null), the same rule as the hook's own query "
             + "(SourceDocumentChangeHook) and the composition reader: consumers read the original, a sheet copy is not a source",
-        ["src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs"] = "насіння розкладається за видами (оригінал, кожна копія)",
 
         // ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 4): запис «перераховано після закриття вводу» — на кожен «вид»
         // окремо: ключ (SheetDefId, SheetCopyId) і в екземплярах, і в станах подання (поданий/затверджений вид — без запису).
@@ -212,6 +211,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
             "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] =
+            "the tables of changed results by the id of the instance, the original or a copy alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =
             "an approval holds the results of the ORIGINAL sheet (SheetCopyId == null in every query), an approved copy holds none",
         ["src/Ecr.Infrastructure/Jobs/SourceMonthChangeSql.cs"] =

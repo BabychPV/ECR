@@ -49,6 +49,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] = (Use.Planning, 1, "Which months an edit makes out of date or recalculates; an approved number stays, no binding is shown."),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] = (Use.Planning, 1, "Which columns show the changed results of a run, for the mark of the months that read them; approved sheets get none."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ShownResults.cs"] = (Use.Planning, 1, "Which changed results a submitted or open month shows itself; only for the mark, no number is shown or changed."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology of a run; approved sheets take theirs from ApprovedBindingReads."),
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] = (Use.Planning, 1, "Whether a publish will recalculate a document that is being submitted; approved sheets are not recalculated."),

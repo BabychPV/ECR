@@ -21,7 +21,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>
 /// Not marked: a month without a current run and an approved sheet (no calculation would touch it), except for
-/// <see cref="CellChangeOrigins.ReadByOtherMonth"/>: there the number stays and the mark says that its input is another one now. The formulas of
+/// <see cref="CellChangeOrigins.ReadByOtherMonth"/> of an edit: there the number stays and the mark says that its input is another one now. The formulas of
 /// a lost job (<see cref="CellChangeOrigins.FormulasNotWorkedOut"/>) are marked in every month: an edit works them out without any run. A version
 /// without approval has no approved sheets: an old approved state of its document protects nothing, the calculation goes over it.
 /// </para>
@@ -59,10 +59,12 @@ public static class OutOfDateMarks
     /// <param name="sheets">Sheets of documents in months.</param>
     /// <param name="origin">One of <see cref="Origins"/>.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="openOnly">Approved sheets get no entry although the origin allows it: something else decides about them.</param>
     /// <returns>How many entries were written.</returns>
     /// <exception cref="ArgumentException">The origin is not in <see cref="Origins"/>.</exception>
     public static async Task<int> MarkAsync(
-        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct)
+        EcrDbContext db, IClock clock, int projectId, IReadOnlyCollection<SheetMonth> sheets, string origin, CancellationToken ct,
+        bool openOnly = false)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(clock);
@@ -70,7 +72,7 @@ public static class OutOfDateMarks
         RequireListed(origin);
 
         var withoutRun = origin == CellChangeOrigins.FormulasNotWorkedOut;
-        var approvedToo = withoutRun || origin == CellChangeOrigins.ReadByOtherMonth;
+        var approvedToo = withoutRun || (origin == CellChangeOrigins.ReadByOtherMonth && !openOnly);
         var marked = 0;
         var now = clock.UtcNow;
         foreach (var portion in sheets.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.SheetDefId).Chunk(PortionSize))

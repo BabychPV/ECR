@@ -83,7 +83,9 @@ public sealed partial class RecalculationJob(
     // PR4: process cache of template-version metadata (key = version + revision); without it (tests) — read per execution.
     Application.Ports.IMetadataCache? metadataCache = null,
     // ms-bindings-month-metadata: naming of month columns that the template does not link.
-    Domain.Services.MonthColumnCodes? monthCodes = null) : IRecalculationJob
+    Domain.Services.MonthColumnCodes? monthCodes = null,
+    // fx-missed-month-looks-current: the months that read a changed number; without it they are not marked.
+    ReaderMonthMarks? readerMonths = null) : IRecalculationJob
 {
     [LoggerMessage(
         Level = LogLevel.Error,
@@ -1175,7 +1177,7 @@ public sealed partial class RecalculationJob(
                 // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
                 // (формули з [Period:-k]/[Period:#k], місячні розрахункові колонки), дописуються в план (CrossReadsAsync).
                 // ✎ S1 (SQL profile 19.12): only if the step's numbers really changed — formula cells here, methodology results at
-                // run completion (StepResultsChangedAsync); an unchanged month does not wake later readers.
+                // run completion (StepResultChangesAsync); an unchanged month does not wake later readers.
                 stepFormulasChanged = stepChanged is not null && stepChanged.Values.Any(c => c.Count > 0);
                 if (chain && stepPeriod is { } extendFrom && stepChanged is not null
                     && openPeriods.Any(p => p > extendFrom && !remaining.Contains(p)))
@@ -1564,6 +1566,11 @@ public sealed partial class RecalculationJob(
 
                                     periodResultChanges = attemptChanges;
 
+                                    // After the carry-over, asked for at most once per attempt.
+                                    IReadOnlyList<ChangedResultScope>? stepResults = null;
+                                    async Task<IReadOnlyList<ChangedResultScope>> StepResultsAsync()
+                                        => stepResults ??= await StepResultChangesAsync(run.Id, guards, token).ConfigureAwait(false);
+
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
                                     // so the planner's "owner is newer than reader" rule does not wake readers for it.
@@ -1575,11 +1582,16 @@ public sealed partial class RecalculationJob(
                                             || (MarksSinglePeriod(request, chain) && request.PeriodKey == period)))
                                     {
                                         stepNumbersChanged = stepFormulasChanged
-                                            || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
+                                            || (await StepResultsAsync().ConfigureAwait(false)).Count > 0;
                                         periodUnchanged = stepNumbersChanged == false
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
+
+                                    await MarkReaderMonthsAsync(
+                                            request, period, guards, formulaOutputs?.ChangedColumns ?? [], StepResultsAsync,
+                                            periodRuns.Keys.Where(p => p > period).ToHashSet(), token)
+                                        .ConfigureAwait(false);
 
                                     waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
                                         .ConfigureAwait(false);
@@ -1632,7 +1644,11 @@ public sealed partial class RecalculationJob(
                             await RefuseIfApprovedLaterAsync(request, period, token).ConfigureAwait(false);
                         }
                         : null;
-                    await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct, hold).ConfigureAwait(false);
+                    using (readerMonths?.FollowFormulasOfRun(lease?.Current?.JobId, [period]))
+                    {
+                        await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct, hold).ConfigureAwait(false);
+                    }
+
                     deferredFormulas.Committed(period);
                     if (outputs.ChangedColumns.Count > 0)
                     {
@@ -4708,21 +4724,20 @@ public sealed partial class RecalculationJob(
     private static int SubmitMarginSeconds => (int)NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds;
 
     /// <summary>
-    /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same
-    /// symmetric difference as <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
+    /// ✎ S1: the methodology numbers the step's new run changed (any document of the step) — the same symmetric difference as
+    /// <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
     /// </summary>
-    private async Task<bool> StepResultsChangedAsync(long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+    private async Task<IReadOnlyList<ChangedResultScope>> StepResultChangesAsync(
+        long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
     {
+        var changed = new List<ChangedResultScope>();
         foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
         {
             var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
-            if ((await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false)).Count > 0)
-            {
-                return true;
-            }
+            changed.AddRange(await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false));
         }
 
-        return false;
+        return changed;
     }
 
     /// <summary>

@@ -178,7 +178,7 @@ public sealed partial class FormulaRecalculationJob(
         // The months that are calculated from the edit and were put off come back as a job of their own, without its cells.
         using var followed = ofEdit
             ? readerMonths?.FollowFormulas(seedPeriods, () => shared.TemplateVersionsOf(documentId, seedPeriods))
-            : null;
+            : readerMonths?.FollowFormulasOfRun(jobId: null, calculated: []);
 
         // ⛔ Прохід за зростанням періоду: беремо НАЙМЕНШИЙ зачеплений. Читач РАНІШЕ за джерело (абсолютне
         // `[Period:#k]`, k пізніше) дописується в перелік і береться наступним — як і раніше, коли це була окрема

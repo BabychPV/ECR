@@ -156,13 +156,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     }
 
     /// <summary>
-    /// fx-recalc-owner-readers-cut (review M2), a record of TODAY's display, not a requirement: a reader month whose pass
-    /// did not run keeps the old number and is NOT listed as out of date - the check looks at the month's own edits only.
-    /// The display is fixed by a separate card; that card turns the last assertion around.
+    /// fx-recalc-owner-readers-cut (review M2): a reader month whose pass did not run keeps the old number. It was not listed as out of date,
+    /// because only the month's own edits were looked at; since fx-missed-month-looks-current the run that changed the number says so.
     /// </summary>
     [Fact]
-    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
-    public async Task A_reader_month_whose_pass_did_not_run_looks_current_with_the_old_number()
+    [Trait("Requirement", Missed)]
+    public async Task A_reader_month_whose_pass_did_not_run_is_out_of_date_with_the_old_number()
     {
         var world = await ArrangeAsync();
         await using var harness = NewHarness();
@@ -192,7 +191,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
         Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
         Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
-        Assert.Empty(await StaleMonthsAsync(world));
+        Assert.Equal([Period(1), Period(3)], await StaleMonthsAsync(world));
     }
 
     private static async Task<int[]> StaleMonthsAsync(World world)
@@ -978,6 +977,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
     private sealed class Harness : IAsyncDisposable
     {
         private readonly ServiceProvider _provider;
+        private readonly TestClock _clock;
 
         public Harness(string connectionString, DateTime now)
         {
@@ -1003,7 +1003,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             services.AddEcrCalculations();
             services.AddEcrApplication();
             services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
-            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(now));
+            services.AddSingleton<Ecr.Domain.Abstractions.IClock>(_clock = new TestClock(now));
             services.AddSingleton(scheduler);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
         }
@@ -1074,6 +1074,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
                 {
                     await using var scope = _provider.CreateAsyncScope();
                     var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
+                    _clock.Advance(TimeSpan.FromSeconds(1)); // One after the other, as in the queue: a run counts from its start.
                     await job.ExecuteAsync(request, new NoOpProgress(), CancellationToken.None);
                 }
             }

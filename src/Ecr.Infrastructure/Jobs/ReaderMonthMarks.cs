@@ -128,15 +128,12 @@ public sealed partial class ReaderMonthMarks(
 
     /// <summary>
     /// From now until the answer is disposed, what formulas write belongs to an edit of <paramref name="editedMonths"/>, and the months that read
-    /// it are marked with it. The formulas of a calculation are not followed: its run would find its own months out of date.
+    /// it are marked with it. The formulas of a calculation are followed by <see cref="FollowFormulasOfRun"/> and <see cref="OnRunChangedAsync"/>.
     /// </summary>
     /// <param name="editedMonths">Months whose own journal holds the edit.</param>
     /// <param name="templateVersions">Template versions of the document, if they are already read; <c>null</c> - not known.</param>
     public IDisposable FollowFormulas(IEnumerable<int> editedMonths, Func<IReadOnlySet<int>?>? templateVersions = null)
-    {
-        _pass = new EditPass([.. editedMonths], templateVersions);
-        return new Following(this);
-    }
+        => Follow(new EditPass([.. editedMonths], templateVersions));
 
     /// <summary>Marks the months that read what a formula of the edit wrote; call it in the transaction of the write.</summary>
     /// <param name="written">Written cells: document, month they are kept under, column.</param>
@@ -196,7 +193,7 @@ public sealed partial class ReaderMonthMarks(
             }
 
             var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
-            var elsewhere = new ChangedNames();
+            var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
             var months = new SortedDictionary<int, ChangedNames>();
             foreach (var (_, period, columnId) in ofYear)
             {
@@ -226,6 +223,10 @@ public sealed partial class ReaderMonthMarks(
                 if (ofYearVersion)
                 {
                     elsewhere.MonthBases.UnionWith(names);
+                    if (pass.Run is not null && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
+                    {
+                        elsewhere.Tables.Add(table.Code); // Read by the name of the table: for which month is not recorded.
+                    }
                 }
 
                 if (!inputs && !pass.Months.Contains(period))
@@ -308,7 +309,7 @@ public sealed partial class ReaderMonthMarks(
                 .MarkAsync(
                     db, clock, missing[0].ProjectId,
                     missing.ConvertAll(m => new OutOfDateMarks.SheetMonth(documentId, m.PeriodKey, m.SheetDefId)),
-                    CellChangeOrigins.ReadByOtherMonth, ct)
+                    CellChangeOrigins.ReadByOtherMonth, ct, openOnly: _pass?.Run is not null)
                 .ConfigureAwait(false);
         }
     }
@@ -321,7 +322,7 @@ public sealed partial class ReaderMonthMarks(
     /// ⛔ A mark counts only while no calculation waits or runs. A run counts from its start, but its row appears later: a mark older than a run
     /// that has started and is not seen yet would be taken for a valid one, and the edit after the start of that run would be lost. For the same
     /// reason this is ONE statement: runs, marks and jobs are seen as of one moment, so a run that ends meanwhile is seen either as waiting or
-    /// as the current one, never as neither.
+    /// as the current one, never as neither. The run that asks (<see cref="OfRun"/>) is known and doesn't count as one of them.
     /// </remarks>
     private async Task<List<UnmarkedSheet>> UnmarkedAsync(
         long documentId, int from, int to, IReadOnlySet<int> except, IReadOnlySet<int> tableDefIds, CancellationToken ct)
@@ -340,6 +341,7 @@ public sealed partial class ReaderMonthMarks(
                   FROM (SELECT COUNT(*) AS Waiting
                           FROM itg.JobProgress AS w
                          WHERE w.State IN ('Queued', 'Running') AND (w.Lane = {6} OR w.Lane IS NULL) AND ISNULL(w.JobCode, N'') <> {7}
+                           AND w.JobId <> {8}
                            AND (w.DocumentId = {2} OR w.DocumentId IS NULL)) AS jobs
                  CROSS JOIN Months AS m
                  CROSS APPLY (SELECT t.SheetDefId
@@ -349,29 +351,34 @@ public sealed partial class ReaderMonthMarks(
                               SELECT t.SheetDefId
                                 FROM aud.RowChange AS rc
                                 JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
-                               WHERE jobs.Waiting = 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
+                               WHERE jobs.Waiting = 0 AND m.PeriodKey NOT IN (SELECT CAST(l.[value] AS int) FROM OPENJSON({9}) AS l)
+                                 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
                                  AND rc.Origin = {5}) AS s
                 """,
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
-                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc, FormulaJobCode))
+                CellChangeOrigins.ReadByOtherMonth, JobLanes.Recalc, FormulaJobCode, _pass?.Run?.JobId ?? string.Empty,
+                JsonSerializer.Serialize(_pass?.Run?.StillToSwitch ?? new HashSet<int>())))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    private sealed class EditPass(HashSet<int> months, Func<IReadOnlySet<int>?>? templateVersions = null)
+    private sealed class EditPass(HashSet<int> months, Func<IReadOnlySet<int>?>? templateVersions = null, OfRun? run = null)
     {
+        /// <summary>Not an edit but the numbers of a run; <c>null</c> - an edit.</summary>
+        public OfRun? Run { get; } = run;
+
         public Func<IReadOnlySet<int>?>? TemplateVersions { get; } = templateVersions;
 
         /// <summary>Months whose own journal holds the edit.</summary>
         public HashSet<int> Months { get; } = months;
 
-        public Dictionary<(long DocumentId, int Year), MethodologyReaders> Readers { get; } = [];
+        public Dictionary<(long DocumentId, int Year), MethodologyReaders> Readers { get; init; } = [];
 
         /// <summary>Template version by column.</summary>
-        public Dictionary<int, int> Versions { get; } = [];
+        public Dictionary<int, int> Versions { get; init; } = [];
     }
 
-    private sealed class Following(ReaderMonthMarks owner) : IDisposable
+    private sealed class Following(ReaderMonthMarks owner, EditPass? before) : IDisposable
     {
-        public void Dispose() => owner._pass = null;
+        public void Dispose() => owner._pass = before;
     }
 }
