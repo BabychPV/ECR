@@ -48,4 +48,11 @@ public interface IChangedInputStore
     public Task<IReadOnlyList<ChangedRegistry>> RegistriesAsync(
         long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds, IReadOnlyCollection<int> resultTableDefIds,
         IReadOnlyCollection<int> formulaTableDefIds, CancellationToken ct);
+
+    /// <summary>Those of the named registries that the named template formulas read, by code; one command.</summary>
+    /// <param name="codes">Registries known to have changed.</param>
+    /// <param name="formulaDefIds">Formulas.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ChangedRegistry>> RegistriesOfFormulasAsync(
+        IReadOnlyCollection<string> codes, IReadOnlyCollection<int> formulaDefIds, CancellationToken ct);
 }

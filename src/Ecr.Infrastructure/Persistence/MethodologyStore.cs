@@ -1777,7 +1777,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             Sheets = SheetMoments.ReadEntries(sheetsJson),
             ApprovedSheets = Ids(approvedSheets) ?? [],
             IncludedSheets = Ids(includedSheets),
-            LostFormulaTables = Ids(lostTables) ?? [],
+            LostFormulaTables = (lostTables is null ? null : JsonSerializer.Deserialize<Dictionary<int, DateTime>>(lostTables))?
+                .ToDictionary(t => t.Key, t => DateTime.SpecifyKind(t.Value, DateTimeKind.Utc)) ?? [],
         };
 
     private static int[]? Ids(string? listed)

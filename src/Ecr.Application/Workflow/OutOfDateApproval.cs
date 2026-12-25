@@ -68,7 +68,9 @@ public sealed class OutOfDateApproval(
     IDocumentStore documents,
     IAccessDecisionService access,
     IChangedInputStore changedInputs,
-    IScriptRuntimeStore? scriptRuntime = null)
+    IScriptRuntimeStore? scriptRuntime = null,
+    IPeriodStore? periods = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>The refusal without a confirmation.</summary>
     public const string RequiredMessageKey = "err.ECR-DOC-0409.approvalOutOfDate";
@@ -85,7 +87,8 @@ public sealed class OutOfDateApproval(
     /// <summary>What was found before the lock, and the state of the month it belongs to.</summary>
     /// <param name="Month">The state of the month.</param>
     /// <param name="Facts"><c>null</c> - the numbers hold their inputs.</param>
-    public sealed record Ahead(CalculationFreshness Month, OutOfDateFacts? Facts);
+    /// <param name="ReadsOldNumbers">The sheet reads old numbers of other sheets or months, whatever the state of this month says.</param>
+    public sealed record Ahead(CalculationFreshness Month, OutOfDateFacts? Facts, bool ReadsOldNumbers = false);
 
     /// <summary>The facts for the person; <c>null</c> - the numbers hold their inputs, or no methodology writes to the sheet.</summary>
     /// <param name="profile">Rights of the person.</param>
@@ -97,9 +100,21 @@ public sealed class OutOfDateApproval(
     {
         // The state of the month first: what is written between the reads makes it older than the facts, and they are read again.
         var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
+        var versionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
+        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+
+        // The question the submission asks. A sheet without a methodology, and one that reads an old number of another month, has no other.
+        var read = await new OldNumbersRead(
+                methodologies, versions, snapshot, versionId, documentId, key.Value, periods,
+                yearLayout: monthRouter?.RoutesComputedVersion(versionId) == true, asked: month)
+            .CausesAsync(sheetDefId, ct).ConfigureAwait(false);
+        var readsOld = read != OldNumbersRead.Causes.None;
         return new Ahead(
             month,
-            month.MayHaveSheetBehind ? await FactsAsync(profile, month, documentId, sheetDefId, key, ct).ConfigureAwait(false) : null);
+            month.MayHaveSheetBehind || readsOld
+                ? await FactsAsync(profile, month, read, versionId, snapshot, documentId, sheetDefId, key, ct).ConfigureAwait(false)
+                : null,
+            readsOld);
     }
 
     /// <summary>
@@ -119,7 +134,7 @@ public sealed class OutOfDateApproval(
         ArgumentNullException.ThrowIfNull(ahead);
         var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
         var same = SameState(ahead.Month, month);
-        if (same ? ahead.Facts is null : !month.MayHaveSheetBehind)
+        if (same ? ahead.Facts is null : !month.MayHaveSheetBehind && !ahead.ReadsOldNumbers && month.LostFormulaTables.Count == 0)
         {
             return null;
         }
@@ -156,15 +171,15 @@ public sealed class OutOfDateApproval(
 
     private static bool SameState(CalculationFreshness a, CalculationFreshness b)
         => a.RunStartedAt == b.RunStartedAt && a.CalculatedAt == b.CalculatedAt && a.InputsChangedAt == b.InputsChangedAt
-           && a.LastInputAt == b.LastInputAt && a.ChangedRegistryCodes.SequenceEqual(b.ChangedRegistryCodes) && a.NeverCalculated == b.NeverCalculated && a.ApprovedSheets.SequenceEqual(b.ApprovedSheets)
+           && a.LastInputAt == b.LastInputAt && a.ChangedRegistryCodes.SequenceEqual(b.ChangedRegistryCodes) && a.LostFormulaTables.SequenceEqual(b.LostFormulaTables)
+           && a.NeverCalculated == b.NeverCalculated && a.ApprovedSheets.SequenceEqual(b.ApprovedSheets)
            && (a.Sheets?.Entries ?? new Dictionary<int, Calculations.SheetMoments.Moment>())
                .SequenceEqual(b.Sheets?.Entries ?? new Dictionary<int, Calculations.SheetMoments.Moment>());
 
     private async Task<OutOfDateFacts?> FactsAsync(
-        AccessProfile profile, CalculationFreshness month, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+        AccessProfile profile, CalculationFreshness month, OldNumbersRead.Causes read, int versionId, TemplateVersionSnapshot snapshot,
+        long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
     {
-        var versionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
-        var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
         var tables = snapshot.Sheets.Where(s => s.Id == sheetDefId).SelectMany(s => s.Tables).Where(t => !t.IsDeleted).Select(t => t.Id).ToList();
         if (tables.Count == 0)
         {
@@ -180,7 +195,13 @@ public sealed class OutOfDateApproval(
         var registries = month.ChangedRegistryCodes.Count == 0
             ? []
             : await RegistriesAsync(snapshot, month, sheet, tables, bound, documentId, key, ct).ConfigureAwait(false);
-        if (sheet is not { IsBehind: true } && registries.Count == 0)
+        if (read.Formulas.Count > 0)
+        {
+            var more = await changedInputs.RegistriesOfFormulasAsync(read.Codes, read.Formulas, ct).ConfigureAwait(false);
+            registries = [.. registries.UnionBy(more, r => r.Code).OrderBy(r => r.Code, StringComparer.Ordinal)];
+        }
+
+        if (sheet is not { IsBehind: true } && registries.Count == 0 && read.Lost.Count == 0)
         {
             return null;
         }
@@ -202,6 +223,14 @@ public sealed class OutOfDateApproval(
                 .ConfigureAwait(false)
             : [];
 
+        // The formulas of an edit that were not worked out: known by the mark, whether or not a methodology reads the sheet.
+        changed =
+        [
+            .. changed.Concat(read.Lost.Where(l => !changed.Any(c => c.SheetDefId == l.SheetDefId && c.PeriodKey == l.Month))
+                    .Select(l => new ChangedInput(l.SheetDefId, l.Month, l.At, null, null, Documents.CellChangeOrigins.FormulasNotWorkedOut)))
+                .OrderByDescending(c => c.ChangedAt).ThenBy(c => c.SheetDefId).ThenBy(c => c.PeriodKey),
+        ];
+
         var names = snapshot.Sheets.ToDictionary(s => s.Id);
         var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
         bool Sees(int id) => names.ContainsKey(id) && readable.CanReadSheet(id);
@@ -218,7 +247,7 @@ public sealed class OutOfDateApproval(
         var state = sheet.Own.NeverCalculated ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.Changed;
         return new OutOfDateFacts(
             Hash(state, sheet, changed, registries), state,
-            sheet.Own.CalculatedAt ?? (registries.Count > 0 ? month.RunStartedAt : null), // Only formulas calculate the sheet.
+            sheet.Own.Sheets?.Of(sheetDefId).At ?? sheet.Own.RunStartedAt, // What the numbers hold, not when the run ended.
             changes, behind, [.. registries.Select(r => new OutOfDateRegistry(r.Code, r.Name, r.ChangedAt))], hidden);
     }
 

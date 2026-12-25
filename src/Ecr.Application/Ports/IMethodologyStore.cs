@@ -723,10 +723,10 @@ public sealed record CalculationFreshness(
     public IReadOnlyCollection<int>? IncludedSheets { get; init; }
 
     /// <summary>
-    /// A table of each sheet whose formulas were not worked out after an edit, because the job was lost, and that no run has calculated since. Known
-    /// only when the whole document is asked.
+    /// A table of each sheet whose formulas were not worked out after an edit, because the job was lost, and that no run has calculated since, and
+    /// when that was found (UTC). Known only when the whole document is asked.
     /// </summary>
-    public IReadOnlyCollection<int> LostFormulaTables { get; init; } = [];
+    public IReadOnlyDictionary<int, DateTime> LostFormulaTables { get; init; } = new Dictionary<int, DateTime>();
 
     /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of

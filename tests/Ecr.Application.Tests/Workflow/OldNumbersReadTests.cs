@@ -21,6 +21,7 @@ public sealed class OldNumbersReadTests
     private const long Document = 7;
     private const int March = 202603;
     private const byte Cell = 0;
+    private static readonly DateTime Found = new(2026, 3, 5, 10, 0, 0, DateTimeKind.Utc);
     private const byte CrossPeriod = 3;
     private const byte NumberedMonth = 5;
 
@@ -92,8 +93,12 @@ public sealed class OldNumbersReadTests
 
         Assert.Equal([202601], await BehindAsync(_b.Sheet));
 
-        _months[202602] = Fresh() with { LostFormulaTables = [_a.Table] };
+        _months[202602] = Fresh() with { LostFormulaTables = new Dictionary<int, DateTime> { [_a.Table] = Found } };
         Assert.Equal([202601, 202602], await BehindAsync(_b.Sheet));
+        var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal((_a.Sheet, 202602, Found), Assert.Single(causes.Lost));
+        Assert.Equal([_a.Formula], causes.Formulas);
+        Assert.Equal(["R1"], causes.Codes);
 
         // The number of an approved month stays, whatever is behind it.
         _months[202602] = Fresh() with { ApprovedSheets = [_b.Sheet] };
