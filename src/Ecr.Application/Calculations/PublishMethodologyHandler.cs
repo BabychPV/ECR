@@ -641,7 +641,8 @@ public sealed class PublishMethodologyHandler(
             .Where(id => retired.Exists(r => Registries.Retirement.RegistryFieldReads.MayReach(id, r, definitions))).ToList();
         var reads = await retiredReaders.ImporterReadsAsync(reaching, shapes, from, ct).ConfigureAwait(false);
         await Registries.Retirement.RetiredFieldGuard
-            .RefuseAsync(registryStore, _ => reads, ct).ConfigureAwait(false);
+            // No rows here: the lock of retirements is held, and a second batch of rows could cross another publication's.
+            .RefuseAsync(registryStore, _ => reads, ct, hold: false).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1964,6 +1965,13 @@ public sealed class PublishMethodologyHandler(
                     switchedOff = await PublicationApprovedBindings
                         .GuardAsync(added, bindingMonths, bindings, uow, token).ConfigureAwait(false);
                     diff = await WithSwitchedOffAsync(diff, switchedOff, token).ConfigureAwait(false);
+                }
+
+                // A library also takes turns with retirements (its importers read registries its own text doesn't name). Before any
+                // registry row: the order is at IPublicationOrder.
+                if (methodology.Kind == MethodologyKind.Library && order is not null)
+                {
+                    await order.EnterRetiredFieldsAsync(token).ConfigureAwait(false);
                 }
 
                 // The registry rows are locked here, after the golden set, so that entries can be saved while it runs.
