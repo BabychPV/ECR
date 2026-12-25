@@ -276,10 +276,22 @@ public sealed partial class QuartzJobAdapter(
         {
             // Скасування — не провал: його попросили. Але й не успіх, і стан
             // мусить це розрізняти.
+            Probe($"{jobId} cancelled");
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
-            await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
+            try
+            {
+                await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
+                Probe($"{jobId} marked");
+            }
+            catch (Exception ex)
+            {
+                Probe($"{jobId} the mark threw {ex.GetType().Name}: {ex.Message}");
+                throw;
+            }
+
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
                 .ConfigureAwait(false);
+            Probe($"{jobId} closed");
 
             // ⛔ Скасовано ПОТОЧНИЙ прогін, а не розклад — див. гілку успіху.
             if (!isRecurring)
@@ -456,6 +468,12 @@ public sealed partial class QuartzJobAdapter(
             await marks.OnNotDoneAsync(jobId, payload, CancellationToken.None).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Probe only, never to be merged.</summary>
+    public static System.Collections.Concurrent.ConcurrentQueue<string> ProbeLines { get; } = new();
+
+    private static void Probe(string line)
+        => ProbeLines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.fff ", System.Globalization.CultureInfo.InvariantCulture) + line);
 
     /// <summary>Зупиняє насос биття і дочікується його завершення.</summary>
     private static async Task StopHeartbeatAsync(CancellationTokenSource stop, Task loop)

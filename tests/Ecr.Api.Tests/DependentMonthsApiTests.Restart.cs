@@ -162,7 +162,8 @@ public sealed partial class DependentMonthsApiTests
                 waiting.Count == 0,
                 "The job is queued, so nothing else may wait: the process ends too early. Waiting: "
                 + string.Join("; ", waiting.Select(o => $"{o.Kind} {o.DedupKey} created {o.CreatedAt:HH:mm:ss.fff} available {o.AvailableAt:HH:mm:ss.fff} attempts {o.Attempts}"))
-                + ". Open jobs: " + string.Join("; ", all.Select(j => $"{j.JobId} {j.State} {j.CreatedAt:HH:mm:ss.fff} {j.InstanceId}")));
+                + ". Open jobs: " + string.Join("; ", all.Select(j => $"{j.JobId} {j.State} {j.CreatedAt:HH:mm:ss.fff}"))
+                + ". PROBE: " + string.Join("; ", Ecr.Infrastructure.Jobs.QuartzJobAdapter.ProbeLines));
         }
 
         await using (var db = s.Builder.CreateContext())
