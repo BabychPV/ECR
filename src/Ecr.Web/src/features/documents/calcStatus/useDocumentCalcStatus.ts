@@ -1,20 +1,25 @@
 import { useMemo } from 'react';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
+import { jittered } from '@/shared/polling/pollBackoff';
 import { lastSavedAtOf } from '../issues/savedEdits';
 import type { DocumentCalcStatus } from './calcStatusModel';
 
-/** Wait window for the edit job after the first fast part (`FastAwaitAfterSaveMs`) — every 3 s. */
+/** The pace after the first fast part (`FastAwaitAfterSaveMs`): waiting for the job of an edit, and any job that waits or runs - every 3 s. */
 export const CalcStatusPollMs = 3_000;
 
 /**
- * ✎ fx-calc-issues-ui-1213 AC-3 (tester b67: the problem appeared after 7.5 s, target ≤ 5 s; human decision 13.12): while a job
- * is queued or running (server state: survives reload, foreign and night jobs are visible) — every 1 s; one polling
- * iteration of 3 s gave up to 3 s of extra waiting after the run ended.
+ * ✎ fx-calc-issues-ui-1213 AC-3 (tester b67: the problem appeared after 7.5 s, target ≤ 5 s; human decision 13.12): every 1 s
+ * just after an edit (`FastAwaitAfterSaveMs`), and while somebody waits for what they have asked for: the recalculation started here, the
+ * newest values of the source.
+ *
+ * ✎ F80: before, every second as long as any job ran: about 31 requests per edit, and 1000 a second when 1000 people edit. The end of a run
+ * longer than the fast part is now seen up to one `CalcStatusPollMs` later. The same for a run that begins long after the edit (it stood
+ * in the queue, or somebody else has started it): nobody here waits for its first seconds.
  */
 export const CalcStatusActivePollMs = 1_000;
 
-/** For how long after saving the edit-job wait window polls every second (the job becomes visible after the server merge window). */
+/** For how long after an edit the state is asked every second (the job becomes visible after the server merge window; the run of a small document also ends in it). */
 export const FastAwaitAfterSaveMs = 10_000;
 
 /**
@@ -132,9 +137,11 @@ export function calcStatusPollMs(
   // ✎ fx-ux-b48-meds AC-1: all running jobs are followed by the long request `…/jobs/{id}/settle` (the server waits for the end and returns the state) —
   // polling `calc-status` every second for them would duplicate it (≈ 3-4 extra requests per edit). The end of a job puts the state into the cache.
   if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
-  if (localActive || (data?.activeJobs.length ?? 0) > 0 || refreshRuns(data?.sourceRefresh)) return CalcStatusActivePollMs;
-  const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
-  if (awaiting) return now - savedAt < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
+  if (localActive || refreshRuns(data?.sourceRefresh)) return CalcStatusActivePollMs;
+  const sinceSave = savedAt === null ? Number.POSITIVE_INFINITY : now - savedAt;
+  const runs = (data?.activeJobs.length ?? 0) > 0;
+  const awaiting = sinceSave < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
+  if (runs || awaiting) return sinceSave < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
   return data?.resultsStale === true ? CalcStatusStalePollMs : false;
 }
 
@@ -214,7 +221,9 @@ export function useCalcStatusAnswer(
       const savedAt = lastSavedAtOf(documentId);
       if (savedAt !== null && (data?.activeJobs.length ?? 0) > 0) jobSeenAfterSave.set(documentId, savedAt);
 
-      return calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
+      const pace = calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
+      // Everybody who shows the state gets the same spread (one answer - one number), so their questions still are one request.
+      return pace === false ? false : jittered(pace, state.state.dataUpdatedAt);
     },
   });
 

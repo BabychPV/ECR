@@ -41,8 +41,8 @@ describe('calcStatusPollMs', () => {
     expect(calcStatusPollMs(run, false, now - FastAwaitAfterSaveMs, now)).toBe(CalcStatusPollMs);
     expect(calcStatusPollMs(run, false, now - 600_000, now, now - 600_000)).toBe(CalcStatusPollMs);
     expect(calcStatusPollMs(run, false, null, now)).toBe(CalcStatusPollMs);
-    expect(calcStatusPollMs({ ...quiet, sourceRefresh: { state: 'Reading' } } as unknown as DocumentCalcStatus, false, null, now)).toBe(CalcStatusPollMs);
-    // The person has pressed "Recalculate" here and waits for this very run.
+    // Somebody has pressed "Recalculate" here, or asked the source for its newest values, and waits for it.
+    expect(calcStatusPollMs({ ...quiet, sourceRefresh: { state: 'Reading' } } as unknown as DocumentCalcStatus, false, null, now)).toBe(CalcStatusActivePollMs);
     expect(calcStatusPollMs(run, true, null, now)).toBe(CalcStatusActivePollMs);
   });
 
