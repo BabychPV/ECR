@@ -108,8 +108,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
         return documents;
     }
 
-    /// <summary>Results of the current run of each document, in the first table it has in the month.</summary>
-    private async Task AddResultsAsync(IReadOnlyList<long> documents, int from, int count)
+    /// <summary>Results of the current run of each document, in the given table or the first one it has in the month.</summary>
+    private async Task AddResultsAsync(IReadOnlyList<long> documents, int from, int count, int? tableDefId = null)
     {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
@@ -121,7 +121,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
                 INSERT INTO calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
                 SELECT NEXT VALUE FOR calc.CalculationResultSeq, r.Id, {version}, {March}, {document}, N'row', CONCAT(N'OUT', {from} + n.i), 1, u.Id, i.Id
                   FROM (SELECT Id FROM calc.CalculationRun WHERE DocumentId = {document} AND PeriodKey = {March} AND Status = N'Current') AS r
-                 CROSS JOIN (SELECT MIN(Id) AS Id FROM doc.TableInstance WHERE DocumentId = {document} AND PeriodKey = {March}) AS i
+                 CROSS JOIN (SELECT MIN(Id) AS Id FROM doc.TableInstance
+                              WHERE DocumentId = {document} AND PeriodKey = {March} AND TableDefId = ISNULL({tableDefId}, TableDefId)) AS i
                  CROSS JOIN (SELECT MIN(Id) AS Id FROM uom.Unit) AS u
                  CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
                 """);
