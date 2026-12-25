@@ -10,6 +10,7 @@ export type GasStreamList = components['schemas']['GasStreamListDto'];
 export type GasStreamListItem = components['schemas']['GasStreamListItemDto'];
 export type GasStreamDetail = components['schemas']['GasStreamDetailDto'];
 export type GasCase = components['schemas']['GasCaseDto'];
+export type GasSumCheck = components['schemas']['GasSumCheckDto'];
 export type GasVersion = components['schemas']['GasVersionDto'];
 export type GasComponent = components['schemas']['GasComponentDto'];
 export type GasComponentValue = components['schemas']['GasComponentValue'];
@@ -73,12 +74,14 @@ export function sumOf(values: readonly { molPct: string | number }[]): number {
   return Math.round(values.reduce((total, value) => total + Number(value.molPct), 0) * 1e9) / 1e9;
 }
 
-/** Σ tolerance around 100 (the same as on the server — `GasCompositionRules.SumTolerance`). */
-export const SumTolerance = 0.5;
-
-/** Whether Σ is outside 100 ± 0.5 (an empty composition too). */
-export function deviates(sum: number): boolean {
-  return sum === 0 || Math.abs(sum - 100) > SumTolerance + 1e-12;
+/**
+ * Whether Σ is a finding: there is no composition, or Σ is further from 100 than the rule of the registry allows (the same as on the server,
+ * `GasCompositionRules.Deviates`). Without an active rule only an empty composition is one: no number is guessed here.
+ */
+export function deviates(sum: number, check: GasSumCheck | null): boolean {
+  if (sum === 0) return true;
+  const tolerance = check?.tolerance ?? null;
+  return tolerance !== null && Math.abs(sum - 100) > Number(tolerance) + 1e-12;
 }
 
 /** Version effective month in the interface language: `2026-03-01` → "March 2026". */

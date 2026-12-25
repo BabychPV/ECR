@@ -122,16 +122,16 @@ test.describe('Склад газу: потік, кейс, версії (D-NEW)',
 
     await page.screenshot({ path: test.info().outputPath('gas-composition-light-1440.png') });
 
-    // Правка новішої версії зі Σ поза допуском — «Save» недоступна до підтвердження.
+    // A change of the newer version to a sum off 100 %: a finding with a text, saved without a question, marked in the drawer.
     await winter.locator('[data-from="2026-03-01"]').getByRole('button', { name: 'Edit' }).click();
     await molPct(page, 'Methane').fill('90');
     const save = page.getByTestId('gas-version-editor').getByRole('button', { name: 'Save' });
-    await expect(save).toBeDisabled();
-    await page.getByRole('checkbox', { name: /Save with Σ = 93\.5 %/ }).check();
+    await expect(page.getByTestId('gas-sum-text')).toContainText('6.5 %');
     await expect(save).toBeEnabled();
     await page.screenshot({ path: test.info().outputPath('gas-composition-editor-light-1440.png') });
     await save.click();
     await expect(page.getByTestId('gas-version-editor')).toBeHidden({ timeout: 30_000 });
+    await expect(winter.locator('[data-from="2026-03-01"]').getByTestId('gas-version-off')).toBeVisible({ timeout: 30_000 });
 
     // Темна тема й 375 px. Меню користувача — під шторкою: закрити, перемкнути тему, відкрити потік знову.
     await page.keyboard.press('Escape');

@@ -50650,6 +50650,7 @@ export interface components {
             import: components["schemas"]["GasImportStatusDto"];
             /** @description Потоки. */
             streams: components["schemas"]["GasStreamListItemDto"][];
+            sumCheck: null | components["schemas"]["GasSumCheckDto"];
         };
         /** @description Потік у переліку. */
         GasStreamListItemDto: {
@@ -50660,7 +50661,7 @@ export interface components {
             caseCount: number;
             /**
              * Format: int32
-             * @description Версій, у яких Σ поза 100 ± 0.5 (зокрема без складу).
+             * @description Versions whose sum is further from 100 % than the rule allows, or that have no composition.
              */
             deviatingVersions: number;
             /** @description Прихований у списках. */
@@ -50683,7 +50684,7 @@ export interface components {
             latestFrom: null | string;
             /**
              * Format: int32
-             * @description Версій, у яких 0 &lt; Σ &lt; 90 % (у FLERT — 7 кейсів): найімовірніше неповний склад.
+             * @description Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.
              */
             lowSumVersions: number;
             /** @description Назва. */
@@ -50728,10 +50729,20 @@ export interface components {
             /** @description Номер. */
             number: null | string;
         };
+        /** @description The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it. */
+        GasSumCheckDto: {
+            /** @description Code of the registry of cases that holds the rule. */
+            registryCode: string;
+            /** @description Code of the rule; `null` - no active rule adds up the components. */
+            ruleCode: null | string;
+            /**
+             * Format: decimal
+             * @description Allowed deviation from 100, mol %; `null` - the sum is not compared.
+             */
+            tolerance: null | string;
+        };
         /** @description Нова версія кейсу (або перша версія нового кейсу). */
         GasVersionCreateRequest: {
-            /** @description Підтвердження Σ поза 100 ± 0.5. */
-            acceptSumDeviation: boolean;
             /** @description Кейс. */
             caseName: string;
             /** @description Компоненти. */
@@ -50827,8 +50838,6 @@ export interface components {
         };
         /** @description Зміна версії. */
         GasVersionUpdateRequest: {
-            /** @description Підтвердження Σ поза 100 ± 0.5. */
-            acceptSumDeviation: boolean;
             /** @description Компоненти (повний склад версії). */
             components: components["schemas"]["GasComponentValue"][];
             /**

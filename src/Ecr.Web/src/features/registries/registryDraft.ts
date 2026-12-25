@@ -237,6 +237,7 @@ export function draftRules(draft: RegistryDraftDto, language: string): RuleDraft
     severity: rule.severity,
     message: localizedText(rule.messageL10n, language),
     isActive: rule.isActive,
+    parametersJson: rule.parametersJson,
   }));
 }
 

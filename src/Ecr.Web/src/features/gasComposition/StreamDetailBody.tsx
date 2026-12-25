@@ -17,13 +17,17 @@ import {
   type GasChangeResult,
   type GasComponent,
   type GasStreamDetail,
+  type GasSumCheck,
   type GasVersion,
 } from './api';
+import { rounded, sumText } from './sumText';
 import { VersionEditorModal, type VersionEditorTarget } from './VersionEditorModal';
 
 interface Props {
   readonly stream: GasStreamDetail;
   readonly components: readonly GasComponent[];
+  /** How Σ is compared with 100 %; `null` — not known. */
+  readonly sumCheck: GasSumCheck | null;
   readonly onChanged: (result: GasChangeResult) => void;
 }
 
@@ -43,14 +47,11 @@ function deleteText(deleting: { version: GasVersion; previous: GasVersion | unde
     : t('gasComposition.deleteVersionGap', { to: lastMonthOf(version.validTo) });
 }
 
-/** Version Σ as text: up to six digits, without trailing zeros. */
-const sumText = (sum: string): string => String(Math.round(Number(sum) * 1e6) / 1e6);
-
 /**
  * Stream drawer (D-NEW): attributes and cases, each — a version scale "from → to" (current, closed, Σ). Actions: new version
  * (a copy of the previous), open/change, delete (the previous one is extended), new case, rename case.
  */
-export default function StreamDetailBody({ stream, components, onChanged }: Props): JSX.Element {
+export default function StreamDetailBody({ stream, components, sumCheck, onChanged }: Props): JSX.Element {
   const [editor, setEditor] = useState<VersionEditorTarget | null>(null);
   const [deleting, setDeleting] = useState<{ version: GasVersion; previous: GasVersion | undefined } | null>(null);
   const [renaming, setRenaming] = useState<GasCase | null>(null);
@@ -160,6 +161,7 @@ export default function StreamDetailBody({ stream, components, onChanged }: Prop
                   const index = item.versions.indexOf(version);
                   const previous = index > 0 ? item.versions[index - 1] : undefined;
                   const locked = version.locks.length > 0;
+                  const off = deviates(Number(version.sum), sumCheck);
                   const readOnly = !stream.canEdit || locked;
                   return (
                     <Table.Tr key={version.id} data-testid="gas-version-row" data-from={version.validFrom}>
@@ -181,13 +183,24 @@ export default function StreamDetailBody({ stream, components, onChanged }: Prop
                       </Table.Td>
                       <Table.Td ta="end">
                         {version.noComposition ? (
-                          <Badge size="sm" variant="light" color="statusWarning">
-                            {t('gasComposition.noComposition')}
-                          </Badge>
+                          <Tooltip label={sumText(0, sumCheck)} multiline w={320}>
+                            <Badge size="sm" variant="light" color="statusWarning">
+                              {t('gasComposition.noComposition')}
+                            </Badge>
+                          </Tooltip>
                         ) : (
-                          <Text size="sm" span {...(deviates(Number(version.sum)) ? { c: 'statusWarning', fw: 600 } : {})}>
-                            {sumText(version.sum)}
-                          </Text>
+                          <>
+                            <Text size="sm" span {...(off ? { c: 'statusWarning', fw: 600 } : {})}>
+                              {rounded(Number(version.sum))}
+                            </Text>
+                            {off && (
+                              <Tooltip label={sumText(Number(version.sum), sumCheck)} multiline w={320}>
+                                <Badge size="sm" variant="light" color="statusWarning" ml="xs" data-testid="gas-version-off">
+                                  {t('gasComposition.statDeviating')}
+                                </Badge>
+                              </Tooltip>
+                            )}
+                          </>
                         )}
                         {locked && (
                           <Tooltip label={t('gasComposition.lockedHint')} multiline w={260}>
@@ -236,6 +249,7 @@ export default function StreamDetailBody({ stream, components, onChanged }: Prop
         streamId={stream.id}
         target={editor}
         components={components}
+        sumCheck={sumCheck}
         onClose={() => setEditor(null)}
         onSaved={(result) => {
           setEditor(null);
