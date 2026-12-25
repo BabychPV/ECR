@@ -191,6 +191,81 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     }
 
     /// <summary>
+    /// Two results of one calculation that contradict each other give no number. Such a value is empty in every view, never 0, and where the cell
+    /// has a number of its own that one is shown - with the numbers in blocks and without, with a condition on the calculation and without.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "rpt-wide-view-row-size")]
+    [InlineData(TableLayoutKind.MonthsInColumns, 24, false, false)]
+    [InlineData(TableLayoutKind.MonthsInColumns, 24, false, true)]
+    [InlineData(TableLayoutKind.MonthsInColumns, 180, true, false)]
+    [InlineData(TableLayoutKind.MonthsInColumns, 180, true, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, 24, false, false)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, 24, false, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, 240, true, false)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, 240, true, true)]
+    public async Task A_result_without_a_number_shows_the_number_of_the_cell_or_nothing(TableLayoutKind kind, int count, bool blocks, bool condition)
+    {
+        var year = kind == TableLayoutKind.MonthsInColumns;
+        var columns = Enumerable.Range(0, count).Select(i => new WideColumn(YearCode((i / 12) + 1, (i % 12) + 1), CellDataType.Calculated, year ? (byte)((i % 12) + 1) : null)).ToList();
+        columns.Add(new WideColumn("KEY", CellDataType.String));
+        var (empty, kept) = (YearCode(1, 5), YearCode(1, 6));
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, kind, columns);
+        await SetLayoutAsync(v.VersionId, year ? 1 : 0);
+        var doc = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+        var methodology = await BindAsync(v, columns);
+        if (condition)
+        {
+            await ExecuteAsync($"UPDATE cfg.CalculationBinding SET MatchJson = N'{{\"{v.Cols["KEY"]}\":\"text 1\"}}' WHERE TableDefId = {v.TableId}");
+        }
+
+        var expected = columns.ToDictionary(c => c.Code, c => c.Code == "KEY" ? "text 1" : (object?)YearNumber(c.Code), StringComparer.Ordinal);
+        for (var month = 1; month <= (year ? 12 : 1); month++)
+        {
+            await SeedPeriodAsync(doc, v, methodology, 209900 + month, year ? columns.Where(c => c.Month == month || (month == 1 && c.Month is null)).ToList() : columns, expected);
+        }
+
+        await ExecuteAsync($"""
+            INSERT INTO calc.CalculationResult
+                (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId, Kind)
+            SELECT PeriodKey, NEXT VALUE FOR calc.CalculationResultSeq, CalculationRunId, MethodologyVersionId, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value + 1, UnitId, Kind
+              FROM calc.CalculationResult WHERE MethodologyVersionId = {methodology} AND OutputCode IN (N'O_{empty}', N'O_{kept}');
+            IF @@ROWCOUNT <> 2 THROW 50000, N'the second results are not there', 1;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+            SELECT r.PeriodKey, r.Id, {v.Cols[kept]}, {v.TableId}, 7.5, 1
+              FROM doc.TableRow AS r JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+             WHERE ti.DocumentId = {doc} AND r.RowKey = N'R1' AND r.PeriodKey = {(year ? 209906 : 209901)};
+            IF @@ROWCOUNT <> 1 THROW 50000, N'the cell is not there', 1;
+            """);
+        expected[empty] = null;
+        expected[kept] = 7.5m;
+
+        await GenerateAsync(v.VersionId, routing: false);
+        var stable = Sanitize($"v_{tpl}_S_T");
+        foreach (var view in new[] { stable, stable + "_v1" })
+        {
+            Assert.True(blocks == (await DefinitionAsync(view)).Contains("(m.Slot - 1) / ", StringComparison.Ordinal), $"{view}: blocks expected {blocks}");
+            var rows = await NamedAsync($"SELECT * FROM rpt.[{view}] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _PeriodKey IN (209901, 209905, 209906)");
+            Assert.Equal(year ? 3 : 1, rows.Count);
+            Assert.All(rows, row => Same(expected, row));
+        }
+
+        if (!year)
+        {
+            return;
+        }
+
+        var months = (await NamedAsync($"SELECT * FROM rpt.[{stable}_m] WHERE _DocumentId = {doc} AND _RowKey = N'R1' AND _Month IN (4, 5, 6)"))
+            .ToDictionary(r => Convert.ToInt32(r["_Month"], CultureInfo.InvariantCulture), r => r["G01"]);
+        Assert.Equal(new object?[] { YearNumber(YearCode(1, 4)), null, 7.5m }, new[] { months[4], months[5], months[6] });
+        var (revision, dataset) = await PublishColumnsAsync(tpl, ReportDatasetSourceShape.Wide, columns.Where(c => c.Type == CellDataType.Calculated).ToList());
+        expected.Remove("KEY");
+        Same(expected, Assert.Single(await NamedAsync($"SELECT * FROM rpt.[{dataset}] WHERE _DocumentId = {doc} AND _RowKey = N'R1'")));
+        Same(expected, Assert.Single(await PreviewRowsAsync(revision, doc), r => (string)r["_RowKey"]! == "R1"));
+    }
+
+    /// <summary>
     /// Only a view whose row would not fit pays for the blocks: the last table that fits keeps its columns apart, one column more goes in blocks,
     /// and both are read whole. Where the border is follows from the bytes a column takes in all layers of the view, not from a number of columns.
     /// </summary>
