@@ -369,7 +369,7 @@ public sealed class OldNumbersRead(
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()
     {
-        var steps = _reads!.SelectMany(r => r).Distinct().Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Any())
+        var steps = _reads!.SelectMany(r => r).Distinct().Where(d => d.DependsOnKind != DependencyExtractor.KindCell && Formulas(d).Length > 0)
             .DistinctBy(d => (d.DependsOnKind, d.PeriodOffset)).ToList();
         var months = new List<int> { periodKey };
         for (var i = 0; i < months.Count; i++)
