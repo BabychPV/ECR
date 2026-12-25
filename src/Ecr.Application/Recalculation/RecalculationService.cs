@@ -373,11 +373,12 @@ public sealed class RecalculationService(
     /// <param name="ct">Cancellation token.</param>
     /// <param name="changedColumns">Gets the columns changed in the copies: other months may read them.</param>
     /// <param name="submittedWritten">Gets the submitted copies that were written.</param>
+    /// <param name="eachCopy">Runs the pass of one copy: the job decides there whether a busy copy holds up the others; <c>null</c> - it does.</param>
     /// <returns>Number of cells written.</returns>
     public async Task<int> RecalculateCopiesReadingAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<(int TableDefId, int ColumnDefId)> changed, RecalculationSharedLoad shared,
         CancellationToken ct, HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
-        HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null)
+        HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null, Func<Func<Task<int>>, Task<int>>? eachCopy = null)
     {
         ArgumentNullException.ThrowIfNull(changed);
         ArgumentNullException.ThrowIfNull(shared);
@@ -390,8 +391,12 @@ public sealed class RecalculationService(
         var written = 0;
         foreach (var ofVersion in instances.Where(i => i.SheetCopyId is not null).GroupBy(i => i.TemplateVersionId).OrderBy(g => g.Key))
         {
-            var index = RecalculationPlanBuilder.SnapshotIndex.For(await metadata.GetAsync(ofVersion.Key, ct).ConfigureAwait(false));
-            var readers = SheetCopyReaders.Of(await shared.DependenciesAsync(ofVersion.Key, ct).ConfigureAwait(false), changed, index);
+            var snapshot = await metadata.GetAsync(ofVersion.Key, ct).ConfigureAwait(false);
+            var index = RecalculationPlanBuilder.SnapshotIndex.For(snapshot);
+            var rollups = snapshot.HasActiveRollupOrCheck
+                ? SheetCopyReaders.RollupsOf(await shared.RelationsAsync(ofVersion.Key, ct).ConfigureAwait(false), snapshot)
+                : [];
+            var readers = SheetCopyReaders.Of(await shared.DependenciesAsync(ofVersion.Key, ct).ConfigureAwait(false), changed, index, rollups);
             if (readers.Count == 0)
             {
                 continue;
@@ -403,10 +408,20 @@ public sealed class RecalculationService(
             var pass = new CopyPass(readers, copies.Select(g => g.Key!.Value).ToHashSet(), shared, rowStore, cellStore);
             foreach (var copy in copies)
             {
-                written += await RunAsync(
-                        copy.First(), dirty: null, ct, sheetDefId: null, heldSheet: null, instances, changedColumns,
-                        shared: shared, writeSubmitted: true, submittedWritten: submittedWritten, allowClosed: true, copyPass: pass)
-                    .ConfigureAwait(false);
+                // Added only once the copy is written: one that is put off has changed nothing.
+                var ofCopy = new HashSet<(int TableDefId, int ColumnDefId)>();
+                var submittedCopy = new HashSet<(int SheetDefId, long? CopyId)>();
+                var inCopy = eachCopy is null ? await PassAsync().ConfigureAwait(false) : await eachCopy(PassAsync).ConfigureAwait(false);
+                if (inCopy > 0)
+                {
+                    written += inCopy;
+                    changedColumns?.UnionWith(ofCopy);
+                    submittedWritten?.UnionWith(submittedCopy);
+                }
+
+                Task<int> PassAsync() => RunAsync(
+                    copy.First(), dirty: null, ct, sheetDefId: null, heldSheet: null, instances, ofCopy,
+                    shared: shared, writeSubmitted: true, submittedWritten: submittedCopy, allowClosed: true, copyPass: pass);
             }
         }
 

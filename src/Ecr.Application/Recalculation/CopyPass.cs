@@ -9,7 +9,9 @@ namespace Ecr.Application.Recalculation;
 /// tables of all copies are known at the start, so the first copy reads for all of them.
 /// </summary>
 /// <remarks>
-/// Lives as long as the pass. A copy writes only its own tables and reads no other copy, so nothing read here gets old within the pass.
+/// Lives as long as the pass. A copy writes only its own tables and reads no other copy, so nothing read here gets old by what the pass itself
+/// writes. An edit of a person while it runs may be missed by the copies after the first one: that edit has a job of its own, which waits for
+/// this one and works them out again.
 /// </remarks>
 /// <param name="readers">Formulas that read what has changed.</param>
 /// <param name="copyIds">The copies of the pass.</param>
