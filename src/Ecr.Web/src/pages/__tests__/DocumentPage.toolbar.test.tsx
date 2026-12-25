@@ -327,7 +327,7 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
       const row = await screen.findByTestId('document-actions', {}, { timeout: SlowEnvTimeout });
       await within(row).findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2024)⟧' }, { timeout: SlowEnvTimeout });
 
-      expect(visibleActions(row)).toEqual(['⟦workflow.reject⟧', '⟦document.moreActions⟧', '⟦workflow.approvePeriod (period=January 2024)⟧']);
+      expect(visibleActions(row)).toEqual(['⟦workflow.rejectPeriod (period=January 2024)⟧', '⟦document.moreActions⟧', '⟦workflow.approvePeriod (period=January 2024)⟧']);
       expect(
         within(row)
           .getAllByRole('button')

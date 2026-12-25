@@ -11,9 +11,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.issueErrors.unknown', N'ru', N'Есть ошибки'),
     (N'document.issueErrors.unknown', N'kz', N'Қателер бар'),
     (N'document.issueErrors.hint', N'ru', N'Документ: ошибок {errors}, предупреждений {warnings}. Этот лист: ошибок {sheetErrors}, предупреждений {sheetWarnings}. Нажмите, чтобы открыть «Замечания».'),
-    (N'document.issueErrors.hint', N'kz', N'Құжат: қателер {errors}, ескертулер {warnings}. Осы парақ: қателер {sheetErrors}, ескертулер {sheetWarnings}. «Ескертпелерді» ашу үшін басыңыз.'),
+    (N'document.issueErrors.hint', N'kz', N'Құжат: қателер {errors}, ескертулер {warnings}. Осы парақ: қателер {sheetErrors}, ескертулер {sheetWarnings}. «Ескертулерді» ашу үшін басыңыз.'),
     (N'document.issueErrors.unknownHint', N'ru', N'В таблицах документа есть ошибки проверки. Нажмите, чтобы открыть «Замечания».'),
-    (N'document.issueErrors.unknownHint', N'kz', N'Құжат кестелерінде тексеру қателері бар. «Ескертпелерді» ашу үшін басыңыз.'),
+    (N'document.issueErrors.unknownHint', N'kz', N'Құжат кестелерінде тексеру қателері бар. «Ескертулерді» ашу үшін басыңыз.'),
     (N'inspector.issues.sheetLocked', N'ru', N'Этот месяц листа подан или утверждён: пустые ячейки здесь не считаются замечаниями.'),
     (N'inspector.issues.sheetLocked', N'kz', N'Осы парақтың бұл айы тапсырылды немесе бекітілді: мұндағы бос ұяшықтар ескерту ретінде саналмайды.'),
     (N'inspector.issues.documentStill', N'ru', N'В документе остаются ошибок: {errors}, предупреждений: {warnings}.'),
@@ -46,13 +46,13 @@ SELECT v.[Key], v.Lang, v.OldVal
   FROM (VALUES
     (N'document.validation.issuesErrors', N'en', N'Data rules: no errors. Issues still lists {count} error(s) (calculation, required cells) — open Issues.'),
     (N'document.validation.issuesErrors', N'ru', N'Правила данных: ошибок нет. В «Замечаниях» остаётся ошибок: {count} (расчёт, обязательные ячейки) — откройте «Замечания».'),
-    (N'document.validation.issuesErrors', N'kz', N'Деректер ережелері: қате жоқ. «Ескертпелерде» қателер қалды: {count} (есептеу, міндетті ұяшықтар) — «Ескертпелерді» ашыңыз.'),
+    (N'document.validation.issuesErrors', N'kz', N'Деректер ережелері: қате жоқ. «Ескертулерде» қателер қалды: {count} (есептеу, міндетті ұяшықтар) — «Ескертулерді» ашыңыз.'),
     (N'document.validation.issuesWarnings', N'en', N'Data rules: no errors. Issues still lists {count} warning(s).'),
     (N'document.validation.issuesWarnings', N'ru', N'Правила данных: ошибок нет. В «Замечаниях» остаётся предупреждений: {count}.'),
-    (N'document.validation.issuesWarnings', N'kz', N'Деректер ережелері: қате жоқ. «Ескертпелерде» ескертулер қалды: {count}.'),
+    (N'document.validation.issuesWarnings', N'kz', N'Деректер ережелері: қате жоқ. «Ескертулерде» ескертулер қалды: {count}.'),
     (N'document.validation.errorsIssues', N'en', N'Validation found {count} error(s). Issues also lists {issues} more item(s) (calculation, required cells).'),
     (N'document.validation.errorsIssues', N'ru', N'Проверка нашла ошибок: {count}. Кроме них в «Замечаниях» ещё пунктов: {issues} (расчёт, обязательные ячейки).'),
-    (N'document.validation.errorsIssues', N'kz', N'Тексеру {count} қате тапты. Одан бөлек «Ескертпелерде» тағы {issues} тармақ бар (есептеу, міндетті ұяшықтар).')
+    (N'document.validation.errorsIssues', N'kz', N'Тексеру {count} қате тапты. Одан бөлек «Ескертулерде» тағы {issues} тармақ бар (есептеу, міндетті ұяшықтар).')
        ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO

@@ -8,7 +8,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'inspector.issues.triggerTitle', N'ru', N'Что нужно исправить: на этом листе — {sheet}, во всём документе — {document}'),
     (N'inspector.issues.triggerTitle', N'kz', N'Түзету керек: осы парақта — {sheet}, бүкіл құжатта — {document}'),
     (N'inspector.issues.scopeLabel', N'ru', N'Показать замечания'),
-    (N'inspector.issues.scopeLabel', N'kz', N'Ескертпелерді көрсету'),
+    (N'inspector.issues.scopeLabel', N'kz', N'Ескертулерді көрсету'),
     (N'inspector.issues.scopeSheet', N'ru', N'Этот лист ({count})'),
     (N'inspector.issues.scopeSheet', N'kz', N'Осы парақ ({count})'),
     (N'inspector.issues.scopeDocument', N'ru', N'Весь документ ({count})'),
@@ -140,7 +140,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'inspector.issues.calc.stepError.why', N'ru', N'Проверьте значения этих строк; в «Подробностях» — шаг, который не выполнился.'),
     (N'inspector.issues.calc.stepError.why', N'kz', N'Осы жолдардың мәндерін тексеріңіз; «Толығырақ» бөлімінде — орындалмаған қадам.'),
     (N'document.notices.showIssues', N'ru', N'Показать замечания'),
-    (N'document.notices.showIssues', N'kz', N'Ескертпелерді көрсету'),
+    (N'document.notices.showIssues', N'kz', N'Ескертулерді көрсету'),
     (N'document.notices.reopenedShowMonths', N'ru', N'Показать по месяцам ({count})'),
     (N'document.notices.reopenedShowMonths', N'kz', N'Айлар бойынша көрсету ({count})'),
     (N'document.notices.reopenedHideMonths', N'ru', N'Скрыть месяцы'),
@@ -241,3 +241,28 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
 OPTION (RECOMPILE);
 GO
 -- DOCUX:issues ── кінець секції ──
+-- DOCUX:issues -- one Kazakh word for the issues of a document: the one the tab is called by (inspector.tabIssues).
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'document.validationTitle', N'kz', N'Тексеру ескертпелері', N'Тексеру ескертулері'),
+    (N'documents.summaryWithIssues', N'kz', N'Ескертпелері бар', N'Ескертулері бар'),
+    (N'err.ECR-SUB-4221.hiddenIssues', N'kz', N'Сіздің көру аймағыңыздан тыс ескертпелер бар — тапсыру бұғатталған. Жоба иесіне хабарласыңыз.', N'Сіздің көру аймағыңыздан тыс ескертулер бар — тапсыру бұғатталған. Жоба иесіне хабарласыңыз.'),
+    (N'document.noIssues', N'kz', N'Ескертпелер жоқ', N'Ескертулер жоқ'),
+    (N'document.issuesCount.one', N'kz', N'{count} ескертпе', N'{count} ескерту'),
+    (N'document.issuesCount.few', N'kz', N'{count} ескертпе', N'{count} ескерту'),
+    (N'document.issuesCount.many', N'kz', N'{count} ескертпе', N'{count} ескерту'),
+    (N'document.issuesCount.other', N'kz', N'{count} ескертпе', N'{count} ескерту'),
+    (N'inspector.issues.calcPending', N'kz', N'Қайта есептелуде… ескертпелер жаңартылады', N'Қайта есептелуде… ескертулер жаңартылады'),
+    (N'inspector.issues.calcStale', N'kz', N'Есеп ескірген — ескертпелер өзекті болмауы мүмкін', N'Есеп ескірген — ескертулер өзекті болмауы мүмкін'),
+    (N'document.issueErrors.hint', N'kz', N'Құжат: қателер {errors}, ескертулер {warnings}. Осы парақ: қателер {sheetErrors}, ескертулер {sheetWarnings}. «Ескертпелерді» ашу үшін басыңыз.', N'Құжат: қателер {errors}, ескертулер {warnings}. Осы парақ: қателер {sheetErrors}, ескертулер {sheetWarnings}. «Ескертулерді» ашу үшін басыңыз.'),
+    (N'document.issueErrors.unknownHint', N'kz', N'Құжат кестелерінде тексеру қателері бар. «Ескертпелерді» ашу үшін басыңыз.', N'Құжат кестелерінде тексеру қателері бар. «Ескертулерді» ашу үшін басыңыз.'),
+    (N'document.validation.issuesErrors', N'kz', N'Деректер ережелері: қате жоқ. «Ескертпелерде» қателер қалды: {count} (есептеу, міндетті ұяшықтар) — «Ескертпелерді» ашыңыз.', N'Деректер ережелері: қате жоқ. «Ескертулерде» қателер қалды: {count} (есептеу, міндетті ұяшықтар) — «Ескертулерді» ашыңыз.'),
+    (N'document.validation.issuesWarnings', N'kz', N'Деректер ережелері: қате жоқ. «Ескертпелерде» ескертулер қалды: {count}.', N'Деректер ережелері: қате жоқ. «Ескертулерде» ескертулер қалды: {count}.'),
+    (N'document.validation.errorsIssues', N'kz', N'Тексеру {count} қате тапты. Одан бөлек «Ескертпелерде» тағы {issues} тармақ бар (есептеу, міндетті ұяшықтар).', N'Тексеру {count} қате тапты. Одан бөлек «Ескертулерде» тағы {issues} тармақ бар (есептеу, міндетті ұяшықтар).'),
+    (N'inspector.issues.scopeLabel', N'kz', N'Ескертпелерді көрсету', N'Ескертулерді көрсету'),
+    (N'document.notices.showIssues', N'kz', N'Ескертпелерді көрсету', N'Ескертулерді көрсету'),
+    (N'documents.calculationReasonsMore', N'kz', N'Мұнда көрсетілмеген тағы себептер: {count}. Барлығы ескертпелерде.', N'Мұнда көрсетілмеген тағы себептер: {count}. Барлығы ескертулерде.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO

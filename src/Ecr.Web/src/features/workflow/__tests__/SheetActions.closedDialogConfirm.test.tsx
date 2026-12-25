@@ -142,7 +142,7 @@ const Cases: Readonly<Record<string, Case>> = {
   },
   Reject: {
     state: 'Submitted',
-    opener: '⟦workflow.reject⟧',
+    opener: '⟦workflow.rejectPeriod (period=January 2026)⟧',
     confirm: 'reason:⟦workflow.reject⟧',
     sent: `POST approve {${Address},"approved":false,"reason":"${StubReason}"}`,
   },

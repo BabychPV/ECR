@@ -413,7 +413,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
           next to outlined ones read as a button of a different size. */}
       {reject !== null && (
         <Button color="statusError" variant="outline" onClick={reject.ask} {...staleProps}>
-          {t('workflow.reject')}
+          {decisionLabel('reject', reject.periodKey)}
         </Button>
       )}
 
@@ -2009,7 +2009,7 @@ export function useSheetActions({
 
       <LazyReasonModal
         opened={asking === 'reject'}
-        title={monthly ? t('workflow.rejectPeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.rejectTitle')}
+        title={monthly || !yearLayout ? t('workflow.rejectPeriodTitle', { period: periodLabel(askedPeriod) }) : t('workflow.rejectTitle')}
         label={t('workflow.reason')}
         description={
           rejectPeriodClosed
@@ -2166,7 +2166,7 @@ export function useSheetActions({
         : null,
     reject:
       !workflowOff && canReject
-        ? { ask: () => askFresh('reject', decideMonthKey ?? periodKey), periodKey: monthly ? decideMonthKey : null }
+        ? { ask: () => askFresh('reject', decideMonthKey ?? periodKey), periodKey: monthly ? decideMonthKey : yearLayout ? null : periodKey }
         : null,
     reopen: canReopen
       ? {
