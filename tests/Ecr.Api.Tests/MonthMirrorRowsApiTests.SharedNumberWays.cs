@@ -24,6 +24,12 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class MonthMirrorRowsApiTests
 {
+    private static readonly int[] OnlyJanuary = [1];
+    private static readonly int[] AllMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+    /// <summary>None, then January, then all others but October.</summary>
+    private static readonly int[][] ApprovedStepByStep = [[], [1], [2, 3, 4, 5, 6, 7, 8, 9, 11, 12]];
+
     private const string FromMonthVariable = "ECR_Documents__VersionMigration__FromMonthEnabled";
 
     /// <summary>Commands of the check before a move of one document with approved months, before the rule.</summary>
@@ -234,8 +240,8 @@ public sealed partial class MonthMirrorRowsApiTests
     public async Task Approved_months_do_not_make_the_check_before_a_move_dearer()
     {
         var none = await PriceOfCheckAsync([]).ConfigureAwait(true);
-        var one = await PriceOfCheckAsync([1]).ConfigureAwait(true);
-        var twelve = await PriceOfCheckAsync([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).ConfigureAwait(true);
+        var one = await PriceOfCheckAsync(OnlyJanuary).ConfigureAwait(true);
+        var twelve = await PriceOfCheckAsync(AllMonths).ConfigureAwait(true);
         var seen = string.Create(
             CultureInfo.InvariantCulture,
             $"none/1/12 approved: commands={none.Commands}/{one.Commands}/{twelve.Commands} pages={none.Pages}/{one.Pages}/{twelve.Pages}");
@@ -262,7 +268,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
                 var october = 5m;
                 await RunAsync().ConfigureAwait(false);   // fills the caches
-                foreach (var approve in new int[][] { [], [1], [2, 3, 4, 5, 6, 7, 8, 9, 11, 12] })
+                foreach (var approve in ApprovedStepByStep)
                 {
                     foreach (var month in approve)
                     {
