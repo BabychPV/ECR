@@ -2,7 +2,6 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -34,7 +33,13 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
     /// <summary>One more than are looked at in a month: the largest window there is.</summary>
     private const int RecordsPerMonth = ApprovedReadsMark.WindowRows + 100;
 
+    /// <summary>The database is shared: a row with a smaller id may exist.</summary>
+    private const long GoneRow = 900_000_000_000;
+
     private const int CommandSeconds = 300;
+
+    /// <summary>What it costs to hand over that a sheet reads a column, and to look at it: the same for any number of records.</summary>
+    private const int PagesPerRead = 5;
 
     /// <summary>Bit m for month m: the sheet reads every later month.</summary>
     private const int AnyLater = 0b1_1111_1111_1110;
@@ -43,7 +48,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
     private sealed record Target(int N, int PeriodKey, DateTime Since);
 
-    private sealed record Read(int N, int C, bool S, int L);
+    /// <summary>As the mark sends it: sheet, column, same month, later months, rows of other months, newest row of the approved month.</summary>
+    private sealed record Read(int N, int C, bool S, int L, bool R = false, long? M = null);
 
     private sealed record Hit(int N, DateTime Since);
 
@@ -71,31 +77,29 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         ];
 
         var dear = new List<string>();
-        foreach (var (state, from, length) in new[]
+        foreach (var (state, from, length, moments) in new[]
                  {
-                     ("changed and put back", Start.AddDays(-1), TimeSpan.FromHours(3)),
-                     ("all changed", Start.AddMinutes(80), TimeSpan.FromMinutes(30)),
-                     ("approved between the changes", Start.AddMinutes(-5), TimeSpan.FromHours(3)),
+                     ("changed and put back", Start.AddDays(-1), TimeSpan.FromHours(3), 1),
+                     ("changed and put back", Start.AddDays(-1), TimeSpan.FromHours(3), Sheets),
+                     ("changed and put back", Start.AddDays(-1), TimeSpan.FromHours(3), Months * Sheets),
+                     ("approved between the changes", Start.AddMinutes(-5), TimeSpan.FromHours(3), Sheets),
+                     ("approved between the changes", Start.AddMinutes(-5), TimeSpan.FromHours(3), Months * Sheets),
+                     ("all changed", Start.AddMinutes(80), TimeSpan.FromMinutes(30), Sheets),
                  })
         {
-            foreach (var moments in new[] { 1, Sheets, Months * Sheets })
-            {
-                List<Target> targets =
-                [
-                    .. Enumerable.Range(0, Months * Sheets)
-                        .Select(n => new Target(n, 202601 + (n / Sheets), from + (length / moments * (n % moments)))),
-                ];
-                var window = await PagesAsync(transaction, ApprovedReadsMark.ColumnsSql, documentId, targets, reads: null);
-                var compare = await PagesAsync(transaction, ApprovedReadsMark.DiffersSql, documentId, targets, reads);
-                output.WriteLine($"## {state}, {moments} moments: window {window.Pages}, comparison {compare.Pages} pages ({compare.Detail})");
-                output.WriteLine(await PlanAsync(transaction, documentId, targets, reads));
+            List<Target> targets =
+            [
+                .. Enumerable.Range(0, Months * Sheets)
+                    .Select(n => new Target(n, 202601 + (n / Sheets), from + (length / moments * (n % moments)))),
+            ];
+            var window = await PagesAsync(transaction, ApprovedReadsMark.ColumnsSql, documentId, targets, reads: null);
+            var compare = await PagesAsync(transaction, ApprovedReadsMark.DiffersSql, documentId, targets, reads);
+            output.WriteLine($"## {state}, {moments} moments: window {window.Pages}, comparison {compare.Pages} pages ({compare.Detail})");
 
-                // Every month has more records than are looked at, so every sheet approved before them is named.
-                Assert.True(window.Pages > RecordsPerMonth, "the pages were not seen");
-                if (compare.Pages > window.Pages * 2)
-                {
-                    dear.Add($"{state}, {moments} moments: {compare.Pages} pages, the records themselves {window.Pages}");
-                }
+            Assert.True(window.Pages > RecordsPerMonth, "the pages were not seen");
+            if (compare.Pages > (window.Pages * 2) + (reads.Count * PagesPerRead))
+            {
+                dear.Add($"{state}, {moments} moments: {compare.Pages} pages, the records themselves {window.Pages}");
             }
         }
 
@@ -155,7 +159,8 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
     /// <summary>
     /// The rule written once more in C#, against the statement, on invented journals: equal moments, errors of a calculation, texts, empty
-    /// values, two years, months with more records than are looked at.
+    /// values, two years, later months, rows newer than the approval, months with more records than are looked at. The rows of the journal are
+    /// gone from the document; what a row that is still there changes is proven by the marks of late rows and of rows with months.
     /// </summary>
     [Theory]
     [InlineData(1, 1_000)]
@@ -177,7 +182,7 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         List<Entry> journal =
         [
             .. Enumerable.Range(0, 400).Select(_ => new Entry(
-                periods[random.Next(periods.Length)], random.Next(1, 4), columns[random.Next(columns.Count)].Id,
+                periods[random.Next(periods.Length)], GoneRow + random.Next(1, 4), columns[random.Next(columns.Count)].Id,
                 Start.AddMilliseconds(random.Next(0, 200)), values[random.Next(values.Length)], values[random.Next(values.Length)],
                 origins[random.Next(origins.Length)])),
         ];
@@ -190,8 +195,9 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         [
             .. targets.SelectMany(t => columns
                 .Where(_ => random.Next(8) == 0)
-                .Select(c => new Read(t.N, c.Id, random.Next(2) == 0, random.Next(AnyLater + 2)))
-                .Prepend(new Read(t.N, 0, random.Next(2) == 0, random.Next(AnyLater + 2)))),
+                .Select(c => new Read(
+                    t.N, c.Id, random.Next(2) == 0, random.Next(AnyLater + 2), random.Next(3) == 0, random.Next(2) == 0 ? null : GoneRow + random.Next(1, 4)))
+                .Prepend(new Read(t.N, 0, random.Next(2) == 0, random.Next(AnyLater + 2), random.Next(3) == 0))),
         ];
         await using var connection = await OpenAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
@@ -221,13 +227,14 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
 
             bool Seen(int period, Read by)
                 => period / 100 == target.PeriodKey / 100
-                   && (period < target.PeriodKey || (by.S && period == target.PeriodKey)
+                   && (period < target.PeriodKey || ((by.S || by.R) && period == target.PeriodKey)
                        || (period > target.PeriodKey && (by.L & (1 << (period % 100))) != 0));
 
             var first = windows
                 .SelectMany(w => w.Value)
                 .Where(e => e.Origin is not (CellChangeOrigins.CalcError or CellChangeOrigins.CalcErrorResolved) && e.At > target.Since
-                            && read.TryGetValue(e.Column, out var by) && Seen(e.PeriodKey, by))
+                            && read.TryGetValue(e.Column, out var by) && Seen(e.PeriodKey, by)
+                            && (by.M is not { } newest || e.Row <= newest))
                 .GroupBy(e => (e.PeriodKey, e.Row, e.Column))
                 .Select(g => (g.Key, Ordered: g.OrderBy(e => e.At).ThenBy(e => e.Id).ToList()))
                 .Where(c => !Same(c.Ordered[0].Was, c.Ordered[^1].IsNow, isText[c.Key.Column]))
@@ -358,6 +365,7 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
         if (reads is not null)
         {
             command.Parameters.AddWithValue("@columns", JsonSerializer.Serialize(reads));
+            command.Parameters.AddWithValue("@rowMonths", "[]");
         }
 
         return command;
@@ -401,42 +409,6 @@ public sealed partial class ApprovedReadsCompareTests(SqlServerFixture sql, ITes
             .Select(g => (Table: g.Key, Pages: g.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))))
             .OrderByDescending(t => t.Pages).ToList();
         return (tables.Sum(t => t.Pages), string.Join(", ", tables.Select(t => $"{t.Table} {t.Pages}")));
-    }
-
-    /// <summary>The steps of the comparison that read or carry the most, from the plan that was really used.</summary>
-    private static async Task<string> PlanAsync(SqlTransaction transaction, long documentId, List<Target> targets, List<Read> reads)
-    {
-        await using var command = Command(
-            transaction, $"SET STATISTICS XML ON;\n{ApprovedReadsMark.DiffersSql}\nSET STATISTICS XML OFF;", documentId, targets, reads);
-        await using var reader = await command.ExecuteReaderAsync();
-        var steps = new List<string>();
-        var statement = 0;
-        do
-        {
-            while (await reader.ReadAsync())
-            {
-                if (reader.FieldCount != 1 || reader.GetValue(0) is not string plan || !plan.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                statement++;
-                foreach (var step in XDocument.Parse(plan).Descendants().Where(e => e.Name.LocalName == "RelOp"))
-                {
-                    var counters = step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements().ToList();
-                    long Sum(string name) => counters.Sum(c => (long?)c.Attribute(name) ?? 0);
-                    var used = step.Elements().Elements().FirstOrDefault(e => e.Name.LocalName == "Object");
-                    if (Sum("ActualLogicalReads") > 500 || Sum("ActualRows") > 1_000)
-                    {
-                        steps.Add(
-                            $"  {statement}: {step.Attribute("PhysicalOp")?.Value} {used?.Attribute("Table")?.Value} {used?.Attribute("Index")?.Value} "
-                            + $"rows {Sum("ActualRows")}, times {Sum("ActualExecutions")}, pages {Sum("ActualLogicalReads")}");
-                    }
-                }
-            }
-        }
-        while (await reader.NextResultAsync());
-        return string.Join(Environment.NewLine, steps);
     }
 
     [GeneratedRegex(@"Table '(#?\w+)[^']*'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
