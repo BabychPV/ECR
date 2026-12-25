@@ -19,11 +19,20 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class PermitUsageAfterMoveTests
 {
     /// <summary>
-    /// Measured with three older versions: up to 1 000 pages for one document and 170 more for each further one, 180 before the older
-    /// months were found. With the codes compared inside the questions it was up to 1 080 for each document, or 12 000 for the first.
+    /// What one look through the history costs: the server goes either from the segments of the whole database, or from the documents of
+    /// the project, and then reads for each document all segments and the document of every period. So the pages follow what other
+    /// tests left here, and a plain number is no limit.
     /// </summary>
-    private const int PagesOfOne = 3_000;
-    private const int PagesOfEach = 300;
+    /// <remarks>
+    /// Measured on the code before the older months were found and on this one, in the same three rounds of a growing database, 40
+    /// documents with three older versions: "all months" 13 646, 35 340, 52 742 pages before and 14 703, 39 278, 57 864 after; the most
+    /// expensive statement 3 346, 8 793, 13 173 before and 3 031, 8 154, 12 449 after. One statement is about one look, a question of 17
+    /// commands about five; the limits leave twice as much, because the server changes its plans with the statistics.
+    /// </remarks>
+    private const int LooksOfStatement = 3;
+    private const int LooksOfQuestion = 10;
+    private const int PagesOfDocument = 60;
+    private const int FixedPages = 2_000;
 
     private static readonly int[] Months = [202601, 202602, 202603, 202604, 202605, 202606];
 
@@ -32,23 +41,34 @@ public sealed partial class PermitUsageAfterMoveTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task The_months_before_the_move_cost_as_many_pages_for_a_document_as_the_others()
     {
-        const int many = 40;
         var one = await MeasureAsync(1);
-        var all = await MeasureAsync(many);
+        var all = await MeasureAsync(40);
 
-        var tooMuch = one.Zip(all, (o, a) => (o.Name, One: o, Many: a))
-            .Where(q => q.One.Commands != q.Many.Commands || q.One.Pages > PagesOfOne || q.Many.Pages > PagesOfOne + (many * PagesOfEach))
-            .ToList();
-        Assert.True(tooMuch.Count == 0, string.Join("\n", tooMuch));
+        Assert.DoesNotContain(one.Concat(all), q => q.Commands > q.MaxCommands
+            || q.Worst > FixedPages + (LooksOfStatement * q.Look) || q.Sum > FixedPages + (LooksOfQuestion * q.Look));
+        Assert.Equal(one.Select(q => q.Commands), all.Select(q => q.Commands));
     }
 
-    private async Task<List<(string Name, int Commands, long Pages)>> MeasureAsync(int documents)
+    private async Task<long> LookAsync(int documents)
+    {
+        await using var db = sql.CreateContext();
+        var segments = await db.PermitSegments.CountAsync();
+        var periods = await db.Periods.CountAsync();
+        var pages = await db.Database.SqlQuery<long>($"""
+            SELECT SUM(p.used_page_count) AS Value FROM sys.dm_db_partition_stats AS p
+             WHERE p.object_id = OBJECT_ID(N'doc.PermitSegment') AND p.index_id = 1
+            """).SingleAsync();
+        return segments + (documents * (pages + (2 * periods) + PagesOfDocument));
+    }
+
+    private async Task<List<Measured>> MeasureAsync(int documents)
     {
         var world = await CostWorldAsync(documents, oldVersions: 3);
         try
         {
-            var measured = new List<(string Name, int Commands, long Pages)>();
-            foreach (var (name, ask) in Questions(world))
+            var look = await LookAsync(documents);
+            var measured = new List<Measured>();
+            foreach (var (name, maxCommands, ask) in Questions(world))
             {
                 await using (var clear = sql.CreateContext())
                 {
@@ -60,8 +80,8 @@ public sealed partial class PermitUsageAfterMoveTests
                 await first.RunAsync(ask);
                 await using var second = new CommandCosts(sql.ConnectionString);
                 await second.RunAsync(ask);
-                measured.Add((name, second.All.Count, second.All.Sum(c => c.Reads)));
-                output.WriteLine($"{documents} documents, {name}: commands {second.All.Count}, pages {second.All.Sum(c => c.Reads)}, cpu {second.All.Sum(c => c.Cpu)} ms");
+                measured.Add(new(name, documents, second.All.Count, maxCommands, second.All.Sum(c => c.Reads), second.All.Max(c => c.Reads), look));
+                output.WriteLine($"{measured[^1]}, cpu {second.All.Sum(c => c.Cpu)} ms");
             }
 
             return measured;
@@ -77,22 +97,22 @@ public sealed partial class PermitUsageAfterMoveTests
         }
     }
 
-    private static IEnumerable<(string Name, Func<EcrDbContext, Task> Ask)> Questions(CostWorld w)
+    private static IEnumerable<(string Name, int MaxCommands, Func<EcrDbContext, Task> Ask)> Questions(CostWorld w)
     {
         var none = CancellationToken.None;
         int[] projects = [w.ProjectId];
         var documents = w.Documents.Count;
-        yield return ("where used, all months", async db =>
+        yield return ("where used, all months", 17, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none)).Usage.DocumentCount));
-        yield return ("where used, a month before the move", async db =>
+        yield return ("where used, a month before the move", 17, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
-        yield return ("documents of permits", async db =>
+        yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After], projects, none))[w.Before]));
-        yield return ("documents of a type", async db =>
+        yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
-        yield return ("documents of an entry", async db =>
+        yield return ("documents of an entry", 4, async db =>
             Assert.Equal(documents, (await new RegistryStore(db).FindEntryDocumentsAsync(w.Before, projects, 50, none)).Total));
-        yield return ("parts of a row", async db =>
+        yield return ("parts of a row", 1, async db =>
             Assert.True(await new PermitHistoryStore(db).RowHasPartsOfAsync(w.Documents[0], w.NewTableId, null, "R1", w.Before, none)));
     }
 
@@ -174,6 +194,8 @@ public sealed partial class PermitUsageAfterMoveTests
             """);
         return new CostWorld(seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1]);
     }
+
+    private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look);
 
     private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After);
 
