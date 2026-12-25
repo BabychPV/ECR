@@ -71,6 +71,13 @@ public static class CellChangeOrigins
     public const string HeaderChanged = "HeaderChanged";
 
     /// <summary>
+    /// The name of a sheet of the document changed (renamed, a copy added or removed) and its formulas show it: their values in this month are out of
+    /// date until its next calculation, whatever becomes of the job that the change queues. Written in the transaction of the change.
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>), as <see cref="SheetReturned"/>.</remarks>
+    public const string SheetNameChanged = "SheetNameChanged";
+
+    /// <summary>
     /// A registry that the template formulas of the month read changed while the month had no run: one entry of <c>aud.RowChange</c> without a row,
     /// written by the job of <c>RecalcIntents.RegistryMonthMark</c>, with the code of the registry in <c>CorrelationId</c>. The next run takes it away.
     /// </summary>

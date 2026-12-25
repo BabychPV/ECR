@@ -59,7 +59,8 @@ public sealed record OldYearNumbers(PeriodKey Reader, IReadOnlyList<CrossPeriodS
     }
 }
 
-/// <summary>Log of <see cref="OldYearNumbers"/>: the generator of log methods does not work inside a record.</summary>
+/// <summary>The log of <see cref="OldYearNumbers"/>.</summary>
+/// <remarks>⛔ Not in the record itself: the generator of the log methods fails in a record, and with it every log method of the project.</remarks>
 internal static partial class OldYearNumbersLog
 {
     [LoggerMessage(Level = LogLevel.Error,

@@ -749,6 +749,12 @@ public sealed record CalculationFreshness(
     public DateTime? HeaderChangedAt { get; init; }
 
     /// <summary>
+    /// A table of each sheet whose name changed and whose formulas show it, if no run has calculated the month since, and when it changed (UTC).
+    /// Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyDictionary<int, DateTime> RenamedSheetTables { get; init; } = new Dictionary<int, DateTime>();
+
+    /// <summary>
     /// The registries of <see cref="ChangedRegistryCodes"/> that template formulas read, each with a table whose formulas have not been calculated since.
     /// An approved sheet stays here for ever, a sheet the last run has calculated is not here. Known only when the whole document is asked.
     /// </summary>

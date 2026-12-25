@@ -115,6 +115,25 @@ internal static class FullCalculation
              ORDER BY CASE WHEN ns.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
            """;
 
+    /// <summary>
+    /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
+    /// the run has not taken it over.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="approvedSheet">Sheet with the approved month as it is written in the statement.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string RecordedBeforeApproval(string run, string approvedSheet, string sheetDefId)
+        => $"""
+           (SELECT TOP (1) TRY_CONVERT(datetime2(3), bn.[value], 126)
+              FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                 THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersBeforeApproval.ProfileKey}') END) AS bg
+             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.SheetsKey}') AS bs
+             CROSS APPLY OPENJSON(bg.[value], '$.{NumbersBeforeApproval.NumbersKey}') AS bn
+             WHERE bs.[value] = CAST({approvedSheet} AS nvarchar(12))
+               AND bn.[key] IN (CAST({sheetDefId} AS nvarchar(12)), N'{NumbersSince.DocumentKey}')
+             ORDER BY CASE WHEN bn.[key] = N'{NumbersSince.DocumentKey}' THEN 1 ELSE 0 END)
+           """;
+
     /// <summary>SQL condition: the run is known to have calculated everything. ⚠ Not met by a run from before the column.</summary>
     /// <param name="run">As in <see cref="Since"/>.</param>
     public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";

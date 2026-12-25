@@ -4123,13 +4123,16 @@ public interface IBindingMonthStore
 
 #### `IDocumentMonthMarks`
 
-A change of the header makes the results of the open months out of date. The mark is written in the transaction of the change; only a
+A change of the header, or of the name of a sheet whose formulas show it, makes the results of the open months out of date. The mark is written in the transaction of the change; only a
 calculation of the month that starts later takes it away, whatever becomes of the job of the change (failed, cancelled, lost).
 
 ```csharp
 public interface IDocumentMonthMarks
 {
     public Task OnHeaderChangedAsync(long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    public Task OnSheetNameChangedAsync(
+        long documentId, int projectId, IReadOnlyCollection<(int PeriodKey, int SheetDefId)> sheets, CancellationToken ct);
 }
 ```
 
@@ -9064,6 +9067,8 @@ reopened, or a person leaves the approved one.
 - A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
   that time in the first month and before the approval: by its submission, by a calculation of the document or of the sheet; or if the document is
   younger. A calculation counts from five minutes earlier than its moment, and a job of it only if it began five minutes before the approval. A
+  calculation after the approval replaces that one, so each calculation of the first month hands on in its profile what the last one before the
+  approval knew (`numbersBeforeApproval`). A
   formula whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
 - A submission calculates its own sheet and reads what the others hold. So another sheet counts only if it was calculated before the sheet that
   holds the number, or by the same calculation; when a formula of that other sheet reads a further sheet, only by the same calculation. A calculated

@@ -505,7 +505,7 @@ public sealed partial class RecalculationJob(
     /// approved sheet no run is full: there the moment of the open sheets counts: an approved sheet cannot be calculated, and when it is returned it is marked
     /// anew or its document is calculated. Otherwise one mark would make every later run one of the document.
     /// A changed registry is marked once for the month, at the first table that reads it (<see cref="RegistryMonthMarks"/>): that is no mark of one
-    /// sheet, and it counts for this sheet too.
+    /// sheet, and it counts for this sheet too. So does the new name of this very sheet: what reads the name on other sheets has no mark of its own.
     /// </summary>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
@@ -527,7 +527,7 @@ public sealed partial class RecalculationJob(
                           JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
                          WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
                            AND rc.Origin IN ({{origins}})
-                           AND (t.SheetDefId <> {3} OR rc.Origin = N'{{CellChangeOrigins.RegistryChanged}}')
+                           AND (t.SheetDefId <> {3} OR rc.Origin IN (N'{{CellChangeOrigins.RegistryChanged}}', N'{{CellChangeOrigins.SheetNameChanged}}'))
                          GROUP BY rc.PeriodKey) AS m
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
@@ -660,15 +660,6 @@ public sealed partial class RecalculationJob(
             return;
         }
 
-        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
-        // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
-        // calculated, whatever sheet was asked for.
-        if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
-            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
-        {
-            request = request with { SheetDefId = null };
-        }
-
         // ⛔ Серіалізація ЗА ДОКУМЕНТОМ (P4, борг перед I2). Річна задача
         // (`doc{id}-year`) і поперіодна (`doc{id}-p{period}`) мають різні ключі
         // цілі, тож черга пускала їх одночасно. Річна перемикає актуальність УСІХ
@@ -768,6 +759,21 @@ public sealed partial class RecalculationJob(
         // every month of main's year job did - the runs' registry moment matches the job cache's snapshots.
         var stepStartedAt = chainScope is null ? await AwaitRegistryWritersAsync(ct).ConfigureAwait(false) : clock.UtcNow;
         var startedAt = chainScope?.StartedAt ?? stepStartedAt;
+
+        // A run of one sheet carries the numbers of the other sheets over and is newer than their marks "out of date": the old number would
+        // count as current. So while such a mark stands in a month of the request (a year template asks for the whole year), everything is
+        // calculated, whatever sheet was asked for. ⛔ Asked after the start is taken: a mark written while the job waited for the document or for a
+        // registry is older than the start, so this run would end it.
+        if (request.SheetDefId is { } onlySheet && request.DocumentId > 0
+            && await OtherSheetIsMarkedAsync(db, projectId, request, onlySheet, ct).ConfigureAwait(false))
+        {
+            request = request with { SheetDefId = null };
+            if (shared is null)
+            {
+                await ReadWaitingPartsAsync(request, ct).ConfigureAwait(false);   // a run of one sheet has not read them
+            }
+        }
+
         var periodRuns = new SortedDictionary<int, (Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)>();
         Domain.Entities.Calculations.CalculationRun? yearRun = null;
 
@@ -870,6 +876,7 @@ public sealed partial class RecalculationJob(
         // The approved sheets this run leaves out, by period: the rest of a partly calculated month records the source state per sheet.
         IReadOnlyDictionary<int, HashSet<int>> leftOut = new Dictionary<int, HashSet<int>>();
         var formulaPeriods = new HashSet<int>();
+        var hasApprovedMonth = false;
         JobProgressMessageEnvelope? summary = null;
 
         async Task<(Domain.Entities.Calculations.CalculationRun Run, ModuleProfile Profile)> RunForAsync(int periodKey)
@@ -882,7 +889,7 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.ProjectId == projectId && r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.FullAsOfUtc, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
@@ -891,7 +898,8 @@ public sealed partial class RecalculationJob(
                         ? null
                         : new(
                             previous.StartedAt, previous.ModulesProfileJson,
-                            Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson));
+                            Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson),
+                            previous.FinishedAt);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                     if (LaterMonths != UnreadChanges.Off)
@@ -1189,6 +1197,7 @@ public sealed partial class RecalculationJob(
                 // ✎ W15z M7 (огляд b11 №3): періоди з будь-яким затвердженим станом (оригінал чи копія) — їхні числа прогін
                 // не переписує, тож межа входів періоду не вища за межу попереднього актуального прогону.
                 var approvedStatePeriods = request.DocumentId > 0 ? approvedMonths : [];
+                hasApprovedMonth = approvedStatePeriods.Count > 0;
                 if (chainScope is not null)
                 {
                     chainScope.ApprovedStatePeriods = approvedStatePeriods;
@@ -1504,6 +1513,14 @@ public sealed partial class RecalculationJob(
                             previousRuns.GetValueOrDefault(period), calculatedSheets.GetValueOrDefault(period) ?? ReadOnlyDictionary<int, bool>.Empty, run.StartedAt));
                         runProfile.RecordNumbersSince(NumbersSinceAfter(
                             request, previousRuns.GetValueOrDefault(period), run.StartedAt, formulaPeriods.Contains(period), leftOut.GetValueOrDefault(period) ?? []));
+                    }
+
+                    // F130: this run replaces the one an approved number of the year is known from.
+                    if (hasApprovedMonth
+                        && await NumbersBeforeApprovalAsync(request, period, previousRuns.GetValueOrDefault(period), ct)
+                            .ConfigureAwait(false) is { } beforeApproval)
+                    {
+                        runProfile.RecordNumbersBeforeApproval(beforeApproval);
                     }
 
                     var watermark = EffectiveInputsWatermark(

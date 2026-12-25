@@ -17,4 +17,15 @@ public interface IDocumentMonthMarks
     /// <param name="periodKeys">Months whose numbers the change makes old.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task OnHeaderChangedAsync(long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
+    /// Marks the sheet whose name changed (renamed, a copy added or removed) in the months where its formulas show the name. As the last statement
+    /// of the transaction too. An approved sheet gets no mark, nor does a month without a calculation where no such formula has stored a value.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="projectId">Its project.</param>
+    /// <param name="sheets">Month, and the sheet in the template version of that month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnSheetNameChangedAsync(
+        long documentId, int projectId, IReadOnlyCollection<(int PeriodKey, int SheetDefId)> sheets, CancellationToken ct);
 }

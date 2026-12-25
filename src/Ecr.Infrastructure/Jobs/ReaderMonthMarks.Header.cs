@@ -57,4 +57,23 @@ public sealed partial class ReaderMonthMarks : IDocumentMonthMarks
             await OutOfDateMarks.MarkAsync(db, clock, projectId, marks, CellChangeOrigins.HeaderChanged, ct).ConfigureAwait(false);
         }
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Only the renamed sheet is marked: which formulas of other sheets hold a number made from the old name is worked out by <c>OldNumbersRead</c>. A run asked
+    /// for this one sheet is made a run of the document (<c>RecalculationJob.OtherSheetIsMarkedAsync</c>), so the mark goes together with its readers' old numbers.
+    /// </remarks>
+    public async Task OnSheetNameChangedAsync(
+        long documentId, int projectId, IReadOnlyCollection<(int PeriodKey, int SheetDefId)> sheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        if (sheets.Count > 0)
+        {
+            await OutOfDateMarks
+                .MarkAsync(
+                    db, clock, projectId, [.. sheets.Distinct().Select(s => new OutOfDateMarks.SheetMonth(documentId, s.PeriodKey, s.SheetDefId))],
+                    CellChangeOrigins.SheetNameChanged, ct)
+                .ConfigureAwait(false);
+        }
+    }
 }
