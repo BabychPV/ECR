@@ -28,7 +28,7 @@ test('approveOutOfDate: the dialog says what changed and what to do, fits at 136
   const submitted = await submitWhenRecalcDone(page.request, doc.documentId, { sheetDefId, periodKey: doc.periodKey, acknowledgeWarnings: true });
   expect(submitted.status(), await submitted.text()).toBe(204);
 
-  const name = (text: string): Record<string, string> => ({ en: text, ru: text, kz: text });
+  const name = (text: string): { values: Record<string, string> } => ({ values: { en: text, ru: text, kz: text } });
   await page.route(/\/changes-since-submission\?/, async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as Record<string, unknown>;
