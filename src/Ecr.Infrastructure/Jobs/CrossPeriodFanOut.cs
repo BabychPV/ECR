@@ -28,7 +28,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// ⛔ RS (копії аркушів): читачі шукаються за «таблиця × колонка» і не залежать від копії; «види» (оригінал, кожна
 /// копія) розрізняє прогін періоду-читача (<c>RecalculationService.RecalculateFromOtherPeriodsAsync</c>): копія читає ту
-/// саму копію іншого періоду, решта аркушів — оригінали. <see cref="ExistingSequencesAsync"/> бере лише різні періоди,
+/// саму копію іншого періоду, решта аркушів — оригінали. <see cref="MonthVersionsAsync"/> бере лише різні періоди,
 /// тож копії його не спотворюють.
 /// </para>
 /// <para>
@@ -472,7 +472,7 @@ public sealed class CrossPeriodFanOut(
         PeriodKey period,
         int templateVersionId,
         IReadOnlyCollection<ValueTuple<int, int>>? inputChanged,
-        IReadOnlyCollection<ValueTuple<int, int>> changed,
+        List<(int TableDefId, int ColumnDefId)> changed,
         CancellationToken ct)
     {
         var result = new List<(int TableDefId, int ColumnDefId, int? MonthNumber)>();
