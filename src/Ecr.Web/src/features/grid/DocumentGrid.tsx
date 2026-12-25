@@ -90,7 +90,7 @@ import {
   type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
-import { useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
+import { useEmptyYearCells, useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
@@ -1984,9 +1984,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [serverQuery.failed, tableQuery.sort],
   );
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
-  const waitingCells = useWaitingCells(
-    sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null),
-  );
+  const marksKey = sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null);
+  const waitingCells = useWaitingCells(marksKey);
+  const emptyYearCells = useEmptyYearCells(marksKey);
   const changedSince = useSinceSubmissionCells(tableCode);
   const plainColumns = useMemo(
     () =>
@@ -2017,6 +2017,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             groupCounts ?? NoGroupCounts,
             changedSince,
             waitingCells,
+            emptyYearCells,
           ),
     [
       data,
@@ -2042,6 +2043,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       sortDirs,
       groupCounts,
       waitingCells,
+      emptyYearCells,
       changedSince,
     ],
   );
@@ -4579,6 +4581,8 @@ export function gridColumns(
   changedSince?: SinceSubmissionCells,
   // Cells whose source has another value than the approved one (`waitingMarks`).
   waitingCells: ReadonlySet<string> = new Set(),
+  // Cell → why it has no number of the year (`waitingMarks`).
+  emptyYearCells: ReadonlyMap<string, string> = new Map(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4953,9 +4957,11 @@ export function gridColumns(
         // ✎ C-1 (D-475): formula error / "not updated because of an error" — a marker ON TOP of the state (left line,
         // `cell-states.css`); reason and time — as text in `title`, not only by shape.
         const calcError = calcErrorOf(slice, rowKey, column.code);
+        // A row added after the first month of the year was approved has no number: the same line, and the words say which month holds it.
+        const emptyYearHint = calcError === null ? (emptyYearCells.get(waitingCellKey(rowKey, column.code)) ?? null) : null;
         const calcErrorClass =
-          calcError === null ? null : calcError.kind === 'Blocked' ? 'ecr-cell-calc-stale' : 'ecr-cell-calc-error';
-        const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
+          emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
+        const calcErrorHintText = calcError === null ? emptyYearHint : calcErrorHint(calcError);
 
         // The source has another value than the approved one: a corner on top of the state, the words in `title`.
         const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));
