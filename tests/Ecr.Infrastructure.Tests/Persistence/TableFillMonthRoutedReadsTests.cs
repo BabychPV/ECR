@@ -30,8 +30,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// екземплярі (як у Land до перенесення) і кілька сторонніх документів, що роздувають <c>doc.CellValue</c>: на
 /// порожній базі скан і пошук однакові, і замір нічого б не довів.
 /// </remarks>
-[Collection("SqlServer")]
-public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IAsyncLifetime, IDisposable
+[Collection(SqlServerLargeCollection.Name)]
+public sealed partial class TableFillMonthRoutedReadsTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>, IAsyncLifetime, IDisposable
 {
     private const int ViewMonth = 10;
 

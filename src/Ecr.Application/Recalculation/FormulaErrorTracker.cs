@@ -70,7 +70,7 @@ internal sealed class FormulaErrorTracker
     public void Seed(IEnumerable<FormulaErrorRow> rows, int offset)
     {
         // The number of an approved month is right for that month: whoever reads it calculates with it.
-        foreach (var row in rows.Where(r => r.ErrorCode != FormulaError.ApprovedCode))
+        foreach (var row in rows.Where(r => !FormulaError.IsMark(r.ErrorCode)))
         {
             var source = row.SourceRowKey is { } sourceRow && row.SourceTableDefId is { } sourceTable
                          && row.SourceColumnDefId is { } sourceColumn && row.SourcePeriodKey is { } sourcePeriod
@@ -257,7 +257,7 @@ internal sealed class FormulaErrorDelta
         bool fullRun, IReadOnlySet<int> targetFormulas, IReadOnlySet<int> liveFormulas, DateTime now)
     {
         // Marks of approved months follow their own rule: ApprovedMonthMarks.
-        persisted = [.. persisted.Where(p => p.ErrorCode != FormulaError.ApprovedCode)];
+        persisted = [.. persisted.Where(p => !FormulaError.IsMark(p.ErrorCode))];
         var byAddress = new Dictionary<CellAddress, FormulaErrorRow>();
         foreach (var row in persisted)
         {

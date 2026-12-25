@@ -49,7 +49,7 @@ export function suggestedName(headerText: string): string {
 
 /**
  * Column code: `FILE_<letter>`, or `FILE_<letter>_2`, `_3`, … when that code is taken in the table. A column that already
- * exists with the SAME name is reused (re-import of the same file adds nothing).
+ * exists with the SAME name is reused (re-import of the same file adds nothing); a retired one is not — it takes no new values.
  */
 export function columnCode(existing: readonly PermitTypeColumn[], letter: string, name: string): { code: string; reuse: boolean } {
   const base = `FILE_${letter.toUpperCase()}`;
@@ -59,7 +59,7 @@ export function columnCode(existing: readonly PermitTypeColumn[], letter: string
     const code = n === 1 ? base : `${base}_${String(n)}`;
     const found = byCode.get(code);
     if (found === undefined) return { code, reuse: false };
-    if (Object.values(found.nameL10n).some((label) => label.trim() === name.trim())) return { code, reuse: true };
+    if (found.isRetired !== true && Object.values(found.nameL10n).some((label) => label.trim() === name.trim())) return { code, reuse: true };
   }
 }
 

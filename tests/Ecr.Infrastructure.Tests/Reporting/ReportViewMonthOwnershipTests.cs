@@ -21,8 +21,9 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// ⚠ Перевіряється РОЗГОРНУТА вʼюха на живому SQL Server (те, що бачить SSRS). Мутація: у
 /// <c>05-rpt-views.sql</c> замінити <c>COALESCE(o…, c…)</c> на лише <c>c…</c> — тести 2–3 червоніють.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
 
@@ -462,7 +463,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
     [Trait("Requirement", "ФВ-10.2")]
     public async Task З_прапором_власники_читає_одна_наборова_похідна_а_на_рядок_лише_pc_і_sc()
     {
-        var f = await BuildAsync(columnCount: 205);
+        // Narrow enough for the plain text; a wider table (205 columns) keeps its numbers in blocks: ReportViewWideTableTests.
+        var f = await BuildAsync(columnCount: 100);
         await GenerateAsync(f);
 
         // P5: форма читання - у гарячій гілці (архівна - той самий текст над arc.*, ReportArchiveBranchTests).
@@ -487,8 +489,8 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         // Одна похідна fam: місячні колонки - за місяцем екземпляра, введені не-місячні - за якорем року; приєднання хешем по
         // (документ, рік, RowKey), PeriodKind = 0 в умові.
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(definition, "\\) AS fam\\b"));
-        Assert.Contains("LEFT HASH JOIN (SELECT c.DocumentId, c.Yr, c.RowKey", definition, StringComparison.Ordinal);
-        Assert.Contains("p.PeriodKind = 0 AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey", definition, StringComparison.Ordinal);
+        Assert.Contains("LEFT HASH JOIN (SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKey", definition, StringComparison.Ordinal);
+        Assert.Contains("p.PeriodKind = 0 AND fam.ProjectId = d.ProjectId AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey", definition, StringComparison.Ordinal);
         // Q-17.perf3: в агрегацію fam ідуть лише комірки власників - мапа fm (колонка, місяць або 0 = якір, слот), хеш-зʼєднання.
         // Q-17.slotmap: мапа - рядки rpt.ViewSlot цієї вʼюхи з Mo (inline VALUES більше немає).
         Assert.Contains("FROM rpt.ViewSlot AS fm", definition, StringComparison.Ordinal);

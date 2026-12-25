@@ -222,4 +222,50 @@ public sealed partial class DocumentVersionMigrationTests
             Assert.NotEmpty(row.GetProperty("permits").EnumerateArray());
         }
     }
+
+    /// <summary>The permit of the first row changes on the first day after the move: the earlier permit is in force only before it.</summary>
+    private async Task<(long Before, long After)> ArrangePermitUsedOnlyBeforeAsync(FromMonthWorld w)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var registry = new RegistryDef(EcrCode.Create("PRM_MVU" + w.S.Tag), Name("Moved permits"), isTemporal: true);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var before = new RegistryEntry(registry.Id, EcrCode.Create("BEFORE"), Name("MV-1"));
+        var after = new RegistryEntry(registry.Id, EcrCode.Create("AFTER"), Name("MV-2"));
+        db.RegistryEntries.AddRange(before, after);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        foreach (var (entry, from) in new[] { (before, L2PermitFrom), (after, new DateOnly(2099, 3, 1)) })
+        {
+            db.PermitSegments.Add(PermitSegment.ForRow(
+                w.DocumentId, w.S.Doc.TableDefId, null, w.Instances[209902].RowKeys[0], w.S.Doc.ColumnDefIds[1], from, entry.Id,
+                w.S.UserId, DateTime.UtcNow));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return (before.Id, after.Id);
+    }
+
+    /// <summary>The real move, not its state built by hand: "where used" names the permit of the months that stayed on the old version.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task Permit_in_force_only_before_the_move_is_still_used_by_the_document()
+    {
+        (long Before, long After) permits = default;
+        using var w = await ArrangeFromMonthAsync(new FromMonthOptions
+        {
+            OpenPeriods = [209902, 209903],
+            BeforeMigrateAsync = async world => permits = await ArrangePermitUsedOnlyBeforeAsync(world).ConfigureAwait(false),
+        }).ConfigureAwait(true);
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var store = new Ecr.Infrastructure.Persistence.PermitStore(db);
+        var before = await store.FindUsagesAsync(permits.Before, [w.S.Doc.ProjectId], null, 10, CancellationToken.None).ConfigureAwait(true);
+        Assert.Equal(1, before.Usage.DocumentCount);
+        Assert.Equal([209902], Assert.Single(before.ItemPeriods)!);
+        var after = await store.FindUsagesAsync(permits.After, [w.S.Doc.ProjectId], null, 10, CancellationToken.None).ConfigureAwait(true);
+        Assert.Equal([209903, 209904], Assert.Single(after.ItemPeriods)!.Order());
+    }
 }

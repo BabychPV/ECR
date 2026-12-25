@@ -95,6 +95,49 @@ public sealed class DocumentOwnerFilterApiTests(SqlServerFixture sql)
         Assert.Empty(await OwnersAsync(app, client, s, "&q=" + Uri.EscapeDataString(s.OwnerB.UserName)).ConfigureAwait(true));
     }
 
+    /// <summary>Fifty people are shown; with one more the answer says that it is a part, and the search finds that person.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-450")]
+    public async Task The_owners_beyond_fifty_are_not_left_out_silently()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var reader = await NewUserAsync("ofm", withView: true, (s.ProjectA, GrantLevel.Read)).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, reader.UserName).ConfigureAwait(true);
+
+        await OwnedDocumentsAsync(s, 49).ConfigureAwait(true);
+        var whole = await OwnersAnswerAsync(app, client, s, string.Empty).ConfigureAwait(true);
+        Assert.Equal(50, whole.GetProperty("items").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, Field(whole, "part").ValueKind);
+
+        await OwnedDocumentsAsync(s, 1).ConfigureAwait(true);
+        var cut = await OwnersAnswerAsync(app, client, s, string.Empty).ConfigureAwait(true);
+        Assert.Equal(50, cut.GetProperty("items").GetArrayLength());
+        Assert.True(cut.TryGetProperty("part", out var part), "The answer has 50 of 51 people and does not say so.");
+        Assert.Equal((50, JsonValueKind.Null), (part.GetProperty("shown").GetInt32(), part.GetProperty("total").ValueKind));
+    }
+
+    /// <summary>Documents of the project A, each of a person of its own.</summary>
+    private async Task OwnedDocumentsAsync(Scenario s, int count)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..10];
+        var hash = new PasswordHasher().Hash(Password);
+        var people = Enumerable.Range(0, count).Select(i =>
+        {
+            var person = new User($"own_{tag}_{Num(i)}", $"own_{tag}_{Num(i)}", AuthProvider.Local);
+            person.SetPassword(hash);
+            return person;
+        }).ToList();
+        db.Users.AddRange(people);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        db.Documents.AddRange(people.Select((person, i) => new Document(
+            s.ProjectA, $"OWN-{tag}-{Num(i)}", person.Id, new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc))));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-450")]
@@ -287,6 +330,11 @@ public sealed class DocumentOwnerFilterApiTests(SqlServerFixture sql)
             HttpStatusCode.OK, app).ConfigureAwait(false);
         return [.. body.GetProperty("items").EnumerateArray().Select(e => e.Clone())];
     }
+
+    private static async Task<JsonElement> OwnersAnswerAsync(EcrApiFactory app, HttpClient client, Scenario s, string extra)
+        => await JsonAsync(
+            await client.GetAsync(new Uri($"/api/v1/documents/owners?periodKey={Num(s.PeriodKey)}{extra}", UriKind.Relative)).ConfigureAwait(false),
+            HttpStatusCode.OK, app).ConfigureAwait(false);
 
     private static async Task RefusedAsync(EcrApiFactory app, HttpClient client, Scenario s, string extra, string messageKey)
     {

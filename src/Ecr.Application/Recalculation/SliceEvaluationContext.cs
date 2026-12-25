@@ -174,6 +174,9 @@ public sealed partial class SliceEvaluationContext : IBudgetedEvaluationContext
     /// <summary>Діапазони, про які вже сказано (формула, позиція): один запис на прогін, а не на рядок.</summary>
     private readonly HashSet<(int FormulaDefId, int Position)> _fallbackNoted = [];
 
+    /// <summary>Rows of the formulas this context calculates.</summary>
+    internal FormulaRowKeys RowKeys { get; } = new();
+
     /// <summary>
     /// Повідомляє контексту, яку формулу обчислюють: діапазони її посилань розкриваються ключами,
     /// зафіксованими при публікації (ФВ-0.2), а не поточним <c>Ordinal</c>.
@@ -261,7 +264,7 @@ public sealed partial class SliceEvaluationContext : IBudgetedEvaluationContext
 
         // ⚠ Той самий обхід, що й при публікації (`PublishChecks.Dependencies`) — і той самий код, що
         // читає діапазони в Excel-експорті (`PublishedRanges`).
-        return PublishedRanges.Resolve(formula, root, table, _tables, _resolver, edges);
+        return PublishedRanges.Resolve(formula, root, table, _tables, _resolver, RowKeys, edges);
     }
 
     /// <summary>

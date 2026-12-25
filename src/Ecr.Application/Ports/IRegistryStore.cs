@@ -607,11 +607,17 @@ public static class RegistryEntryHardReferences
     /// <summary>Без FK: id у <c>calc.SubmissionSnapshot.PayloadJson</c> (<c>"value":"id","type":"ref"</c>), D-67.</summary>
     public const string Snapshots = "snapshots";
 
-    /// <summary>Без FK: <c>arc.CellValue.ValueRegistryEntryId</c> (архів року, холодна файлова група).</summary>
+    /// <summary>Без FK: <c>arc.CellValue.ValueRegistryEntryId</c>, <c>arc.CellPermitPart.RegistryEntryId</c> (архів року, холодна файлова група).</summary>
     public const string ArchivedCells = "archivedCells";
 
     /// <summary>Без FK: id як текст у <c>MatchJson</c> правил методології, прив'язок розрахунку й зв'язків таблиць.</summary>
     public const string MatchRules = "matchRules";
+
+    /// <summary>No foreign key: the id in a rule an approved month was approved with (<c>cfg.ApprovedBindingSetItem.MatchJson</c>).</summary>
+    public const string ApprovedMatchRules = "approvedMatchRules";
+
+    /// <summary>No foreign key: the id in a rule an archived month keeps (<c>arc.CalcSnapshotBinding.MatchJson</c>).</summary>
+    public const string ArchivedMatchRules = "archivedMatchRules";
 
     /// <summary>Запасний вид: FK 547 на самому видаленні (посилання з'явилося після перевірки).</summary>
     public const string Other = "other";

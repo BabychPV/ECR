@@ -27,8 +27,9 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// переносу не блокується; додати <c>Current</c> до <c>SupersededResultsPurger.EligibleSql</c> - тест «актуальний не
 /// прибирається» червоніє; прибрати видалення рядка прогону - тести «рядок заміненого прогону зник» червоніють.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 public sealed class SupersededResultsPurgeTests(SqlServerFixture sql)
+    : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime T0 = new(2026, 10, 28, 8, 0, 0, DateTimeKind.Utc);
 

@@ -32,6 +32,7 @@ import { acceptsOutsidePaste, ModalSelector } from './bodyPaste';
 import { gridShortcut } from './shortcutKey';
 import { isContainerRendered } from './containerRendered';
 import { isEnterKeyEvent } from './keyboardCompat';
+import { CopiedEntriesType } from './listClipboard';
 
 /** Fallback timeout for the end of the focus transition (last row - there will be no `focuscell`). */
 export const CommitSettleMs = 250;
@@ -221,7 +222,7 @@ export function installCopyDefer(container: HTMLElement, run: () => void): () =>
  * Caught on the document, before the wrapper and before RevoGrid: right after the editor has closed the focus is on `<body>`. Such a paste is taken
  * by the rule of `bodyPaste.ts` only: with a window open or the focus on a button elsewhere it isn't for the grid.
  */
-export function installPasteQueue(container: HTMLElement, run: (text: string) => void, refused: (why: PasteRefusal) => void): () => void {
+export function installPasteQueue(container: HTMLElement, run: (text: string, data: (type: string) => string) => void, refused: (why: PasteRefusal) => void): () => void {
   const doc = container.ownerDocument;
 
   const onPaste = (event: ClipboardEvent): void => {
@@ -229,7 +230,11 @@ export function installPasteQueue(container: HTMLElement, run: (text: string) =>
     const inside = target instanceof Node && container.contains(target);
     if (!inside && !acceptsOutsidePaste(container, target)) return;
     const text = event.clipboardData?.getData('text/plain') ?? '';
-    if (text.length === 0 || gates.get(container)?.enqueue({ text, run, refused }) !== true) return;
+    if (text.length === 0) return;
+    // The clipboard is readable only in this event; what our own copy put beside the text goes along with it.
+    const entries = event.clipboardData?.getData(CopiedEntriesType) ?? '';
+    const paste = (later: string): void => run(later, (type) => (type === CopiedEntriesType ? entries : type === 'text/plain' ? later : ''));
+    if (gates.get(container)?.enqueue({ text, run: paste, refused }) !== true) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -477,6 +482,11 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    // A window of the page has opened instead of the field (the split of a shared month): these keys are not for the cell behind it.
+    if (holding === 'open' && editRequested && !editorSeen && editorClosed() && queue.length > 0 && doc.querySelector(ModalSelector) !== null) {
+      if (typedWaits()) onTypedLost('late');
+      queue = [];
+    }
     holding = null;
     staleSteps = 0;
     if (drawingLate() === 'field') {
@@ -860,7 +870,13 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
     }
   };
 
+  /**
+   * ⛔ F65: a double click opens an editor too, and there was no window for it: what was typed between the drawing of the field and its
+   * focus went to the grid, which ignores it, and the Enter after it saved the old text again.
+   * The wait for a shared month (`useEditAfterMarks`, up to 2 s) is inside this window for its first `MaxHoldMs`.
+   */
   const onSetEdit = (): void => {
+    if (holding === null) hold('open');
     if (holding === 'open') editRequested = true;
   };
 

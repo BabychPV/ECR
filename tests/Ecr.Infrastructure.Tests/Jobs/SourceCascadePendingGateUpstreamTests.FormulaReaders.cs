@@ -38,11 +38,18 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         Assert.Equal(NobodyHeld, await HeldAsync(w.Year + 1));
 
         var (idle, one) = (await CostAsync(jobs: 0), await CostAsync(jobs: 1));
+        const int More = 2_700;
         await AddReadersAsync(300);
         var (idleMany, many, two) = (await CostAsync(jobs: 0), await CostAsync(jobs: 1), await CostAsync(jobs: 2));
 
-        var report = $"no job {idle} / {idleMany}; one job, 1 reader {one}, 301 readers {many}; two registries {two}";
-        Assert.True(idle.Commands == idleMany.Commands && one.Commands == many.Commands && many.Pages <= one.Pages + 100, report);
+        await AddReadersAsync(More);
+        var most = await CostAsync(jobs: 1);
+
+        // The pages are compared between two large sizes. From 1 reader to 301 the plan may change as a whole (+11 to +16 pages, but also
+        // −61 and +112); from 301 to 3,001 the index of the tables gets longer: +89 to +113 pages in ten runs. A look at every reader costs 5,400.
+        var report = $"no job {idle} / {idleMany}; one job, 1 reader {one}, 301 readers {many}, 3,001 {most}; two registries {two}";
+        Assert.True(idle.Commands == idleMany.Commands && one.Commands == many.Commands && many.Commands == most.Commands, report);
+        Assert.True(most.Pages <= many.Pages + (More / 10), report);
 
         async Task<(CascadePendingReason, CascadePendingReason, CascadePendingReason)> HeldAsync(int year)
             => await WhileAsync(

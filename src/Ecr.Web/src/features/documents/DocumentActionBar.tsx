@@ -331,8 +331,19 @@ export function DocumentActionBar({
   const submitWait = submitPrimary && eff.submit !== null && !eff.submit.checking ? eff.submit.waitText : null;
   const approveWait = eff.approve !== null ? eff.approve.waitText : null;
   const requiredMissing = submitPrimary && submitWait === null && requiredHeader !== null ? requiredHeader.missing : 0;
+  const recalculateFirst = submitWait !== null && eff.submit?.recalculateFirst === true ? actions.recalculate : null;
   const blockReason =
-    submitWait !== null || approveWait !== null ? (
+    recalculateFirst !== null ? (
+      <UnstyledButton
+        className="ecr-head-link"
+        id={whyId}
+        data-testid="document-head-recalculate-first"
+        disabled={recalculateFirst.loading}
+        onClick={recalculateFirst.run}
+      >
+        {t('document.head.recalculateFirst')}
+      </UnstyledButton>
+    ) : submitWait !== null || approveWait !== null ? (
       <span className="ecr-head-block" id={whyId} data-testid="document-head-block-reason">
         {submitWait ?? approveWait}
       </span>
@@ -528,6 +539,9 @@ export function DocumentActionBar({
   const nextWaiting = nextWaitingOf([...waiting.keys()], month.selected);
   const recalculatedShown =
     recalculatedAfterSubmission && shownStatus === 'Submitted' && (!month.active || shownMonth === periodKey);
+  // The card says "recalculated after input closed" about the month the page stands on. In a document of a year that is its first month, so
+  // over another month - an open one too - it would be a false alarm that no submission of that month takes away.
+  const inputClosedShown = recalculatedAfterInputClosed && (month.active ? shownMonth === periodKey : !yearLayout || !actionsPending);
   const sourceChangedShown = shownMonth !== null && shownStatus === 'Approved' && sourceChangedMonths.includes(shownMonth);
   const earlierPeriod = eff.submit !== null && !eff.submit.checking ? eff.submit.earlierPeriodKey : null;
   // ✎ doc-head-a2 (review L): «Submit <month> first» — only when that month can be submitted: it is among the server's options AND its
@@ -560,7 +574,7 @@ export function DocumentActionBar({
               monthTarget={factTarget}
               chosenMonth={chosenMonth}
               canDecide={actions.approve !== null || actions.reject !== null}
-              recalculatedAfterInputClosed={recalculatedAfterInputClosed}
+              recalculatedAfterInputClosed={inputClosedShown}
               periodAction={periodAction}
               yearLayout={yearLayout}
             />
@@ -576,7 +590,7 @@ export function DocumentActionBar({
                 card={{ resultsStale: resultsStale ?? null, resultsStaleSince: resultsStaleSince ?? null }}
                 issues={calcIssues}
                 issuesPending={calcIssuesPending}
-                recalculatedAfterInputClosed={recalculatedAfterInputClosed}
+                recalculatedAfterInputClosed={inputClosedShown}
                 quiet
                 local={{
                   running: actions.recalculate?.running === true && actions.recalculate.queued !== true,
@@ -712,7 +726,7 @@ export function DocumentActionBar({
           monthTarget={yearLayout ? actions.monthBanner : undefined}
           chosenMonth={chosenMonth}
           canDecide={actions.approve !== null || actions.reject !== null}
-          recalculatedAfterInputClosed={recalculatedAfterInputClosed}
+          recalculatedAfterInputClosed={inputClosedShown}
           periodAction={periodAction}
           yearLayout={yearLayout}
         />

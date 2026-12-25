@@ -13,8 +13,14 @@ import { StaleDocumentsSection } from '@/features/jobs/StaleDocumentsSection';
 
 const calls: string[] = [];
 
+/** How many projects there are, how many open months each has, and whether a month has more documents than one page. */
+const size = { projects: 1, months: 1, documents: 1, more: false };
+
 function respond(url: string): unknown {
-  if (url.startsWith('/api/v1/projects/7/periods')) {
+  if (/^\/api\/v1\/projects\/\d+\/periods/.test(url) && size.months > 1) {
+    return { periods: Array.from({ length: size.months }, (_, i) => ({ periodKey: 202601 + i, state: 'Open', isCurrent: false })) };
+  }
+  if (/^\/api\/v1\/projects\/\d+\/periods/.test(url)) {
     return {
       periods: [
         { periodKey: 202609, state: 'Closed', isCurrent: false },
@@ -22,11 +28,13 @@ function respond(url: string): unknown {
       ],
     };
   }
-  if (url.startsWith('/api/v1/projects')) return { items: [{ id: 7 }], nextCursor: null, totalCount: 1 };
+  if (url.startsWith('/api/v1/projects')) {
+    return { items: Array.from({ length: size.projects }, (_, i) => ({ id: 7 + i })), nextCursor: null, totalCount: size.projects };
+  }
   if (url.startsWith('/api/v1/documents')) {
     return {
-      items: [{ id: 5, businessKey: 'AIR-2026-10', resultsStale: true, resultsStaleSince: '2026-10-07T09:30:00Z' }],
-      nextCursor: null,
+      items: [{ id: 5, businessKey: 'AIR-2026-10', resultsStale: true, resultsStaleSince: '2026-10-07T09:30:00Z' }].slice(0, size.documents),
+      nextCursor: size.more ? '5' : null,
       totalCount: 1,
     };
   }
@@ -60,6 +68,7 @@ function show(opened: boolean, onNavigate?: () => void): void {
 afterEach(() => {
   cleanup();
   calls.length = 0;
+  Object.assign(size, { projects: 1, months: 1, documents: 1, more: false });
   vi.unstubAllGlobals();
 });
 
@@ -76,6 +85,28 @@ describe('StaleDocumentsSection', () => {
     expect(listCalls[0]).toContain('periodKey=202610');
     expect(listCalls[0]).toContain('resultsStale=true');
     expect(listCalls[0]).toContain('staleBy=me');
+  });
+
+  it('names the projects and months it did not look at, also when nothing was found, and reads no more for it', async () => {
+    Object.assign(size, { projects: 21, months: 4, documents: 0 });
+    show(true);
+
+    const section = await screen.findByTestId('my-tasks-stale');
+    expect(section.textContent).toContain('jobs.staleDocuments.projectsPart (shown=20, total=21)');
+    expect(section.textContent).toContain('jobs.staleDocuments.periodsPart (shown=3, total=4)');
+    expect(calls.filter((url) => url.includes('/periods'))).toHaveLength(20);
+    expect(calls.filter((url) => url.includes('/documents'))).toHaveLength(3);
+  });
+
+  it('says that a month has more documents than are listed; a whole list says nothing', async () => {
+    Object.assign(size, { more: true });
+    show(true);
+    expect((await screen.findByTestId('my-tasks-stale')).textContent).toContain('common.shownSoFar (shown=1)');
+
+    cleanup();
+    Object.assign(size, { projects: 20, months: 3, more: false });
+    show(true);
+    expect((await screen.findByTestId('my-tasks-stale')).querySelector('[data-list-part]')).toBeNull();
   });
 
   it('клік «Open» викликає onNavigate (шухляда закривається при переході)', async () => {

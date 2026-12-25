@@ -1,16 +1,9 @@
 import type { DocumentTableDto } from '@/api/types';
+import type { ListPart } from '@/shared/ui/listPart';
 import type { CalculationIssue, CalculationIssueTableHint } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-
-/**
- * Selector of the banner above the grid: the "Calculation results" panel leads here with the link "not calculated: N rows" (✎ 10.11).
- * ⚠ Not an `id` on `Alert`: Mantine itself gives the body `<id>-body`, which would override the collapse's `document-unmatched-rows-body`.
- */
-// ✎ b14 doc-notices-compact: above the grid there is now a STRIP (`document-calc-strip`, first in document order) — focus goes to its
-// "Details"; the month panel stays as a fallback match (it is inside "Technical details").
-export const UnmatchedRowsBannerSelector = '[data-testid="document-calc-strip"], [data-testid="document-calc-issues"]';
 
 /** Kind of row problem rejected by the category rule (✎ 10.11, doc 95). */
 export const CategoryRuleRejectedKind = 'CategoryRuleRejected';
@@ -28,6 +21,9 @@ export const RowInactiveKind = 'RowInactive';
 export const YearResultHeldKind = 'YearResultHeld';
 /** Rows added after the first month of the year was approved have no result of the year; an entry per column, like the held one. */
 export const YearResultMissingKind = 'YearResultMissing';
+
+/** A value of the whole year stays, because an approved month shows it, although data of another month changed since; one entry per column. */
+export const YearResultOutdatedKind = 'YearResultOutdated';
 
 /** The approved months of a held column: the server gives twelve digits, January first (`001000000000` — March). */
 export function heldMonthsOf(digits: string | null | undefined): readonly number[] {
@@ -144,6 +140,8 @@ export interface UnmatchedTableHint {
    * instead of a list of values; `null` — a list from the rules.
    */
   readonly unrecognizedCondition: string | null;
+  /** The options are a part of what the rules allow; `null` - all of them. */
+  readonly optionsPart: ListPart | null;
 }
 
 /** Rows without a rule of one document table (D14 + AN-69, UAT 08.11 b1). */
@@ -187,6 +185,8 @@ export interface UnmatchedTableGroup {
   readonly held: readonly HeldColumnRef[];
   /** The columns in `held` have no result at all (`YearResultMissing`) instead of an approved one. */
   readonly missingYear: boolean;
+  /** The columns in `held` were not compared with a new number: data of another month changed (`YearResultOutdated`). */
+  readonly outdatedYear: boolean;
 }
 
 /**
@@ -224,6 +224,7 @@ export function groupUnmatchedRows(
       inactiveCount: number;
       held: Map<string, HeldColumnRef>;
       missingYear: boolean;
+      outdatedYear: boolean;
       tableKey: string;
       rows: Map<string, UnmatchedRowRef>;
       traceOff: Map<number, TraceOffMethodology>;
@@ -239,9 +240,10 @@ export function groupUnmatchedRows(
     const stepError = issue.kind === StepErrorKind;
     const inactive = issue.kind === RowInactiveKind;
     const missingYear = issue.kind === YearResultMissingKind;
-    const held = issue.kind === YearResultHeldKind || missingYear;
+    const outdatedYear = issue.kind === YearResultOutdatedKind;
+    const held = issue.kind === YearResultHeldKind || missingYear || outdatedYear;
     const key = held
-      ? `${tableKey}!year${missingYear ? 'Missing' : ''}`
+      ? `${tableKey}!year${missingYear ? 'Missing' : outdatedYear ? 'Outdated' : ''}`
       : inactive
       ? `${tableKey}!inactive`
       : stepError
@@ -264,6 +266,7 @@ export function groupUnmatchedRows(
         inactiveCount: 0,
         held: new Map(),
         missingYear,
+        outdatedYear,
         tableKey,
         rows: new Map(),
         traceOff: new Map(),
@@ -350,6 +353,7 @@ export function groupUnmatchedRows(
         inactiveCount: group.inactiveCount,
         held: [...group.held.values()],
         missingYear: group.missingYear,
+        outdatedYear: group.outdatedYear,
       };
     });
 }
@@ -381,7 +385,7 @@ function hintTextOf(hint: CalculationIssueTableHint): UnmatchedTableHint {
 
   const methodologies = hint.methodologies.map((m) => localized(m.nameL10n ?? null) || m.code);
 
-  return { columns, options: [...new Set(options)], methodologies, unrecognizedCondition: hint.unrecognizedCondition ?? null };
+  return { columns, options: [...new Set(options)], methodologies, unrecognizedCondition: hint.unrecognizedCondition ?? null, optionsPart: hint.optionsPart ?? null };
 }
 
 function groupKey(tableCode: string, sheetCopyId: number | null): string {

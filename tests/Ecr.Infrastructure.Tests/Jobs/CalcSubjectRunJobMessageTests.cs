@@ -19,8 +19,9 @@ public sealed class CalcSubjectRunJobMessageTests
     {
         var message = CalcSubjectRunJob.ProgressMessage(Result([new CalcSubjectRejection("EF-1", "row.V < 0")]));
 
-        Assert.Contains("1 rejected", message, StringComparison.Ordinal);
-        Assert.Contains("rejected EF-1: row.V < 0", message, StringComparison.Ordinal);
+        Assert.True(JobProgressMessageCodec.TryDecode(message, out var envelope));
+        Assert.Equal(CalcSubjectRunJob.DoneDetailsKey, envelope.Key);
+        Assert.Equal(("1", "EF-1: row.V < 0"), (envelope.Params!["rejected"], envelope.Params["details"]));
     }
 
     [Fact]
@@ -31,8 +32,10 @@ public sealed class CalcSubjectRunJobMessageTests
         var message = CalcSubjectRunJob.ProgressMessage(
             Result([.. Enumerable.Range(1, 5).Select(i => new CalcSubjectRejection($"EF-{i}", reason))]));
 
-        Assert.Equal(CalcSubjectRunJob.MaxProgressMessageLength, message.Length);
-        Assert.StartsWith("run 7: 10 rows", message, StringComparison.Ordinal);
+        Assert.Equal(JobProgressMessageCodec.MaxEncodedLength, message.Length);
+        Assert.True(JobProgressMessageCodec.TryDecode(message, out var envelope));
+        Assert.Equal(("7", "10"), (envelope.Params!["run"], envelope.Params["rows"]));
+        Assert.EndsWith("…", envelope.Params["details"], StringComparison.Ordinal);
     }
 
     private static CalcSubjectRunResult Result(IReadOnlyList<CalcSubjectRejection> rejections)

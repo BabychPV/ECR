@@ -114,6 +114,16 @@ describe('buildDocumentIssues', () => {
     expect(item.technical[0]?.rows.formulaErrors.map((error) => error.errorCode)).toEqual(['#APPROVED', '#APPROVED']);
   });
 
+  it('numbers an approved month never had — a warning of their own, not "approved numbers" and not an error', () => {
+    const empty: FormulaErrorIssue = { ...hse400Error('R1', 1), kind: 'Blocked', errorCode: '#NOTCALCULATED', sourceTemplateCode: null };
+    const issues = buildDocumentIssues(
+      sources({ calc: [{ periodKey: Period, rows: rows({ formulaErrors: [empty], formulaErrorTotal: 1 }) }] }),
+    );
+
+    expect(issues.items.map((item) => [item.causeKind, item.severity, item.count])).toEqual([['notCalculated', 'warning', 1]]);
+    expect(issues.items[0]!.why).toContain('inspector.issues.calc.notCalculated.why');
+  });
+
   it('стенд doc 3 (червень): 56 комірок без складу HSE400 — ОДИН пункт «56 …» з «Open HSE400», навіть без перевірки', () => {
     const errors = Array.from({ length: 56 }, (_, i) => hse400Error(`R${String(i + 1)}`, i + 1));
     const month: MonthUnmatchedRows = { periodKey: Period, rows: rows({ formulaErrors: errors, formulaErrorTotal: 56 }) };

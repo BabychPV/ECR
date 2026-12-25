@@ -420,9 +420,9 @@
 
 /*
  * No room in the status row (`useHeadFit` measures it): 1 - the author's name goes, the date stays; 2 - the date, the term that is not
- * urgent and the explanation go; 3 - «out of date», «Recalculate» and «Discussion» become icons. Every text stays in the hint and for the
- * screen reader; 4 - the sheet and the month go (the tab and the month picker name them), Issues is its icon and number; 5 - «Recalculate»
- * goes (F9 and the mark stay), and the actions get narrower edges. The state, the «out of date» mark, Issues and the actions are never dropped.
+ * urgent and the explanation go; 3 - Issues is its icon and number; 4 - «out of date», «Recalculate» and «Discussion» become icons. Every text stays in
+ * the hint and for the screen reader; 5 - «Recalculate» goes (F9 and the mark stay), and the actions get narrower edges; 6 - the
+ * name of the sheet goes (its tab names it). The month, the state, the «out of date» mark, Issues and the actions are never dropped.
  */
 .ecr-doc-left:not([data-fit='0']) [data-testid='document-progress'],
 .ecr-doc-left:not([data-fit='0'], [data-fit='1']) :is(.ecr-head-sig, .ecr-head-due:not([data-urgent])) {
@@ -438,65 +438,65 @@
   font-size: var(--mantine-font-size-xs);
 }
 
-.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .ecr-doc-tools [data-discussion-trigger] .mantine-Button-label {
+.ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6']) .ecr-doc-tools [data-discussion-trigger] .mantine-Button-label {
   display: none;
 }
 
-.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .ecr-doc-tools [data-discussion-trigger] .mantine-Button-section:first-child {
+.ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6']) .ecr-doc-tools [data-discussion-trigger] .mantine-Button-section:first-child {
   margin-inline-end: 0;
 }
 
 /* The mark of the chip («●», «✕», «⟳») is its first character: the label is as wide as the mark. */
-.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-chip'] .mantine-Badge-label {
+.ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6']) [data-testid='calc-status-chip'] .mantine-Badge-label {
   width: 0.9em;
   text-overflow: clip;
 }
 
-.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-action'] {
+.ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6']) [data-testid='calc-status-action'] {
   padding-inline: calc(var(--mantine-spacing-xs) / 2);
 }
 
-.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-action'] .mantine-Button-label {
+.ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6']) [data-testid='calc-status-action'] .mantine-Button-label {
   font-size: 0;
 }
 
-.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-action'] .mantine-Button-label::before {
+.ecr-doc-left:is([data-fit='4'], [data-fit='5'], [data-fit='6']) [data-testid='calc-status-action'] .mantine-Button-label::before {
   content: '⟳' / '';
   font-size: var(--mantine-font-size-md);
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']),
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) .ecr-doc-status {
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']),
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) .ecr-doc-status {
   gap: calc(var(--mantine-spacing-xs) / 2);
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) .ecr-head-title,
-.ecr-doc-left[data-fit='5'] [data-testid='calc-status-action'] {
+.ecr-doc-left[data-fit='6'] .ecr-head-sheet-wrap,
+.ecr-doc-left:is([data-fit='5'], [data-fit='6']) [data-testid='calc-status-action'] {
   display: none;
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-triggers] {
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) [data-inspector-triggers] {
   gap: 0;
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) .ecr-doc-tools button {
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) .ecr-doc-tools button {
   padding-inline: calc(var(--mantine-spacing-xs) / 2);
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-issues] .mantine-Button-label {
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) [data-inspector-issues] .mantine-Button-label {
   font-size: 0;
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-issues] {
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) [data-inspector-issues] {
   display: inline-flex;
   align-items: center;
 }
 
-.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-issues]:not([data-inspector-issues='none'])::after {
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5'], [data-fit='6']) [data-inspector-issues]:not([data-inspector-issues='none'])::after {
   content: attr(data-inspector-issues) / '';
 }
 
-.ecr-doc-left[data-fit='5'] + .ecr-doc-right button {
+.ecr-doc-left:is([data-fit='5'], [data-fit='6']) + .ecr-doc-right button {
   padding-inline: calc(var(--mantine-spacing-xs) / 2);
 }
 

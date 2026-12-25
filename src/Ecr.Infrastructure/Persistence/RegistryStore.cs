@@ -400,7 +400,8 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
         // ⛔ C-13: історія дозволів (j) тримає запис так само, як комірка (див. purge у FindHardReferencesAsync).
         cells += await db.PermitSegments.CountAsync(s => s.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
-                 + await db.CellPermitParts.CountAsync(p => p.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false);
+                 + await db.CellPermitParts.CountAsync(p => p.RegistryEntryId == registryEntryId, ct).ConfigureAwait(false)
+                 + await ArchivedEntryUsage.CountAsync(db, [registryEntryId], ct).ConfigureAwait(false);
 
         return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
     }
@@ -465,7 +466,8 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
         // ⛔ C-13: історія дозволів (j) — як комірки (сегменти й частини документа набору не належать).
         cells += await db.PermitSegments.CountAsync(s => ids.Contains(s.RegistryEntryId), ct).ConfigureAwait(false)
-                 + await db.CellPermitParts.CountAsync(p => ids.Contains(p.RegistryEntryId), ct).ConfigureAwait(false);
+                 + await db.CellPermitParts.CountAsync(p => ids.Contains(p.RegistryEntryId), ct).ConfigureAwait(false)
+                 + await ArchivedEntryUsage.CountAsync(db, ids, ct).ConfigureAwait(false);
 
         return new RegistryEntryReferences(cells, headers, values, children, links, constants, substances);
     }
@@ -505,14 +507,15 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         var registryDefId = entry.RegistryDefId;
         var kinds = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        async Task AddAsync(string kind, Task<int> count)
+        void Add(string kind, int n)
         {
-            var n = await count.ConfigureAwait(false);
             if (n > 0)
             {
                 kinds[kind] = kinds.GetValueOrDefault(kind) + n;
             }
         }
+
+        async Task AddAsync(string kind, Task<int> count) => Add(kind, await count.ConfigureAwait(false));
 
         // ⚠ Запити — послідовно: один DbContext не виконує два запити одночасно.
         await AddAsync(
@@ -584,22 +587,11 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 .OrderBy(m => m.Id)
                 .Take(HardReferenceCap).CountAsync(ct)).ConfigureAwait(false);
 
-        // Id як текст у предикатах (`MethodologyRuleMatcher.Text`: Lookup порівнюється текстом id). Таблиці конфігурації —
-        // малі; збіг шукається з лапками, щоб «12» не знаходило «123». ⚠ Свідомо обережно: число-поріг, що збігся з id, теж
-        // блокує — хибна відмова безпечна, хибний дозвіл — ні.
-        var quoted = "\"" + id.ToString(CultureInfo.InvariantCulture) + "\"";
-        await AddAsync(
-            RegistryEntryHardReferences.MatchRules,
-            db.MethodologyRules.AsNoTracking().Where(r => r.MatchJson.Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
-            .ConfigureAwait(false);
-        await AddAsync(
-            RegistryEntryHardReferences.MatchRules,
-            db.CalculationBindings.AsNoTracking().Where(b => b.MatchJson.Contains(quoted)).OrderBy(b => b.Id).Take(HardReferenceCap).CountAsync(ct))
-            .ConfigureAwait(false);
-        await AddAsync(
-            RegistryEntryHardReferences.MatchRules,
-            db.TableRelations.AsNoTracking().Where(r => r.MatchJson.Contains(quoted)).OrderBy(r => r.Id).Take(HardReferenceCap).CountAsync(ct))
-            .ConfigureAwait(false);
+        // The rules of today, of the approved months and of the archived years: no foreign key, the entry is a text in them.
+        var rules = await MatchRuleEntryUsage.CountAsync(db, id, HardReferenceCap, ct).ConfigureAwait(false);
+        Add(RegistryEntryHardReferences.MatchRules, rules.Live);
+        Add(RegistryEntryHardReferences.ApprovedMatchRules, rules.Approved);
+        Add(RegistryEntryHardReferences.ArchivedMatchRules, rules.Archived);
 
         // ── Звужене конфігурацією: поля шапки й колонки шаблонів, що дивляться на довідник запису ──
         // ⚠ Ціль колонки/поля — сам довідник АБО група типів дозволів (PRMG_), до якої входить тип із цим реєстром шапки:
@@ -664,6 +656,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
     /// Архів року (<c>arc.CellValue</c>, columnstore на <c>DATA_ARCHIVE</c>): таблиця поза моделлю EF і з'являється лише після
     /// <c>12-archive-tables.sql</c> — тому динамічний запит під перевіркою <c>OBJECT_ID</c>. Колонки — лише Lookup на довідник
     /// запису: columnstore відкидає сегменти за min/max <c>ColumnDefId</c> і <c>ValueRegistryEntryId</c>.
+    /// The parts of the archived months hold the entry too, as the live ones do: a year that names a purged entry cannot be given back.
     /// </summary>
     private async Task<int> ArchivedCellsAsync(long id, IReadOnlyList<int> columnIds, CancellationToken ct)
     {
@@ -673,7 +666,9 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 SELECT 0 AS Value;
             ELSE
                 EXEC sys.sp_executesql
-                    N'SELECT COUNT(*) AS Value FROM (SELECT TOP ({HardReferenceCap}) 1 AS x FROM arc.CellValue WHERE ValueRegistryEntryId = @id AND ColumnDefId IN ({list})) AS t;',
+                    N'SELECT COUNT(*) AS Value FROM (SELECT TOP ({HardReferenceCap}) 1 AS x FROM (
+                          SELECT 1 AS x FROM arc.CellValue WHERE ValueRegistryEntryId = @id AND ColumnDefId IN ({list})
+                          UNION ALL SELECT 1 FROM arc.CellPermitPart WHERE RegistryEntryId = @id) AS u) AS t;',
                     N'@id int', @id = {id.ToString(CultureInfo.InvariantCulture)};
             """;
 #pragma warning disable EF1002 // Список — лише цілі числа з моделі, id — long; рядкових даних у тексті немає.
@@ -969,7 +964,8 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                              cell => cell.ValueRegistryEntryId != null
                                      && cell.ValueRegistryEntryId == entry.Id),
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            || await ArchivedEntryUsage.HasCellsOfRegistryAsync(db, registryDefId, ct).ConfigureAwait(false);
 
         if (inCells)
         {
@@ -1032,10 +1028,11 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // ⛔ C-13: пізніший дозвіл з історії рядка/шапки (j) — теж використання документом, хоч у комірці його немає.
         // ⛔ B56: лише живі цілі (видалений логічно рядок — не використання, як у комірках) і частини поділених місяців теж —
         // те саме правило, що в картці дозволу (PermitHistoryUsage). Періоду тут немає — ValidFrom не звужує.
-        var fromPermitHistory = PermitHistoryUsage.LiveSegments(db)
+        var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, [registryEntryId], ct).ConfigureAwait(false);
+        var fromPermitHistory = PermitHistoryUsage.LiveSegments(db, tables)
             .Where(s => s.RegistryEntryId == registryEntryId)
             .Select(s => s.DocumentId)
-            .Union(PermitHistoryUsage.LiveParts(db)
+            .Union(PermitHistoryUsage.LiveParts(db, tables)
                 .Where(p => p.RegistryEntryId == registryEntryId)
                 .Select(p => p.DocumentId));
 
@@ -1043,7 +1040,10 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // тому ж запиті, оптимізатор робить його зовнішнім і проштовхує з'єднання в обидві гілки UNION — знову
         // корельований прохід по комірках на кожен документ: на копії Land 7525 — 8.7 с, 576 841 скан TableInstance.
         // UNION (не Concat) — дедуплікація ще в SQL; документів, а не комірок, тож список малий.
-        var ids = await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false);
+        // An archived year uses the entry too: its cells, parts and rows are not in the live tables any more.
+        var archived = await ArchivedEntryUsage.DocumentsAsync(db, [registryEntryId], tables, ct).ConfigureAwait(false);
+        var ids = (await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false))
+            .Union(archived.Select(a => a.DocumentId)).ToList();
         if (ids.Count == 0)
         {
             return new UsageResponse(0, []);

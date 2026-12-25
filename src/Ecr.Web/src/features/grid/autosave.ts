@@ -33,7 +33,8 @@ import {
 // together with it, `resetPending`); from there they serve the savers and the grid.
 export { hasFailedSave, noteSaveSucceeded, resetFailedSaves, useFailedSave } from './pendingStore';
 import { queryKeys } from '@/api/queryKeys';
-import type { TableSliceDto } from '@/api/types';
+import type { PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
+import { afterSaved } from './afterSaved';
 import { withKnownVersions } from './knownVersions';
 import { loadedSliceOf, sliceForRows } from './paging/pagedRows';
 import { computedEditsOf, rejectionMarksOf } from './saveErrors';
@@ -647,25 +648,13 @@ async function saveOrphanSlice(
     // "everything that was in the row" would erase a value the server has not seen.
     const sent = new Map(part.map((edit) => [cellKey(edit), edit]));
 
+    let request: PatchCellsRequest;
+    let response: PatchCellsResponse;
     try {
       // ⚠ The request is built INSIDE `try` (review L10, L3): a throw here would otherwise leave the parts-progress toast
       // "loading" forever and the edits "in flight".
-      const request = buildRequest(slice.tableInstanceId, slice.periodKey, part);
-      const response = await patchCells(documentId, request);
-
-      applyPatchLocally(queryClient, request, response);
-      refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request);
-      refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode)));
-      discardPendingRows(
-        slice.tableInstanceId,
-        slice.periodKey,
-        part.map((edit) => edit.rowKey),
-        sent,
-      );
-      noteSaveSucceeded(slice.tableInstanceId, slice.periodKey);
-      noteBusyRetryResolved(slice.tableInstanceId, slice.periodKey);
-
-      return 'saved';
+      request = buildRequest(slice.tableInstanceId, slice.periodKey, part);
+      response = await patchCells(documentId, request);
     } catch (error) {
       holdRejectedEdits(slice.tableInstanceId, slice.periodKey, error, part);
       // ⚠ AN-123: "data busy" with a scheduled retry is not a toast: the "waiting" state is shown by the indicator
@@ -676,6 +665,19 @@ async function saveOrphanSlice(
 
       return waiting ? 'waiting' : 'refused';
     }
+
+    // ⛔ F58: the server has accepted the part - nothing below may turn it into a refusal (`afterSaved.ts`).
+    const rowKeys = request.rows.map((row) => row.rowKey);
+    afterSaved(queryClient, slice, [
+      () => applyPatchLocally(queryClient, request, response),
+      () => discardPendingRows(slice.tableInstanceId, slice.periodKey, part.map((edit) => edit.rowKey), sent),
+      () => noteSaveSucceeded(slice.tableInstanceId, slice.periodKey),
+      () => noteBusyRetryResolved(slice.tableInstanceId, slice.periodKey),
+      () => refreshStaleness(queryClient, documentId, request.periodKey, rowKeys, request),
+      () => refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, rowKeys, request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode))),
+    ]);
+
+    return 'saved';
   };
 
   try {

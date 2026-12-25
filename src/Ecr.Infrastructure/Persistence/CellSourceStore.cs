@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/CellSourceStore.cs
 using System.Data;
 using Ecr.Application.Integration.RawData;
+using Ecr.Domain.Entities.Integration;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -16,14 +17,19 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units) : ICellSourceStore
 {
-    /// <summary>Coverage journal events of the entity for the period, newest first.</summary>
-    /// <remarks>⚠ <c>PeriodKey IS NOT NULL</c> is verbatim the filter of <c>IX_CollectionCoverage_PeriodEvents</c>: with a parameter
+    /// <summary>Coverage journal events about the data of one tag for the period, newest first (<see cref="CellSourceHandler.Concerns"/>).</summary>
+    /// <remarks>The index holds everything the conditions read: the events of the source in one month are looked through in it until enough of
+    /// them are of this tag. ⚠ <c>PeriodKey IS NOT NULL</c> is verbatim the filter of <c>IX_CollectionCoverage_PeriodEvents</c>: with a parameter
     /// the optimizer does not infer it from <c>PeriodKey = @period</c> for a filtered index.</remarks>
-    public const string PeriodEventsSql = """
+    public const string PeriodEventsSql = $"""
         SELECT TOP (@take) c.Id, c.[Status], c.Details, c.CoveredFrom
         FROM itg.CollectionCoverage AS c
+        CROSS APPLY (SELECT CASE WHEN ISJSON(c.Details) = 1 THEN c.Details END AS Envelope) AS d
         WHERE c.SourceEntityId = @entity AND c.PeriodKey = @period
           AND c.[Status] IS NOT NULL AND c.PeriodKey IS NOT NULL
+          AND c.[Status] IN ('{CollectionCoverage.PartialCoverage}', '{CollectionCoverage.SkippedNoData}', '{CollectionCoverage.SkippedPointCeiling}')
+          AND (JSON_VALUE(d.Envelope, '$.p.mapId') = CONVERT(nvarchar(20), @map)
+               OR JSON_VALUE(d.Envelope, '$.p.field') COLLATE Latin1_General_100_CI_AS = @path)
         ORDER BY c.Id DESC;
         """;
 
@@ -316,12 +322,16 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<CellSourceEvent>> PeriodEventsAsync(
-        int sourceEntityId, int periodKey, int take, CancellationToken ct)
+        CellSourceMap map, int periodKey, int take, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(map);
+
         await using var command = await CommandAsync(PeriodEventsSql, ct).ConfigureAwait(false);
         command.Parameters.Add("@take", SqlDbType.Int).Value = take;
-        command.Parameters.Add("@entity", SqlDbType.Int).Value = sourceEntityId;
+        command.Parameters.Add("@entity", SqlDbType.Int).Value = map.SourceEntityId;
         command.Parameters.Add("@period", SqlDbType.Int).Value = periodKey;
+        command.Parameters.Add("@map", SqlDbType.Int).Value = map.MapId;
+        command.Parameters.Add("@path", SqlDbType.NVarChar, 4000).Value = map.SourcePath;
 
         var result = new List<CellSourceEvent>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);

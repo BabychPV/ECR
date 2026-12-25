@@ -115,6 +115,14 @@ public sealed class FlaringRegistryProvisioner(
         ("CASE_EOR", "EOR case", "Кейс EOR", CellDataType.String, false),
     ];
 
+    /// <summary>Codes of the fields this provisioning creates in the flaring registry of a role.</summary>
+    /// <param name="role">System role.</param>
+    internal static IEnumerable<string> FieldCodes(string role)
+        => (role == FlaringRegistryLock.LocationRole ? LocationFields
+                : role == FlaringRegistryLock.SplitRole ? SplitFields
+                : PinFields)
+            .Select(f => f.Code);
+
     /// <summary>Заводить відсутні довідники факелів із рядками; наявні не чіпає.</summary>
     /// <param name="codes">Коди довідників факелів.</param>
     /// <param name="streamRegistryId">Довідник потоків складу (<c>STREAM</c>).</param>

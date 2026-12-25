@@ -28,6 +28,7 @@ internal static class WorkerConfigurationValidation
         ("Database:RecalcCommandTimeoutSeconds", 30),
         ("Database:BulkBatchSize", 1),
         ("Database:SheetLockTimeoutSeconds", 0),
+        ("Database:SheetOtherMonthsTimeoutSeconds", 0),
         ("Database:MaxPoolSize", 1),
         ("Calculations:MaxParallelism", 1),
         (ApprovedBindingSetCache.LimitKey, 0),

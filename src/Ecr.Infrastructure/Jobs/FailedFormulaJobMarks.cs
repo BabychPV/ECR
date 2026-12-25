@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Not at a failed attempt that is repeated, nor when the host stops: the job runs again and writes its numbers.
+/// Not at a failed attempt that is repeated, nor when a worker of the queue in the database stops: the job runs again and writes its numbers.
 /// </para>
 /// <para>
 /// ⛔ Doesn't throw, except when it is cancelled itself: the job is over, and a mark that cannot be written must not hide why. Nobody repeats
@@ -64,6 +64,35 @@ public sealed partial class FailedFormulaJobMarks(
         }
     }
 
+    /// <summary>
+    /// Marks for the jobs of formulas that the queue is about to close because their workers are gone (<c>DbJobQueue.ExpireEndedAsync</c>, the
+    /// same condition): marked first, so that a process that dies in between loses nothing.
+    /// </summary>
+    /// <param name="maxReclaims">How often a job may be taken over.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The jobs; one that expires a moment later is not among them and is marked after it is closed (<see cref="OnEndedAsync"/>).</returns>
+    public async Task<IReadOnlyList<string>> OnExpiringAsync(int maxReclaims, CancellationToken ct)
+    {
+        var expiring = await db.Database
+            .SqlQuery<ExpiringJob>(
+                $"""
+                SELECT JobId, Payload
+                  FROM itg.JobProgress
+                 WHERE Lane IS NOT NULL AND [State] = 'Running' AND LeaseUntil < CAST(SYSUTCDATETIME() AS datetime2(3)) AND JobCode = {JobCode}
+                   AND (CancelRequestedAt IS NOT NULL OR ISNULL(ReclaimCount, 0) >= {maxReclaims})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var job in expiring)
+        {
+            await OnNotDoneAsync(job.JobId, job.Payload, ct).ConfigureAwait(false);
+        }
+
+        return [.. expiring.Select(j => j.JobId)];
+    }
+
+    private sealed record ExpiringJob(string JobId, string? Payload);
+
     /// <summary>Marks for a job of formulas that ends without a result; its payload is known only to the caller (the queue in memory).</summary>
     /// <param name="jobId">Job, for the log.</param>
     /// <param name="payload">Its payload.</param>
@@ -88,8 +117,9 @@ public sealed partial class FailedFormulaJobMarks(
             {
                 edited.Add((month, cell.ColumnDefId));
             }
-            else if (cell is { OfEdit: true, SourcePeriod: { } sourcePeriod, TableDefId: { } table })
+            else if (cell is { SourcePeriod: { } sourcePeriod, TableDefId: { } table })
             {
+                // Of an edit or of a recalculation: the month keeps the number of before either way, and only this mark says so.
                 sources.Add((month, new CrossPeriodSource(sourcePeriod, table, cell.ColumnDefId, cell.OwnerInput == true)));
             }
         }

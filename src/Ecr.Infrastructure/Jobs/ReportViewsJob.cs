@@ -51,12 +51,15 @@ public sealed partial class ReportViewsJob(
         // ReportViewGenerator.AllTemplatesTimeoutSeconds. Позначки «оновлюються» шаблонів не чіпає (ключ — шаблон).
         if (task.AllTemplates)
         {
-            await progress.ReportAsync(0, "all templates (only if changed)", ct).ConfigureAwait(false);
-            await generator.GenerateAllAsync(onlyIfChanged: true, ct).ConfigureAwait(false);
-            await progress.ReportAsync(90, "report datasets", ct).ConfigureAwait(false);
-            if (await DatasetsAsync(ct).ConfigureAwait(false) is { } datasetsFailed)
+            await progress.ReportKeyAsync(0, "jobs.reportViews.all", ct).ConfigureAwait(false);
+            // One template held or failed: the views of the others are new all the same, and the data sets read them.
+            var failedAll = await TryAsync(() => generator.GenerateAllAsync(onlyIfChanged: true, ct)).ConfigureAwait(false);
+            await progress.ReportKeyAsync(90, "jobs.reportViews.datasets", ct).ConfigureAwait(false);
+            var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+            NoteSecondFailure(failedAll, datasetsFailed);
+            if ((failedAll ?? datasetsFailed) is { } failure)
             {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(datasetsFailed).Throw();
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
             }
 
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
@@ -81,7 +84,7 @@ public sealed partial class ReportViewsJob(
             {
                 var versionId = versionIds[i];
                 await progress
-                    .ReportAsync(i * 100 / steps, $"template {task.TemplateId}, version {versionId}", ct)
+                    .ReportKeyAsync(i * 100 / steps, "jobs.reportViews.version", Step(i + 1, versionIds.Count), ct)
                     .ConfigureAwait(false);
                 var failed = await TryAsync(() => generator.GenerateVersionViewsAsync(versionId, ct)).ConfigureAwait(false);
                 first ??= failed;
@@ -90,7 +93,7 @@ public sealed partial class ReportViewsJob(
             if (versionIds.Count > 0)
             {
                 await progress
-                    .ReportAsync(versionIds.Count * 100 / steps, $"template {task.TemplateId}, stable views", ct)
+                    .ReportKeyAsync(versionIds.Count * 100 / steps, "jobs.reportViews.stable", ct)
                     .ConfigureAwait(false);
                 // Опорна версія — будь-яка версія шаблону (процедура бере її шаблон); найновіша з прогону.
                 var failed = await TryAsync(() => generator.GenerateStableViewsAsync(task.TemplateId, versionIds[^1], ct))
@@ -99,7 +102,10 @@ public sealed partial class ReportViewsJob(
 
                 // Набори — і тоді, коли стабільні вʼюхи впали: решта шаблонів ціла, а процедура наборів сама лишає
                 // попередню вʼюху там, де джерело не читається.
-                first ??= await DatasetsAsync(ct).ConfigureAwait(false);
+                // ⚠ Not «first ??= await …»: that skips the call itself once anything has failed.
+                var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+                NoteSecondFailure(first, datasetsFailed);
+                first ??= datasetsFailed;
             }
 
             if (first is not null)
@@ -120,6 +126,12 @@ public sealed partial class ReportViewsJob(
             status?.Settled(task.TemplateId, generation);
         }
     }
+
+    private static Dictionary<string, string> Step(int step, int steps) => new(StringComparer.Ordinal)
+    {
+        ["step"] = step.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["steps"] = steps.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     /// <summary>
     /// Версії прогону: (набір, що чекав) ∪ (версія з payload), лише Published/Deprecated цього шаблону — ті самі статуси, що
@@ -198,6 +210,15 @@ public sealed partial class ReportViewsJob(
                 LogDatasetNotCurrent(logger, result.ViewName, result.Action, result.Warning);
             }
         });
+    }
+
+    /// <summary>The job ends with the first failure; that of the data sets would be lost then.</summary>
+    private void NoteSecondFailure(Exception? first, Exception? datasetsFailed)
+    {
+        if (first is not null && datasetsFailed is not null && logger is not null)
+        {
+            LogDatasetsFailedToo(logger, datasetsFailed);
+        }
     }
 
     private static async Task<Exception?> TryAsync(Func<Task> step)
@@ -302,4 +323,9 @@ public sealed partial class ReportViewsJob(
         Level = LogLevel.Warning,
         Message = "ReportViewsJob: вʼюха звітного набору rpt.{ViewName} не оновлена ({Action}): {Reason}. Вʼюха лишилась попередньою; повтор — EXEC rpt.usp_GenerateDatasetViews.")]
     private static partial void LogDatasetNotCurrent(ILogger logger, string viewName, string action, string? reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "ReportViewsJob: the views of the data sets (rpt.ds_*) were not made again either; the next run repeats them, or EXEC rpt.usp_GenerateDatasetViews.")]
+    private static partial void LogDatasetsFailedToo(ILogger logger, Exception exception);
 }

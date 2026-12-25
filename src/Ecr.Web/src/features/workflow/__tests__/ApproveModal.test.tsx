@@ -25,7 +25,7 @@ const cell = (newValue: string) => ({
 
 const posts: Record<string, unknown>[] = [];
 
-function show(options: { refuseFirst?: boolean; list?: () => Response | Promise<Response> } = {}): void {
+function show(options: { refuseFirst?: boolean | 'outOfDate'; outOfDate?: (version: number) => unknown; list?: () => Response | Promise<Response> } = {}): void {
   posts.length = 0;
   let version = 1;
   vi.stubGlobal(
@@ -36,6 +36,7 @@ function show(options: { refuseFirst?: boolean; list?: () => Response | Promise<
         return options.list?.() ?? json({
           ...NothingChangedSinceSubmission, token: `t-${String(version)}`, items: [cell(version === 1 ? '8' : '9')],
           totals: { cells: 1, moreCells: true, resultChanges: 6, rowsWaitToAdd: 2, rowsWaitToRemove: 1 },
+          outOfDate: options.outOfDate?.(version) ?? null,
         });
       }
       if (url.includes('/source-impact')) return json({ policy: 'None', required: false, blocked: false, dependentCount: 0, consumers: [] });
@@ -46,12 +47,14 @@ function show(options: { refuseFirst?: boolean; list?: () => Response | Promise<
       }
       if (url.endsWith('/approve') && init?.method === 'POST') {
         posts.push(JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>);
-        if (options.refuseFirst === true && posts.length === 1) {
+        if (options.refuseFirst !== undefined && options.refuseFirst !== false && posts.length === 1) {
           version = 2;
           return json(
             {
               type: 'about:blank', title: 'Conflict', status: 409, detail: '', instance: '', errorCode: 'ECR-DOC-0409', correlationId: 'c',
-              messageKey: 'err.ECR-DOC-0409.changedSinceSeen', count: '3', seenChanges: 't-2',
+              ...(options.refuseFirst === 'outOfDate'
+                ? { messageKey: 'err.ECR-DOC-0409.approvalOutOfDateChanged', count: '1' }
+                : { messageKey: 'err.ECR-DOC-0409.changedSinceSeen', count: '3', seenChanges: 't-2' }),
             },
             409,
             'application/problem+json',
@@ -131,6 +134,54 @@ describe('ApproveModal: the decision belongs to the numbers the person saw', () 
     await waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull());
     expect(verb(dialog).disabled).toBe(true);
     expect(posts).toHaveLength(0);
+  });
+
+  const outOfDate = (hash: string) => ({
+    hash, state: 'changed', calculatedAt: '2026-01-05T07:00:00Z', behind: [], registries: [], hiddenSheets: 2,
+    changes: [{
+      sheetDefId: 7, sheetCode: 'S7', sheetName: { values: { en: 'Flows' } }, periodKey: 202601, changedAt: '2026-01-06T08:00:00Z',
+      changedBy: 'Person', cause: 'UserEdit',
+    }],
+  });
+
+  it('e) out-of-date numbers: what changed, how many hidden sheets, another verb; the approval carries the mark of what was shown', async () => {
+    show({ outOfDate: () => outOfDate('m-1') });
+    const dialog = await changesAreRead(await openDialog());
+
+    const warning = dialog.querySelector('[data-approve-out-of-date]');
+    expect(warning?.textContent).toContain('Flows');
+    expect(warning?.textContent).toContain('Person');
+    expect(warning?.querySelector('[data-approve-out-of-date-hidden]')).not.toBeNull();
+    expect(verb(dialog).textContent).toContain('workflow.outOfDate.approve');
+
+    fireEvent.click(verb(dialog));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ approved: true, confirmedOutOfDate: 'm-1' });
+  });
+
+  it('f) it is different by now: refused, the dialog stays with the new facts, the next approval confirms those', async () => {
+    show({ refuseFirst: 'outOfDate', outOfDate: (version) => outOfDate(`m-${String(version)}`) });
+    const dialog = await changesAreRead(await openDialog());
+    fireEvent.click(verb(dialog));
+
+    await waitFor(() => expect(dialog.querySelector('[data-approve-read-again]')).not.toBeNull());
+    expect(dialog.querySelector('[data-approve-newer]')).toBeNull();
+    await waitFor(() => expect(dialog.querySelector('[data-inspector-new]')?.textContent).toBe('9'));
+    await waitFor(() => expect(verb(dialog).disabled).toBe(false));
+    fireEvent.click(verb(dialog));
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toMatchObject({ confirmedOutOfDate: 'm-2' });
+  });
+
+  it('g) numbers that are up to date: the usual verb and nothing to confirm', async () => {
+    show();
+    const dialog = await changesAreRead(await openDialog());
+    expect(dialog.querySelector('[data-approve-out-of-date]')).toBeNull();
+    expect(verb(dialog).textContent).toContain('workflow.approve');
+    fireEvent.click(verb(dialog));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).not.toHaveProperty('confirmedOutOfDate');
   });
 
   it('d) the history row names what came; an unknown word is shown as it is', () => {

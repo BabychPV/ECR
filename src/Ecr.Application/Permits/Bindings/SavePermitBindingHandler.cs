@@ -233,7 +233,7 @@ public sealed class SavePermitBindingHandler(
         int? rowCount = null;
         if (definition is not null)
         {
-            foreach (var field in definition.Fields.Where(f => f.RelationKind != RegistryRelationKind.Composition))
+            foreach (var field in definition.Fields.Where(f => !f.IsRetired && f.RelationKind != RegistryRelationKind.Composition))
             {
                 metas.TryGetValue(field.Id, out var meta);
                 fields.Add(new PermitFieldInfo(

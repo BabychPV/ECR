@@ -47,6 +47,17 @@ public sealed class CalculationRejectionReasonsTests
         Assert.Null(result.Tables);
     }
 
+    /// <summary>The empty input is named, not the column that a formula of the row computes from it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task A_rejected_row_names_the_empty_input_of_the_formula_of_the_row()
+    {
+        var result = await new World { FormulaOfRow = true }.Handler().HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal(["Land_OverhauledEnginesRef"], Assert.Single(result.Items).Columns!.Select(c => c.Code));
+    }
+
     /// <summary>
     /// ✎ integ-ms-script-rules: правило, виведене з умови <c>where</c> скрипта, людині називається текстом умови, а не
     /// службовим кодом SCRIPT_n. МУТАЦІЯ (локально): <c>Displayed</c> повертає предикати без заміни — червоний.
@@ -210,6 +221,9 @@ public sealed class CalculationRejectionReasonsTests
 
         public bool HideRef { get; init; }
 
+        /// <summary>The computed column is written by a formula of the row; the inputs are of a type that such a formula never writes.</summary>
+        public bool FormulaOfRow { get; init; }
+
         public bool DerivedRule { get; init; }
 
         public bool RefFilled { get; init; }
@@ -241,13 +255,17 @@ public sealed class CalculationRejectionReasonsTests
         {
             var template = new TemplateBuilder { TemplateVersionId = 9 };
             var sheet = template.Sheet("S03_STATIONARY_EQUIPMENT");
-            var table = template.Table(sheet, "T3_00", TableRowMode.Dynamic, TableLayoutKind.PerPeriodInstance);
-            var status = template.Column(table, "Land_Status", CellDataType.String);
-            var fuel = template.Column(table, "Land_TypeFuel", CellDataType.String);
+            var table = template.Table(sheet, "T3_00", FormulaOfRow ? TableRowMode.Fixed : TableRowMode.Dynamic, TableLayoutKind.PerPeriodInstance);
+            var inputType = FormulaOfRow ? CellDataType.Lookup : CellDataType.String;
+            var status = template.Column(table, "Land_Status", inputType);
+            var fuel = template.Column(table, "Land_TypeFuel", inputType);
             var power = template.Column(table, "Land_Power");
-            var overhauledRef = template.Column(table, "Land_OverhauledEnginesRef", CellDataType.String);
+            var overhauledRef = template.Column(table, "Land_OverhauledEnginesRef", inputType);
             var overhauled = template.Column(table, "Land_OverhauledEngines", CellDataType.String);
-            template.Formula(table, "REGFIELD([Land_OverhauledEnginesRef], 'NAME')", column: overhauled);
+            const string NameOfRef = "REGFIELD([Land_OverhauledEnginesRef], 'NAME')";
+            _ = FormulaOfRow
+                ? template.Formula(table, NameOfRef, FormulaScope.Row, row: template.Row(table, RowKey))
+                : template.Formula(table, NameOfRef, column: overhauled);
             _ = template.Column(table, "Land_Consumption");
             var extra = Enumerable.Range(1, Tables - 1).Select(n =>
             {

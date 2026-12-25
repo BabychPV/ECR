@@ -125,4 +125,38 @@ public sealed partial class ReportViewYearComputedTests
         await GenerateAsync(v.VersionId, routing: false);
         return (tpl, documents);
     }
+
+    /// <summary>
+    /// The price of one document's rows does not follow the number of the other projects: with 200 rows a document in 24 projects it costs a
+    /// small part of reading them all.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "rpt-shared-value-once")]
+    [Trait("AC", "AC-P")]
+    public async Task A_report_for_one_document_does_not_read_the_other_projects()
+    {
+        try
+        {
+            var (tpl, documents) = await ProjectsAsync(24);
+            await ExecuteAsync($"""
+                INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                SELECT ti.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, ti.Id, CONCAT(N'L', n.N), 10 + n.N, SYSUTCDATETIME()
+                  FROM doc.TableInstance AS ti
+                 CROSS JOIN (SELECT TOP (200) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N FROM sys.all_columns) AS n
+                 WHERE ti.DocumentId IN ({string.Join(',', documents)});
+                UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue; UPDATE STATISTICS doc.TableInstance;
+                """);
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "N_M09");
+
+            var (rows, all) = await PagesAsync($"SELECT COUNT(*), MIN([Shared]) FROM rpt.[{view}]");
+            var (own, pages) = await PagesAsync($"SELECT COUNT(*), MIN([Shared]) FROM rpt.[{view}] WHERE _DocumentId = {documents[5]}");
+
+            Assert.Equal((24 * 202, 202), (rows, own));
+            Assert.True(pages < all * 0.25, $"one document {pages} pages, all 24 projects {all}");
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
 }

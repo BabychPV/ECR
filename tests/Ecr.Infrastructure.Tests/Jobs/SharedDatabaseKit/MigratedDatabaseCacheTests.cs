@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
-namespace Ecr.Infrastructure.Tests.Persistence;
+namespace Ecr.Infrastructure.Tests.Jobs.SharedDatabaseKit;
 
 /// <summary>
 /// Порожня база, доведена до міграції через <see cref="MigratedDatabaseCache"/> (копія + догін), — та сама база, яку

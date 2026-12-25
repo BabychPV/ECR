@@ -26,11 +26,12 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// or compare <c>DataChangedAt</c> with the wrong side in <c>MethodologyStore</c>: red. Give <c>LateEditColumns</c> its <c>DISTINCT</c>
 /// back for every reader: <see cref="The_mark_reads_the_same_pages_whatever_document_its_plan_was_made_for"/> red.
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "perf-doc-card")]
 public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
+    : IClassFixture<SqlServerFixture>
 {
     private const int Month = 209305;
     private static readonly DateTime RunAt = new(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
