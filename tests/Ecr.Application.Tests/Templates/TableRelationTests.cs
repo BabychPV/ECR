@@ -362,6 +362,22 @@ public sealed class TableRelationTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-2.12")]
+    public async Task A_relation_of_a_table_with_itself_is_refused_with_the_name_of_the_table()
+    {
+        var version = await DraftAsync();
+
+        await using var db = Context();
+        var refusal = await Assert.ThrowsAsync<DomainException>(() => Save(db).HandleAsync(
+            version.VersionId, version.RelationCode, Command(version) with { TargetTableDefId = version.SourceTableDefId }, CancellationToken.None));
+
+        Assert.Equal("err.ECR-TMPL-0422.relationSelfLink", refusal.Details!["messageKey"]);
+        Assert.Equal($"Main ({version.SourceCode})", Assert.IsType<LocalizedText>(refusal.Details["tableName"]).Get("en"));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-2.12")]
     public async Task Перелік_зв_язків_порожній_і_це_норма()
     {
         var version = await DraftAsync();

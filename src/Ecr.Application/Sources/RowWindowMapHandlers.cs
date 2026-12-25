@@ -10,6 +10,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Sources;
 
@@ -548,6 +549,9 @@ public sealed class CreateRowWindowMapHandler(
         var target = columns[command.TargetColumnDefId];
         if (target.TableDefId != command.TableDefId)
         {
+            // The project grants are checked below: until then the names are for those who may read templates.
+            var named = PermissionCheck.IsGranted(profile, Templates.GetConditionalFormatsHandler.Permission);
+            var table = named ? await store.FindTableAsync(command.TableDefId, ct).ConfigureAwait(false) : null;
             throw new BusinessRuleException(
                 "ECR-INT-0422",
                 $"Колонка-ціль {command.TargetColumnDefId} не належить таблиці {command.TableDefId}.",
@@ -555,7 +559,9 @@ public sealed class CreateRowWindowMapHandler(
                 {
                     ["messageKey"] = "err.ECR-INT-0422.rowWindowTargetNotInTable",
                     ["tableDefId"] = command.TableDefId.ToString(CultureInfo.InvariantCulture),
+                    ["tableName"] = table?.NameL10n.Labelled(table.Code) ?? new LocalizedText(),
                     ["targetColumn"] = target.Code.ToString(),
+                    ["targetColumnName"] = named ? target.HeaderL10n.Labelled(target.Code) : new LocalizedText(),
                 });
         }
 
@@ -564,7 +570,7 @@ public sealed class CreateRowWindowMapHandler(
 
         if (await store.TargetTakenAsync(target.TableDefId, target.Id, ct).ConfigureAwait(false))
         {
-            throw TargetTaken(target.Code);
+            throw TargetTaken(target.Code, target.HeaderL10n.Labelled(target.Code));
         }
 
         var map = RowWindowMap.Create(
@@ -618,7 +624,8 @@ public sealed class CreateRowWindowMapHandler(
     /// перевірки обробника й для порушення <c>UQ_RowWindowMap_Target</c> у сховищі (B158 c7, програш гонки).
     /// </summary>
     /// <param name="targetColumn">Код колонки-цілі.</param>
-    public static BusinessRuleException TargetTaken(string targetColumn)
+    /// <param name="name">Name of the column; <c>null</c> - whoever refuses does not know it.</param>
+    public static BusinessRuleException TargetTaken(string targetColumn, LocalizedText? name = null)
         => new(
             ErrorCodes.EntityFieldMapStateConflict,
             $"На колонку «{targetColumn}» уже є прив'язка вікна рядка.",
@@ -626,6 +633,7 @@ public sealed class CreateRowWindowMapHandler(
             {
                 ["messageKey"] = "err.ECR-INT-0409.rowWindowTargetTaken",
                 ["targetColumn"] = targetColumn,
+                ["targetColumnName"] = name ?? new LocalizedText(),
             });
 }
 

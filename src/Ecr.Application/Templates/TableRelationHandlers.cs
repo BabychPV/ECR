@@ -182,6 +182,16 @@ public sealed class SaveTableRelationHandler(
         EnsureBelongs(tableCodes, request.SourceTableDefId, templateVersionId, "джерела");
         EnsureBelongs(tableCodes, request.TargetTableDefId, templateVersionId, "приймача");
 
+        // The domain refuses this too, but it does not know the name of the table; the structure is read only for the refusal.
+        if (request.SourceTableDefId == request.TargetTableDefId)
+        {
+            var structure = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
+            throw TableRelationDef.SelfLink(
+                code, request.SourceTableDefId,
+                structure.Sheets.SelectMany(s => s.Tables).Where(t => t.Id == request.SourceTableDefId)
+                    .Select(t => t.NameL10n.Labelled(t.Code)).FirstOrDefault());
+        }
+
         await EnsureSpecAsync(templateVersionId, code, request, ct).ConfigureAwait(false);
 
         var existing = await store

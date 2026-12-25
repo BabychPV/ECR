@@ -232,6 +232,7 @@ public sealed class RowWindowMap : Entity<int>
                 {
                     ["messageKey"] = "err.ECR-INT-0422.targetNotDecimal",
                     ["targetColumn"] = target.Code,
+                    ["targetColumnName"] = target.HeaderL10n.Labelled(target.Code),
                     ["dataType"] = target.DataType.ToString(),
                 });
         }
@@ -248,6 +249,7 @@ public sealed class RowWindowMap : Entity<int>
                         ["messageKey"] = "err.ECR-INT-0422.windowColumnNotInTable",
                         ["column"] = window.Code,
                         ["targetColumn"] = target.Code,
+                        ["targetColumnName"] = target.HeaderL10n.Labelled(target.Code),
                     });
             }
         }
@@ -276,6 +278,7 @@ public sealed class RowWindowMap : Entity<int>
                     ["messageKey"] = "err.ECR-INT-0422.selectorNotInTable",
                     ["selectorColumn"] = selector.Code,
                     ["targetColumn"] = target.Code,
+                    ["targetColumnName"] = target.HeaderL10n.Labelled(target.Code),
                 });
         }
     }
