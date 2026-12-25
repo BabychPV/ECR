@@ -60,14 +60,18 @@ public sealed partial class DocumentVersionMigrationTests
         => SharedMoveAsync(
             [new(YearAnchor, "D1", 55m, Calculated: 1m, Month: 1m), new(November, "D1", 55m, Calculated: 9m, Month: 2m)], [(November, true)],
             (client, y, _) => AssertAppliedAsync(client, y),
-            formulas: ("1", "2"), dynamicRows: true,
-            extend: (db, s, target) =>
-            {
-                if (target)
-                {
-                    AddDependency(db, s.Table, s.Table, s.Month!.Value);
-                }
-            });
+            formulas: ("[MSM] + [MSD]", "[MSM] + [MSD] + [MSD]"), dynamicRows: true, extend: SumsTwoMonths);
+
+    /// <summary>December stands beside November, and the formula reads both.</summary>
+    private static void SumsTwoMonths(EcrDbContext db, SharedStructure s, bool target)
+    {
+        var december = new ColumnDef(s.Table, EcrCode.Create("MSD"), Name("December"), 4, CellDataType.Decimal);
+        december.SetMonth(true, 12);
+        db.ColumnDefs.Add(december);
+        db.SaveChanges();
+        AddDependency(db, s.Table, s.Table, s.Month!.Value);
+        AddDependency(db, s.Table, s.Table, december.Id);
+    }
 
     /// <summary>
     /// The number of a methodology column comes from the binding of the version, not from the cell: another condition or one more
@@ -397,14 +401,7 @@ public sealed partial class DocumentVersionMigrationTests
                     report.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "YearTotalFormula");
                 Assert.Equal((SharedSheetCode + ".TSM.FSM", "11.2099"), (notice.GetProperty("path").GetString(), notice.GetProperty("newValue").GetString()));
             },
-            formulas: ("1", "2"), dynamicRows: true,
-            extend: (db, s, target) =>
-            {
-                if (target)
-                {
-                    AddDependency(db, s.Table, s.Table, s.Month!.Value);
-                }
-            });
+            formulas: ("[MSM] + [MSD]", "[MSM] + [MSD] + [MSD]"), dynamicRows: true, extend: SumsTwoMonths);
 
     /// <summary>The preview and the refusal name the columns: sheet, table, column.</summary>
     [Fact]

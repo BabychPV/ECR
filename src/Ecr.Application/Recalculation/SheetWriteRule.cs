@@ -33,4 +33,28 @@ internal static class SheetWriteRule
     public static bool WritesYear(
         IEnumerable<DocumentStatus> months, int sheetDefId, bool writeSubmitted, bool writeApproved, IReadOnlySet<int>? approverEditSheets)
         => Writes(AnnualPeriodRule.AggregateStatus(months), sheetDefId, writeSubmitted, writeApproved, approverEditSheets);
+
+    /// <summary>
+    /// Whether a shared number stays as it is although <see cref="WritesYear"/>: an approved month shows it, and an approved number changes only
+    /// where the owner allowed it (22.12). A total follows the open months. A number of months follows them as long as everything else in it
+    /// is what it was at the approval; otherwise all of it stays, as a part of a number can't be written. A number without a month stays.
+    /// </summary>
+    /// <param name="kind">Kind of the formula, <see cref="SharedNumberKinds"/>.</param>
+    /// <param name="changed">
+    /// Something else the number of months reads is another one than at the approval, or nobody can tell, or the number was kept before: a month
+    /// may have been approved with the kept one.
+    /// </param>
+    public static bool KeepsShared(SharedNumberKind kind, bool changed)
+        => kind == SharedNumberKind.Shared || (kind == SharedNumberKind.OfMonths && changed);
+
+    /// <summary>
+    /// Whether a move to another version is refused because it changes the formula of a shared number under an approved month. A total may get
+    /// another formula, the person reads it before the move. A number of months may not, also when the whole year is approved: the first
+    /// month returned to work would bring the new formula into the others. A number without a month stays then, so it is refused only while
+    /// the year is written.
+    /// </summary>
+    /// <param name="kind">Kind of the formula in the target version.</param>
+    /// <param name="writesYear">Result of <see cref="WritesYear"/>.</param>
+    public static bool RefusesNewFormula(SharedNumberKind kind, bool writesYear)
+        => kind == SharedNumberKind.OfMonths || (kind != SharedNumberKind.Total && writesYear);
 }

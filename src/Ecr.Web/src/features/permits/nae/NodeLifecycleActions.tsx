@@ -29,6 +29,8 @@ export function referenceKindLabel(kind: string): string {
     case 'snapshots': return t('registries.referenceKind.snapshots');
     case 'archivedCells': return t('registries.referenceKind.archivedCells');
     case 'matchRules': return t('registries.referenceKind.matchRules');
+    case 'approvedMatchRules': return t('registries.referenceKind.approvedMatchRules');
+    case 'archivedMatchRules': return t('registries.referenceKind.archivedMatchRules');
     default: return t('registries.referenceKind.other');
   }
 }

@@ -107,7 +107,7 @@ describe('SheetActions: відмова погодження з назвою ар
       </MantineProvider>,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve\W?$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve(Period \(|\W?$)/i }));
     const dialog = await changesAreRead(await screen.findByRole('dialog', {}, { timeout: 10_000 }));
     const confirm = Array.from(dialog.querySelectorAll('button')).find((b) => /workflow\.approve/.test(b.textContent ?? ''));
     fireEvent.click(confirm as HTMLElement);

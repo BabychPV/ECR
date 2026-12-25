@@ -365,6 +365,131 @@ public sealed class RegistryRestorePurgeHttpTests(SqlServerFixture sql)
         Assert.Equal(1, problem.GetProperty("referenceKinds").GetProperty(RegistryEntryHardReferences.MatchRules).GetInt32());
     }
 
+    /// <summary>
+    /// An approved month and an archived year keep the rules they were made with. An entry that only such a rule compares with must not vanish,
+    /// whatever became of the rule of today. The matcher compares texts, so a number without quotes names the entry as well.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(RulePlace.Live, false, "matchRules")]
+    [InlineData(RulePlace.Approved, true, "approvedMatchRules")]
+    [InlineData(RulePlace.Approved, false, "approvedMatchRules")]
+    [InlineData(RulePlace.Archived, true, "archivedMatchRules")]
+    [InlineData(RulePlace.Archived, false, "archivedMatchRules")]
+    public async Task Purge__refused_while_a_kept_rule_compares_with_the_entry(RulePlace place, bool quoted, string kind)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, View, EditData);
+        var f = await SeedAsync();
+        var target = f.Nodes["SRC1"].Id;
+        Assert.Equal(HttpStatusCode.OK, (await RetireAsync(client, f, target, "2026-01-01", cascade: true)).StatusCode);
+
+        var value = quoted ? $"\"{target}\"" : $"{target}";
+        await KeepRuleAsync(f, place, $$"""{"{{int.MaxValue}}":{{value}}}""");
+        try
+        {
+            using var used = await PurgeAsync(client, f, target);
+            Assert.True(used.StatusCode != HttpStatusCode.NoContent, $"The entry is deleted, though a rule ({place}) compares with it.");
+            var problem = await ProblemAsync(used, 409, "err.ECR-REG-0409.entryUsed");
+            Assert.Equal(1, problem.GetProperty("referenceKinds").GetProperty(kind).GetInt32());
+            Assert.Equal(1, problem.GetProperty("references").GetInt32());
+        }
+        finally
+        {
+            await DropArchivedRulesAsync();
+        }
+    }
+
+    /// <summary>A rule that no month is shown with any more does not hold the entry, and a column with its number is no use of it.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(RulePlace.ApprovedBefore, false)]
+    [InlineData(RulePlace.ArchivedSwitchedOff, false)]
+    [InlineData(RulePlace.Approved, true)]
+    [InlineData(RulePlace.Archived, true)]
+    public async Task Purge__not_held_by_a_rule_out_of_use_or_a_column_of_the_same_number(RulePlace place, bool asKey)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, View, EditData);
+        var f = await SeedAsync();
+        var target = f.Nodes["SRC1"].Id;
+        Assert.Equal(HttpStatusCode.OK, (await RetireAsync(client, f, target, "2026-01-01", cascade: true)).StatusCode);
+
+        await KeepRuleAsync(f, place, asKey ? $$"""{"{{target}}":"X"}""" : $$"""{"{{int.MaxValue}}":"{{target}}"}""");
+        try
+        {
+            await AssertPurgedAsync(client, f, target);
+        }
+        finally
+        {
+            await DropArchivedRulesAsync();
+        }
+    }
+
+    /// <summary>Where a rule is kept.</summary>
+    public enum RulePlace
+    {
+        /// <summary>The binding of today.</summary>
+        Live,
+
+        /// <summary>The set an approved month holds; the binding of today has no condition.</summary>
+        Approved,
+
+        /// <summary>A set whose month went back to work: no month holds it.</summary>
+        ApprovedBefore,
+
+        /// <summary>The copy of an archived month; the binding of today has no condition.</summary>
+        Archived,
+
+        /// <summary>The copy of a binding that was switched off already then.</summary>
+        ArchivedSwitchedOff,
+    }
+
+    /// <summary>A month of no other test: the archive of the shared database gets rows of these tests only here.</summary>
+    private const int ArchivedRulePeriod = 190307;
+
+    /// <summary>A binding with the rule and, for the kept places, the state after somebody took the condition away.</summary>
+    private async Task KeepRuleAsync(Fixture f, RulePlace place, string rule)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(202601, columnCount: 1, rowCount: 1);
+        await using var db = new EcrDbContext(Options());
+        var methodology = new Methodology(EcrCode.Create($"PK{f.Tag}"), Name("Kept rule"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var binding = new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[0], methodology.Id, "OUT", place == RulePlace.Live ? rule : "{}");
+        db.CalculationBindings.Add(binding);
+        await db.SaveChangesAsync();
+
+        if (place is RulePlace.Approved or RulePlace.ApprovedBefore)
+        {
+            var status = place == RulePlace.Approved ? 2 : 0;
+            await db.Database.ExecuteSqlAsync($"""
+                DECLARE @set int;
+                INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash) VALUES ({doc.SheetDefId}, HASHBYTES('SHA2_256', {rule}));
+                SET @set = SCOPE_IDENTITY();
+                INSERT INTO cfg.ApprovedBindingSetItem (SetId, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+                VALUES (@set, {binding.Id}, {doc.TableDefId}, {doc.ColumnDefIds[0]}, {methodology.Id}, N'OUT', {rule});
+                INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedBindingSetId)
+                VALUES ({doc.DocumentId}, {doc.SheetDefId}, 202601, {status}, CASE WHEN {status} = 2 THEN @set END);
+                """);
+        }
+        else if (place is RulePlace.Archived or RulePlace.ArchivedSwitchedOff)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO arc.CalcSnapshotBinding (PeriodKey, Id, TableDefId, ColumnDefId, OutputCode, MethodologyId, IsActive, MatchJson)
+                VALUES ({ArchivedRulePeriod}, {binding.Id}, {doc.TableDefId}, {doc.ColumnDefIds[0]}, N'OUT', {methodology.Id}, {place == RulePlace.Archived}, {rule});
+                """);
+        }
+    }
+
+    private async Task DropArchivedRulesAsync()
+    {
+        await using var db = new EcrDbContext(Options());
+        await db.Database.ExecuteSqlAsync($"DELETE FROM arc.CalcSnapshotBinding WHERE PeriodKey = {ArchivedRulePeriod}");
+    }
+
     // ---- DB-level FK coverage ------------------------------------------------------------------------------------------
 
     /// <summary>

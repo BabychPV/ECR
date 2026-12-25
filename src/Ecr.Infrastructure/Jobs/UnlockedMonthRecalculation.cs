@@ -105,7 +105,7 @@ public sealed partial class UnlockedMonthRecalculation(
         int projectId, IReadOnlyCollection<int> returned, int sheetDefId, CancellationToken ct)
     {
         var months = returned.Select(p => new PeriodKey(p).Sequence).Distinct().ToList();
-        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs);
+        var ofTheYear = NumbersOfYear.TablesOf(db.FormulaDefs, db.ColumnDefs, db.TableRelations);
         var inFirstMonth = await (
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id

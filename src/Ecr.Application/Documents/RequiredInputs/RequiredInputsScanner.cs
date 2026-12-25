@@ -250,6 +250,7 @@ public sealed class RequiredInputsScanner(
         var messages = new List<Validation.ValidationMessage>();
         var statusRule = plan.TableRule is { StatusRequired: true } r ? r : null;
         var dataColumns = statusRule is null ? [] : RowStatusRequirement.DataColumns(table, statusRule.StatusColumnDefId);
+        var totals = Recalculation.FormulaOutputs.TotalsOfRows(table);
         foreach (var (rowKey, rowId) in rowIds.OrderBy(kv => kv.Value))
         {
             if (!started.Contains(rowId) && !predefined.Contains(rowKey))
@@ -266,6 +267,7 @@ public sealed class RequiredInputsScanner(
             // Як у воротах запису (C-5, B175): немає запису комірки — дефолт колонки заповнює вимогу; явна порожнеча — ні.
             bool IsFilled(int columnId)
                 => ValueOf(columnId) is not null
+                   || totals(rowKey, columnId)
                    || ((row is null || !row.ContainsKey(columnId))
                        && Recalculation.ColumnDefaultValues.HasEffectiveDefault(table, rowKey, columnId));
 

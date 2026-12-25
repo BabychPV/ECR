@@ -18,7 +18,7 @@ namespace Ecr.Application.Recalculation;
 /// cell that is not calculated now. Never true for a pass over a part of the cells.
 /// </param>
 /// <param name="HasNumber">Whether a cell has a stored number: without one there is nothing approved that could stay.</param>
-/// <param name="Rows">Rows of approved months in tables that hold their months in rows; <c>null</c> - the pass has none.</param>
+/// <param name="Rows">Kept rows of approved months, and kept numbers of the year; <c>null</c> - the pass has none.</param>
 internal sealed record ApprovedMonthMarks(
     IReadOnlyList<FormulaErrorRow> Stored,
     IReadOnlyDictionary<CellAddress, FormulaCellOutcome> Outcomes,
@@ -28,7 +28,8 @@ internal sealed record ApprovedMonthMarks(
     ApprovedRows? Rows = null)
 {
     /// <summary>Some mark was worked out again or lost its cell: it may have to go, although nothing is written.</summary>
-    public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m)) || Rows?.Different.Values.Any(cells => cells.Count > 0) == true;
+    public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m)) || Rows?.Different.Values.Any(cells => cells.Count > 0) == true
+                           || NotCalculable().Any();
 
     /// <summary>What to write and what to remove.</summary>
     /// <param name="documentId">Document.</param>
@@ -46,7 +47,9 @@ internal sealed record ApprovedMonthMarks(
         var notWritten = different.Select(i => (i.Key, Cells: i.Value.Values.Where(c => kept(i.Key, c)).Select(c => c.Address)));
         if (Rows is not null)
         {
-            notWritten = notWritten.Concat(Rows.Different.Select(i => (i.Key, Cells: i.Value.Keys.AsEnumerable())));
+            notWritten = notWritten.Concat(Rows.Different.Select(i => (i.Key, Cells: i.Value.Keys.AsEnumerable())))
+                .Concat(NotCalculable().GroupBy(o => o.TableDefId).SelectMany(t => instances.Where(i => i.TableDefId == t.Key).Take(1)
+                    .Select(i => (i.TableInstanceId, Cells: t.Select(o => o.Address)))));
         }
 
         foreach (var (instanceId, cells) in notWritten)
@@ -59,7 +62,8 @@ internal sealed record ApprovedMonthMarks(
                     continue;
                 }
 
-                var code = HasNumber(outcome) ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
+                var code = Rows?.OfYear.Contains(address) == true ? FormulaError.YearApprovedCode
+                    : HasNumber(outcome) ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
                 if (known.TryGetValue(address, out var mark) && mark.ErrorCode == code)
                 {
                     continue;
@@ -76,6 +80,10 @@ internal sealed record ApprovedMonthMarks(
         return (upserts, [.. Stored.Where(m => IsLeftOver(m) || (IsWorkedOut(m) && !still.Contains(m.Address))).Select(m => m.Address)]);
     }
 
+    /// <summary>Kept numbers of the year that can't be calculated today: the number stands there, and nothing else would say so.</summary>
+    private IEnumerable<FormulaCellOutcome> NotCalculable()
+        => Rows is null ? [] : Rows.WorkedOut.Outcomes.Values.Where(o => o.Kind is not null && Rows.OfYear.Contains(o.Address) && HasNumber(o));
+
     private bool IsLeftOver(FormulaErrorRow mark) => OutcomeOf(mark.Address) is null && IsGone(mark.FormulaDefId);
 
     private bool IsWorkedOut(FormulaErrorRow mark) => OutcomeOf(mark.Address) is { Kind: null };
@@ -85,13 +93,16 @@ internal sealed record ApprovedMonthMarks(
 }
 
 /// <summary>
-/// Rows of approved months in a table that is kept once for the year. ⛔ They are worked out apart from the pass: neither their numbers nor their
-/// errors get into it, because the rows after them calculate with the approved number.
+/// What an approved month keeps in a table that is kept once for the year: rows of the month, and numbers all months share. ⛔ They are worked
+/// out apart from the pass: neither their numbers nor their errors get into it, because what is calculated after them reads the approved number.
 /// </summary>
-/// <param name="Keys">The rows.</param>
+/// <param name="Keys">The rows of approved months.</param>
 internal sealed record ApprovedRows(IReadOnlySet<(int TableDefId, string RowKey)> Keys)
 {
-    /// <summary>What the rows would be today.</summary>
+    /// <summary>Kept cells that all months share (<see cref="SharedNumberLocks"/>).</summary>
+    public HashSet<CellAddress> OfYear { get; } = [];
+
+    /// <summary>What the cells would be today.</summary>
     public FormulaErrorTracker WorkedOut { get; } = new();
 
     /// <summary>Cells whose number differs from the stored one, by instance.</summary>

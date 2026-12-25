@@ -7529,7 +7529,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   те, що панель Issues показує як «Whole document»: знахідки останньої збереженої перевірки кожного місяця і поточні проблеми
   розрахунку (`DocumentIssueCounts`, одне джерело для рядка й смуги), крім попереджень про документ-джерело (порожній,
   неоднозначний, не затверджений чи змінений після затвердження місяць): їх рахує лише панель, тож у документа, що читає
-  документ-джерело, `issuesAtLeast = true` і перелік показує «N+». `null` — нічого не перевіряли або читач бачить не весь
+  документ-джерело, `issuesAtLeast = true`, а перелік ~~показує «N+»~~ ✎ 25.12 (F85): каже словами поруч із числом («needs a new check» / «more in the document»), причина й дія — у підказці. `null` — нічого не перевіряли або читач бачить не весь
   документ (звуження — як за місяць); `sheetsApproved`/`sheetsTotal`
   — клітинки; ~~`staleResultsCount`/`staleResultsMineCount` = 0 (застарілість належить місяцю, фільтр `resultsStale` без
   `periodKey` — `422`)~~ ✎ 08.11 (координатор, рядок приймання g4: «State filter, counters and the Needs recalculation
@@ -7713,6 +7713,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   ✎ Квіз 16.11 (вибір людини, як його передав координатор): річний підсумок якоря — не затверджене число, доки не
   затверджено ВСІ місяці; тож якір перераховується (з позначкою поданим місяцям), поки рік затверджено не цілком, а
   затверджені МІСЯЧНІ значення не змінюються ніколи. Рік затверджено цілком — якір пропускається (ні запису, ні позначки).
+  ✎ 25.12 (F61, `D-508`): це діє лише для ПІДСУМКУ. Інше спільне число, яке показує затверджений місяць, лишається:
+  без місяців у формулі — завжди, з місяцями — коли змінилося ще щось, що вона читає (`SheetWriteRule.KeepsShared`).
+  Комірка якоря дістає `calcErrors[].errorCode = "#YEARAPPROVED"` (попередження, як `#APPROVED`), якщо сьогодні число було б іншим.
+  Поля відповіді й `recalculatedAfterSubmission` не змінюються: затверджений місяць його не дістає.
   Правка погоджувача (D-442) знімає позначку лише своєму аркушу × МІСЯЦЮ правки; інші подані місяці того ж аркуша її
   отримують (доти — дефект: губив увесь рік аркуша).
   ⚠ Зміна результату без `TableInstanceId` (записаного до D-401) відноситься до всіх таблиць, до яких методологія
@@ -8993,4 +8997,19 @@ reopened, or a person leaves the approved one.
 - A change of another month is named only when the methodologies of the sheet read that column. When no such change is found,
   `periodKey` and `changedBy` are `null`: "another month", nobody is named.
 - `IChangedInputStore`: which sheets and registries changed after a calculation. The number of commands is fixed.
+- No new database objects, no migration.
+
+### What the shared numbers of a year read, changed since the approval (F61)
+
+- `ISharedReadChanges`: which of the asked columns and formulas of the first month changed since the approval. One command; the journals of values
+  and of rows are read for one document and one month from that moment on, at most 2,000 records together.
+- `Unknown` means "can't tell": more records than that, a part of the journal is in the archive, or a column of an earlier template version
+  has no namesake in the present one. The caller treats it as changed.
+- A change in the same millisecond as the moment counts. A value that was changed back is not a change. An added or deleted row changes
+  every asked column of its table. What the calculation wrote counts only in the columns asked as calculated.
+- A registry is known as a whole, by the time of its last data change. It is unchanged only if every sheet that takes part was calculated after
+  that time in the first month: by its submission, by a calculation of the document or of the sheet; or if the document is younger. A formula
+  whose registries are not recorded (`cfg.RegistryUse`) counts as changed.
+- A header field counts as not changed, because no way of writing the header is open while a month is approved. Another document is not
+  asked: such a formula is `Unknown` for the caller.
 - No new database objects, no migration.

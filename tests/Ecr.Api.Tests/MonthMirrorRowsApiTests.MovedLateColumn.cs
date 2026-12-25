@@ -2,7 +2,12 @@
 using System.Net;
 using System.Text.Json;
 using Ecr.Application.Permits.Validity;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -59,11 +64,28 @@ public sealed partial class MonthMirrorRowsApiTests
                         problem.GetProperty("months").GetString());
                 },
                 beforeStart: async s => (target, user) =
-                    await NextVersionAsync(s, "PLAIN", "500", $"500 + [{TypedColumn}]", 500m, TypedColumn).ConfigureAwait(false)).ConfigureAwait(true);
+                    await NextVersionAsync(
+                        s, [], "500", $"500 + [{TypedColumn}]", 500m,
+                        (db, version) => version == s.Doc.TemplateVersionId ? Task.CompletedTask : AddTypedColumnAsync(db, s, version)).ConfigureAwait(false))
+                .ConfigureAwait(true);
         }
         finally
         {
             await ForgetYearAsync(target).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>A column people fill in that only this version has, and the calculated column reads it.</summary>
+    private static async Task AddTypedColumnAsync(EcrDbContext db, Scenario s, int versionId)
+    {
+        var table = await db.ColumnDefs.Where(c => c.Code == MovedColumn)
+            .Join(db.TableDefs, c => c.TableDefId, t => t.Id, (_, t) => t)
+            .Join(db.SheetDefs.Where(x => x.TemplateVersionId == versionId), t => t.SheetDefId, x => x.Id, (t, _) => t.Id)
+            .SingleAsync().ConfigureAwait(false);
+        db.ColumnDefs.Add(new ColumnDef(
+            table, EcrCode.Create(TypedColumn), new LocalizedText(new Dictionary<string, string> { ["en"] = "Typed" }), 95, CellDataType.Decimal));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        s.ColumnCodes[TypedColumn] = TypedColumn;
+        await SetFormulaAsync(db, s, versionId, MovedColumn, expression: null, [new FormulaRead(TypedColumn)]).ConfigureAwait(false);
     }
 }

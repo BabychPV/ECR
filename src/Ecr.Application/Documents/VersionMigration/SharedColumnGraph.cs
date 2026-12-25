@@ -11,9 +11,9 @@ namespace Ecr.Application.Documents.VersionMigration;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A TOTAL is a shared column whose formulas read, directly or through others, a column of a month. It changes with every open
-/// month anyway, also where an approved month shows it (owner, 22.12), so it never counts and nothing is followed through it: what
-/// reads a total is a total.
+/// Which shared column is a total says <see cref="SharedNumberKinds"/>, the same answer the calculation goes by. A total changes with every
+/// open month anyway, also where an approved month shows it (owner, 22.12), so it never counts, and nothing is followed through it. Totals
+/// that a change reaches through the open months are only named (<see cref="TotalsReached"/>).
 /// </para>
 /// <para>
 /// A methodology is followed by the TABLES it reads, not by columns, therefore its outputs are never taken for totals and count as
@@ -33,7 +33,7 @@ internal sealed class SharedColumnGraph
     /// <summary>Column → what is calculated from it; a methodology is a node with its id negated.</summary>
     private readonly Dictionary<int, HashSet<int>> _readers = [];
 
-    private readonly HashSet<int> _totals = [];
+    private readonly SharedNumberKinds _kinds;
     private readonly HashSet<int> _writtenByYear = [];
     private readonly GeneralInputDependents _readerSheets;
 
@@ -43,14 +43,15 @@ internal sealed class SharedColumnGraph
     public SharedColumnGraph(
         TemplateVersionSnapshot target, IReadOnlyList<FormulaDependency> dependencies, SharedColumnMethodologies? methodologies)
     {
-        var tables = new Dictionary<int, List<ColumnDef>>();
+        _kinds = SharedNumberKinds.Of(target, dependencies);
+        var tables = new Dictionary<int, TableDef>();
         var targetsOfFormula = new Dictionary<int, (int SheetDefId, List<int> Columns)>();
         foreach (var sheet in target.Sheets.Where(s => !s.IsDeleted))
         {
             foreach (var table in sheet.Tables.Where(t => !t.IsDeleted))
             {
                 var live = table.Columns.Where(c => !c.IsDeleted).ToList();
-                tables[table.Id] = live;
+                tables[table.Id] = table;
                 _tables[table.Id] = (sheet.Id, $"{sheet.Code}.{table.Code}");
                 foreach (var column in live)
                 {
@@ -74,7 +75,7 @@ internal sealed class SharedColumnGraph
         foreach (var dependency in dependencies)
         {
             if (dependency.DependsOnKind is not (Cell or OtherPeriod or FixedPeriod)
-                || dependency.TableDefId is not { } tableId || !tables.TryGetValue(tableId, out var columnsRead)
+                || dependency.TableDefId is not { } tableId || !tables.TryGetValue(tableId, out var tableRead)
                 || dependency.FormulaDefId is not { } formulaId || !targetsOfFormula.TryGetValue(formulaId, out var formula))
             {
                 continue;
@@ -82,9 +83,7 @@ internal sealed class SharedColumnGraph
 
             read.Add((dependency, formula.SheetDefId));
 
-            // A predicate may stand on any column of its table, the same rule as in GeneralInputDependents.
-            var wholeTable = dependency.ColumnDefId is null || (dependency.RowKey is null && dependency.FilterJson is not null);
-            foreach (var source in wholeTable ? columnsRead.Select(c => c.Id) : [dependency.ColumnDefId!.Value])
+            foreach (var source in SharedNumberKinds.ColumnsRead(dependency, tableRead))
             {
                 foreach (var column in formula.Columns)
                 {
@@ -95,12 +94,6 @@ internal sealed class SharedColumnGraph
 
         _readerSheets = GeneralInputDependents.From(read);
 
-        // Before the methodologies: a table they read has months nearly always, that alone doesn't make their output a total.
-        foreach (var column in Reach(_columns.Where(c => c.Value.IsMonth).Select(c => c.Key), _ => true))
-        {
-            _totals.Add(column);
-        }
-
         AddMethodologies(target, methodologies);
     }
 
@@ -110,8 +103,14 @@ internal sealed class SharedColumnGraph
     /// <summary>The sheet and the path of a live table of the target version.</summary>
     public (int SheetDefId, string Path)? FindTable(int tableDefId) => _tables.TryGetValue(tableDefId, out var table) ? table : null;
 
-    /// <summary>Whether the value is a total of the year (see the remarks of the class).</summary>
-    public bool IsTotal(int columnDefId) => _totals.Contains(columnDefId);
+    /// <summary>Kind of the number in a shared column.</summary>
+    public SharedNumberKind KindOf(int columnDefId) => _kinds.KindOfColumn(columnDefId);
+
+    /// <summary>Whether the value is a total of the year.</summary>
+    public bool IsTotal(int columnDefId) => KindOf(columnDefId) == SharedNumberKind.Total;
+
+    /// <summary>Whether the formulas of the column write only rows that belong to months (<see cref="RowMonthLocks"/>).</summary>
+    public bool WritesOnlyRowsOfMonths(int columnDefId) => _kinds.WritesOnlyRowsOfMonths(columnDefId);
 
     /// <summary>
     /// Whether a formula writes the column while any month of the year is open (<see cref="SheetWriteRule.WritesYear"/>). A static table, and
@@ -155,9 +154,14 @@ internal sealed class SharedColumnGraph
     /// <param name="sources">Columns with another value.</param>
     /// <param name="isWritten">Whether the recalculation writes a column.</param>
     public IReadOnlyCollection<int> Downstream(IEnumerable<int> sources, Func<int, bool> isWritten)
-        => [.. Reach(sources, node => node < 0 || (_columns.TryGetValue(node, out var c) && !c.IsMonth && !_totals.Contains(node)
-                                                   && isWritten(node)))
+        => [.. Reach(sources, node => node < 0 || (_columns.TryGetValue(node, out var c) && !c.IsMonth && !IsTotal(node) && isWritten(node)))
             .Where(node => node > 0)];
+
+    /// <summary>Totals of the year that change with <paramref name="sources"/>, also through the calculated columns of the open months.</summary>
+    /// <param name="sources">Columns with another value.</param>
+    /// <param name="isWritten">Whether the recalculation writes a shared column.</param>
+    public IReadOnlyCollection<int> TotalsReached(IEnumerable<int> sources, Func<int, bool> isWritten)
+        => [.. Reach(sources, node => node < 0 || (_columns.TryGetValue(node, out var c) && (c.IsMonth || isWritten(node)))).Where(node => node > 0 && IsTotal(node))];
 
     private void Add(int source, int reader)
     {

@@ -1102,9 +1102,14 @@ public sealed class MigrateDocumentVersionHandler(
                 throw HeaderApprovalRule.Refusal([.. headerMonths.Select(m => (m.SheetCode, m.PeriodKey))], sheetNames);
             }
 
+            var unbound = dto.Refusals.Contains("bindingsNotMapped")
+                ? await store.ListUnmappedBindingsAsync(
+                        current, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId), MonthColumnMap(plan), innerCt)
+                    .ConfigureAwait(false)
+                : [];
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
-                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames);
+                planned.AssignmentConflicts, plan.MonthLinkConflicts, sheetNames, unbound);
 
             // ⛔ Без підтвердженого бекапу великий перенос не стартує: частина комірок фіксується діапазонами, відкат -
             // лише відновленням з копії. Перевіряється ДО маркера - відмова нічого не залишає.
@@ -2064,10 +2069,7 @@ public sealed class MigrateDocumentVersionHandler(
         var unmappedBindings = plan.MonthColumns.Count == 0
             ? await store.CountUnmappedBindingsAsync(sourceVersionId, columnMap, ct).ConfigureAwait(false)
             : await store.CountUnmappedBindingsAsync(
-                    sourceVersionId, columnMap,
-                    plan.MonthColumns.GroupBy(c => c.SourceColumnDefId)
-                        .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(c => c.TargetColumnDefId)]),
-                    ct)
+                    sourceVersionId, columnMap, MonthColumnMap(plan), ct)
                 .ConfigureAwait(false);
         if (unmappedBindings > 0)
         {
@@ -2673,13 +2675,18 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>The first columns of <see cref="LockedMonthValueKind"/> as text: <c>GAS.T1.C2, GAS.T1.C5 (+3)</c>.</summary>
     private static string? DescribeColumns(IReadOnlyList<VersionMigrationItem> items)
-    {
-        var columns = items.Where(i => string.Equals(i.Kind, LockedMonthValueKind, StringComparison.Ordinal)).Select(i => i.Path).ToList();
-        return columns.Count == 0
+        => DescribeNames([.. items.Where(i => string.Equals(i.Kind, LockedMonthValueKind, StringComparison.Ordinal)).Select(i => i.Path)]);
+
+    private static string? DescribeNames(IReadOnlyList<string> names)
+        => names.Count == 0
             ? null
-            : string.Join(", ", columns.Take(NamedColumns))
-              + (columns.Count > NamedColumns ? string.Create(CultureInfo.InvariantCulture, $" (+{columns.Count - NamedColumns})") : string.Empty);
-    }
+            : string.Join(", ", names.Take(NamedColumns))
+              + (names.Count > NamedColumns ? string.Create(CultureInfo.InvariantCulture, $" (+{names.Count - NamedColumns})") : string.Empty);
+
+    /// <summary>A column without a month of the old version with its columns by month of the new one.</summary>
+    private static Dictionary<int, IReadOnlyList<int>> MonthColumnMap(VersionMigrationPlan plan)
+        => plan.MonthColumns.GroupBy(c => c.SourceColumnDefId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(c => c.TargetColumnDefId)]);
 
     /// <summary>The months by the names of the sheets: <c>Gas: 01.2026; Gas (2): 03.2026</c>.</summary>
     private static LocalizedText DescribeLocked(IReadOnlyCollection<LockedSheetItem> items, IReadOnlyDictionary<string, LocalizedText> names)
@@ -2711,7 +2718,8 @@ public sealed class MigrateDocumentVersionHandler(
     private static void ThrowIfRefused(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
         bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
-        IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null, IReadOnlyDictionary<string, LocalizedText>? sheetNames = null)
+        IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null, IReadOnlyDictionary<string, LocalizedText>? sheetNames = null,
+        IReadOnlyList<string>? unboundResults = null)
     {
         // ACC-OW: значення під новою формулою за згодою не «змінюють тлумачення» — у відмові лишається решта.
         var guardedValues = acceptGuardedOverwrite ? dto.GuardedValues - (dto.GuardedOverwritable ?? 0L) : dto.GuardedValues;
@@ -2838,6 +2846,7 @@ public sealed class MigrateDocumentVersionHandler(
                 ["mode"] = dto.Mode.ToString(),
                 ["refusals"] = dto.Refusals,
                 ["blockedGrantCount"] = dto.BlockedGrantCount?.ToString(CultureInfo.InvariantCulture),
+                ["bindings"] = DescribeNames(unboundResults ?? []),
                 ["methodologyKeys"] = foreignKeys.Count > 0 ? foreignKeys : null,
                 ["mappingsUnmapped"] = dto.MappingsUnmapped > 0
                     ? dto.MappingsUnmapped.ToString(CultureInfo.InvariantCulture)

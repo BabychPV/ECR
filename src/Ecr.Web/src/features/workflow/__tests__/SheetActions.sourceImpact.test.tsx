@@ -147,7 +147,7 @@ afterEach(() => {
   resetEditNoticeSuppression();
 });
 
-const ApproveButton = /workflow\.approve\W?$/i;
+const ApproveButton = /workflow\.approve(Period \(|\W?$)/i;
 const ReopenButton = /workflow\.reopen\W?$/i;
 
 async function approveViaDialog(): Promise<void> {

@@ -138,7 +138,7 @@ describe('SheetActions: режим власника й адміністрато�
 
   it('заступник погоджує подане і перевідкриває затверджене без глобального права', async () => {
     show('Submitted', Deputy, {});
-    expect(await screen.findByRole('button', { name: /workflow\.approve\W?$/i })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /workflow\.approve(Period \(|\W?$)/i })).toBeTruthy();
   });
 
   it('заступник перевідкриває затверджений', async () => {

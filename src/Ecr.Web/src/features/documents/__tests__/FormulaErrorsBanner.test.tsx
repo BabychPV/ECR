@@ -98,6 +98,15 @@ describe('FormulaErrorsBanner (C-1)', () => {
     expect(lines[0]!.textContent).not.toContain('blockedBy');
   });
 
+  it('a number all months share says why it stays, under the heading of approved numbers', () => {
+    show([{ ...Blocked, errorCode: '#YEARAPPROVED', source: null, dependentCount: 0 }]);
+
+    const banner = screen.getByTestId('document-formula-errors');
+    expect(banner.textContent).toContain('document.formulaErrors.approvedTitle');
+    expect(banner.textContent).not.toContain('document.formulaErrors.summary');
+    expect(screen.getByTestId('document-formula-error').textContent).toContain('document.formulaErrors.yearNumber');
+  });
+
   it('cells that had no number at the approval: not called approved, and no "Submit is blocked"', () => {
     show([{ ...Blocked, errorCode: '#NOTCALCULATED', dependentCount: 0 }]);
 

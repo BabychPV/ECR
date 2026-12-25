@@ -1673,6 +1673,32 @@ public sealed partial class DocumentVersionMigrationStore(
     public async Task<int> CountUnmappedBindingsAsync(
         int sourceVersionId, IReadOnlyDictionary<int, int> columnMap,
         IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
+        => (await UnmappedBindingsAsync(sourceVersionId, columnMap, monthColumnMap, ct).ConfigureAwait(false)).Count;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ListUnmappedBindingsAsync(
+        int sourceVersionId, IReadOnlyDictionary<int, int> columnMap,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
+    {
+        var ids = await UnmappedBindingsAsync(sourceVersionId, columnMap, monthColumnMap, ct).ConfigureAwait(false);
+        return (await (
+                    from binding in db.CalculationBindings.AsNoTracking()
+                    where ids.Contains(binding.Id)
+                    join methodology in db.Methodologies.AsNoTracking() on binding.MethodologyId equals methodology.Id
+                    join column in db.ColumnDefs.AsNoTracking() on binding.ColumnDefId equals column.Id
+                    join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
+                    join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+                    select new { Sheet = sheet.Code, Table = table.Code, Column = column.Code, Methodology = methodology.Code, binding.OutputCode })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ConvertAll(b => $"{b.Sheet}.{b.Table}.{b.Column} ({b.Methodology}: {b.OutputCode})")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private async Task<List<int>> UnmappedBindingsAsync(
+        int sourceVersionId, IReadOnlyDictionary<int, int> columnMap,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columnMap);
         ArgumentNullException.ThrowIfNull(monthColumnMap);
@@ -1685,12 +1711,12 @@ public sealed partial class DocumentVersionMigrationStore(
                 join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 where sheet.TemplateVersionId == sourceVersionId && !column.IsDeleted
-                select new { binding.ColumnDefId, binding.MethodologyId, binding.OutputCode, column.DataType })
+                select new { binding.Id, binding.ColumnDefId, binding.MethodologyId, binding.OutputCode, column.DataType })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (source.Count == 0)
         {
-            return 0;
+            return [];
         }
 
         var targetColumns = columnMap.Values.Concat(monthColumnMap.Values.SelectMany(v => v)).Distinct().ToList();
@@ -1741,7 +1767,7 @@ public sealed partial class DocumentVersionMigrationStore(
 
         // ✎ LAND-YEAR L3 (D-13): прив'язка немісячної колонки перенесена, коли КОЖНА з її місячних колонок має прив'язку
         // того самого виходу (12 прив'язок на одну стару — так їх кладе будівник Land, етап YearMonths).
-        return source.Count(b =>
+        return [.. source.Where(b =>
         {
             var output = b.OutputCode.ToUpperInvariant();
             if (monthColumnMap.TryGetValue(b.ColumnDefId, out var months) && months.Count > 0)
@@ -1751,7 +1777,7 @@ public sealed partial class DocumentVersionMigrationStore(
 
             return !columnMap.TryGetValue(b.ColumnDefId, out var target)
                    || !Covered(target, b.MethodologyId, output, b.DataType == Domain.Enums.CellDataType.Calculated);
-        });
+        }).Select(b => b.Id)];
     }
 
     /// <inheritdoc />

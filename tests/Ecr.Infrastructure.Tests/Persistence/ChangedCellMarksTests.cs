@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/ChangedCellMarksTests.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -324,10 +325,145 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         Assert.Equal(1, counter.Tally.Snapshot().Total);
     }
 
+    /// <summary>
+    /// Ten submitted months of a sheet with thousands of columns and hundreds of bindings: which bindings have changed is found without reading
+    /// the columns again for each binding, whichever sheet the kept plan was made for.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task The_columns_are_not_read_again_for_each_binding(bool planOfASheetWithoutBindings)
+    {
+        const int bindings = 400;
+        var (doc, db) = await ArrangeAsync(1);
+        await using var _ = db;
+        var (plain, other) = await ArrangeAsync(1);
+        await using var __ = other;
+        var column = await ArrangeBindingsAsync(db, doc, bindings);
+        await db.Database.ExecuteSqlRawAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
+        if (planOfASheetWithoutBindings)
+        {
+            await Store(db).ReadChangedCellsAsync(plain.DocumentId, null, Months(plain.ColumnDefIds), 2000, CancellationToken.None);
+        }
+
+        var before = await PagesOfTheBindingsAsync(db);
+        var read = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, Months([.. doc.ColumnDefIds, column]), 2000, CancellationToken.None);
+        var after = await PagesOfTheBindingsAsync(db);
+
+        Assert.Equal((0, 0, 0), (read.Stored.Count, read.Results.Count, read.ResultsNotCompared));
+        Assert.Equal(1, after.Runs - before.Runs);
+
+        // One pass over the months and columns is about a hundred pages, and a few for each binding are fair; a pass for each is tens of thousands.
+        Assert.InRange(after.Pages - before.Pages, 0, 10 * bindings);
+
+        // The numbers beyond the columns of the sheet are nobody's.
+        static IReadOnlyList<SubmittedMonthColumns> Months(IReadOnlyList<int> columns) =>
+        [
+            .. Enumerable.Range(0, 10).Select(m => new SubmittedMonthColumns(
+                202601 + m, Submitted.AddDays(m), [.. columns, .. Enumerable.Range(1, 3_000).Select(i => int.MaxValue - i)])),
+        ];
+    }
+
+    /// <summary>Bindings of one calculated column, none of them ever changed.</summary>
+    private static async Task<int> ArrangeBindingsAsync(EcrDbContext db, TestDocument doc, int count)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Many bindings" });
+        var methodology = new Methodology(EcrCode.Create($"CMB{tag}"), name);
+        var column = new ColumnDef(doc.TableDefId, EcrCode.Create($"CB_{doc.TableDefId}"), name, 100, CellDataType.Calculated);
+        db.Methodologies.Add(methodology);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.AddRange(Enumerable.Range(1, count).Select(i => new CalculationBinding(
+            doc.TableDefId, column.Id, methodology.Id, $"OUT_{i.ToString(CultureInfo.InvariantCulture)}", "{}")));
+        await db.SaveChangesAsync();
+        return column.Id;
+    }
+
+    /// <summary>Pages read by the two statements that compare the bindings with those of the submission, and how often the first one ran.</summary>
+    /// <remarks>Only the plans of this database are opened, as <see cref="PlanCache"/> does: the text of another one's opens that database.</remarks>
+    private static async Task<BindingPages> PagesOfTheBindingsAsync(EcrDbContext db)
+        => Assert.Single(await db.Database.SqlQueryRaw<BindingPages>(
+            """
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (plan_handle varbinary(64) PRIMARY KEY);
+            INSERT @own
+            SELECT cp.plan_handle
+              FROM sys.dm_exec_cached_plans AS cp
+             CROSS APPLY sys.dm_exec_plan_attributes(cp.plan_handle) AS a
+             WHERE a.attribute = N'dbid' AND TRY_CONVERT(int, a.value) = DB_ID();
+
+            DECLARE @stats TABLE (sql_handle varbinary(64), total_logical_reads bigint, execution_count bigint, first_char int, last_char int);
+            INSERT @stats
+            SELECT qs.sql_handle, qs.total_logical_reads, qs.execution_count, qs.statement_start_offset, qs.statement_end_offset
+              FROM sys.dm_exec_query_stats AS qs
+              JOIN @own AS o ON o.plan_handle = qs.plan_handle
+             WHERE qs.statement_end_offset > 0;
+
+            SELECT ISNULL(SUM(q.total_logical_reads), 0) AS Pages,
+                   ISNULL(SUM(CASE WHEN CHARINDEX(N'INSERT INTO @changed ', q.Statement) > 0 THEN q.execution_count ELSE 0 END), 0) AS Runs
+              FROM (SELECT s.total_logical_reads, s.execution_count,
+                           SUBSTRING(st.text, s.first_char / 2 + 1, (s.last_char - s.first_char) / 2 + 1) AS Statement
+                      FROM @stats AS s
+                     CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS st) AS q
+             WHERE CHARINDEX(N'dm_exec_query_stats', q.Statement) = 0
+               AND (CHARINDEX(N'INSERT INTO @changed ', q.Statement) > 0 OR CHARINDEX(N'INSERT INTO @off ', q.Statement) > 0)
+            """).ToListAsync());
+
+    private sealed record BindingPages(long Pages, long Runs);
+
     private static readonly AsyncLocal<bool> Measuring = new();
 
-    /// <summary>In every table a calculated column with a rule, submitted as 1 and calculated again as 2.</summary>
-    private static async Task<List<int>> ArrangeResultsAsync(EcrDbContext db, List<TestDocument> tables)
+    /// <summary>
+    /// One binding, two submitted months, a record of a change after each submission: a month is compared with the first record after its own
+    /// submission, not with the first one there is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task Each_month_has_its_own_first_change_of_a_binding(bool switchedOffBeforeTheSecond)
+    {
+        const int second = 202602;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: 202601, columnCount: 2, rowCount: 1, ct: CancellationToken.None);
+        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(second));
+        await using var db = builder.CreateContext();
+        var columns = await ArrangeResultsAsync(db, [doc], forEveryRow: true, second);
+        var binding = await db.CalculationBindings.SingleAsync(b => b.TableDefId == doc.TableDefId);
+
+        // On today. The record between the submissions is the first one for January, the last record the first one for February.
+        await RecordAsync(Submitted.AddHours(5), wasActive: !switchedOffBeforeTheSecond);
+        await RecordAsync(Submitted.AddHours(15), wasActive: switchedOffBeforeTheSecond);
+        IReadOnlyList<SubmittedMonthColumns> scope = [new(202601, Submitted, columns), new(second, Submitted.AddHours(10), columns)];
+
+        var read = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, scope, 2000, CancellationToken.None);
+
+        // Where the binding was off, the submitted number isn't known; the other month is compared.
+        Assert.Equal([switchedOffBeforeTheSecond ? second : 202601], read.Results.Select(c => c.PeriodKey));
+        Assert.Equal(1, read.ResultsNotCompared);
+
+        Task RecordAsync(DateTime at, bool wasActive)
+            => new AuditWriter(db).WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    at, TemplateVersionId: 0, "cfg.CalculationBinding", binding.Id, ChangeClass.Guarded, "Update",
+                    JsonSerializer.Serialize(new { matchJson = "{}", isActive = wasActive }),
+                    JsonSerializer.Serialize(new { matchJson = "{}", isActive = !wasActive }),
+                    ChangeReason: null, ChangedByUserId: 1, CorrelationId: null),
+                CancellationToken.None);
+    }
+
+    /// <summary>
+    /// In every table a calculated column with a rule (or for every row), submitted as 1 and calculated again as 2, in the month of the document
+    /// and in <paramref name="otherMonths"/>.
+    /// </summary>
+    private static async Task<List<int>> ArrangeResultsAsync(
+        EcrDbContext db, List<TestDocument> tables, bool forEveryRow = false, params int[] otherMonths)
     {
         const string output = "OUT_CSS";
         var doc = tables[0];
@@ -346,7 +482,7 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             db.CalculationBindings.Add(new CalculationBinding(
                 table.TableDefId, column.Id, methodology.Id, output,
-                $"{{\"{table.ColumnDefIds[0].ToString(CultureInfo.InvariantCulture)}\":\"A\"}}"));
+                forEveryRow ? "{}" : $"{{\"{table.ColumnDefIds[0].ToString(CultureInfo.InvariantCulture)}\":\"A\"}}"));
             columns.Add(column.Id);
             foreach (var row in table.RowIds)
             {
@@ -359,11 +495,12 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
 
         await db.SaveChangesAsync();
         var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
-        foreach (var (finished, value) in new[] { (Submitted.AddHours(-1), 1m), (Submitted.AddDays(1), 2m) })
+        foreach (var (month, finished, value) in otherMonths.Prepend(doc.PeriodKey.Value)
+                     .SelectMany(m => new[] { (m, Submitted.AddHours(-1), 1m), (m, Submitted.AddDays(1), 2m) }))
         {
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE calc.CalculationRun SET Status = {CalculationRun.SupersededStatus} WHERE DocumentId = {doc.DocumentId} AND Status = {CalculationRun.CurrentStatus}");
-            var run = new CalculationRun(doc.ProjectId, doc.PeriodKey.Value, triggeredByUserId: null, finished.AddMinutes(-1), doc.DocumentId);
+                $"UPDATE calc.CalculationRun SET Status = {CalculationRun.SupersededStatus} WHERE DocumentId = {doc.DocumentId} AND PeriodKey = {month} AND Status = {CalculationRun.CurrentStatus}");
+            var run = new CalculationRun(doc.ProjectId, month, triggeredByUserId: null, finished.AddMinutes(-1), doc.DocumentId);
             run.Complete("Succeeded", finished, "{}", errorMessage: null);
             run.MakeCurrent();
             db.CalculationRuns.Add(run);
@@ -375,8 +512,9 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
                         (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
                     SELECT NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version.Id}, tr.PeriodKey, {doc.DocumentId}, tr.RowKey, {output}, {value},
                            {unit}, tr.TableInstanceId
-                      FROM doc.TableRow AS tr
-                     WHERE tr.PeriodKey = {doc.PeriodKey.Value} AND tr.TableInstanceId = {table.TableInstanceId}
+                      FROM doc.TableInstance AS ti
+                      JOIN doc.TableRow AS tr ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id
+                     WHERE ti.PeriodKey = {month} AND ti.DocumentId = {doc.DocumentId} AND ti.TableDefId = {table.TableDefId}
                     """);
             }
         }
