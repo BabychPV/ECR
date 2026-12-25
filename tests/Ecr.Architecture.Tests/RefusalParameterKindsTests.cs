@@ -271,7 +271,7 @@ public sealed partial class RefusalParameterKindsTests
         Dictionary<string, IReadOnlyList<string>>? kinds = null;
         string? name = null;
         var from = 0;
-        for (var i = 1; i < code.Count; i++)
+        for (var i = 0; i < code.Count; i++) // from the first one: a method may begin with the details
         {
             if (IsDetails(code[i], ".ctor"))
             {
