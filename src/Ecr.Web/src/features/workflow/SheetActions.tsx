@@ -1796,17 +1796,29 @@ export function useSheetActions({
                 ? t('workflow.recalculateLocked')
                 : (recalcBlockedReason ?? t('workflow.submitNeverCalculated.recalculate')),
       ].join(' ');
+  // A number of the sheet is older than what it is made of: the text of the refusal comes with the target, already in the reader's language.
+  const outOfDate = neverCalculated ? null : (target?.periods.find((period) => period.periodKey === submitPeriod)?.outOfDate ?? null);
+  const ownResultsOld = outOfDate?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
+  const outOfDateReason =
+    outOfDate === null || submitPeriod === null
+      ? null
+      : ownResultsOld && !recalculatesTarget
+        ? `${outOfDate.message} ${t('workflow.submitNeverCalculated.open', { period: periodLabel(submitPeriod) })}`
+        : outOfDate.message;
   const submitBlockedReason =
     submitPeriod === null
       ? null
       : unapprovedSource !== null
         ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
-        : (refreshReason ?? recalcWaitReason(submitPeriod) ?? neverCalculatedReason);
-  const waitsForFirstCalculation = neverCalculated && unapprovedSource === null && refreshReason === null && !waitsForNumbers;
+        : (refreshReason ?? recalcWaitReason(submitPeriod) ?? neverCalculatedReason ?? outOfDateReason);
+  const waitsOnlyForCalculation = unapprovedSource === null && refreshReason === null && !waitsForNumbers;
+  const waitsForFirstCalculation = neverCalculated && waitsOnlyForCalculation;
+  const waitsForOldNumber = outOfDate !== null && waitsOnlyForCalculation;
 
-  // A calculation has ended, whoever started it: every sheet that still counts as never calculated is asked again, also one of another tab
-  // (its answer would be taken from the cache).
-  const calculatedState = `${String(ownRecalcPending)}/${calcStatus.data?.calculatedAt ?? ''}`;
+  // A calculation has ended, whoever started it: every sheet that still counts as never calculated or out of date is asked again, also one
+  // of another tab (its answer would be taken from the cache). The old months are part of it: the number may come from another month.
+  const oldMonths = Array.isArray(calcStatus.data?.staleMonths) ? calcStatus.data.staleMonths.map((month) => month.periodKey).join() : '';
+  const calculatedState = `${String(ownRecalcPending)}/${calcStatus.data?.calculatedAt ?? ''}/${oldMonths}`;
   const seenCalculatedState = useRef(calculatedState);
   useEffect(() => {
     if (seenCalculatedState.current === calculatedState) return;
@@ -1815,7 +1827,7 @@ export function useSheetActions({
     void queryClient.invalidateQueries({
       queryKey: ['submission-target', documentId],
       predicate: ({ state: { data } }) =>
-        ((data as Partial<SubmissionTarget> | null | undefined)?.periods ?? []).some((period) => period.neverCalculated),
+        ((data as Partial<SubmissionTarget> | null | undefined)?.periods ?? []).some((period) => period.neverCalculated || period.outOfDate != null),
     });
   }, [calculatedState, ownRecalcPending, queryClient, documentId]);
   const recalcBusy = recalculate.isPending || recalcRunning || settled.settling;
@@ -2144,9 +2156,19 @@ export function useSheetActions({
                 ? submitBlockedReason
                 : waitsForFirstCalculation
                   ? t('document.head.neverCalculated')
-                  : recalcWaitText(submitPeriod),
-          recalculateFirst: waitsForFirstCalculation && canRecalculate && recalculatesTarget && recalcBlockedReason === null,
+                  : waitsForOldNumber
+                    ? t('calcResults.outOfDateTitle')
+                    : recalcWaitText(submitPeriod),
+          recalculateFirst: (waitsForFirstCalculation || (waitsForOldNumber && ownResultsOld)) && canRecalculate && recalculatesTarget && recalcBlockedReason === null,
           run: () => {
+            // The old number may have been repaired where this page doesn't see it (another document): a click asks the server again.
+            if (waitsForOldNumber) {
+              void submissionTarget.refetch().then(({ data }) => {
+                const still = data?.periods.find((period) => period.periodKey === submitPeriod)?.outOfDate;
+                if (still != null) showWarning(still.message);
+              });
+              return;
+            }
             if (confirmedPeriod === null || submitBlockedReason !== null) return;
             // ✎ DOCUX L9 (Q6): empty required cells - no request, focus on the first, the explanation in the message row.
             if (guardSubmitNeedsInput(yearLayout ? confirmedPeriod : null)) return;

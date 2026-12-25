@@ -63411,6 +63411,7 @@ export interface components {
              * @default false
              */
             neverCalculated: boolean;
+            outOfDate?: null | components["schemas"]["ValidationMessage"];
             /**
              * Format: int32
              * @description Ключ періоду.
@@ -66302,6 +66303,60 @@ export interface components {
             /**
              * Format: int32
              * @description Таблиця, у якій знайдено зауваження.
+             */
+            tableDefId: number;
+        };
+        /** @description Повідомлення валідації. */
+        ValidationMessage: {
+            /** @description Чи блокує збереження. `true` **лише** для коміркового `Error` (R-B3). */
+            blocksSave: boolean;
+            /** @description Колонка; `null` — рівень рядка і вище. */
+            columnCode: null | string;
+            /**
+             * @description ✎ D-584: заголовок колонки ColumnCode мовою читача (ValidationColumnHeaders) — лише у
+             *     відповіді клієнту; у збережений підсумок не пишеться (`null`).
+             */
+            columnHeader?: null | string;
+            /** @description Локалізований текст. */
+            message: string;
+            /**
+             * @description Ключ каталогу `sys_ecr.UiString` (ValidationMessageTemplates) для повідомлень двигуна
+             *     (Check, структурні, зламане правило): читання підставляє Params у шаблон МОВОЮ ЧИТАЧА
+             *     (T2-07 / T3-03 / T4-06). `null` — старий збережений результат або текст правила (його мови несе
+             *     `MessageL10n`): тоді працює Message як є.
+             */
+            messageKey?: null | string;
+            /**
+             * @description ✎ 25.11 (банер обов'язкових колонок): коди методологій, яким потрібна колонка ColumnCode
+             *     рядка (`ECR-CALC-0437`) — одне повідомлення на (рядок, колонку), а не на кожну методологію. Клієнт зводить
+             *     їх по колонці між рядками й будує текст мовою інтерфейсу. `null` — для решти повідомлень.
+             */
+            methodologies?: null | string[];
+            /**
+             * @description Підстановки шаблону (значення вже текстом за інваріантною культурою). ⛔ Містять значення джерела Check:
+             *     назовні НЕ віддаються (DTO несе лише текст), а повідомлення, приховане за `HiddenValidationIssues.CanSee`,
+             *     до локалізації не доходить.
+             */
+            params?: null | {
+                [key: string]: string;
+            };
+            /** @description Рядок; `null` — рівень таблиці або документа. */
+            rowKey: null | string;
+            /** @description Код правила з `cfg.ValidationRule`. */
+            ruleCode: string;
+            /** @description Рівень. */
+            severity: components["schemas"]["ValidationSeverity"];
+            /** @description Колонка джерела зв'язку Check; `null` — лише рівень таблиці. */
+            sourceColumnCode?: null | string;
+            /**
+             * Format: int32
+             * @description Таблиця ДРУГОЇ сторони зв'язку Check (джерело); текст містить її значення, тож читач без права на неї
+             *     не бачить повідомлення (T1-01). `null` — повідомлення однобічне.
+             */
+            sourceTableDefId?: null | number;
+            /**
+             * Format: int32
+             * @description Таблиця.
              */
             tableDefId: number;
         };

@@ -104,7 +104,7 @@ public static class MonthDecisionRights
                 || profile.AdministersAll);
 
         var recallCandidates = await RecallCandidatesAsync(
-                decideKeys.Where(Reversible).ToList(), byKey, workflow, documents, timeline, userId, documentId, ct)
+                decideKeys.Where(Reversible).ToList(), calendar, byKey, workflow, documents, timeline, userId, documentId, ct)
             .ConfigureAwait(false);
 
         var returnCandidates = approved.Where(Reversible).ToList();
@@ -148,6 +148,7 @@ public static class MonthDecisionRights
     /// </summary>
     private static async Task<List<int>> RecallCandidatesAsync(
         IReadOnlyList<int> submitted,
+        SubmissionCalendar calendar,
         Dictionary<int, SubmissionCalendarPeriod> byKey,
         IWorkflowStore workflow,
         IDocumentStore documents,
@@ -163,7 +164,7 @@ public static class MonthDecisionRights
             return [];
         }
 
-        var projectId = await documents.FindProjectIdAsync(documentId, ct).ConfigureAwait(false);
+        var projectId = calendar.ProjectId ?? await documents.FindProjectIdAsync(documentId, ct).ConfigureAwait(false);
         if (projectId is null)
         {
             return [];
@@ -172,7 +173,7 @@ public static class MonthDecisionRights
         // ✎ B2 L2 (знахідка 7): перший крок — маршруту версії КОЖНОГО місяця (після переносу «з місяця» вони різні).
         // ⚠ D-6: ціна не залежить від кількості місяців — версії місяців зі шкали (кешована, шаблон документа читається
         // раз), маршрут — раз на ВЕРСІЮ, а не на місяць (поштучне fn_VersionOf + маршрут давали +2 запити на місяць).
-        var versions = await VersionsOfAsync(own, documents, timeline, documentId, projectId.Value, ct).ConfigureAwait(false);
+        var versions = await VersionsOfAsync(own, calendar, documents, timeline, documentId, projectId.Value, ct).ConfigureAwait(false);
         var firstSteps = new Dictionary<int, int?>();
         foreach (var version in versions.Values.Distinct())
         {
@@ -190,6 +191,7 @@ public static class MonthDecisionRights
     /// </summary>
     private static async Task<Dictionary<int, int>> VersionsOfAsync(
         IReadOnlyList<int> periodKeys,
+        SubmissionCalendar calendar,
         IDocumentStore documents,
         IProjectVersionTimeline? timeline,
         long documentId,
@@ -197,8 +199,8 @@ public static class MonthDecisionRights
         CancellationToken ct)
     {
         var result = new Dictionary<int, int>();
-        int? templateId = timeline is null
-            ? null
+        var templateId = timeline is null || calendar.ProjectId is not null
+            ? calendar.TemplateId
             : await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
         foreach (var k in periodKeys)
         {

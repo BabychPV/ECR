@@ -707,6 +707,7 @@ public sealed class WorkflowStore(
                 select new
                 {
                     p.Id,
+                    d.TemplateId,
                     p.Status,
                     p.IsArchiving,
                     p.PeriodKind,
@@ -814,7 +815,11 @@ public sealed class WorkflowStore(
                     status?.SubmittedByUserId,
                     status?.CurrentStepId,
                     neverCalculated.Contains(p.PeriodKeyValue))),
-            ]);
+            ])
+        {
+            ProjectId = project.Id,
+            TemplateId = project.TemplateId,
+        };
     }
 
     /// <inheritdoc />
