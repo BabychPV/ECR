@@ -2,7 +2,10 @@ import type { JSX } from 'react';
 import { Anchor, Card, Group, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { formatDateTime } from '@/shared/format/datetime';
+import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
+import type { ListPart } from '@/shared/ui/listPart';
 import { staleDocumentHref } from './myTasks';
 import { MyTasksSection } from './MyTasksSection';
 import { useStaleDocuments } from './useStaleDocuments';
@@ -12,7 +15,7 @@ import { useStaleDocuments } from './useStaleDocuments';
  *
  * Purpose (human decision): if "Recalculate" was not pressed, the system remembers and reminds. There is no auto-recalculation, so
  * the list here is the only place where a trace remains. The empty and loading states are silent (the block does not get in the way of
- * the task list); a failure is visible, not mute (`L10`).
+ * the task list), unless a part of the projects or months was not looked at; a failure is visible, not mute (`L10`).
  */
 export function StaleDocumentsSection({
   opened,
@@ -34,7 +37,12 @@ export function StaleDocumentsSection({
       </Text>
     );
   }
-  if (stale.items.length === 0) return null;
+  // Projects or months nobody looked at: with nothing found among the others the block must not be silent.
+  const looked = [
+    ...(stale.projectsPart === null ? [] : [lookedText('jobs.staleDocuments.projectsPart', stale.projectsPart)]),
+    ...(stale.periodsPart === null ? [] : [lookedText('jobs.staleDocuments.periodsPart', stale.periodsPart)]),
+  ];
+  if (stale.items.length === 0 && (stale.isPending || looked.length === 0)) return null;
 
   return (
     <MyTasksSection id="my-tasks-stale" title={t('jobs.staleDocuments.title')} count={stale.items.length}>
@@ -60,6 +68,16 @@ export function StaleDocumentsSection({
           </Group>
         </Card>
       ))}
+      <ListPartNote part={stale.documentsPart} />
+      {looked.map((text) => (
+        <Text key={text} size="xs" c="dimmed" role="note" data-list-part="">
+          {text}
+        </Text>
+      ))}
     </MyTasksSection>
   );
+}
+
+function lookedText(key: 'jobs.staleDocuments.projectsPart' | 'jobs.staleDocuments.periodsPart', part: ListPart): string {
+  return t(key, { shown: formatNumber(part.shown), total: formatNumber(part.total ?? part.shown) });
 }
