@@ -689,6 +689,12 @@ public sealed record CalculationFreshness(
     /// <summary>Довідники, змінені після прогону; ніколи не <c>null</c>.</summary>
     public IReadOnlyList<string> ChangedRegistryCodes => ChangedRegistries ?? [];
 
+    /// <summary>
+    /// No current run covers the month, so nothing can be out of date and yet no number holds what was entered. A run that ended without
+    /// a number for the document counts as a calculation: <see cref="CalculatedAt"/> is empty then, and this is <c>false</c>.
+    /// </summary>
+    public bool NeverCalculated { get; init; }
+
     /// <summary>Чи змінилися входи після розрахунку — числа застарілі.</summary>
     public bool IsStale => InputsChangedAt is not null;
 }

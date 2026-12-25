@@ -83,7 +83,7 @@ public sealed class GetValidationResultHandler(
             .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
             .ConfigureAwait(false);
         IReadOnlyList<ValidationMessage> live = [];
-        if (freshness.IsStale)
+        if (freshness.IsStale || freshness.NeverCalculated)
         {
             var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
                 .Where(i => i.SheetCopyId is null)

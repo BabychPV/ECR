@@ -25,7 +25,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// The third project holds ten times as many documents as a page: whoever reads all runs of the project's month for each document is
-/// cheap in the first two and red there.
+/// cheap in the first two and red there. The sizes are ten times apart, not large: what has to be seen is growth. The projects are only read,
+/// so both tests measure the same ones.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -35,17 +36,20 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
 {
     private const int Year = SourceIssueWorld.March / 100;
 
+    /// <summary>Projects of this run by the number of documents.</summary>
+    private static readonly Dictionary<int, TestDocument> Projects = [];
+
     [Fact]
     public async Task Year_list_costs_the_same_per_document_whatever_the_page_and_the_project_hold()
     {
         var small = await MeasureAsync(documents: 20, page: 20);
-        var page = await MeasureAsync(documents: 200, page: 200);
-        var project = await MeasureAsync(documents: 2000, page: 200);
-        var numbers = $"20 of 20: {small}\n200 of 200: {page}\n200 of 2000: {project}";
+        var page = await MeasureAsync(documents: 100, page: 100);
+        var project = await MeasureAsync(documents: 1000, page: 100);
+        var numbers = $"20 of 20: {small}\n100 of 100: {page}\n100 of 1000: {project}";
         output.WriteLine(numbers);
 
         Assert.True(small.With.Commands == page.With.Commands && page.With.Commands == project.With.Commands, numbers);
-        Assert.True(page.Added / 200.0 <= small.Added / 20.0 * 1.1, numbers);
+        Assert.True(page.Added / 100.0 <= small.Added / 20.0 * 1.1, numbers);
         Assert.True(project.Added <= page.Added * 1.1, numbers);
     }
 
@@ -53,20 +57,24 @@ public sealed class DocumentListSourceIssuesCostTests(SqlServerFixture sql, ITes
     [Fact]
     public async Task Year_counter_costs_the_same_per_document_whatever_the_project_holds()
     {
-        var small = await MeasureAsync(documents: 200, page: 0);
-        var large = await MeasureAsync(documents: 2000, page: 0);
-        var numbers = $"counter of 200: {small}\ncounter of 2000: {large}";
+        var small = await MeasureAsync(documents: 100, page: 0);
+        var large = await MeasureAsync(documents: 1000, page: 0);
+        var numbers = $"counter of 100: {small}\ncounter of 1000: {large}";
         output.WriteLine(numbers);
 
         Assert.True(small.With.Commands == large.With.Commands, numbers);
-        Assert.True(large.Added / 2000.0 <= small.Added / 200.0 * 1.1, numbers);
+        Assert.True(large.Added / 1000.0 <= small.Added / 100.0 * 1.1, numbers);
     }
 
     /// <param name="documents">Documents of the project.</param>
     /// <param name="page">Documents of the page; 0 — the counter instead of the page.</param>
     private async Task<Pair> MeasureAsync(int documents, int page)
     {
-        var land = await ArrangeAsync(documents);
+        if (!Projects.TryGetValue(documents, out var land))
+        {
+            Projects[documents] = land = await ArrangeAsync(documents);
+        }
+
         var without = await MeasureAsync(land.ProjectId, page, source: false);
         var with = await MeasureAsync(land.ProjectId, page, source: true);
         return new Pair(without, with);

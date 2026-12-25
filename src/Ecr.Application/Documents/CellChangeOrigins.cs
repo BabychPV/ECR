@@ -76,6 +76,12 @@ public static class CellChangeOrigins
     /// </summary>
     public const string CalculationSettings = "CalculationSettings";
 
+    /// <summary>
+    /// A value kept under another month (a common column of the year, a month column a script reads for other months) changed: the results
+    /// of this month are out of date until its next calculation. Written with the edit, like <see cref="CalculationSettings"/>.
+    /// </summary>
+    public const string ReadByOtherMonth = "ReadByOtherMonth";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 

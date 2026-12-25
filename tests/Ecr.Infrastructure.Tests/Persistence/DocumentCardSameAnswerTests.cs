@@ -246,6 +246,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             var now = await store.GetCalculationFreshnessAsync(document.DocumentId, Month, tables, CancellationToken.None);
             Same(before, now);
             Assert.Equal(hasRun, now.CalculatedAt is not null);
+            Assert.Equal(!hasRun, now.NeverCalculated);
             if (tables is null)
             {
                 Assert.Equal(stale, now.IsStale);
@@ -257,6 +258,7 @@ public sealed class DocumentCardSameAnswerTests(SqlServerFixture sql)
             Assert.Equal(manyBefore.Keys.Order(), manyNow.Keys.Order());
             Assert.All(months, m => Same(manyBefore[m], manyNow[m]));
             Same(now, manyNow[Month]);
+            Assert.All(months, m => Assert.Equal(m != Month || !hasRun, manyNow[m].NeverCalculated));
         }
     }
 
