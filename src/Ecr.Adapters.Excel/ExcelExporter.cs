@@ -1340,10 +1340,11 @@ public sealed class ExcelExporter(
             var coordinates = CoordinatesOf(block);
             var worksheet = workbook.Worksheet(block.SheetName);
             var targets = new Dictionary<(string RowKey, int ColumnDefId), List<FormulaDef>>();
+            var rowsByKey = block.Rows.ToLookup(r => r.RowKey, StringComparer.Ordinal);
 
             foreach (var formula in table.Formulas.Where(f => !f.IsDeleted && f.ColumnDefId is not null))
             {
-                foreach (var row in Rows(table, block, formula))
+                foreach (var row in Rows(block, rowsByKey, formula, rowKeys.Of(table, formula)))
                 {
                     var key = (row.RowKey, formula.ColumnDefId!.Value);
 
@@ -1382,18 +1383,15 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>Block rows that the formula calculates - the same rule as in the recalculation.</summary>
-    private static IEnumerable<ExcelRowRef> Rows(TableDef table, ExcelTableBlock block, FormulaDef formula)
+    private static IEnumerable<ExcelRowRef> Rows(
+        ExcelTableBlock block, ILookup<string, ExcelRowRef> rowsByKey, FormulaDef formula, string? rowKey)
     {
         if (formula.Scope == FormulaScope.Column)
         {
             return block.Rows;
         }
 
-        var rowKey = Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, formula);
-
-        return rowKey is null
-            ? []
-            : block.Rows.Where(r => string.Equals(r.RowKey, rowKey, StringComparison.Ordinal));
+        return rowKey is null ? [] : rowsByKey[rowKey];
     }
 
     /// <summary>Map <c>(TableCode, RowKey, ColumnCode)</c> → Excel address.</summary>
