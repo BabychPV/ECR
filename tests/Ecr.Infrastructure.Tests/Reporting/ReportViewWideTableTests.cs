@@ -483,28 +483,40 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     }
 
     /// <summary>
-    /// The view of a version counts its tables. Where the results of the owner months would not fit, the table gets no view and is named: never
-    /// a view whose calculated columns are empty. The stable view has no such limit.
+    /// The view of a version counts its tables, one for an entered column of a year. Where the results of the owner months would not fit, the
+    /// table gets no view and is named: never a view whose calculated columns are empty. Calculated columns alone always fit.
     /// </summary>
     [Theory]
     [Trait("Requirement", "rpt-wide-view-row-size")]
-    [InlineData(230)]
-    [InlineData(243)]
-    public async Task A_version_view_without_room_for_the_owner_results_is_refused_and_not_empty(int count)
+    [InlineData(218, true)]
+    [InlineData(230, true)]
+    [InlineData(243, true)]
+    [InlineData(0, false)]
+    public async Task A_version_view_without_room_for_the_owner_results_is_refused_and_not_empty(int entered, bool refused)
     {
-        var columns = Enumerable.Range(0, count).Select(i => new WideColumn(YearCode((i / 12) + 1, (i % 12) + 1), CellDataType.Calculated, (byte)((i % 12) + 1))).ToList();
+        WideColumn Column(int i, CellDataType type) => new(YearCode((i / 12) + 1, (i % 12) + 1), type, (byte)((i % 12) + 1));
+        var columns = Enumerable.Range(0, entered).Select(i => Column(i, CellDataType.Decimal))
+            .Concat(Enumerable.Range(entered, refused ? 12 : 243).Select(i => Column(i, CellDataType.Calculated))).ToList();
         var (templateId, tpl) = await NewTemplateAsync();
         var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, columns);
         await SetLayoutAsync(v.VersionId, 1);
         await BindAsync(v, columns);
+        var stable = Sanitize($"v_{tpl}_S_T");
+        Task Generate() => ExecuteAsync($"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 1");
 
-        var refused = await Assert.ThrowsAsync<SqlException>(
-            () => ExecuteAsync($"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 1"));
+        if (refused)
+        {
+            Assert.Equal(50422, (await Assert.ThrowsAsync<SqlException>(Generate)).Number);
+            Assert.False(await ExistsAsync(stable + "_v1"));
+        }
+        else
+        {
+            await Generate();
+            Assert.Contains("LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey", await DefinitionAsync(stable + "_v1"), StringComparison.Ordinal);
+        }
 
-        Assert.Equal(50422, refused.Number);
-        Assert.False(await ExistsAsync(Sanitize($"v_{tpl}_S_T") + "_v1"));
-        await ExecuteAsync($"EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {v.VersionId}, @MonthRouting = 1");
-        Assert.Contains("CalculationResult", await DefinitionAsync(Sanitize($"v_{tpl}_S_T")), StringComparison.Ordinal);
+        await StableOnlyAsync(v, routing: 1);
+        Assert.Contains("CalculationResult", await DefinitionAsync(stable), StringComparison.Ordinal);
     }
 
     /// <summary>Too little of it is numbers, and only they go in blocks: the generation names the table and the bytes, the preview says what to do, in our words.</summary>
