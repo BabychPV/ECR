@@ -10,7 +10,7 @@ namespace Ecr.Application.Recalculation;
 /// </summary>
 /// <param name="Reader">The month that keeps them.</param>
 /// <param name="Sources">The columns of the submitted month they are made of.</param>
-public sealed partial record OldYearNumbers(PeriodKey Reader, IReadOnlyList<CrossPeriodSource> Sources)
+public sealed record OldYearNumbers(PeriodKey Reader, IReadOnlyList<CrossPeriodSource> Sources)
 {
     /// <summary>
     /// The same for a queue that keeps its jobs outside the transaction, once the submission is saved. Never throws: the sheet is submitted, and
@@ -29,14 +29,10 @@ public sealed partial record OldYearNumbers(PeriodKey Reader, IReadOnlyList<Cros
         {
             if (logger is not null)
             {
-                NotQueued(logger, ex, documentId, Reader.Value);
+                OldYearNumbersLog.NotQueued(logger, ex, documentId, Reader.Value);
             }
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Error,
-        Message = "The sheet is submitted, but the recalculation of the numbers of the year was not queued (document {DocumentId}, month {PeriodKey}): they stay old. Recalculate the document.")]
-    private static partial void NotQueued(ILogger logger, Exception exception, long documentId, int periodKey);
 
     /// <summary>Queues the job of formulas an edit of these columns would have queued; it joins one that waits already.</summary>
     /// <param name="jobs">Queue.</param>
@@ -61,4 +57,13 @@ public sealed partial record OldYearNumbers(PeriodKey Reader, IReadOnlyList<Cros
             },
             ct);
     }
+}
+
+/// <summary>The log of <see cref="OldYearNumbers"/>.</summary>
+/// <remarks>⛔ Not in the record itself: the generator of the log methods fails in a record, and with it every log method of the project.</remarks>
+internal static partial class OldYearNumbersLog
+{
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "The sheet is submitted, but the recalculation of the numbers of the year was not queued (document {DocumentId}, month {PeriodKey}): they stay old. Recalculate the document.")]
+    public static partial void NotQueued(ILogger logger, Exception exception, long documentId, int periodKey);
 }
