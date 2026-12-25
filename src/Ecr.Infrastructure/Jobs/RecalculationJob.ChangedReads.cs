@@ -126,7 +126,7 @@ public sealed partial class RecalculationJob
         return runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
     }
 
-    /// <summary>The project of the step's document, as the step itself has read it under the lock; without it one command more each time.</summary>
+    /// <summary>The project of the step's document, as the step knows it from its request or its first read; without it one command more each time.</summary>
     private (long Document, int Project)? _projectOf;
 
     /// <summary>
