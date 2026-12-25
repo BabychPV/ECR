@@ -65,13 +65,15 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
     /// A person who cannot open a table of the document is refused as well: the permit has to cover the data whoever saves it, as it
     /// is for a permit in a row. The answer does not tell in which month the closed table has data.
     /// </summary>
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-hidden-months")]
-    public async Task Header_permit_that_misses_a_month_of_a_closed_table_is_refused_without_naming_it()
+    [InlineData(false)]
+    [InlineData(true)] // closed in January only, by a second role
+    public async Task Header_permit_that_misses_a_month_of_a_closed_table_is_refused_without_naming_it(bool onlyInJanuary)
     {
-        var s = await ArrangeAsync(closedTable: true).ConfigureAwait(true);
+        var s = await ArrangeAsync(closedTable: !onlyInJanuary, closedInJanuary: onlyInJanuary).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
@@ -80,8 +82,12 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
 
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
-        Assert.Equal("ECR-HDR-4223", JsonDocument.Parse(body).RootElement.GetProperty("errorCode").GetString());
+        var problem = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("ECR-HDR-4223", problem.GetProperty("errorCode").GetString());
         Assert.DoesNotContain("Jan 2026", body, StringComparison.Ordinal);
+        var detail = problem.GetProperty("detail").GetString() ?? string.Empty;
+        Assert.Contains("does not cover …, where", detail, StringComparison.Ordinal);
+        Assert.Contains("ask the document owner or an administrator", detail, StringComparison.Ordinal);
         Assert.Null(await StoredPermitAsync(s).ConfigureAwait(true));
     }
 
@@ -401,7 +407,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
     /// </summary>
     private async Task<Scenario> ArrangeAsync(
         bool headerPermit = false, bool rowPermit = false, bool submittable = false, bool calculatedData = false,
-        string rowEntry = "march", bool enteredToo = false, bool closedTable = false)
+        string rowEntry = "march", bool enteredToo = false, bool closedTable = false, bool closedInJanuary = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(columnCount: enteredToo ? 3 : 2, rowCount: 1).ConfigureAwait(false);
@@ -492,6 +498,19 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
         if (closedTable)
         {
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, document.TableDefId, GrantLevel.None, isDeny: true));
+        }
+
+        if (closedInJanuary)
+        {
+            var closing = new Role(EcrCode.Create($"PRMC_{Guid.NewGuid():N}"), Text("Closed in January"));
+            db.Roles.Add(closing);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.RolePermissions.Add(new RolePermission(closing.Id, "Document.View"));
+            db.ResourceGrants.Add(new ResourceGrant(closing.Id, ResourceKind.Table, document.TableDefId, GrantLevel.None, isDeny: true));
+            var assignment = new RoleAssignment(closing.Id, user.Id, null);
+            assignment.SetScope(RoleAssignmentScope.Create(
+                [document.ProjectId], periodFrom: new PeriodKey(202601), periodTo: new PeriodKey(202601)));
+            db.RoleAssignments.Add(assignment);
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);

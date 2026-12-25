@@ -2398,6 +2398,18 @@ public sealed class AccessDecisionService(
         }
 
         var decision = EditRules.CanEdit(profile, context);
+
+        // A column of another month that is closed to the person answers the same whatever the state of that month is: CanEdit asks the
+        // state before the grant, and the answer would tell it.
+        if (!decision.IsAllowed && slice.RoutesOwnership
+            && columnPeriod is { } ownerMonth && ownerMonth != slice.PeriodKey.Value
+            && decision.Reason is not (EditDenyReason.NoGrant or EditDenyReason.SimulationReadOnly
+                or EditDenyReason.ProjectArchived or EditDenyReason.ArchivingInProgress)
+            && EditRules.Effective(profile, context) == GrantLevel.None)
+        {
+            decision = EditDecision.Deny(EditDenyReason.NoGrant);
+        }
+
         var viaAssignment = decision.ViaAssignment;
 
         // ⚠ Правила періоду перевіряються ЛИШЕ там, де решта дозволила.

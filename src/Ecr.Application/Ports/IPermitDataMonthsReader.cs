@@ -24,7 +24,7 @@ public interface IPermitDataMonthsReader
     /// <param name="excludedTableDefIds">Tables not to look at.</param>
     /// <param name="ct">Cancellation.</param>
     /// <param name="excludedColumnDefIds">
-    /// Columns not to look at (the author's hidden columns: a refusal must not reveal data the author cannot read).
+    /// Columns not to look at: with the author's hidden columns the answer is the months a refusal may name.
     /// </param>
     public Task<IReadOnlyList<DateOnly>> DocumentMonthsWithDataAsync(
         long documentId,

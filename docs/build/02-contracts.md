@@ -3707,8 +3707,10 @@ public interface IPermitStore
 шапки, мусить покривати їх усі (`err.ECR-HDR-4223.permitNotCoveringMonths`; Issues — `validation.permit.headerMonthsNotCovered`).
 Місяць має дані, коли ВВЕДЕНЕ чи ІМПОРТОВАНЕ (не обчислене формулою чи методологією) числове значення має рядок оригінального екземпляра таблиці документа:
 місячні стовпці таблиці «місяці в колонках» дають свій місяць року екземпляра (лише вони — описові стовпці таких таблиць
-не рахуються), таблиця без місячних стовпців — усі місяці періоду екземпляра. Таблиці з власною колонкою дозволу,
-приховані від автора таблиці й колонки виключає викликач.
+не рахуються), таблиця без місячних стовпців — усі місяці періоду екземпляра. Таблиці з власною колонкою дозволу виключає
+викликач. ✎ 2026-12-25: таблиці, колонки й місяці, закриті для автора, перевірку НЕ обходять — рахуються всі дані; відмова називає лише
+місяці, дані яких автор бачить (за межами самого місяця), решта — «…» із текстом, кого спитати
+(`err.ECR-HDR-4223.permitNotCoveringMonthsHidden`). Закриті для автора таблиці й колонки передають у читач лише на шляху відмови: відповідь — місяці, які можна назвати.
 
 ```csharp
 public interface IPermitDataMonthsReader
@@ -6092,7 +6094,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/jobs/count` | `System.ViewHealth` (or `mine=true`: one's own jobs). The filters of `GET /api/v1/jobs`; answer `{ total }`, all pages together. Older pages of the list: `before` + `beforeId` = `updatedAt` and `jobId` of the last job given (one without the other: `err.ECR-REQ-0422.jobCursor`) | 5 |
 | `GET` | `/api/v1/jobs/summary` | `System.ViewHealth` (або `mine=true` — власні задачі) | 5 |
 | `GET` | `/api/v1/jobs/statistics` | `System.ViewHealth` (або `mine=true` — власні запуски). Параметри: `from`, `to` (моменти UTC, вікно `[from, to)` до 32 діб), `compareFrom` (початок попереднього періоду, `< from`), `groupBy` — `type`, `project`, `document` або `author`. Відповідь `JobStatistics`: підсумки періоду й попереднього (запуски, сумарний час, медіана, p95, найдовший, середнє очікування в черзі, провали), групи (до 200 найбільших за часом, `groupCount` — скільки їх усього), 5 найдовших запусків, години UTC із часом виконання й найдовшим очікуванням. Джерело — `itg.JobRunHistory` (порт `IJobRunHistoryReader`), а не журнал; понад 400 000 запусків у вікні — `truncated: true`. Помилки: `err.ECR-REQ-0422.jobStatisticsGroupBy`, `err.ECR-REQ-0422.jobStatisticsWindow` | 5 |
-| `GET` | `/api/v1/jobs/{jobId}` | `System.ViewHealth` | 5 |
+| `GET` | `/api/v1/jobs/{jobId}` | `System.ViewHealth` (✎ 2026-12-25: місяці поза роллю читача в тексті — «…», у `writtenPeriods` їх немає; так само перелік задач) | 5 |
 | `POST` | `/api/v1/jobs/{jobId}/restart` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор з `System.ViewHealth` або за L1-19; повтор збору/синку — ще `Integration.Manage`; ✎ аудит BL-4: повтор перерахунку «з затвердженими» — `includeApproved: true` у payload чи ціль `…-dependents-approved`; payload перерахунку невідомий — так само — ще `Calculation.RecalculateApprovedDependents`, інакше 403 `err.ECR-AUTH-0403.permission`) | 5 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | `System.RunJob` (чужа чи системна задача, S-2/D-496; свою — автор без права, Q-156) | 5 |
 | `GET` | `/api/v1/sources` | `Integration.Manage` | 5 |

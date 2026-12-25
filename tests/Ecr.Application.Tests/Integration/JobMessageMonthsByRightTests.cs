@@ -1,4 +1,5 @@
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -31,7 +32,7 @@ public sealed class JobMessageMonthsByRightTests
         var (jobs, access, user, catalog) = Arrange(new JobProgressMessageEnvelope(
             key, new Dictionary<string, string> { ["document"] = "D", ["count"] = "1", ["months"] = months }));
 
-        await AssertAsync(jobs, access, user, catalog, named ? months : null);
+        await AssertAsync(jobs, access, user, catalog, named ? months : null, hidden: !named);
     }
 
     /// <summary>A summary inside a summary follows the same rule.</summary>
@@ -44,12 +45,39 @@ public sealed class JobMessageMonthsByRightTests
             new JobProgressMessageEnvelope(
                 "jobs.recalcSkippedUnchanged", new Dictionary<string, string> { ["count"] = "1", ["months"] = "2026-03" })));
 
-        await AssertAsync(jobs, access, user, catalog, "2026-01");
+        await AssertAsync(jobs, access, user, catalog, "2026-01", hidden: true);
+    }
+
+    /// <summary>The months an answer lists as numbers follow the rule as well, not only its text.</summary>
+    [Fact]
+    public async Task Written_months_are_only_those_the_reader_sees()
+    {
+        var (jobs, access, user, catalog) = Arrange(new JobProgressMessageEnvelope(
+            FormulaRecalcOutcome.DoneKey, new Dictionary<string, string> { ["written"] = "2", ["periods"] = "202601,202603" }));
+
+        var status = await new GetJobStatusHandler(jobs, access, user, catalog).HandleAsync(JobId, CancellationToken.None);
+
+        Assert.Equal([202601], status!.WrittenPeriods);
+        Assert.Equal(2, status.WrittenCount);
+    }
+
+    /// <summary>A job outlives its document: the job is still readable, and no month of the document is named.</summary>
+    [Fact]
+    public async Task Job_of_a_deleted_document_is_readable_and_names_no_month()
+    {
+        var (jobs, access, user, catalog) = Arrange(new JobProgressMessageEnvelope(
+            "jobs.recalcMonthsClosed", new Dictionary<string, string> { ["document"] = "D", ["months"] = "2026-01, 2026-03" }));
+        access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+            .Returns<DocumentReadScope>(_ => throw new NotFoundException("ECR-DOC-0404", "gone"));
+
+        var status = await new GetJobStatusHandler(jobs, access, user, catalog).HandleAsync(JobId, CancellationToken.None);
+
+        Assert.Equal("Closed: ….", status!.Message);
     }
 
     /// <summary>The state of the job and the list "my jobs" say the same.</summary>
     private static async Task AssertAsync(
-        IBackgroundJobScheduler jobs, IAccessDecisionService access, ICurrentUser user, IUiStringCatalog catalog, string? shown)
+        IBackgroundJobScheduler jobs, IAccessDecisionService access, ICurrentUser user, IUiStringCatalog catalog, string? shown, bool hidden)
     {
         var status = await new GetJobStatusHandler(jobs, access, user, catalog).HandleAsync(JobId, CancellationToken.None);
         var listed = await new ListJobsHandler(jobs, access, user, catalog)
@@ -59,6 +87,7 @@ public sealed class JobMessageMonthsByRightTests
         {
             Assert.NotNull(text);
             Assert.DoesNotContain("2026-03", text, StringComparison.Ordinal);
+            Assert.Equal(hidden, text.Contains('…', StringComparison.Ordinal));
             if (shown is not null)
             {
                 Assert.Contains(shown, text, StringComparison.Ordinal);

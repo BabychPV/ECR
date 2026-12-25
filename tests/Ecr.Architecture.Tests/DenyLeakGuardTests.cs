@@ -162,7 +162,7 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | field.Code"] =
             (3, "те саме, що текст"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | monthsText"] =
-            (1, "rule h1: календарні місяці з числовими даними документа — лише таблиць і колонок, які автор ЧИТАЄ (HiddenTableIds/HiddenColumnIds виключено з DocumentMonthsWithDataAsync); не назва колонки і не значення"),
+            (1, "rule h1: календарні місяці з числовими даними документа — лише ті, дані яких автор ЧИТАЄ в самому місяці (SeenDataMonthsAsync), решта — «…»; не назва колонки і не значення"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь months | monthsText"] =
             (1, "те саме, що текст"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs | деталь columnCode | permitColumnCode"] =

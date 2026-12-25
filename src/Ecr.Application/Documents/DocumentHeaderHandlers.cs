@@ -522,7 +522,7 @@ public sealed class PatchDocumentHeaderHandler(
         }
 
         await EnsureLookupEntriesUsableAsync(project, profile, changes, fieldsById, ct).ConfigureAwait(false);
-        await EnsureHeaderPermitCoversDataAsync(documentId, profile, changes, fieldsById, snapshot, ct).ConfigureAwait(false);
+        await EnsureHeaderPermitCoversDataAsync(documentId, project, profile, changes, fieldsById, snapshot, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
         await headers.SaveValuesAsync(documentId, changes, ct).ConfigureAwait(false);
@@ -656,6 +656,7 @@ public sealed class PatchDocumentHeaderHandler(
     /// </remarks>
     private async Task EnsureHeaderPermitCoversDataAsync(
         long documentId,
+        Domain.Entities.Documents.Project project,
         AccessProfile profile,
         Dictionary<int, Domain.ValueObjects.DocumentHeaderValueData> changes,
         IReadOnlyDictionary<int, HeaderFieldDef> fieldsById,
@@ -707,13 +708,8 @@ public sealed class PatchDocumentHeaderHandler(
             .Select(t => t.Id)
             .ToList();
 
-        // ⛔ S6: the refusal names months with data — only of tables and columns the author can read; a hidden table's
-        // data must not show through «Jan 2026».
-        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var months = await dataMonths
-            .DocumentMonthsWithDataAsync(
-                documentId, [.. ownPermitTables.Concat(scope.HiddenTableIds()).Distinct()], ct, scope.HiddenColumnIds())
-            .ConfigureAwait(false);
+        // All the data counts, also what is closed to the author: otherwise the permit is saved and the sheet cannot be submitted.
+        var months = await dataMonths.DocumentMonthsWithDataAsync(documentId, ownPermitTables, ct).ConfigureAwait(false);
         if (months.Count == 0)
         {
             return;
@@ -730,20 +726,82 @@ public sealed class PatchDocumentHeaderHandler(
 
             var permit = PatchCellsHandler.PermitName(entry, currentUser.Language);
             var validity = Permits.Validity.PermitMonthCoverage.DescribeValidity(entry.ValidFrom, entry.ValidTo);
-            var monthsText = Permits.Validity.PermitMonthCoverage.DescribeMonths(uncovered, currentUser.Language);
+
+            // ⛔ S6: a month is named only when the author sees data in it; the others are «…».
+            var seen = await SeenDataMonthsAsync(dataMonths, documentId, project, profile, uncovered, ownPermitTables, ct)
+                .ConfigureAwait(false);
+            var named = seen.Count == 0
+                ? null
+                : Permits.Validity.PermitMonthCoverage.DescribeMonths(seen, currentUser.Language);
+            var anyHidden = seen.Count < uncovered.Count;
+            var monthsText = NamedMonths.WithHidden(named, anyHidden);
+            var messageKey = anyHidden
+                ? "err.ECR-HDR-4223.permitNotCoveringMonthsHidden"
+                : "err.ECR-HDR-4223.permitNotCoveringMonths";
 
             throw new BusinessRuleException(
                 ErrorCodes.HeaderEntryNotUsable,
                 $"Дозвіл «{permit}» ({validity}) у полі шапки «{field.Code}» не покриває місяців з даними: {monthsText}.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-HDR-4223.permitNotCoveringMonths",
+                    ["messageKey"] = messageKey,
                     ["headerFieldCode"] = field.Code,
                     ["permit"] = permit,
                     ["validity"] = validity,
                     ["months"] = monthsText,
                 });
         }
+    }
+
+    /// <summary>Of the months with data, those in which the author sees data: by the limits of the month itself, not of the document.</summary>
+    /// <remarks>Reads only on the way to a refusal, and once for the months with the same limits.</remarks>
+    private async Task<IReadOnlyList<DateOnly>> SeenDataMonthsAsync(
+        IPermitDataMonthsReader reader,
+        long documentId,
+        Domain.Entities.Documents.Project project,
+        AccessProfile profile,
+        IReadOnlyList<DateOnly> months,
+        IReadOnlyCollection<int> ownPermitTables,
+        CancellationToken ct)
+    {
+        if (!DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return months;
+        }
+
+        var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+        var byLimits = new Dictionary<string, (DocumentReadScope Limits, List<DateOnly> Months)>(StringComparer.Ordinal);
+        foreach (var month in months)
+        {
+            // The period of the project the month lies in; a month without one is not seen.
+            var period = project.Periods.FirstOrDefault(
+                p => p.PeriodStart <= month.AddMonths(1).AddDays(-1) && p.PeriodEnd >= month);
+            if (period is null)
+            {
+                continue;
+            }
+
+            var limits = scope.InPeriod(period.Key);
+            var key = $"{string.Join(',', limits.HiddenTableIds())}|{string.Join(',', limits.HiddenColumnIds())}";
+            if (!byLimits.TryGetValue(key, out var group))
+            {
+                byLimits[key] = group = (limits, []);
+            }
+
+            group.Months.Add(month);
+        }
+
+        var seen = new List<DateOnly>();
+        foreach (var (limits, ofLimits) in byLimits.Values)
+        {
+            var withData = await reader
+                .DocumentMonthsWithDataAsync(
+                    documentId, [.. ownPermitTables.Concat(limits.HiddenTableIds()).Distinct()], ct, limits.HiddenColumnIds())
+                .ConfigureAwait(false);
+            seen.AddRange(ofLimits.Where(withData.Contains));
+        }
+
+        return [.. seen.Order()];
     }
 
     /// <summary>

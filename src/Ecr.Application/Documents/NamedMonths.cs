@@ -56,6 +56,15 @@ public static class NamedMonths
         return string.Join(", ", periodKeys.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p / 100:D4}-{p % 100:D2}")));
     }
 
+    /// <summary>What stands for the months the reader may not see.</summary>
+    public const string Hidden = "…";
+
+    /// <summary>The months that may be named, with <see cref="Hidden"/> for the others.</summary>
+    /// <param name="named">Text of the months that may be named; <c>null</c> - none.</param>
+    /// <param name="anyHidden">There are others.</param>
+    public static string WithHidden(string? named, bool anyHidden)
+        => string.IsNullOrEmpty(named) ? Hidden : anyHidden ? $"{named}, {Hidden}" : named;
+
     /// <summary>Of sheets with their months, those the reader sees: the sheet in that very month, not in another one.</summary>
     /// <param name="access">Access decisions.</param>
     /// <param name="profile">Rights of the reader.</param>
