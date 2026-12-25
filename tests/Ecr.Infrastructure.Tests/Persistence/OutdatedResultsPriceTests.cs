@@ -35,10 +35,13 @@ public sealed class OutdatedResultsDatabase : IAsyncLifetime
 /// outdated-results-old-statistics: which documents of a month have outdated results is asked by two statements, the map of the month
 /// (<c>StaleResultsByIdsQuery.PeriodDocuments</c>) and the list (<c>StaleResultsQuery.Documents</c>). Both look for the stored marks of a
 /// changed registry (<c>aud.RowChange</c>, origin <c>RegistryChanged</c>). They read the documents of the month, not every document there is.
+/// The list is also measured as its filter uses it: a page of documents that are in the answer. The answer is worked out once, not again
+/// for every document the page goes through.
 /// </summary>
 /// <remarks>
 /// Rows and pages are compared, never time. Mutation proof: start the marks from <c>doc.Document</c> again in either statement - the price
-/// is red; drop the condition on the month, on the origin or on the later run in <c>StaleFormulaRegistries.RunlessOfMonth</c> - the
+/// is red; take the named index from the marks - they are read whole; take the <c>TOP</c> from the list - the page is red; drop the condition
+/// on the month, on the origin or on the later run in <c>StaleFormulaRegistries.RunlessOfMonth</c> - the
 /// comparison of the answers is red.
 /// </remarks>
 public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, ITestOutputHelper output)
@@ -229,26 +232,34 @@ public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, 
     private async Task MeasureAsync(string statistics, int period, long[] expected, List<string> over)
     {
         const long OfMonth = DocumentsWithRun + DocumentsWithMark + 1;   // and the one of the builder
-        var readers = new (string Name, Func<EcrDbContext, IQueryable<StaleDocumentRow>> Query)[]
+        const int PageSize = 51;
+        long[] all = [.. expected.Order()];
+        var readers = new (string Name, long[] Expected, Func<EcrDbContext, Task<List<long>>> ReadAsync)[]
         {
-            ("map", c => StaleResultsByIdsQuery.PeriodDocuments(c, period)),
-            ("list", c => StaleResultsQuery.Documents(c, period)),
+            ("map", all, async c => [.. (await StaleResultsByIdsQuery.PeriodDocuments(c, period).ToListAsync()).Select(r => r.DocumentId)]),
+            ("list", all, async c => [.. (await StaleResultsQuery.Documents(c, period).ToListAsync()).Select(r => r.DocumentId)]),
+            ("page", [.. all.Take(PageSize)], c =>
+            {
+                var outdated = StaleResultsQuery.Documents(c, period).Select(r => r.DocumentId);
+                return c.Documents.Where(d => outdated.Contains(d.Id)).OrderBy(d => d.Id).Take(PageSize).Select(d => d.Id).ToListAsync();
+            }),
         };
-        foreach (var (name, query) in readers)
+        foreach (var (name, answer, readAsync) in readers)
         {
             var capture = new Capture();
             await using var db = new EcrDbContext(
                 new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(database.ConnectionString).AddInterceptors(capture).Options);
             db.Database.SetCommandTimeout(300);
-            var rows = await query(db).ToListAsync();
-            Assert.Equal(expected.Order(), rows.Select(r => r.DocumentId).Order());
+            var rows = await readAsync(db);
+            Assert.Equal(answer, rows.Order());
 
             var command = Assert.Single(capture.Commands);
             var reads = await ReadsAsync(command);
             output.WriteLine($"{statistics}, {name}: {reads.Sum(r => r.Pages)} pages in all\n{string.Join('\n', reads)}");
 
-            // The document of each run (up to three times in a statement) and the documents of the projects that have the month.
-            var documents = reads.Where(r => r.Table == "[Document]").ToList();
+            // The document of each run (up to three times in a statement) and the documents of the projects that have the month. Not [d]:
+            // that is the list itself, which the page goes through in the order of its key.
+            var documents = reads.Where(r => r is { Table: "[Document]", Alias: not "[d]" }).ToList();
             Check("documents", documents, rowsLimit: 10 * OfMonth, pagesLimit: 30 * OfMonth);
 
             // A mark is sought by document and month in each part of the journal (one for each month of time).
