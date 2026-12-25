@@ -67,7 +67,7 @@ internal sealed class SeenSourceStates(
             // ✎ Review L #1353: "now" in the record's format; if there is none - the decision is left to the journals.
             return NowFor(was) is not { } current
                 ? null
-                : !current.TryGetValue(key, out var state) || !string.Equals(was, state, StringComparison.Ordinal);
+                : !current.TryGetValue(key, out var state) || !Persistence.DocumentSourceIssues.SameState(was, state);
         }
 
         var before = seen.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal)).ToList();
@@ -86,7 +86,7 @@ internal sealed class SeenSourceStates(
         var after = now.Count(p => p.Key.StartsWith(prefix, StringComparison.Ordinal));
         var same = after == before.Count
                    && before.TrueForAll(p => NowFor(p.Value)!.TryGetValue(p.Key, out var current)
-                                             && string.Equals(p.Value, current, StringComparison.Ordinal));
+                                             && Persistence.DocumentSourceIssues.SameState(p.Value, current));
         return same ? false : null;
     }
 

@@ -101,7 +101,7 @@ function problemOf(issue: WaitingIssue): string {
 }
 
 /** Marks of the grid and of the month strip: what the list counts, no more. */
-export function waitingMarksOf(items: readonly IssueItem[]): WaitingMarks {
+export function waitingMarksOf(items: readonly IssueItem[]): Omit<WaitingMarks, 'empty'> {
   const cells = new Map<string, Set<string>>();
   const months = new Map<number, number>();
   for (const issue of items.map((item) => item.waiting).filter((waiting) => waiting !== undefined)) {

@@ -658,7 +658,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             current = now[(source.DocumentId, owner, legacy)];
         }
 
-        return !string.Equals(was, current, StringComparison.Ordinal);
+        return !SameState(was, current);
     }
 
     /// <summary>

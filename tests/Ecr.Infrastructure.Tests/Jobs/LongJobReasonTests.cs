@@ -75,4 +75,41 @@ public sealed class LongJobReasonTests
         Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(error, "c-1"), out var envelope));
         Assert.Equal("A: 01.2026; B: 02.2026", envelope.Params!["months"]);
     }
+
+    /// <summary>Twenty sheets with all twelve months each: the case the finding H12 names.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Static)]
+    [Trait("Finding", "H12")]
+    public void Twenty_sheets_with_twelve_months_each_stay_a_readable_reason()
+    {
+        var months = Enumerable.Range(1, Sheets)
+            .SelectMany(i => Enumerable.Range(1, 12).Select(m => ($"SHEET{i:00}", 202600 + m)))
+            .ToList();
+        var error = new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted, "x",
+            new Dictionary<string, object?> { ["messageKey"] = "k", ["months"] = DependentMonthsRule.Describe(months) });
+
+        var stored = JobRetryPolicy.FailureText(error, "c-1");
+
+        Assert.True(stored.Length <= IJobProgressStore.MaxErrorLength, stored.Length.ToString(CultureInfo.InvariantCulture));
+        Assert.True(JobProgressMessageCodec.TryDecode(stored, out _), stored);
+    }
+
+    /// <summary>A parameter that is no list of sheets (a long text, one sheet with everything) is shortened too, not the finished JSON.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Static)]
+    [Trait("Finding", "H12")]
+    public void A_long_parameter_without_entries_is_shortened_itself()
+    {
+        var error = new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted, "x",
+            new Dictionary<string, object?> { ["messageKey"] = "k", ["reason"] = new string('a', 3000), ["count"] = "7" });
+
+        var stored = JobRetryPolicy.FailureText(error, "c-1");
+
+        Assert.True(stored.Length <= IJobProgressStore.MaxErrorLength, stored.Length.ToString(CultureInfo.InvariantCulture));
+        Assert.True(JobProgressMessageCodec.TryDecode(stored, out var envelope), stored[^60..]);
+        Assert.Equal("7", envelope.Params!["count"]);
+        Assert.StartsWith("aaaa", envelope.Params["reason"], StringComparison.Ordinal);
+    }
 }

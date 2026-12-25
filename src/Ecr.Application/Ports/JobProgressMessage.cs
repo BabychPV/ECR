@@ -136,14 +136,16 @@ public static class JobProgressMessageCodec
     /// (довший текст — довший конверт), тож ціна — логарифм серіалізацій
     /// замість лінійного підбору.
     /// </remarks>
-    public static string EncodeWithinLimit(JobProgressMessageEnvelope envelope, string freeTextParam)
+    /// <param name="maxLength">The longest result; the length of a progress message unless the column is another one.</param>
+    public static string EncodeWithinLimit(
+        JobProgressMessageEnvelope envelope, string freeTextParam, int maxLength = MaxEncodedLength)
     {
         ArgumentNullException.ThrowIfNull(envelope);
         ArgumentException.ThrowIfNullOrEmpty(freeTextParam);
 
         var encoded = Encode(envelope);
 
-        if (encoded.Length <= MaxEncodedLength
+        if (encoded.Length <= maxLength
             || envelope.Params is null
             || !envelope.Params.TryGetValue(freeTextParam, out var text)
             || text.Length == 0)
@@ -164,7 +166,7 @@ public static class JobProgressMessageCodec
             var middle = low + ((high - low) / 2);
             var candidate = Encode(WithParam(envelope, freeTextParam, TakeFirst(text, middle)));
 
-            if (candidate.Length <= MaxEncodedLength)
+            if (candidate.Length <= maxLength)
             {
                 best = candidate;
                 low = middle + 1;

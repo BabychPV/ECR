@@ -311,6 +311,7 @@ public sealed record CalculationIssueColumnDto(string Code, LocalizedText NameL1
 /// (<see cref="TraceStepsRecorded"/> — показати крок, що впав, і його входи; <see cref="TraceStepsNotRecorded"/> — трасування
 /// було вимкнено, кроків немає); <c>null</c> — не <c>StepError</c> або факт невідомий.
 /// </param>
+/// <param name="RowKeys">Only for <c>YearResultMissing</c> - every row that has no number of the year; otherwise <c>null</c>.</param>
 public sealed record CalculationIssueDto(
     string TableCode,
     long? SheetCopyId,
@@ -327,7 +328,8 @@ public sealed record CalculationIssueDto(
     string? ErrorCode = null,
     int? AffectedCount = null,
     int? MethodologyId = null,
-    string? TraceSteps = null)
+    string? TraceSteps = null,
+    IReadOnlyList<string>? RowKeys = null)
 {
     /// <summary>✎ D-565: прогін записав кроки методології.</summary>
     public const string TraceStepsRecorded = "Recorded";

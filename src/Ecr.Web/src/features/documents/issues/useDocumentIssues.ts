@@ -33,6 +33,7 @@ import {
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
 import { gateOf } from './documentIssueGates';
+import { emptyYearCellsOf } from './emptyYearCells';
 import { distinctWaiting, waitingMarksOf } from './waitingIssues';
 import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
@@ -167,7 +168,10 @@ export function useDocumentIssues({
   );
 
   // The same list marks the cells and the months; a document without such values publishes nothing.
-  const marks = useMemo(() => waitingMarksOf(issues.items), [issues.items]);
+  const marks = useMemo(
+    () => ({ ...waitingMarksOf(issues.items), empty: emptyYearCellsOf(allCalc.flatMap((month) => month.rows.issues), tables) }),
+    [issues.items, allCalc, tables],
+  );
   useEffect(() => publishWaitingMarks(marks), [marks]);
   useEffect(() => () => publishWaitingMarks(null), []);
 

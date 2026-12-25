@@ -150,6 +150,8 @@ public sealed partial class SheetCopyQuerySitesTests
             + "without its original, and the statement that uses the answer reads originals only (DocumentSourceIssues.States.cs)",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Sheets.cs"] =
             "approvals of the originals (SheetCopyId == null), as in DocumentSourceIssues: the approved sheets a changed source is named for",
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] =
+            "H04: the numbers of other months in the first instance of a source - originals only (SheetCopyId IS NULL), as in DocumentSourceIssues.States.cs",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "

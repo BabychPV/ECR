@@ -4032,6 +4032,16 @@
             "description": "Публічний ключ рядка.",
             "type": "string"
           },
+          "rowKeys": {
+            "description": "Only for `YearResultMissing` - every row that has no number of the year; otherwise `null`.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "rowNumber": {
             "description": "Номер рядка, з 1, у порядку створення.",
             "format": "int32",

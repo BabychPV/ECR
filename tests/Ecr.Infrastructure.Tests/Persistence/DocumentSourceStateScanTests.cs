@@ -28,7 +28,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "perf-recalc-source-scan")]
-public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
+public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
     : IClassFixture<SqlServerFixture>
 {
     private const int Year = 2099;

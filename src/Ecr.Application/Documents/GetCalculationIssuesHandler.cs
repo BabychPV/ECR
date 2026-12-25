@@ -553,7 +553,8 @@ public sealed class GetCalculationIssuesHandler(
                         r.ErrorCode,
                         r.AffectedCount,
                         r.MethodologyId,
-                        TraceStateOf(r, traceFacts));
+                        TraceStateOf(r, traceFacts),
+                        r.RowKeys);
                 }),
             ],
             built.Tables.Count == 0 ? null : built.Tables,

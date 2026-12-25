@@ -32,7 +32,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Decision", "P-1123-20")]
-public sealed class DocumentSourceStateTests(SqlServerFixture sql)
+public sealed partial class DocumentSourceStateTests(SqlServerFixture sql)
 {
     private const int March = SourceIssueWorld.March;
     private static readonly DateTime Approved = new(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc);

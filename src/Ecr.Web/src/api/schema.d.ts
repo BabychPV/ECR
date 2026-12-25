@@ -44365,6 +44365,8 @@ export interface components {
             monthNumber?: null | number;
             /** @description Публічний ключ рядка. */
             rowKey: string;
+            /** @description Only for `YearResultMissing` - every row that has no number of the year; otherwise `null`. */
+            rowKeys?: null | string[];
             /**
              * Format: int32
              * @description Номер рядка, з 1, у порядку створення.
