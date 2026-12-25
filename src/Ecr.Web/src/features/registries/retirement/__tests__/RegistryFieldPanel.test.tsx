@@ -58,6 +58,13 @@ const retireButton = (): HTMLButtonElement =>
 describe('RegistryFieldPanel', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('says that the check is running while the answer is not there', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    show();
+
+    expect(screen.getByRole('status').textContent).toBe('⟦registries.fieldPanel.checking⟧');
+  });
+
   it('shows a refusal and does not offer to retire', async () => {
     serve([{ messageKey: 'err.ECR-REG-0422.retireRead', params: { fieldCode: 'OLD_AREA', reader: 'PUMPING v4', count: '1' } }]);
     show();

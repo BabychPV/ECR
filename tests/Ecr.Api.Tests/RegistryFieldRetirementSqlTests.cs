@@ -172,7 +172,8 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         return (usage.Uses.Count, seen.Total, seen.Format());
     }
 
-    private RegistryFieldRetirementHandler Retirement(EcrDbContext db, IAuditWriter? audit = null)
+    private RegistryFieldRetirementHandler Retirement(
+        EcrDbContext db, IAuditWriter? audit = null, Ecr.Application.Ports.IRegistryBindingLock? bindingLock = null)
     {
         var (user, clock) = Actors();
         var access = Access(Ecr.Application.Registries.SaveRegistryDefinitionHandler.Permission,
@@ -180,11 +181,11 @@ public sealed partial class RegistryFieldRetirementSqlTests(SqlServerFixture sql
         var methodologies = new MethodologyStore(db, 1000);
         var store = new RegistryFieldReaderStore(db);
         var readers = new RegistryFieldReaders(
-            store, methodologies, new CalculationBindingStore(db),
+            store, new MethodologyDraftStore(db),
             new ScriptSourceCompiler(new MethodologyDraftStore(db), methodologies), new RealFormulaEngine(),
             new Ecr.Application.Registries.Rules.RegistryRuleCompiler(new Ecr.Expressions.Parsing.Parser()), clock);
         return new RegistryFieldRetirementHandler(
-            new RegistryStore(db), new RegistryKeyStore(db), store, readers, new RegistryBindingLock(db),
+            new RegistryStore(db), new RegistryKeyStore(db), store, readers, bindingLock ?? new RegistryBindingLock(db),
             new UnitOfWork(db, clock, user), audit ?? Substitute.For<IAuditWriter>(), access, user, clock);
     }
 

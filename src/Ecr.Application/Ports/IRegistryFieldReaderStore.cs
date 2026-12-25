@@ -26,6 +26,22 @@ public interface IRegistryFieldReaderStore
     public Task<IReadOnlyList<MethodologyReaderVersion>> ListMethodologyVersionsAsync(
         IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
 
+    /// <summary>The text of script versions with what it is compiled by, in one command.</summary>
+    /// <param name="methodologyVersionIds">Versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<ScriptSource>> ListScriptSourcesAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+
+    /// <summary>Lookup columns of the tables these methodologies are bound to, by methodology, in one command.</summary>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<ILookup<int, LookupColumn>> ListScriptLookupColumnsAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+
+    /// <summary>What an import can resolve to now: changes when a version of a library appears or changes.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<string> LibraryStampAsync(CancellationToken ct);
+
     /// <summary>
     /// Recorded field paths (<c>cfg.RegistryUse</c>) of formula methodology versions and of active rules of registries.
     /// </summary>
@@ -130,6 +146,17 @@ public sealed record RegistryPathUse(int RegistryDefId, string FieldPath, string
 /// <param name="Label">Template, version, sheet and table.</param>
 public sealed record TemplateReaderText(
     int TemplateVersionId, string Kind, string Id, string Expression, Domain.Enums.ExpressionDialect Dialect, string Label);
+
+/// <summary>A script version as the compiler takes it.</summary>
+/// <param name="VersionId">Version.</param>
+/// <param name="Code">Code of the methodology.</param>
+/// <param name="Kind">Kind of the methodology.</param>
+/// <param name="Level">Level of the version.</param>
+/// <param name="NumericMode">Arithmetic of the version.</param>
+/// <param name="Text">Script.</param>
+public sealed record ScriptSource(
+    int VersionId, string Code, Domain.Enums.MethodologyKind Kind, Domain.Enums.CalculationLevel Level,
+    Domain.Enums.NumericMode NumericMode, string Text);
 
 /// <summary>A methodology version that the run can select.</summary>
 /// <param name="Id">Version.</param>

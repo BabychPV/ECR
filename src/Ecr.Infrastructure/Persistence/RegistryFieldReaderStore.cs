@@ -133,6 +133,54 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ScriptSource>> ListScriptSourcesAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+    {
+        var ids = methodologyVersionIds.ToList();
+        return await (
+                from version in db.MethodologyVersions.AsNoTracking()
+                where ids.Contains(version.Id) && version.ScriptText != null
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                select new ScriptSource(
+                    version.Id, owner.Code, owner.Kind, version.Level, version.NumericMode, version.ScriptText!))
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ILookup<int, LookupColumn>> ListScriptLookupColumnsAsync(
+        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+    {
+        var ids = methodologyIds.ToList();
+        var columns = await (
+                from binding in db.CalculationBindings.AsNoTracking()
+                where ids.Contains(binding.MethodologyId)
+                join column in db.ColumnDefs.AsNoTracking() on binding.TableDefId equals column.TableDefId
+                where !column.IsDeleted
+                join registry in db.RegistryDefs.AsNoTracking() on column.LookupRegistryDefId equals (int?)registry.Id
+                select new { binding.MethodologyId, column.Code, Registry = registry.Code, registry.Id })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return columns.OrderBy(c => c.Code, StringComparer.Ordinal).ThenBy(c => c.Id)
+            .ToLookup(c => c.MethodologyId, c => new LookupColumn(c.Code, c.Registry, c.Id, HasDefault: false));
+    }
+
+    /// <inheritdoc />
+    public async Task<string> LibraryStampAsync(CancellationToken ct)
+    {
+        var versions = await (
+                from version in db.MethodologyVersions.AsNoTracking()
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                where owner.Kind == MethodologyKind.Library && version.Status != TemplateVersionStatus.Draft
+                orderby version.Id
+                select new { version.Id, owner.Code, version.Status, version.EffectiveFrom, version.Engine, version.ScriptHash })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return string.Join(';', versions.Select(v => FormattableString.Invariant(
+            $"{v.Id},{v.Code},{v.Status},{v.EffectiveFrom:O},{v.Engine},{Convert.ToHexString(v.ScriptHash ?? [])}")));
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RegistryPathUse>> ListRecordedPathUsesAsync(
         IReadOnlyDictionary<int, string> methodologyVersions, IReadOnlyDictionary<int, string> templateVersions,
         CancellationToken ct)

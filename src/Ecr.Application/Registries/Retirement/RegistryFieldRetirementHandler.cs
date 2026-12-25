@@ -42,6 +42,11 @@ public sealed class RegistryFieldRetirementHandler(
     ICurrentUser currentUser,
     IClock clock)
 {
+    /// <summary>Tries when versions keep appearing while the scripts are read.</summary>
+    private const int Attempts = 3;
+
+    private sealed class UnreadVersionException : Exception;
+
     /// <summary>Who uses the field. Right <c>Registry.EditDefinition</c>.</summary>
     /// <param name="code">Registry code.</param>
     /// <param name="fieldCode">Field code.</param>
@@ -49,7 +54,8 @@ public sealed class RegistryFieldRetirementHandler(
     public async Task<RegistryFieldUsageDto> UsageAsync(string code, string fieldCode, CancellationToken ct)
     {
         var (definition, field) = await RequireFieldAsync(code, fieldCode, publishing: false, ct).ConfigureAwait(false);
-        var (uses, refusals) = await InspectAsync(definition, field, ct).ConfigureAwait(false);
+        var (uses, refusals) = (await InspectAsync(definition, field, new ScriptReadSet(), readScripts: true, ct)
+            .ConfigureAwait(false))!.Value;
         var entries = await readerStore.CountEntriesWithValueAsync(field.Id, ct).ConfigureAwait(false);
         return new RegistryFieldUsageDto(field.Code, field.RetiredAt, entries, definition.DefinitionVersion, uses, refusals);
     }
@@ -82,7 +88,36 @@ public sealed class RegistryFieldRetirementHandler(
         SaveRegistryDefinitionHandler.RequireCurrentVersion(definition, ifMatch);
         var userId = SaveRegistryDefinitionHandler.RequireUser(currentUser);
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        // The slow part, reading the scripts, is done before the row of the definition is locked: while it runs nobody waits.
+        // Under the lock everything is asked again; a script not read yet means a version appeared meanwhile.
+        var known = new ScriptReadSet();
+        for (var attempt = 1; ; attempt++)
+        {
+            if (retire)
+            {
+                await InspectAsync(definition, field, known, readScripts: true, ct).ConfigureAwait(false);
+            }
+
+            try
+            {
+                await ApplyAsync(definition, field, retire, reason, userId, known, ct).ConfigureAwait(false);
+                return definition.DefinitionVersion;
+            }
+            catch (UnreadVersionException) when (attempt < Attempts)
+            {
+                // Read it outside the lock and try again.
+            }
+            catch (UnreadVersionException)
+            {
+                throw Refused(Refusal("err.ECR-REG-0422.retireChangedWhileChecked", field));
+            }
+        }
+    }
+
+    private Task ApplyAsync(
+        RegistryDef definition, RegistryFieldDef field, bool retire, string reason, int userId, ScriptReadSet known,
+        CancellationToken ct)
+        => uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // The same order as a save of the definition: the shared lock against archiving, then the row of the definition. A
             // publication that reads this registry takes the row too, so it and this retirement cannot both pass.
@@ -96,7 +131,8 @@ public sealed class RegistryFieldRetirementHandler(
             // Asked again by a retried transaction: the state is set, not toggled.
             if (retire)
             {
-                var (_, refusals) = await InspectAsync(definition, field, innerCt).ConfigureAwait(false);
+                var (_, refusals) = await InspectAsync(definition, field, known, readScripts: false, innerCt)
+                    .ConfigureAwait(false) ?? throw new UnreadVersionException();
                 if (refusals.Count > 0)
                 {
                     throw Refused(refusals[0]);
@@ -127,10 +163,7 @@ public sealed class RegistryFieldRetirementHandler(
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
-        }, ct).ConfigureAwait(false);
-
-        return definition.DefinitionVersion;
-    }
+        }, ct);
 
     private async Task<(RegistryDef Definition, RegistryFieldDef Field)> RequireFieldAsync(
         string code, string fieldCode, bool publishing, CancellationToken ct)
@@ -162,8 +195,8 @@ public sealed class RegistryFieldRetirementHandler(
     }
 
     /// <summary>What uses the field, and which of it refuses a retirement - the same answer for the screen and for the action.</summary>
-    private async Task<(IReadOnlyList<UsageItemDto> Uses, IReadOnlyList<RegistryFieldRefusalDto> Refusals)> InspectAsync(
-        RegistryDef definition, RegistryFieldDef field, CancellationToken ct)
+    private async Task<(IReadOnlyList<UsageItemDto> Uses, IReadOnlyList<RegistryFieldRefusalDto> Refusals)?> InspectAsync(
+        RegistryDef definition, RegistryFieldDef field, ScriptReadSet known, bool readScripts, CancellationToken ct)
     {
         var uses = new List<UsageItemDto>();
         var refusals = new List<RegistryFieldRefusalDto>();
@@ -212,7 +245,12 @@ public sealed class RegistryFieldRetirementHandler(
         }
 
         var definitions = (await registries.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
-        var reading = await readers.FindAsync(definition, field, definitions, ct).ConfigureAwait(false);
+        var reading = await readers.TryFindAsync(definition, field, definitions, known, readScripts, ct).ConfigureAwait(false);
+        if (reading is null)
+        {
+            return null;
+        }
+
         uses.AddRange(reading.Select(r => r.Use));
 
         // A report keeps the column of a retired field, empty for new entries: it is named, it does not refuse.

@@ -100,6 +100,11 @@ function FieldDrawer({
     >
       {change.error !== null && <ErrorAlert error={change.error} />}
       {usage.error !== null && <ErrorAlert error={usage.error} onRetry={() => void usage.refetch()} />}
+      {(change.isPending || (usage.error === null && usage.isPending)) && (
+        <Text size="sm" role="status">
+          {t('registries.fieldPanel.checking')}
+        </Text>
+      )}
       {usage.error === null && usage.isPending && <Skeleton height={120} radius="sm" />}
 
       {usage.data !== undefined && (
