@@ -134,6 +134,13 @@ describe('D-NEW: редактор версії складу газу', () => {
 
     show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null });
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.sumNotChecked']!.replace('{registry}', 'CASES'));
+    cleanup();
+
+    // The rule is there, but its tolerance is not a number.
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: 'SUM', tolerance: null });
+    expect(screen.getByTestId('gas-sum-text').textContent).toBe(
+      Catalog['gasComposition.sumBadTolerance']!.replace('{registry}', 'CASES').replace('{rule}', 'SUM'),
+    );
   });
 
   it('колонка «Попередня» і позначка зміненого компонента', () => {

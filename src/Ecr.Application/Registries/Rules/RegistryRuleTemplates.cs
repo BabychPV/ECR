@@ -79,9 +79,26 @@ public static class RegistryRuleTemplates
         {
             JsonValueKind.Number when value.TryGetDecimal(out var number) => number,
             JsonValueKind.String when decimal.TryParse(
-                value.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedNumber) => parsedNumber,
+                value.GetString(), PlainNumber, CultureInfo.InvariantCulture, out var parsedNumber) => parsedNumber,
             _ => null,
         };
+    }
+
+    /// <summary>No thousands: <c>0,5</c> would be read as 5.</summary>
+    private const NumberStyles PlainNumber =
+        NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+
+    /// <summary>
+    /// The allowed deviation of a "sum of children" rule: 0 without the parameter, <c>null</c> if what is there is not a number from zero up.
+    /// Such a rule is refused at the save; one that is stored already allows no comparison.
+    /// </summary>
+    /// <param name="parametersJson">Parameters of the rule.</param>
+    public static decimal? Tolerance(string? parametersJson)
+    {
+        using var parsed = Parse(parametersJson);
+        return parsed is null || !parsed.RootElement.TryGetProperty(ToleranceParameter, out _)
+            ? 0m
+            : Number(parametersJson, ToleranceParameter) is { } number && number >= 0m ? number : null;
     }
 
     /// <summary>Шаблон конструктора, з якого зроблено правило; <c>null</c> — вираз написано руками.</summary>

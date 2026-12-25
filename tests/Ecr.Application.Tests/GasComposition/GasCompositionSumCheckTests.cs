@@ -31,9 +31,29 @@ public sealed class GasCompositionSumCheckTests
     [InlineData("""{"template":"childSum","child":"OTHER","field":"MOL_PCT","target":100,"tolerance":0.5}""")]
     [InlineData("""{"template":"childSum","child":"PARTS","field":"MASS","target":100,"tolerance":0.5}""")]
     [InlineData("""{"template":"childSum","child":"PARTS","field":"MOL_PCT","target":1,"tolerance":0.5}""")]
-    [InlineData("""{"template":"childSum","child":"PARTS","field":"MOL_PCT","target":100,"tolerance":-1}""")]
     public void Another_rule_gives_no_tolerance(string? parameters)
         => Assert.Equal(new GasSumCheckDto("CASES", null, null), Check(("SUM_100", parameters)));
+
+    /// <summary>It is not taken for zero: the rule is named without a tolerance, and nothing is compared.</summary>
+    [Theory]
+    [Trait("Requirement", "D-195")]
+    [InlineData("-1")]
+    [InlineData("null")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"0,5\"")]
+    public void A_rule_whose_tolerance_is_not_a_number_is_named_and_compares_nothing(string tolerance)
+    {
+        var broken = Rule.Replace("0.5", tolerance, StringComparison.Ordinal);
+
+        Assert.Equal(new GasSumCheckDto("CASES", "SUM", null), Check(("SUM", broken)));
+        Assert.Equal(new GasSumCheckDto("CASES", "Z", 0.5m), Check(("SUM", broken), ("Z", Rule)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "D-195")]
+    public void Without_the_parameter_the_tolerance_is_zero()
+        => Assert.Equal(
+            new GasSumCheckDto("CASES", "SUM", 0m), Check(("SUM", Rule.Replace(",\"tolerance\":0.5", string.Empty, StringComparison.Ordinal))));
 
     [Theory]
     [Trait("Requirement", "D-195")]

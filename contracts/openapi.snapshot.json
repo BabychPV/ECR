@@ -17497,7 +17497,7 @@
             ]
           },
           "tolerance": {
-            "description": "Allowed deviation from 100, mol %; `null` - the sum is not compared.",
+            "description": "Allowed deviation from 100, mol %; `null` - the sum is not compared: no rule, or the tolerance of the named one is not a number.",
             "format": "decimal",
             "type": [
               "null",

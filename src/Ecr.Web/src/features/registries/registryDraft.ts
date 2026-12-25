@@ -1,7 +1,10 @@
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
+import type { RegistryRuleDto } from '@/api/types';
 import {
   EditableFieldDataTypes,
+  sumRuleParameters,
+  toDraft,
   type FieldDataType,
   type FieldDraft,
   type RuleDraft,
@@ -227,8 +230,16 @@ function fieldDataType(value: string): FieldDataType {
  *
  * @param draft The draft from the server.
  * @param language The language whose label the form shows.
+ * @param published The rules in force. A draft from before the parameters were sent back has none: the server keeps those of a sum rule whose
+ * condition is the same (`RegistryRuleCompiler.WithStoredParameters`), and the form must not say that they are lost.
  */
-export function draftRules(draft: RegistryDraftDto, language: string): RuleDraft[] {
+export function draftRules(draft: RegistryDraftDto, language: string, published: readonly RegistryRuleDto[]): RuleDraft[] {
+  const stored = (rule: RegistryDraftDto['rules'][number]): string | null => {
+    const now = published.find((item) => item.id === rule.id);
+    return now !== undefined && now.expression === rule.expression && sumRuleParameters(toDraft(now, language)) !== null
+      ? now.parametersJson
+      : null;
+  };
   return draft.rules.map((rule) => ({
     id: rule.id,
     code: rule.code,
@@ -237,7 +248,7 @@ export function draftRules(draft: RegistryDraftDto, language: string): RuleDraft
     severity: rule.severity,
     message: localizedText(rule.messageL10n, language),
     isActive: rule.isActive,
-    parametersJson: rule.parametersJson,
+    parametersJson: rule.parametersJson ?? stored(rule),
   }));
 }
 

@@ -104,16 +104,12 @@ public static class GasCompositionRules
     {
         ArgumentNullException.ThrowIfNull(rules);
 
-        var strictest = rules
+        // The same reading as the compiler of rules. A rule whose tolerance is not a number compares nothing, but is named.
+        return rules
             .Where(r => AddsUpComposition(r.ParametersJson, compositionCode))
-
-            // The same reading as the compiler of rules: a parameter that is not there means "exactly the target".
-            .Select(r => (r.Code, Tolerance: RegistryRuleTemplates.Number(r.ParametersJson, RegistryRuleTemplates.ToleranceParameter) ?? 0m))
-            .Where(r => r.Tolerance >= 0m)
-            .OrderBy(r => r.Tolerance).ThenBy(r => r.Code, StringComparer.Ordinal)
-            .Select(r => new GasSumCheckDto(registryCode, r.Code, r.Tolerance))
-            .FirstOrDefault();
-        return strictest ?? new GasSumCheckDto(registryCode, null, null);
+            .Select(r => new GasSumCheckDto(registryCode, r.Code, RegistryRuleTemplates.Tolerance(r.ParametersJson)))
+            .OrderBy(r => r.Tolerance is null).ThenBy(r => r.Tolerance).ThenBy(r => r.RuleCode, StringComparer.Ordinal)
+            .FirstOrDefault() ?? new GasSumCheckDto(registryCode, null, null);
     }
 
     /// <summary>Whether a version is a finding: it has no composition, or its sum is further from 100 than allowed.</summary>

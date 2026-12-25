@@ -50737,7 +50737,7 @@ export interface components {
             ruleCode: null | string;
             /**
              * Format: decimal
-             * @description Allowed deviation from 100, mol %; `null` - the sum is not compared.
+             * @description Allowed deviation from 100, mol %; `null` - the sum is not compared: no rule, or the tolerance of the named one is not a number.
              */
             tolerance: null | string;
         };
