@@ -728,6 +728,32 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// The month on the other template version is approved as a whole: nothing in it may be calculated any more, so its numbers stay and nobody is told to
+    /// recalculate it. With one open sheet a recalculation takes the mark away, and until then the number may be old.
+    /// </summary>
+    /// <param name="approved">The approved sheets of the month, by the ids of its version.</param>
+    /// <param name="held">Whether the reader is held until that month is recalculated.</param>
+    [Theory]
+    [InlineData(new[] { 9001, 9002 }, false)]
+    [InlineData(new[] { 9001 }, true)]
+    public async Task A_lost_job_on_another_template_version_holds_nobody_once_its_month_is_approved_as_a_whole(int[] approved, bool held)
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _a, CrossPeriod, -1);
+        _months[March] = Fresh() with { IncludedSheets = [_a.Sheet, _b.Sheet] };
+        _months[february] = Fresh() with
+        {
+            IncludedSheets = [9001, 9002],
+            ApprovedSheets = approved,
+            LostFormulaTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found },
+        };
+
+        int[] behind = held ? [february] : [];
+        Assert.Equal(behind, await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
     /// A table with a formula in each row, each reading the column of the table and another sheet: twice the rows cost twice the steps, not four times.
     /// Asked by the submission with nothing old, by the submission after a lost job, and by the approval after a lost job.
     /// </summary>
