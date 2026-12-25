@@ -126,6 +126,28 @@ public sealed class FormulaErrorRecalculationTests
         Assert.Equal("#DIV/0", ev.Reason);
     }
 
+    /// <summary>
+    /// F132: the text of a published formula can't be read any more. It was left out without a word: the old number stayed as if it were right,
+    /// and the formulas that read it calculated with it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public async Task A_formula_that_cannot_be_read_is_an_error_of_its_cells_and_not_an_old_number()
+    {
+        Arrange(b: 2m, e: 2m, hasErrors: false, expressionOfC: "[A] / / [B]");
+
+        var written = await Service().RecalculateAsync(TableInstance, Dirty(), CancellationToken.None);
+
+        // D = 5*2 + 2 = 12 from the old C.
+        Assert.Equal(0, written);
+        var apply = Assert.Single(_errors.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IFormulaErrorStore.ApplyAsync));
+        var upserts = ((IReadOnlyCollection<FormulaErrorRow>)apply.GetArguments()[0]!).ToList();
+        Assert.Equal(FormulaError.ErrorKind, Assert.Single(upserts, u => u.ColumnDefId == _c).Kind);
+        var d = Assert.Single(upserts, u => u.ColumnDefId == _d);
+        Assert.Equal((FormulaError.BlockedKind, _c), (d.Kind, d.SourceColumnDefId));
+        Assert.Equal(_c, Assert.Single(Events()).Address.ColumnDefId);
+    }
+
     private List<CellChangeRecord> Events()
         => [.. _audit.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IAuditWriter.WriteCellChangesAsync))
@@ -167,7 +189,7 @@ public sealed class FormulaErrorRecalculationTests
     }
 
     /// <summary>Таблиця A, B, E (входи), C = [A]/[B], D = [C]*2 + [E]; збережено C=5, D=11 (обчислені).</summary>
-    private void Arrange(decimal b, decimal e, bool hasErrors, IReadOnlyList<FormulaErrorRow>? persisted = null)
+    private void Arrange(decimal b, decimal e, bool hasErrors, IReadOnlyList<FormulaErrorRow>? persisted = null, string expressionOfC = "[A] / [B]")
     {
         var builder = new TemplateBuilder { TemplateVersionId = Version };
         var sheet = builder.Sheet("S");
@@ -178,7 +200,7 @@ public sealed class FormulaErrorRecalculationTests
         var c = builder.Column(table, "C", CellDataType.Formula);
         var d = builder.Column(table, "D", CellDataType.Formula);
         builder.Row(table, RowKeyValue, 1);
-        var formulaC = builder.Formula(table, "[A] / [B]", FormulaScope.Column, c);
+        var formulaC = builder.Formula(table, expressionOfC, FormulaScope.Column, c);
         formulaC.SetEvaluationOrder(0);
         var formulaD = builder.Formula(table, "[C] * 2 + [E]", FormulaScope.Column, d);
         formulaD.SetEvaluationOrder(1);
