@@ -452,6 +452,33 @@ public sealed class OldNumbersReadTests
         Assert.Empty(await BehindAsync(_c.Sheet));
     }
 
+    /// <summary>
+    /// A is approved after its submission at +5. The run at +10 is from before runs recorded since when every sheet holds its numbers, and tells only of a
+    /// sheet with methodologies. One of the document calculated B all the same; one of another sheet says nothing about B.
+    /// </summary>
+    /// <param name="ofDocument">What the run was asked for.</param>
+    /// <param name="approved">B is approved: the run may have left it out, but its number stays anyway.</param>
+    /// <param name="held">Whether C is held.</param>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(null, false, true)]
+    [InlineData(true, true, false)]
+    public async Task A_run_of_the_document_from_before_the_record_has_calculated_every_open_sheet(bool? ofDocument, bool approved, bool held)
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with
+        {
+            ApprovedSheets = approved ? [_a.Sheet, _b.Sheet] : [_a.Sheet], RunStartedAt = Found.AddMinutes(10), RunOfDocument = ofDocument,
+            Sheets = SheetMoments.ReadEntries($$"""{"9000":"{{Text(10)}}"}"""),
+        };
+
+        int[] expected = held ? [March] : [];
+        Assert.Equal(expected, await BehindAsync(_c.Sheet));
+    }
+
     /// <summary>A and then B were calculated alone after the change. Both are new, although the month as a whole is not.</summary>
     [Fact]
     public async Task What_runs_of_one_sheet_have_calculated_in_the_order_of_the_reads_is_not_old()
