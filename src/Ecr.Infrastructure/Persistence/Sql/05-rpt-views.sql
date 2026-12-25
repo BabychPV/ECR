@@ -798,11 +798,13 @@ GO
 -- the same month is not given again if one version has both columns: two values would be mixed. Born - the version that brought the name.
 CREATE OR ALTER FUNCTION rpt.fn_MonthNames (@TableDefIds nvarchar(max))
 RETURNS @r TABLE (Code nvarchar(128) NOT NULL, Name nvarchar(128) NOT NULL, MonthNumber tinyint NOT NULL, RuleNo tinyint NOT NULL,
-                  Born int NOT NULL, INDEX IX_MonthNames UNIQUE CLUSTERED (Code, Name))
+                  Born int NOT NULL, INDEX IX_MonthNames UNIQUE CLUSTERED (Code, Name),
+                  INDEX IX_MonthNamesByName (Name, MonthNumber, Code))
 AS
 BEGIN
+    -- Both directions have an index: every version asks for each of its columns (a table of 700 columns in nine versions read 59 000 pages).
     DECLARE @f TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, Mo tinyint NOT NULL, RuleNo tinyint NULL, Name nvarchar(128) NULL,
-                      PRIMARY KEY (TableDefId, Code));
+                      PRIMARY KEY (Code, TableDefId), INDEX IX_F (TableDefId, Code));
     INSERT INTO @f (TableDefId, Code, Mo, RuleNo, Name)
     SELECT t.Id, f.Code, f.MonthNumber, f.RuleNo, f.Family
       FROM (SELECT DISTINCT TRY_CAST(j.[value] AS int) AS Id FROM OPENJSON(@TableDefIds) AS j) AS t
@@ -1468,7 +1470,7 @@ BEGIN
     -- НЕ маршрутизує - лише @rc (розкладка версії). Копії аркушів і не-місячні проєкти - власна копія, як і в API.
     -- @rc - версія вʼюхи з Layout = 1; @rcCol - поточна колонка маршрутизована обчислювана; @rcSlots - їхні слоти (поза sc);
     -- @owner - умова «рядок читає власника» (місячний проєкт, оригінал аркуша); @orv* - числа прогонів власників (L5b).
-    DECLARE @rc bit, @rcCol bit, @rcSlots nvarchar(max), @owner nvarchar(200), @orvIds nvarchar(max), @orvSlots nvarchar(max),
+    DECLARE @rc bit, @rcCol bit, @rcSlots nvarchar(max), @owner nvarchar(200), @orvIds nvarchar(max),
             @orvPack nvarchar(max), @orvExprs nvarchar(max), @orvStub nvarchar(max), @orvText nvarchar(max), @orvOn bit;
     SET @owner = N'p.PeriodKind = 0 AND ti.SheetCopyId IS NULL';
     -- ✎ PERF (B-rpt 23.11): фрагменти тексту колонки - рядком на колонку (Seq = @n), склеюються ОДИН раз після циклу (FOR XML PATH,
@@ -1476,7 +1478,7 @@ BEGIN
     DECLARE @acc TABLE (Seq int NOT NULL PRIMARY KEY, Sel nvarchar(max) NOT NULL, SelText nvarchar(max) NOT NULL, SelRv nvarchar(max) NOT NULL,
                         SelTextRv nvarchar(max) NOT NULL, Joins nvarchar(max) NOT NULL, PlainAgg nvarchar(max) NOT NULL, PlainAggS nvarchar(max) NOT NULL,
                         ScAggS nvarchar(max) NOT NULL, FamAgg nvarchar(max) NOT NULL, RvIds nvarchar(max) NOT NULL, RvAgg nvarchar(max) NOT NULL,
-                        RvPack nvarchar(max) NOT NULL, RvExprs nvarchar(max) NOT NULL, OrvIds nvarchar(max) NOT NULL, OrvSlots nvarchar(max) NOT NULL,
+                        RvPack nvarchar(max) NOT NULL, RvExprs nvarchar(max) NOT NULL, OrvIds nvarchar(max) NOT NULL,
                         OrvPack nvarchar(max) NOT NULL, OrvExprs nvarchar(max) NOT NULL, OrvStub nvarchar(max) NOT NULL,
                         RcSlots nvarchar(max) NOT NULL);
     -- perf-report-views-job-blocks-recalc: column attributes for the set-based fragment step (one row per column, Seq = slot number).
@@ -1519,7 +1521,7 @@ BEGIN
         -- ✎ L5: обчислювані маршрутизуються лише за розкладкою версії (та сама умова, без прапора).
         SET @rc = CASE WHEN EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                      WHERE lsd.Id = @sheet AND ltv.Layout = 1) THEN 1 ELSE 0 END;
-        SELECT @rcSlots = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'', @orvExprs = N'', @orvStub = N'', @orvText = N'', @orvOn = 0;
+        SELECT @rcSlots = N'', @orvIds = N'', @orvPack = N'', @orvExprs = N'', @orvStub = N'', @orvText = N'', @orvOn = 0;
         SELECT @blk = 0, @famHead = N'', @famTail = N'', @pcHead = N'', @pcTail = N'', @scHead = N'', @rvHead = N'', @rvTail = N'', @rvSlot = N'', @orvTail = N'', @orvEnd = N'';
         -- Q-17.perf: чи є в таблиці активна прив'язка з предикатом MatchJson (тоді rv - посередній apply на рядок, нижче).
         -- rv наборового варіанта стає колонками apply-джерела рядків r (alias r), посередній - окремим apply rv.
@@ -1595,7 +1597,7 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
         -- The fragments (columns of @acc) - the per-column texts of the former loop; aggregates by cell key (x.ColumnDefId), by
         -- slot (m.Slot / fm.Slot) and the reference expressions (value, number, string, number with the methodology result).
         INSERT INTO @acc (Seq, Sel, SelText, SelRv, SelTextRv, Joins, PlainAgg, PlainAggS, ScAggS, FamAgg, RvIds, RvAgg, RvPack, RvExprs,
-                          OrvIds, OrvSlots, OrvPack, OrvExprs, OrvStub, RcSlots)
+                          OrvIds, OrvPack, OrvExprs, OrvStub, RcSlots)
         SELECT f.Seq,
                N',
        ' + e.ValueCol + N' AS ' + QUOTENAME(f.Code),
@@ -1625,7 +1627,6 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
                CASE WHEN f.DataType = 8 THEN N', CASE WHEN SUBSTRING(rvx.p' + f.N + N', 5, 1) = 0x01 THEN CAST(SUBSTRING(rvx.p'
                                              + f.N + N', 6, 20) AS decimal(34, 16)) END AS rv' + f.N ELSE N'' END,
                CASE WHEN f.DataType = 8 AND f.RcCol = 1 THEN N', ' + f.I ELSE N'' END,
-               CASE WHEN f.DataType = 8 AND f.RcCol = 1 THEN N',' + f.N ELSE N'' END,
                CASE WHEN f.DataType = 8 AND f.RcCol = 1 THEN N', MAX(CASE WHEN q.Slot = ' + f.N + N' THEN q.Pack END) AS p' + f.N ELSE N'' END,
                CASE WHEN f.DataType = 8 AND f.RcCol = 1 THEN N', CASE WHEN SUBSTRING(k.p' + f.N + N', 5, 1) = 0x01 THEN CAST(SUBSTRING(k.p'
                                                              + f.N + N', 6, 20) AS decimal(34, 16)) END AS rv' + f.N ELSE N'' END,
@@ -1708,7 +1709,6 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
                @rvPack = COALESCE((SELECT a.RvPack AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @rvExprs = COALESCE((SELECT a.RvExprs AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvIds = COALESCE((SELECT a.OrvIds AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
-               @orvSlots = COALESCE((SELECT a.OrvSlots AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvPack = COALESCE((SELECT a.OrvPack AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvExprs = COALESCE((SELECT a.OrvExprs AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvStub = COALESCE((SELECT a.OrvStub AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
@@ -1721,12 +1721,12 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
                    @rvPack = CASE WHEN @rvPack = N'' THEN N'' ELSE b.RvIn END, @rvExprs = b.RvRow, @rvAgg = COALESCE(b.RvOne, N''),
                    @orvPack = CASE WHEN @orvPack = N'' THEN N'' ELSE b.OrvIn END, @orvExprs = b.OrvOut,
                    @orvStub = COALESCE(b.OrvNone, N''),
-                   @famHead = N'SELECT k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
-                   @famTail = N', (fm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
+                   @famHead = N'SELECT k.ProjectId, k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
+                   @famTail = N', (fm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.ProjectId, k.DocumentId, k.Yr, k.RowKey',
                    @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k',
                    @scHead = N'SELECT ' + STUFF(b.ScOut, 1, 2, N'') + N' FROM (',
                    @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.SourceRowKey',
-                   @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
+                   @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
               FROM rpt.fn_ViewBlockLists(@vc, @size) AS b;
             -- HASH: the numbers of an instance look their blocks up in one reading of the map; a seek for each number read the map 11 520 times
             -- where there are 96 instances of 120 numbers (ReportViewLandShapeTests).
@@ -1769,9 +1769,9 @@ OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x
             -- Q-17.slotmap: мапа fm - рядки rpt.ViewSlot цієї вʼюхи з Mo IS NOT NULL (замість inline VALUES; та сама умова власника).
             SET @extra = @extra + 1;   -- fm (rpt.ViewSlot)
             SET @ownerRows = N'
-LEFT HASH JOIN (' + @famHead + N'SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
+LEFT HASH JOIN (' + @famHead + N'SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                   FROM rpt.ViewSlot AS fm
-                  INNER HASH JOIN (SELECT oi.DocumentId, oi.PeriodKey / 100 AS Yr, oi.PeriodKey, pa.AnchorKey, ow.RowKey, x.ColumnDefId,
+                  INNER HASH JOIN (SELECT od.ProjectId, oi.DocumentId, oi.PeriodKey / 100 AS Yr, oi.PeriodKey, pa.AnchorKey, ow.RowKey, x.ColumnDefId,
                                           x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId
                                      FROM doc.TableInstance AS oi
                                      JOIN doc.Document AS od ON od.Id = oi.DocumentId
@@ -1788,8 +1788,8 @@ LEFT HASH JOIN (' + @famHead + N'SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg 
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
-                 GROUP BY c.DocumentId, c.Yr, c.RowKey' + @famTail + N') AS fam
-       ON p.PeriodKind = 0 AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey';
+                 GROUP BY c.ProjectId, c.DocumentId, c.Yr, c.RowKey' + @famTail + N') AS fam
+       ON p.PeriodKind = 0 AND fam.ProjectId = d.ProjectId AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey';
             -- Власна обчислена (sc) - OUTER APPLY з умовною агрегацією (B1) лише по обчислених комірках МАРШРУТИЗОВАНИХ колонок
             -- (seek мапи по (вʼюха, ColumnDefId) з Mo IS NOT NULL): обчислені Formula/Calculated у агрегацію більше не йдуть
             -- (Land T9_04: 3 448 обчислених комірок екземпляра x ~150 CASE, із них маршрутизованих - 0). Власна копія - у pc.
@@ -1845,6 +1845,10 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
         -- прив'язок колонки ({} - уся таблиця). «Свій» > загальний (D-401), TryCombine і найбільший Id прив'язки - як у rv. Рядки без
         -- маршрутизації (не-місячний проєкт, копія аркуша) orv не читають (умова в ON). Ціна: +9 таблиць; не вміщається в ліміт 250 -
         -- orv замінює заглушка NULL (лишається матеріалізоване значення власника).
+        -- The ORDER is part of the text: LEFT HASH JOIN makes SQL Server join everything as it is written. The results of the run come first, by
+        -- (period, document, run), and only then the bindings with their places: with the bindings first the same results were read again
+        -- for every binding and month (perf-report-view-own-run-join). ProjectId is carried up and joined, so that a read of one project
+        -- reaches this set; a month cannot, because every row shows all months of its year.
         -- With a condition (@rvPred = 1) the set also reads the condition's cells: +10 tables (rpt.fn_OwnerConditionSql).
         -- The NULL stand-in never reaches a report: with month routing every column is read by the one apply pc (@plainCnt = @n, so @n goes out of
         -- the sum), and what is left does not grow with the number of columns.
@@ -1852,49 +1856,47 @@ OUTER APPLY (' + @scHead + N'SELECT ' + STUFF(@scAggS, 1, 2, N'') + N' FROM doc.
                                 AND @n + @extra + CASE WHEN @rvPred = 0 THEN 7 + 9 ELSE 8 + 19 END <= 250 THEN 1 ELSE 0 END;
         IF @orvOn = 1
             SET @orvText = N'
-LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
-                  FROM (SELECT q.DocumentId, q.Yr, q.SourceRowKey' + @orvPack + N'
-                          FROM (SELECT t.DocumentId, t.Yr, t.SourceRowKey, t.Slot,
+LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
+                  FROM (SELECT q.ProjectId, q.DocumentId, q.Yr, q.SourceRowKey' + @orvPack + N'
+                          FROM (SELECT t.ProjectId, t.DocumentId, t.Yr, t.SourceRowKey, t.Slot,
                                        CAST(t.BindingId AS binary(4)) + CAST(CASE WHEN t.Total IS NULL THEN 0 ELSE 1 END AS binary(1))
                                        + CAST(COALESCE(t.Total, 0) AS binary(20)) AS Pack
-                                  FROM (SELECT g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot,
+                                  FROM (SELECT g.ProjectId, g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot,
                                                CASE WHEN MAX(g.Own) = 1
                                                     THEN CASE WHEN MAX(CASE WHEN g.Own = 1 THEN g.Amb END) = 1 THEN NULL ELSE SUM(CASE WHEN g.Own = 1 THEN g.SubTotal END) END
                                                     ELSE CASE WHEN MAX(CASE WHEN g.Own = 0 THEN g.Amb END) = 1 THEN NULL ELSE SUM(CASE WHEN g.Own = 0 THEN g.SubTotal END) END
                                                END AS Total
-                                          FROM (SELECT u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, MIN(u.Value) AS SubTotal,
+                                          FROM (SELECT u.ProjectId, u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, MIN(u.Value) AS SubTotal,
                                                        CASE WHEN MIN(u.Value) <> MAX(u.Value) OR MIN(u.UnitId) <> MAX(u.UnitId) THEN 1 ELSE 0 END AS Amb
-                                                  FROM (SELECT oi.DocumentId, oi.PeriodKey / 100 AS Yr, cr.SourceRowKey, b.Id AS BindingId, fm.Slot,
+                                                  FROM (SELECT od.ProjectId, oi.DocumentId, oi.PeriodKey / 100 AS Yr, cr.SourceRowKey, b.Id AS BindingId, b.Slot,
                                                                cr.SubstanceEntryId, cr.Value, cr.UnitId,
                                                                CASE WHEN cr.TableInstanceId IS NULL THEN 0 ELSE 1 END AS Own
                                                           FROM doc.TableInstance AS oi
                                                           JOIN doc.Document AS od ON od.Id = oi.DocumentId
                                                           LEFT JOIN (SELECT ProjectId, PeriodKey / 100 AS Yr, MIN(PeriodKey) AS AnchorKey
                                                                        FROM doc.Period GROUP BY ProjectId, PeriodKey / 100) AS pa
-                                                                 ON pa.ProjectId = od.ProjectId AND pa.Yr = oi.PeriodKey / 100
-                                                          JOIN rpt.ViewSlot AS fm ON fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
-                                                               AND fm.Slot IN (' + STUFF(@orvSlots, 1, 1, N'') + N')
-                                                               AND ((fm.Mo > 0 AND oi.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND oi.PeriodKey = pa.AnchorKey))' + @ownerState + N'
-                                                          JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
-                                                                  FROM {BND} AS bb
-                                                                  JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
-                                                                 WHERE bb.IsActive = 1 AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')' + CASE WHEN @rvPred = 1 THEN N'' ELSE N'
-                                                                   AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}''' END + N') AS b
-                                                               ON b.ColumnDefId = fm.ColumnDefId AND b.SetId = ' + REPLACE(REPLACE(@held, N'a.ApprovedBindingSetId', N'oa.ApprovedBindingSetId'), N'ti.TableDefId', N'oi.TableDefId') + N'{BPKoi}
+                                                                 ON pa.ProjectId = od.ProjectId AND pa.Yr = oi.PeriodKey / 100' + @ownerState + N'
                                                           JOIN {RUN} AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
                                                                AND (ru.DocumentId = od.Id
                                                                     OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
                                                           JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
-                                                               AND cr.MethodologyVersionId = b.MvId AND cr.OutputCode = b.OutputCode
-                                                               AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)'
+                                                               AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
+                                                          INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId, fm.Slot, fm.Mo{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
+                                                                  FROM {BND} AS bb
+                                                                  JOIN rpt.ViewSlot AS fm ON fm.ViewName = ' + @vnLit + N' AND fm.ColumnDefId = bb.ColumnDefId AND fm.Mo IS NOT NULL
+                                                                  INNER HASH JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
+                                                                 WHERE bb.IsActive = 1 AND bb.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')' + CASE WHEN @rvPred = 1 THEN N'' ELSE N'
+                                                                   AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}''' END + N') AS b
+                                                               ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode AND b.SetId = ' + REPLACE(REPLACE(@held, N'a.ApprovedBindingSetId', N'oa.ApprovedBindingSetId'), N'ti.TableDefId', N'oi.TableDefId') + N'{BPKoi}
+                                                               AND ((b.Mo > 0 AND oi.PeriodKey % 100 = b.Mo) OR (b.Mo = 0 AND oi.PeriodKey = pa.AnchorKey))'
                     + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('JOIN', CAST(@id AS nvarchar(10)), STUFF(@orvIds, 1, 2, N'')) ELSE N'' END + N'
                                                          WHERE oi.TableDefId = ' + CAST(@id AS nvarchar(10)) + N' AND oi.SheetCopyId IS NULL' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('WHERE', NULL, NULL) ELSE N'' END + N') AS u
-                                                 GROUP BY u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, u.SubstanceEntryId) AS g
-                                         GROUP BY g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot) AS t) AS q
-                         GROUP BY q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
-       ON ' + @owner + N' AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
+                                                 GROUP BY u.ProjectId, u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, u.SubstanceEntryId) AS g
+                                         GROUP BY g.ProjectId, g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot) AS t) AS q
+                         GROUP BY q.ProjectId, q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
+       ON ' + @owner + N' AND orv.ProjectId = d.ProjectId AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
         IF @rvIds <> N'' AND @rvPred = 0 AND @n + @extra + 7 <= 250
         BEGIN
@@ -1928,7 +1930,9 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                                       WHERE ru2.ProjectId = d.ProjectId AND ru2.Status = N''Current''
                                                         AND ru2.DocumentId = d.Id AND ru2.PeriodKey = ti.PeriodKey)))
                                             AND (cr.TableInstanceId = ti.Id
- OR cr.TableInstanceId IS NULL)) AS u
+ OR cr.TableInstanceId IS NULL)'
+                -- Every calculated column routed: a row of a year sheet takes orv, so the run of the month looked at is not read for it.
+                + CASE WHEN @rvIds = @orvIds THEN N' AND NOT (' + @owner + N')' ELSE N'' END + N') AS u
                                     GROUP BY u.SourceRowKey, u.BindingId, u.ColumnDefId, u.Own, u.SubstanceEntryId) AS g
                               GROUP BY g.SourceRowKey, g.BindingId, g.ColumnDefId) AS t) AS q' + @rvSlot + N'
                   GROUP BY q.SourceRowKey' + @rvTail + N') AS rvx ON rvx.SourceRowKey = r0.RowKey
@@ -2829,7 +2833,7 @@ BEGIN
     -- @rcSlots - їхні слоти (поза sc); @rcTids / @owner - рядки, що читають власника: місячний проєкт, оригінал аркуша і (група
     -- змішана) таблиця версії з Layout = 1; @orv* - числа прогонів власників (L5b).
     DECLARE @typedIn nvarchar(max), @typedAgg nvarchar(max), @typed nvarchar(max);   -- see below: typed in some versions, calculated in the newest
-    DECLARE @rcIn bit, @rcCol bit, @rcSlots nvarchar(max), @rcTids nvarchar(max), @owner nvarchar(max), @orvIds nvarchar(max), @orvSlots nvarchar(max),
+    DECLARE @rcIn bit, @rcCol bit, @rcSlots nvarchar(max), @rcTids nvarchar(max), @owner nvarchar(max), @orvIds nvarchar(max),
             @orvPack nvarchar(max), @orvExprs nvarchar(max), @orvText nvarchar(max);
     -- ✎ PERF (B-rpt 23.11): ознаки коду (тип / місяць / Rc ОСТАННЬОЇ версії, конфлікт родин, зайнятість імен <Код>_Text і
     -- <Код>_Id) і Id коду з аліасами (@cidAll) рахуються НАБОРОМ до циклу: запити до змінних-таблиць на кожну колонку
@@ -2845,7 +2849,7 @@ BEGIN
                         Typed bit NOT NULL, HasId bit NOT NULL, Sel nvarchar(max) NOT NULL, SelText nvarchar(max) NOT NULL, SelRv nvarchar(max) NOT NULL,
                         SelTextRv nvarchar(max) NOT NULL, PlainAgg nvarchar(max) NOT NULL, PlainAggS nvarchar(max) NOT NULL,
                         ScAggS nvarchar(max) NOT NULL, FamAgg nvarchar(max) NOT NULL, RvIds nvarchar(max) NOT NULL, RvAgg nvarchar(max) NOT NULL,
-                        RvPack nvarchar(max) NOT NULL, RvExprs nvarchar(max) NOT NULL, OrvIds nvarchar(max) NOT NULL, OrvSlots nvarchar(max) NOT NULL,
+                        RvPack nvarchar(max) NOT NULL, RvExprs nvarchar(max) NOT NULL, OrvIds nvarchar(max) NOT NULL,
                         OrvPack nvarchar(max) NOT NULL, OrvExprs nvarchar(max) NOT NULL, RcSlots nvarchar(max) NOT NULL,
                         ConflictCodes nvarchar(max) NOT NULL);
     -- RPT-STABLE Part B: code aliases of one group from the persisted rename map (cfg.ColumnRename): a renamed column is
@@ -2941,7 +2945,7 @@ BEGIN
         SET @owner = N'p.PeriodKind = 0 AND ti.SheetCopyId IS NULL'
                    + CASE WHEN EXISTS (SELECT 1 FROM @gt WHERE TableDefId IN (SELECT TableDefId FROM @gx) AND (Rc = 0 OR LayoutKind <> 0))
                           THEN N' AND ti.TableDefId IN (' + COALESCE(@rcTids, N'0') + N')' ELSE N'' END;
-        SELECT @rcSlots = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'', @orvExprs = N'', @orvText = N'';
+        SELECT @rcSlots = N'', @orvIds = N'', @orvPack = N'', @orvExprs = N'', @orvText = N'';
         SELECT @blk = 0, @famHead = N'', @famTail = N'', @pcHead = N'', @pcTail = N'', @scHead = N'', @rvHead = N'', @rvTail = N'', @rvSlot = N'', @orvTail = N'', @orvEnd = N'';
         SELECT @beside = rpt.fn_BlockViewName(@view), @besideSql = NULL, @tight = NULL;
         DELETE FROM @blkCol;
@@ -3039,7 +3043,7 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
             SET @n = @n + 1;
             -- ✎ PERF: фрагменти ЦІЄЇ колонки (рядок @acc наприкінці ітерації); групові значення склеюються після циклу.
             SELECT @select = N'', @selectText = N'', @selectRv = N'', @selectTextRv = N'', @plainAgg = N'', @plainAggS = N'', @scAggS = N'',
-                   @famAgg = N'', @rvIds = N'', @rvAgg = N'', @rvPack = N'', @rvExprs = N'', @orvIds = N'', @orvSlots = N'', @orvPack = N'',
+                   @famAgg = N'', @rvIds = N'', @rvAgg = N'', @rvPack = N'', @rvExprs = N'', @orvIds = N'', @orvPack = N'',
                    @orvExprs = N'', @rcSlots = N'', @conflictCodes = N'';
             DELETE FROM @cid;
             INSERT INTO @cid (Scope, ColId) SELECT Scope, ColId FROM @cidAll WHERE Seq = @seq;
@@ -3210,7 +3214,6 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
                     SET @valueColRv = N'CASE WHEN ' + @owner + N' THEN COALESCE(orv.rv' + CAST(@n AS nvarchar(10)) + N', fam.v' + CAST(@n AS nvarchar(10))
                                     + @typed + N') ELSE COALESCE(' + @rvRef + N'.rv' + CAST(@n AS nvarchar(10)) + N', pc.v' + CAST(@n AS nvarchar(10)) + N') END';
                     SET @orvIds = @orvIds + N', ' + @allIds;
-                    SET @orvSlots = @orvSlots + N',' + CAST(@n AS nvarchar(10));
                     SET @orvPack = @orvPack + N', MAX(CASE WHEN q.Slot = ' + CAST(@n AS nvarchar(10)) + N' THEN q.Pack END) AS p' + CAST(@n AS nvarchar(10));
                     SET @orvExprs = @orvExprs + N', CASE WHEN SUBSTRING(k.p' + CAST(@n AS nvarchar(10)) + N', 5, 1) = 0x01 THEN CAST(SUBSTRING(k.p'
                                   + CAST(@n AS nvarchar(10)) + N', 6, 20) AS decimal(34, 16)) END AS rv' + CAST(@n AS nvarchar(10));
@@ -3247,10 +3250,10 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
             END
             -- N .. HasId: what rpt.fn_ViewRowBytes and rpt.fn_ViewBlockLists need of the column (@conflict - text made of several numbers or types).
             INSERT INTO @acc (Seq, N, Raw1, IsNum, HasText, Typed, HasId, Sel, SelText, SelRv, SelTextRv, PlainAgg, PlainAggS, ScAggS, FamAgg, RvIds, RvAgg, RvPack, RvExprs,
-                              OrvIds, OrvSlots, OrvPack, OrvExprs, RcSlots, ConflictCodes)
+                              OrvIds, OrvPack, OrvExprs, RcSlots, ConflictCodes)
             VALUES (@seq, @n, CASE WHEN @conflict = 1 THEN N'' ELSE @raw1 END, CASE WHEN @conflict = 0 AND @raw1 = N'ValueNumeric' THEN 1 ELSE 0 END,
                     @hasText, CASE WHEN @typedAgg <> N'' THEN 1 ELSE 0 END, @hasId, @select, @selectText, @selectRv, @selectTextRv, @plainAgg, @plainAggS, @scAggS, @famAgg, @rvIds, @rvAgg, @rvPack,
-                    @rvExprs, @orvIds, @orvSlots, @orvPack, @orvExprs, @rcSlots, @conflictCodes);
+                    @rvExprs, @orvIds, @orvPack, @orvExprs, @rcSlots, @conflictCodes);
             SET @seq = (SELECT TOP (1) Seq FROM @cols WHERE Seq > @seq ORDER BY Seq);   -- ✎ PERF: TOP (1) - пошук першого, не діапазон до кінця
         END
         -- rpt-wide-view-row-size: does the row fit; if not, the numbers go in blocks (below, once the lists are joined). Slot @n = the order of @acc.
@@ -3290,7 +3293,6 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
                @rvPack = COALESCE((SELECT a.RvPack AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @rvExprs = COALESCE((SELECT a.RvExprs AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvIds = COALESCE((SELECT a.OrvIds AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
-               @orvSlots = COALESCE((SELECT a.OrvSlots AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvPack = COALESCE((SELECT a.OrvPack AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @orvExprs = COALESCE((SELECT a.OrvExprs AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
                @rcSlots = COALESCE((SELECT a.RcSlots AS [text()] FROM @acc AS a ORDER BY a.Seq FOR XML PATH(N''), TYPE).value(N'.', N'nvarchar(max)'), N''),
@@ -3302,12 +3304,12 @@ LEFT JOIN rpt.fn_ArchivedMonths() AS am ON am.ProjectId = d.ProjectId AND am.Per
             SELECT @famAgg = CASE WHEN @famAgg = N'' THEN N'' ELSE b.FamIn END, @plainAggS = b.PcIn, @scAggS = CASE WHEN @scAggS = N'' THEN N'' ELSE b.ScIn END,
                    @rvPack = CASE WHEN @rvPack = N'' THEN N'' ELSE b.RvIn END, @rvExprs = b.RvRow, @rvAgg = COALESCE(b.RvOne, N''),
                    @orvPack = CASE WHEN @orvPack = N'' THEN N'' ELSE b.OrvIn END, @orvExprs = b.OrvOut,
-                   @famHead = N'SELECT k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
-                   @famTail = N', (fm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.DocumentId, k.Yr, k.RowKey',
+                   @famHead = N'SELECT k.ProjectId, k.DocumentId, k.Yr, k.RowKey' + b.FamOut + N' FROM (',
+                   @famTail = N', (fm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.ProjectId, k.DocumentId, k.Yr, k.RowKey',
                    @pcHead = N'SELECT ' + STUFF(b.PcOut, 1, 2, N'') + N' FROM (', @pcTail = N' GROUP BY (m.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k',
                    @scHead = N'SELECT ' + STUFF(b.ScOut, 1, 2, N'') + N' FROM (',
                    @rvHead = N'SELECT k.SourceRowKey' + b.RvOut + N' FROM (', @rvTail = N', (vm.Slot - 1) / ' + CAST(@size AS nvarchar(3)) + N') AS k GROUP BY k.SourceRowKey',
-                   @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
+                   @orvTail = N', (q.Slot - 1) / ' + CAST(@size AS nvarchar(3)), @orvEnd = N' GROUP BY k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey', @blk = 1
               FROM rpt.fn_ViewBlockLists(@vc, @size) AS b;
         END
 
@@ -3355,9 +3357,9 @@ OUTER APPLY (SELECT ' + STUFF(@plainAgg, 1, 2, N'') + N' FROM doc.CellValue AS x
             -- (document, year, RowKey) by one set-based pass, as in the _vN views (Q-17.perf2), over the OWNED cells only (Q-17.perf3):
             -- the owner map is the view's rpt.ViewSlot rows with Mo (Q-17.slotmap; was an inline VALUES list of every id x slot).
             SET @ownerRows = N'
-LEFT HASH JOIN (' + @famHead + N'SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
+LEFT HASH JOIN (' + @famHead + N'SELECT c.ProjectId, c.DocumentId, c.Yr, c.RowKey' + @famAgg + N'
                   FROM rpt.ViewSlot AS fm
-                  INNER HASH JOIN (SELECT oi.DocumentId, oi.PeriodKey / 100 AS Yr, oi.PeriodKey, pa.AnchorKey, ow.RowKey, x.ColumnDefId,
+                  INNER HASH JOIN (SELECT od.ProjectId, oi.DocumentId, oi.PeriodKey / 100 AS Yr, oi.PeriodKey, pa.AnchorKey, ow.RowKey, x.ColumnDefId,
                                           x.ValueString, x.ValueNumeric, x.ValueDate, x.ValueBool, x.ValueRegistryEntryId, x.ValueUnitId'
                     + CASE WHEN @scopeC = N'' THEN N'' ELSE N', COALESCE(vps.Scope, 0) AS Sc' END + N'
                                      FROM doc.TableInstance AS oi
@@ -3377,8 +3379,8 @@ LEFT HASH JOIN (' + @famHead + N'SELECT c.DocumentId, c.Yr, c.RowKey' + @famAgg 
                           ON c.ColumnDefId = fm.ColumnDefId
                          AND ((fm.Mo > 0 AND c.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND c.PeriodKey = c.AnchorKey))' + @scopeC + N'
                  WHERE fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
-                 GROUP BY c.DocumentId, c.Yr, c.RowKey' + @famTail + N') AS fam
-       ON p.PeriodKind = 0 AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey' + @mixedGuard;
+                 GROUP BY c.ProjectId, c.DocumentId, c.Yr, c.RowKey' + @famTail + N') AS fam
+       ON p.PeriodKind = 0 AND fam.ProjectId = d.ProjectId AND fam.DocumentId = ti.DocumentId AND fam.Yr = ti.PeriodKey / 100 AND fam.RowKey = r.RowKey' + @mixedGuard;
             -- Own computed cell (sc): only the computed cells of ROUTED columns (map rows with Mo) reach the aggregate.
             -- ✎ L5: not the slots of routed computed columns; no routed input column at all - no sc (STUFF(N'') is NULL).
             SET @ownerCells = N'';
@@ -3428,7 +3430,9 @@ CROSS APPLY (SELECT r0.Id, r0.RowKey, r0.Ordinal, r0.PeriodKey' + @rvExprs + N'
                                                       WHERE ru2.ProjectId = d.ProjectId AND ru2.Status = N''Current''
                                                         AND ru2.DocumentId = d.Id AND ru2.PeriodKey = ti.PeriodKey)))
                                             AND (cr.TableInstanceId = ti.Id
- OR cr.TableInstanceId IS NULL)) AS u
+ OR cr.TableInstanceId IS NULL)'
+                -- Every calculated column routed: a row of a year sheet takes orv, so the run of the month looked at is not read for it.
+                + CASE WHEN @rvIds = @orvIds THEN N' AND NOT (' + @owner + N')' ELSE N'' END + N') AS u
                                     GROUP BY u.SourceRowKey, u.BindingId, u.ColumnDefId, u.Own, u.SubstanceEntryId) AS g
                               GROUP BY g.SourceRowKey, g.BindingId, g.ColumnDefId) AS t) AS q' + @spJoin + @rvSlot + N'
                   GROUP BY q.SourceRowKey' + @rvTail + N') AS rvx ON rvx.SourceRowKey = r0.RowKey
@@ -3480,24 +3484,24 @@ OUTER APPLY (SELECT ' + STUFF(@rvAgg, 1, 2, N'') + N'
             SET @joins = @joins + @rvApply;
             SET @select = @selectRv;
         END
-        -- ✎ L5b: owner-period run numbers of the routed Calculated columns (orv), the same set-based read as in the _vN proc: the sheet
+        -- ✎ L5b: owner-period run numbers of the routed Calculated columns (orv), the same set-based read (and the same order) as in the _vN proc: the sheet
         -- ORIGINAL instance of a Layout = 1 table in the owner period (slot map fm, scope of the project), the Current run of THAT period,
         -- the bindings of the instance's own version. Without routed Calculated columns the text is as before L5.
         IF @orvPack <> N''
             SET @joins = @joins + N'
-LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
-                  FROM (SELECT q.DocumentId, q.Yr, q.SourceRowKey' + @orvPack + N'
-                          FROM (SELECT t.DocumentId, t.Yr, t.SourceRowKey, t.Slot,
+LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
+                  FROM (SELECT q.ProjectId, q.DocumentId, q.Yr, q.SourceRowKey' + @orvPack + N'
+                          FROM (SELECT t.ProjectId, t.DocumentId, t.Yr, t.SourceRowKey, t.Slot,
                                        CAST(t.BindingId AS binary(4)) + CAST(CASE WHEN t.Total IS NULL THEN 0 ELSE 1 END AS binary(1))
                                        + CAST(COALESCE(t.Total, 0) AS binary(20)) AS Pack
-                                  FROM (SELECT g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot,
+                                  FROM (SELECT g.ProjectId, g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot,
                                                CASE WHEN MAX(g.Own) = 1
                                                     THEN CASE WHEN MAX(CASE WHEN g.Own = 1 THEN g.Amb END) = 1 THEN NULL ELSE SUM(CASE WHEN g.Own = 1 THEN g.SubTotal END) END
                                                     ELSE CASE WHEN MAX(CASE WHEN g.Own = 0 THEN g.Amb END) = 1 THEN NULL ELSE SUM(CASE WHEN g.Own = 0 THEN g.SubTotal END) END
                                                END AS Total
-                                          FROM (SELECT u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, MIN(u.Value) AS SubTotal,
+                                          FROM (SELECT u.ProjectId, u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, MIN(u.Value) AS SubTotal,
                                                        CASE WHEN MIN(u.Value) <> MAX(u.Value) OR MIN(u.UnitId) <> MAX(u.UnitId) THEN 1 ELSE 0 END AS Amb
-                                                  FROM (SELECT oi.DocumentId, oi.PeriodKey / 100 AS Yr, cr.SourceRowKey, b.Id AS BindingId, fm.Slot,
+                                                  FROM (SELECT od.ProjectId, oi.DocumentId, oi.PeriodKey / 100 AS Yr, cr.SourceRowKey, b.Id AS BindingId, b.Slot,
                                                                cr.SubstanceEntryId, cr.Value, cr.UnitId,
                                                                CASE WHEN cr.TableInstanceId IS NULL THEN 0 ELSE 1 END AS Own
                                                           FROM doc.TableInstance AS oi
@@ -3507,31 +3511,29 @@ LEFT HASH JOIN (SELECT k.DocumentId, k.Yr, k.SourceRowKey' + @orvExprs + N'
                                                           + N' AND ovps.ProjectId = od.ProjectId' END + N'
                                                           LEFT JOIN (SELECT ProjectId, PeriodKey / 100 AS Yr, MIN(PeriodKey) AS AnchorKey
                                                                        FROM doc.Period GROUP BY ProjectId, PeriodKey / 100) AS pa
-                                                                 ON pa.ProjectId = od.ProjectId AND pa.Yr = oi.PeriodKey / 100
-                                                          JOIN rpt.ViewSlot AS fm ON fm.ViewName = ' + @vnLit + N' AND fm.Mo IS NOT NULL
-                                                               AND fm.Slot IN (' + STUFF(@orvSlots, 1, 1, N'') + N')
-                                                               AND ((fm.Mo > 0 AND oi.PeriodKey % 100 = fm.Mo) OR (fm.Mo = 0 AND oi.PeriodKey = pa.AnchorKey))'
-                    + CASE WHEN @scopeC = N'' THEN N'' ELSE N' AND fm.Scope IN (0, COALESCE(ovps.Scope, 0))' END + N'' + @ownerState + N'
-                                                          JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
-                                                                  FROM {BND} AS bb
-                                                                  JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
-                                                                 WHERE bb.IsActive = 1 AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')' + CASE WHEN @rvPred = 1 THEN N'' ELSE N'
-                                                                   AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}''' END + N') AS b
-                                                               ON b.ColumnDefId = fm.ColumnDefId AND b.TableDefId = oi.TableDefId AND b.SetId = ' + REPLACE(REPLACE(@held, N'a.ApprovedBindingSetId', N'oa.ApprovedBindingSetId'), N'ti.TableDefId', N'oi.TableDefId') + N'{BPKoi}
+                                                                 ON pa.ProjectId = od.ProjectId AND pa.Yr = oi.PeriodKey / 100' + @ownerState + N'
                                                           JOIN {RUN} AS ru ON ru.ProjectId = od.ProjectId AND ru.Status = N''Current'' AND ru.PeriodKey = oi.PeriodKey
                                                                AND (ru.DocumentId = od.Id
                                                                     OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
                                                           JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
-                                                               AND cr.MethodologyVersionId = b.MvId AND cr.OutputCode = b.OutputCode
-                                                               AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)'
+                                                               AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
+                                                          INNER HASH JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId, fm.Slot, fm.Mo, fm.Scope{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
+                                                                  FROM {BND} AS bb
+                                                                  JOIN rpt.ViewSlot AS fm ON fm.ViewName = ' + @vnLit + N' AND fm.ColumnDefId = bb.ColumnDefId AND fm.Mo IS NOT NULL
+                                                                  INNER HASH JOIN calc.MethodologyVersion AS mv ON mv.MethodologyId = bb.MethodologyId
+                                                                 WHERE bb.IsActive = 1 AND bb.TableDefId IN (' + COALESCE(@rcTids, N'0') + N') AND bb.ColumnDefId IN (' + STUFF(@orvIds, 1, 2, N'') + N')' + CASE WHEN @rvPred = 1 THEN N'' ELSE N'
+                                                                   AND REPLACE(bb.MatchJson, CHAR(32), N'''') = N''{}''' END + N') AS b
+                                                               ON b.MvId = cr.MethodologyVersionId AND b.OutputCode = cr.OutputCode AND b.TableDefId = oi.TableDefId AND b.SetId = ' + REPLACE(REPLACE(@held, N'a.ApprovedBindingSetId', N'oa.ApprovedBindingSetId'), N'ti.TableDefId', N'oi.TableDefId') + N'{BPKoi}
+                                                               AND ((b.Mo > 0 AND oi.PeriodKey % 100 = b.Mo) OR (b.Mo = 0 AND oi.PeriodKey = pa.AnchorKey))'
+                    + CASE WHEN @scopeC = N'' THEN N'' ELSE N' AND b.Scope IN (0, COALESCE(ovps.Scope, 0))' END
                     + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('JOIN', COALESCE(@rcTids, N'0'), STUFF(@orvIds, 1, 2, N'')) ELSE N'' END + N'
                                                          WHERE oi.TableDefId IN (' + COALESCE(@rcTids, N'0') + N') AND oi.SheetCopyId IS NULL' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('WHERE', NULL, NULL) ELSE N'' END + N') AS u
-                                                 GROUP BY u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, u.SubstanceEntryId) AS g
-                                         GROUP BY g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot) AS t) AS q
-                         GROUP BY q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
-       ON ' + @owner + N' AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
+                                                 GROUP BY u.ProjectId, u.DocumentId, u.Yr, u.SourceRowKey, u.BindingId, u.Slot, u.Own, u.SubstanceEntryId) AS g
+                                         GROUP BY g.ProjectId, g.DocumentId, g.Yr, g.SourceRowKey, g.BindingId, g.Slot) AS t) AS q
+                         GROUP BY q.ProjectId, q.DocumentId, q.Yr, q.SourceRowKey' + @orvTail + N') AS k' + @orvEnd + N') AS orv
+       ON ' + @owner + N' AND orv.ProjectId = d.ProjectId AND orv.DocumentId = ti.DocumentId AND orv.Yr = ti.PeriodKey / 100 AND orv.SourceRowKey = r.RowKey';
 
         SET @pkExpr = CASE WHEN @rowApply = N'' THEN N'r.PeriodKey' ELSE N'ti.PeriodKey' END;
         SET @fromSql = CASE WHEN @rowApply = N'' AND @joins NOT LIKE N'% HASH JOIN %' AND @joins NOT LIKE N'% LOOP JOIN %' THEN N'FROM doc.TableInstance AS ti
