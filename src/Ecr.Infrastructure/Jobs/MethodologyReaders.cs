@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -81,6 +82,8 @@ internal sealed class MethodologyReaders
 
     private readonly record struct Binding(int MethodologyId, int TableDefId);
 
+    private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId);
+
     private readonly record struct Field(int VersionId, string Code, bool OtherMonths);
 
     private readonly List<Binding> _bindings;
@@ -131,7 +134,58 @@ internal sealed class MethodologyReaders
              WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
             """;
         var tableDefIds = await db.Database.SqlQueryRaw<int>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
-        var bindings = tableDefIds.Count == 0
+        var bindings = await BindingsOfAsync(db, tableDefIds, ct).ConfigureAwait(false);
+        return await OfBindingsAsync(db, bindings, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same as <see cref="LoadAsync"/> for several documents: one command for their tables and one for the bindings. What the methodologies
+    /// read is asked once for documents with the same tables, so the commands grow with the versions of the templates, not with the documents.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="asked">Documents with their years, without repetition.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<Dictionary<(long DocumentId, int Year), MethodologyReaders>> LoadManyAsync(
+        EcrDbContext db, List<(long DocumentId, int Year)> asked, CancellationToken ct)
+    {
+        // 1..99 and the forced seek as in LoadAsync.
+        var pairs = JsonSerializer.Serialize(asked.Select(a => new { d = a.DocumentId, y = a.Year }));
+        var sequences = JsonSerializer.Serialize(Enumerable.Range(1, 99));
+        var tables = (await db.Database
+                .SqlQuery<TableOfDocument>(
+                    $"""
+                    SELECT DISTINCT a.D AS DocumentId, a.Y AS [Year], i.TableDefId
+                      FROM OPENJSON({pairs}) WITH (D bigint '$.d', Y int '$.y') AS a
+                     CROSS JOIN OPENJSON({sequences}) AS n
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                        ON i.PeriodKey = a.Y * 100 + CAST(n.[value] AS int) AND i.DocumentId = a.D
+                    """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(t => (t.DocumentId, t.Year), t => t.TableDefId);
+        var tableDefIds = tables.SelectMany(t => t).Distinct().ToList();
+        var bindings = await BindingsOfAsync(db, tableDefIds, ct).ConfigureAwait(false);
+
+        var result = new Dictionary<(long DocumentId, int Year), MethodologyReaders>();
+        var ofTables = new Dictionary<string, MethodologyReaders>(StringComparer.Ordinal);
+        foreach (var key in asked)
+        {
+            var bound = tables[key].ToHashSet();
+            var own = bindings.FindAll(b => bound.Contains(b.TableDefId));
+            var same = string.Join(',', own.Select(b => b.TableDefId).Distinct().Order());
+            if (!ofTables.TryGetValue(same, out var readers))
+            {
+                ofTables[same] = readers = await OfBindingsAsync(db, own, ct).ConfigureAwait(false);
+            }
+
+            result[key] = readers;
+        }
+
+        return result;
+    }
+
+    private static async Task<List<Binding>> BindingsOfAsync(EcrDbContext db, List<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
             ? []
             : (await db.CalculationBindings
                 .AsNoTracking()
@@ -140,6 +194,9 @@ internal sealed class MethodologyReaders
                 .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId));
+
+    private static async Task<MethodologyReaders> OfBindingsAsync(EcrDbContext db, List<Binding> bindings, CancellationToken ct)
+    {
         if (bindings.Count == 0)
         {
             return new MethodologyReaders([], [], [], [], []);
