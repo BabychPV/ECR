@@ -72,6 +72,13 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
             AssertSame(before, archived, "після перенесення");
             AssertFlags(archived, expected: 1, "після перенесення", kit);
 
+            // 1a. The move has emptied doc.* and not closed its run yet: the year is in the archive already.
+            await SetStatusAsync(kit.ProjectId, "ToArchive", "Running");
+            var closing = await CaptureAsync(kit);
+            AssertSame(before, closing, "the move did not close its run");
+            AssertFlags(closing, expected: 1, "the move did not close its run", kit);
+            await SetStatusAsync(kit.ProjectId, "ToArchive", "Completed");
+
             // 2. Прив'язки змінено наживо (інший вихід, вимкнена, нова з предикатом - інша форма rv), вʼюхи перегенеровано:
             //    архівна гілка читає знімок - рядки ті самі; генерація не торкається arc.*.
             await ChangeBindingsAsync(kit);
@@ -87,14 +94,41 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
             await RevertBindingsAsync(kit);
             bindingsChanged = false;
             await RegenerateAsync(kit);
+
+            // 3a. fx-archive-return-cut-off: the return copies in batches (instances, then rows, then cells). Whatever lies in doc.* when
+            //     it stops, every view and data set shows what it showed before: the last completed transfer left the year in the archive.
+            await StartReturnAsync(kit.ProjectId);
+            await ExecuteAsync(CopyInstances);
+            var instances = await CaptureAsync(kit);
+            AssertSame(before, instances, "the return copied the instances only");
+            AssertFlags(instances, expected: 1, "the return copied the instances only", kit);
+            await ExecuteAsync(CopyRows);
+            var rows = await CaptureAsync(kit);
+            AssertSame(before, rows, "the return copied the rows, no cells yet");
+            AssertFlags(rows, expected: 1, "the return copied the rows, no cells yet", kit);
+
             await RestoreAsync(kit.ProjectId);
             restored = true;
+
+            // 3b. The return cleared the archive and stopped before it closed its run: the log still names the archive, which is empty.
+            await SetStatusAsync(kit.ProjectId, "FromArchive", "Running");
+            var unclosed = await CaptureAsync(kit);
+            AssertSame(before, unclosed, "the return did not close its run");
+            AssertFlags(unclosed, expected: 0, "the return did not close its run", kit);
+            await SetStatusAsync(kit.ProjectId, "FromArchive", "Completed");
             await SetClosedAsync();
             var back = await CaptureAsync(kit);
             AssertSame(before, back, "після повернення");
             AssertFlags(back, expected: 0, "після повернення", kit);
             ArchiveFingerprint.AssertUnchanged(
                 fingerprint0, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None), exceptYear: Period / 100);
+
+            // 4. Archived a second time: the last completed transfer decides, not the first and not the return between them.
+            restored = false;
+            await ArchiveAsync(kit.ProjectId);
+            var again = await CaptureAsync(kit);
+            AssertSame(before, again, "archived again");
+            AssertFlags(again, expected: 1, "archived again", kit);
         }
         finally
         {
@@ -562,6 +596,29 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
         await SetClosedAsync();
         await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
     }
+
+    private static readonly string CopyInstances = $"""
+        INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
+        SELECT a.PeriodKey, a.Id, a.DocumentId, a.TableDefId, a.CreatedAt, a.ModifiedAt, a.SheetCopyId
+          FROM arc.TableInstance AS a WHERE a.PeriodKey = {Period};
+        """;
+
+    private static readonly string CopyRows = $"""
+        INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+        SELECT a.PeriodKey, a.Id, a.TableInstanceId, a.RowKey, a.RowDefId, a.Ordinal, a.IsDeleted, a.IsOrphaned, a.ModifiedAt
+          FROM arc.TableRow AS a WHERE a.PeriodKey = {Period};
+        """;
+
+    /// <summary>The line the return writes first; a run that was cut off stays like this.</summary>
+    private Task StartReturnAsync(int projectId) => ExecuteAsync($"""
+        INSERT INTO itg.ArchiveRun (ProjectId, Direction, FromPeriodKey, ToPeriodKey, StartedAt, Status)
+        VALUES ({projectId}, N'FromArchive', {Period}, {Period}, SYSUTCDATETIME(), N'Running');
+        """);
+
+    private Task SetStatusAsync(int projectId, string direction, string status) => ExecuteAsync($"""
+        UPDATE itg.ArchiveRun SET Status = N'{status}'
+         WHERE Id = (SELECT MAX(r.Id) FROM itg.ArchiveRun AS r WHERE r.ProjectId = {projectId} AND r.Direction = N'{direction}');
+        """);
 
     private Task RestoreAsync(int projectId)
         => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
