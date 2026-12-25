@@ -649,7 +649,7 @@ public sealed class SaveRegistryDefinitionHandler(
 
         // ⛔ ФВ-8.12 (порція 1): ціль посилання наявного поля змінюється лише поки на нього не посилається жодне значення.
         // A rule left out of the save is switched off by it, like one sent as switched off (ApplyRules).
-        var staysOn = (dto.Rules ?? []).Where(r => r.IsActive).Select(r => r.Id).ToHashSet();
+        var staysOn = dto.Rules.Where(r => r.IsActive).Select(r => r.Id).ToHashSet();
         await GuardLookupRetargetAsync(
             definition, dto.Fields, [.. rules.Where(r => !staysOn.Contains(r.Id)).Select(r => r.Id)], profile, ct).ConfigureAwait(false);
 
