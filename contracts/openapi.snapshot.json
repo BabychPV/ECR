@@ -19314,7 +19314,7 @@
             ]
           },
           "kind": {
-            "description": "`month`: a number of the month itself changed; `yearTotal`: only figures of the year kept in it; `null`: an older entry, not known.",
+            "description": "`month`: a number of the month itself changed, or it may have; `yearTotal`: only figures of the year kept in it; `null`: an older entry, not known.",
             "type": [
               "null",
               "string"
