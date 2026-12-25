@@ -307,11 +307,16 @@ test.describe('Permit split:', () => {
         if (request.method() === 'PATCH' && request.url().endsWith('/cells')) saves.push(request.postData() ?? '');
       });
       // The corner of the cell: the mark in it is a button of its own.
-      if (open === 'double click') await cell.dblclick({ position: { x: 4, y: 4 } });
-      else {
-        await cell.click({ position: { x: 4, y: 4 } });
-        await page.keyboard.press('Enter');
-      }
+      // ⛔ First one click, until the table names the cell as chosen: it was still scrolling to the month, and a double click at once
+      // landed five months away (51779427139).
+      const corner = { position: { x: 4, y: 4 } };
+      await expect(async () => {
+        await cell.click(corner);
+        await expect(page.getByText(new RegExp(`Row 1 · ${MonthNames[world.month - 1]!}`))).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+      await page.waitForTimeout(700); // Longer than a double click: the next two are a pair of their own.
+      if (open === 'double click') await cell.dblclick(corner);
+      else await page.keyboard.press('Enter');
       await page.keyboard.type('77');
       await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog');
