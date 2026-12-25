@@ -122,6 +122,33 @@ public sealed partial class SourceDocumentReaderTests
         }
     }
 
+    /// <summary>
+    /// A job of a source document that has another year only: when it writes a month of the year it reads, it sees it at once, though the list of that
+    /// year did not name its document before.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Finding", "perf-recalc-source-scan")]
+    public async Task A_job_of_a_source_document_of_another_year_sees_the_month_it_writes(bool templateNamed)
+    {
+        var s = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        var templateId = await db.Templates.Where(t => t.Code == s.TemplateCode).Select(t => t.Id).SingleAsync();
+        var own = new Document(s.ProjectA, $"OWN{Guid.NewGuid().ToString("N")[..8]}", 1, DateTime.UtcNow, templateNamed ? templateId : null);
+        db.Documents.Add(own);
+        await db.SaveChangesAsync();
+        await AddMonthAsync(s, PeriodKeyValue - 100, RowKeyValue, 0.11m, own.Id);
+
+        var cache = new SourceDocumentCompositionCache();
+        using (CalculationJobCache.Begin(own.Id))
+        {
+            Assert.Equal(0.81m, Single(await ReadAsync(s, s.ProjectA, cache)));
+            await AddMonthAsync(s, PeriodKeyValue, RowKeyValue, 0.77m, own.Id);
+            Assert.Equal(0.77m, Single(await ReadAsync(s, s.ProjectA, cache)));
+        }
+    }
+
     /// <summary>What the readings of one job cost.</summary>
     private sealed record Cost(int Commands, long Pages, int LiveCellReads, int ArchiveCellReads);
 
@@ -160,11 +187,11 @@ public sealed partial class SourceDocumentReaderTests
             .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
-    /// <summary>A month of the source document of project A: one row of the source table with a number in its month column.</summary>
-    private async Task AddMonthAsync(Scene s, int period, string rowKey, decimal value)
+    /// <summary>A month of a source document of project A: one row of the source table with a number in its month column.</summary>
+    private async Task AddMonthAsync(Scene s, int period, string rowKey, decimal value, long? documentId = null)
     {
         await using var db = sql.CreateContext();
-        var source = await SourceInstanceAsync(s, MovedPeriod);
+        var source = await db.TableInstances.AsNoTracking().Where(i => i.DocumentId == s.DocumentA).OrderByDescending(i => i.Id).FirstAsync();
         if (!await db.RowDefs.AnyAsync(r => r.TableDefId == source.TableDefId && r.RowKeyValue == rowKey))
         {
             db.RowDefs.Add(new RowDef(source.TableDefId, RowKey.Create(rowKey), 7, Name(rowKey), RowKind.Item));
@@ -174,7 +201,7 @@ public sealed partial class SourceDocumentReaderTests
         var instance = await ids.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         var row = await ids.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
         var key = new PeriodKey(period);
-        db.TableInstances.Add(new TableInstance(key, instance, s.DocumentA, source.TableDefId, DateTime.UtcNow));
+        db.TableInstances.Add(new TableInstance(key, instance, documentId ?? s.DocumentA, source.TableDefId, DateTime.UtcNow));
         db.TableRows.Add(new TableRow(key, row, instance, RowKey.Create(rowKey), 1, DateTime.UtcNow));
         await db.SaveChangesAsync();
         var column = await db.ColumnDefs.Where(c => c.TableDefId == source.TableDefId).Select(c => c.Id).SingleAsync();
