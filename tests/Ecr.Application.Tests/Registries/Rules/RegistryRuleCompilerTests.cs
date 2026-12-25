@@ -171,6 +171,42 @@ public sealed class RegistryRuleCompilerTests
         Assert.Equal("child", diagnostic.Params!["parameter"]);
     }
 
+    /// <summary>Red before the fix: "abc" and <c>null</c> were taken for zero, "0,5" for 5, "1e-2" for zero.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-8.18")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"0,5\"")]
+    [InlineData("\"1e-2\"")]
+    [InlineData("null")]
+    [InlineData("-1")]
+    public async Task A_sum_rule_whose_tolerance_is_not_a_number_is_refused(string tolerance)
+    {
+        var parameters = $$"""{"template":"childSum","child":"GAS_COMPOSITION","field":"MOL_PCT","target":100,"tolerance":{{tolerance}}}""";
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Saves().HandleAsync("STREAM_CASE", Request(NewRule("SUM_100", "Expression", "TRUE", parameters)), default, "\"1\""));
+
+        var diagnostic = Assert.Single((IReadOnlyList<RegistryRuleDiagnosticDto>)error.Details!["diagnostics"]!);
+        Assert.Equal("tolerance", diagnostic.Params!["parameter"]);
+    }
+
+    /// <summary>The screen sends no condition for a new sum rule and its numbers as text.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-8.18")]
+    public async Task A_sum_rule_needs_no_condition_and_takes_its_numbers_as_text()
+    {
+        await Saves().HandleAsync(
+            "STREAM_CASE",
+            Request(NewRule(
+                "SUM_100", "Expression", string.Empty,
+                """{"template":"childSum","child":"GAS_COMPOSITION","field":"MOL_PCT","target":"100","tolerance":"0.75"}""")),
+            default,
+            "\"1\"");
+
+        Assert.Contains("- 100) <= 0.75 OR", Assert.Single(_added).Expression, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "ФВ-8.18")]

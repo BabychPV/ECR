@@ -141,6 +141,12 @@ describe('compositionIssues', () => {
 });
 
 describe('childSumRules', () => {
+  // The same table as in RegistryRuleCompilerTests on the server. Mutation: read the text as a person types it - red for `"0,5"`.
+  it.each(['"abc"', '"0,5"', '"1e-2"', 'null', '-1'])('a tolerance the server does not read (%s) gives no rule', (tolerance) => {
+    const parameters = `{"template":"childSum","child":"PART","field":"SHARE","target":100,"tolerance":${tolerance}}`;
+    expect(childSumRules(definition({ rules: [rule(parameters)] }))).toEqual([]);
+  });
+
   it('читає параметри шаблону childSum, числом і рядком', () => {
     const parsed = childSumRules(
       definition({
