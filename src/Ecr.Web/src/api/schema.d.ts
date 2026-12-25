@@ -3470,7 +3470,7 @@ export interface paths {
          * Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); `dryRun` —
          *     лише показує, що вийшло б, і межі вікна. Право `Integration.Manage` і грант `Manage` на проєкти таблиці.
          * @description `201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,
-         *     `bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`
+         *     `bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422`
          *     (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).
          */
         post: {
@@ -44955,7 +44955,7 @@ export interface components {
         CellBindingSupportDto: {
             /** @description Binding is possible: the "PI" tab and the dialog offer the action. */
             bindable: boolean;
-            /** @description Explanation key when it is not (`piBinding.routedTable`); `null` when it is. */
+            /** @description Explanation key when it is not; `null` when it is. */
             reasonKey: null | string;
             /** @description Table code — the `{table}` placeholder of the explanation. */
             table: string;

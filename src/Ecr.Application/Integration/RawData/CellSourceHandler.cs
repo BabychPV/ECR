@@ -490,27 +490,36 @@ public sealed class CellSourceHandler(
         var window = Domain.Entities.Documents.Period.FoldBounds(
             own.PeriodStart, own.PeriodEnd, month, SiteTimeZone.Create(own.TimeZoneId).ToTimeZoneInfo());
 
-        if (window is null && owner is { } ownerPeriod
-            && await store.PeriodAsync(documentId, ownerPeriod.Value, ct).ConfigureAwait(false) is { } other)
+        var other = owner is { } ownerPeriod
+            ? await store.PeriodAsync(documentId, ownerPeriod.Value, ct).ConfigureAwait(false)
+            : null;
+        if (window is null && owner is { } foldedIn && other is not null)
         {
-            windowPeriod = ownerPeriod.Value;
+            windowPeriod = foldedIn.Value;
             window = Domain.Entities.Documents.Period.FoldBounds(
                 other.PeriodStart, other.PeriodEnd, month, SiteTimeZone.Create(other.TimeZoneId).ToTimeZoneInfo());
         }
 
         // 7a. ✎ D-603: прив'язка комірки до PI — вікно ПРИВ'ЯЗКИ (те саме `CellWindowRule.Resolve`, що в синку), а мапінг-якір —
         //     джерело комірки зі згорткою прив'язки. Як у синку: лише оригінал (копія аркуша прив'язок не має), лише місячна
-        //     колонка, таблиці Q-17 не прив'язуються. Один запит на прив'язку, значення PI й позначку (без N+1).
+        //     колонка. Один запит на прив'язку, значення PI й позначку (без N+1). A cell of another month: all of it lies in that
+        //     month, so its instance is asked for first (one more command; no instance yet - no value and no mark).
         CellBindingView? bindingView = null;
-        if (instance.SheetCopyId is null && owner is null && month is not null
+        var keptIn = other ?? own;
+        var keptKey = other is null ? instance.PeriodKey : owner!.Value.Value;
+        if (instance.SheetCopyId is null && month is not null
             && await store
-                .BindingAsync(tableInstanceId, instance.PeriodKey, instance.TableDefId, columnDefId, rowKey, ct)
+                .BindingAsync(
+                    other is null
+                        ? tableInstanceId
+                        : await store.OwnerInstanceAsync(documentId, instance.TableDefId, keptKey, ct).ConfigureAwait(false) ?? 0,
+                    keptKey, instance.TableDefId, columnDefId, rowKey, ct)
                 .ConfigureAwait(false) is { } binding)
         {
-            var zone = SiteTimeZone.Create(own.TimeZoneId);
+            var zone = SiteTimeZone.Create(keptIn.TimeZoneId);
             var spec = SpecOf(binding);
-            windowPeriod = instance.PeriodKey;
-            window = Domain.Services.CellWindowRule.Resolve(own.PeriodStart, own.PeriodEnd, month, spec, zone.ToTimeZoneInfo());
+            windowPeriod = keptKey;
+            window = Domain.Services.CellWindowRule.Resolve(keptIn.PeriodStart, keptIn.PeriodEnd, month, spec, zone.ToTimeZoneInfo());
             if (maps.All(map => map.MapId != binding.Map.MapId))
             {
                 maps = [.. maps, binding.Map];

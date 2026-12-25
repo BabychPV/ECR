@@ -5976,7 +5976,7 @@
             "type": "boolean"
           },
           "reasonKey": {
-            "description": "Explanation key when it is not (`piBinding.routedTable`); `null` when it is.",
+            "description": "Explanation key when it is not; `null` when it is.",
             "type": [
               "null",
               "string"
@@ -56542,7 +56542,7 @@
     },
     "/api/v1/cell-bindings": {
       "post": {
-        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
+        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
         "requestBody": {
           "content": {
             "application/*+json": {

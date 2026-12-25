@@ -88,7 +88,7 @@ public sealed class ListCellBindingsHandler(
 /// колонку запиту з одиницею колонки (як <c>CreateEntityFieldMapHandler</c>, F1-02).
 /// <para>
 /// ⛔ Відмови: колонка-формула — <c>409 bindingTargetIsFormula</c>; комірку вже адресує мапінг поля —
-/// <c>409 bindingTargetHasLegacyMap</c>; таблиця Q-17 — <c>409 bindingRoutedTable</c>; не місячна/не числова колонка —
+/// <c>409 bindingTargetHasLegacyMap</c>; не місячна/не числова колонка —
 /// <c>422 bindingNotMonthColumn</c>/<c>bindingTargetNotNumeric</c>; вікно — <c>422 cellWindow.*</c>; комірку вже займає
 /// чинна прив'язка — <c>409 bindingCellTaken</c>.
 /// </para>
@@ -101,7 +101,6 @@ public sealed class CreateCellBindingsHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    IMonthColumnRouter monthRouter,
     ICellSourceCatalog? cellSources = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
@@ -185,8 +184,6 @@ public sealed class CreateCellBindingsHandler(
                 Refuse(column.Id, refusal);
             }
         }
-
-        RefuseRoutedTable(table);
 
         // Усі колонки — однієї таблиці, тож і проєкти в них ті самі: досить однієї перевірки.
         await ColumnProjectGrants.RequireManageAsync(sources, profile, ordered[0].Id, ct).ConfigureAwait(false);
@@ -321,25 +318,6 @@ public sealed class CreateCellBindingsHandler(
                 ["column"] = column,
                 ["rowKey"] = rowKey,
             });
-
-    /// <summary>
-    /// Q-17: таблиця з маршрутизацією місяців (місячна комірка живе в екземплярі місяця-власника) — у першій версії не
-    /// прив'язується (<c>D-603</c>): значення PI й позначка ручного значення розійшлися б по екземплярах.
-    /// </summary>
-    private void RefuseRoutedTable(TableDef table)
-    {
-        if (CellBindingSupportHandler.IsRouted(monthRouter, table))
-        {
-            throw new BusinessRuleException(
-                ErrorCodes.EntityFieldMapStateConflict,
-                $"Таблиця «{table.Code}» маршрутизує місяці (Q-17): прив'язка комірок до PI тут поки не підтримується.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-INT-0409.bindingRoutedTable",
-                    ["table"] = table.Code,
-                });
-        }
-    }
 
     /// <summary>«Сирий» мапінг пари: адресат — перша колонка, рядка немає (не матеріалізується); одиниці — колонки.</summary>
     private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, CancellationToken ct)

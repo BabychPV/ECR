@@ -533,8 +533,9 @@ public sealed partial class IntegrationCellPatcher(
         foreach (var target in live)
         {
             target.ColumnById = byTable.GetValueOrDefault(target.TableDefId) ?? [];
-            target.Routing = await RoutingAsync(target.DocumentId, target.TableDefId, ct).ConfigureAwait(false);
         }
+
+        await ResolveRoutingAsync(live, tableIds, ct).ConfigureAwait(false);
     }
 
     private static List<ApprovedMonthSkip> SkipsOf(
@@ -1252,29 +1253,57 @@ public sealed partial class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Whether Q-17 routing applies to the table (<c>Collection:MonthColumnRouting</c>, table
-    /// <c>MonthsInColumns</c>, monthly project document).
+    /// Whether Q-17 routing applies to the targets (<c>Collection:MonthColumnRouting</c> or a year layout, monthly project document).
+    /// Two commands per batch at most: the tables and the documents.
     /// </summary>
     /// <remarks>
     /// ⚠ The flag is off — no database access at all (like the rest of the router's consumers).
+    /// <para>
+    /// pi-binding-year: cells bound to PI are written into the month that owns them, so nothing of another month takes part and the
+    /// batch goes the way of an ordinary table: with <c>Routing</c> each document costs a read of its whole year.
+    /// </para>
     /// </remarks>
-    private async Task<Routing?> RoutingAsync(long documentId, int tableDefId, CancellationToken ct)
+    private async Task ResolveRoutingAsync(List<Target> live, List<int> tableIds, CancellationToken ct)
     {
         if (monthRouter is not { Enabled: true })
         {
-            return null;
+            return;
         }
 
-        var table = await db.TableDefs.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tableDefId, ct).ConfigureAwait(false);
+        var tables = (await db.TableDefs.AsNoTracking().Where(t => tableIds.Contains(t.Id)).ToListAsync(ct).ConfigureAwait(false))
+            .Where(monthRouter.AppliesToTable)
+            .ToDictionary(t => t.Id);
+        var routed = live.Where(t => tables.ContainsKey(t.TableDefId)).ToList();
+        await monthRouter.PrimeDocumentsAsync([.. routed.Select(t => t.DocumentId)], ct).ConfigureAwait(false);
 
-        if (table is null || !monthRouter.AppliesToTable(table))
+        foreach (var target in routed)
         {
-            return null;
+            if (await monthRouter.GetDocumentAsync(target.DocumentId, ct).ConfigureAwait(false) is { } document
+                && !await KeepsOwnMonthAsync(target, tables[target.TableDefId], document, ct).ConfigureAwait(false))
+            {
+                target.Routing = new Routing(tables[target.TableDefId], document);
+            }
+        }
+    }
+
+    /// <summary>Every cell of the target is bound to PI and belongs to the month it is written from.</summary>
+    private async Task<bool> KeepsOwnMonthAsync(Target target, TableDef table, MonthRoutingDocument document, CancellationToken ct)
+    {
+        if (!target.Cells.All(c => c.Governed))
+        {
+            return false;
         }
 
-        return await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is { } document
-            ? new Routing(table, document)
-            : null;
+        foreach (var columnId in target.Cells.Select(c => c.ColumnDefId).Distinct())
+        {
+            if (target.ColumnById.TryGetValue(columnId, out var column)
+                && await monthRouter!.OwnerPeriodAsync(document, table, column, target.PeriodKey, ct).ConfigureAwait(false) != target.PeriodKey)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

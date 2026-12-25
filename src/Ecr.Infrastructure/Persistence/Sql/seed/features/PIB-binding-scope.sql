@@ -23,3 +23,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- PIB:binding-scope ── кінець секції ──
+-- PIB:binding-year ── changed texts: cells of a year layout are bound to PI, only its old mappings are not converted ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'en', N'The table "{table}" routes months to their own periods: binding cells to PI is not supported there yet.', N'The mapping was not converted: the table "{table}" keeps the months of the year in their own periods, and such mappings are not converted. Remove the mapping and bind the cell to PI in the template.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'ru', N'Таблица «{table}» распределяет месяцы по своим периодам: привязка ячеек к PI здесь пока не поддерживается.', N'Сопоставление не переведено: таблица «{table}» хранит месяцы года в своих периодах, такие сопоставления не переводятся. Удалите сопоставление и привяжите ячейку к PI в шаблоне.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'kz', N'«{table}» кестесі айларды өз кезеңдеріне бөледі: мұнда ұяшықтарды PI-ге байланыстыру әзірге қолдау көрсетілмейді.', N'Сәйкестендіру ауыстырылмады: «{table}» кестесі жылдың айларын өз кезеңдерінде сақтайды, мұндай сәйкестендірулер ауыстырылмайды. Сәйкестендіруді жойып, ұяшықты үлгіде PI-ге байланыстырыңыз.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'en', N'Binding to PI is not available for this table', N'The mapping of this table is not converted'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'ru', N'Привязка к PI недоступна для этой таблицы', N'Сопоставление этой таблицы не переводится'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'kz', N'Бұл кесте үшін PI-ге байланыстыру қолжетімсіз', N'Бұл кестенің сәйкестендіруі ауыстырылмайды')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-year ── кінець секції ──

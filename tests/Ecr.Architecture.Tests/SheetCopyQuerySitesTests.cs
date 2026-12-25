@@ -234,6 +234,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.Archive.cs"] = "originals only (SheetCopyId IS NULL), as the live counters",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",
         ["src/Ecr.Infrastructure/Persistence/PeriodStore.cs"] = "HasReopenedSheetAsync — оригінал; HasReopenedSheetCopyAsync — своя копія",
+        ["src/Ecr.Infrastructure/Persistence/CellSourceCatalog.cs"] =
+            "values of PI kept in another month of the year: originals only (SheetCopyId IS NULL), a copy has no bindings",
         ["src/Ecr.Infrastructure/Persistence/CellSourceStore.cs"] = "останній запис журналу — екземпляра своєї копії (@copy)",
 
         // ── звітність і зведення (RS7): копія — окремий аркуш складу зі СВОЇМ станом ──

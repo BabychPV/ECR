@@ -305,7 +305,7 @@ public sealed class CellBindingHandlersTests
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Permission("Integration.Manage").Build());
 
-        var support = await new CellBindingSupportHandler(_store, _router, _access, _user).GetAsync(TableId, CancellationToken.None);
+        var support = await new CellBindingSupportHandler(_store, _access, _user).GetAsync(TableId, CancellationToken.None);
 
         Assert.Equal((true, (string?)null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
         var result = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
@@ -319,7 +319,7 @@ public sealed class CellBindingHandlersTests
     {
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Build());
-        var handler = new CellBindingSupportHandler(_store, _router, _access, _user);
+        var handler = new CellBindingSupportHandler(_store, _access, _user);
         await Assert.ThrowsAsync<AccessDeniedException>(() => handler.GetAsync(TableId, CancellationToken.None));
 
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
@@ -510,7 +510,7 @@ public sealed class CellBindingHandlersTests
     // ── допоміжне ────────────────────────────────────────────────────────────
 
     private CreateCellBindingsHandler Create()
-        => new(_store, _sources, _access, _user, _uow, _audit, _clock, _router);
+        => new(_store, _sources, _access, _user, _uow, _audit, _clock);
 
     private UpdateCellBindingHandler Update()
         => new(_store, _sources, _access, _user, _uow, _audit, _clock);
