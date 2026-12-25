@@ -1,5 +1,7 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Templates;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -146,6 +148,29 @@ public sealed class SharedNumberKindsTests
 
         Assert.Equal(cells, string.Join(",", inputs.Cells.Select(c => c.ColumnDefId == A ? "A" : c.ColumnDefId == H ? "H" : "?")));
         Assert.Equal((registry, unknown), (inputs.RegistryFormulas.Contains(FormulaF), inputs.Unknown));
+    }
+
+    /// <summary>A rollup goes by the list of the formulas: whatever its aggregate, it follows the months if it is made of nothing else.</summary>
+    /// <param name="table">Source table.</param>
+    /// <param name="column">Source column.</param>
+    /// <param name="key">Rows are matched by a column.</param>
+    /// <param name="follows">Whether it follows the open months.</param>
+    [Theory]
+    [InlineData(Table, "M1", false, true)]
+    [InlineData(Table, "G", false, true)]       // a total of months
+    [InlineData(Table, "A", false, false)]      // typed
+    [InlineData(Table, "H", false, false)]      // calculated without a month
+    [InlineData(Table, "M1", true, false)]      // a shared value chooses the rows
+    [InlineData(Table, "NONE", false, false)]
+    [InlineData(RowTable, "V", false, false)]   // one of its rows belongs to no month
+    public void A_rollup_of_months_alone_follows_them(int table, string column, bool key, bool follows)
+    {
+        var kinds = Kinds("two months");
+
+        Assert.All(Enum.GetValues<RollupAggregate>(), aggregate => Assert.Equal(
+            follows,
+            kinds.IsMadeOfMonths(new RollupRelation(
+                "R", table, 99, new RelationMatchSpec(key ? [new RelationKey("B", "B")] : []), new RollupSpec(column, "X", aggregate), TargetScale: null))));
     }
 
     /// <summary>The snapshot and its dependencies are cached, and so is the answer; another snapshot over the same list gets its own.</summary>

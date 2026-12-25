@@ -1321,9 +1321,9 @@ public sealed class RecalculationService(
                     continue;
                 }
 
-                // A rollup into a number of the year: nobody can tell from it whether it is a total, so an approved month keeps it.
+                // A rollup into a number of the year goes by the same rule as a formula: made of months alone it follows them.
                 if (sharedLocks?.KeepsRelation(
-                        tables.GetValueOrDefault(relationWrite.Record.TableDefId), relationWrite.Record.Address,
+                        relationWrite.Rollup, tables.GetValueOrDefault(relationWrite.Record.TableDefId), relationWrite.Record.Address,
                         rowKeyByRowIdByInstance.GetValueOrDefault(relationWrite.TargetInstanceId)?.GetValueOrDefault(relationWrite.Record.Address.TableRowId),
                         row => rowMonths?.PeriodOfRow.ContainsKey((relationWrite.Record.TableDefId, row)) == true,
                         row => snapshot.RowsByKey.ContainsKey((relationWrite.Record.TableDefId, row))) == true)
@@ -1346,6 +1346,13 @@ public sealed class RecalculationService(
 
                     rollupSeeds.Add(relationWrite.Record.Address);
                     continue;
+                }
+
+                // The cell may have a formula too, and that one was kept: the rollup writes over it.
+                if (sharedLocks?.Kept.Remove(relationWrite.Record.Address) == true)
+                {
+                    sharedLocks.WithoutError.Remove(relationWrite.Record.Address);
+                    approvedRows?.Release(relationWrite.TargetInstanceId, relationWrite.Record.Address);
                 }
 
                 if (!byInstance.TryGetValue(relationWrite.TargetInstanceId, out var relationSink))
@@ -1489,7 +1496,10 @@ public sealed class RecalculationService(
                 [.. persisted.Where(p => Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode))], errors.Outcomes, changedIn,
                 IsGone: formula => fullRun && (targetFormulas.Contains(formula) || !liveFormulas.Contains(formula)),
                 HasNumber: o => stored.TryGetValue(new CellKey(0, o.TableDefId, o.RowKey, o.Address.ColumnDefId), out var kept) && !kept.IsEmpty,
-                approvedRows);
+                approvedRows,
+                HasError: approvedRows is null
+                    ? null
+                    : persisted.Where(p => !Domain.Entities.Calculations.FormulaError.IsMark(p.ErrorCode)).Select(p => p.Address).ToHashSet().Contains);
 
         if (written == 0 && errorDelta.IsEmpty && marks?.Touched != true)
         {

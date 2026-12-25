@@ -18,6 +18,7 @@ namespace Ecr.Application.Recalculation;
 /// cell that is not calculated now. Never true for a pass over a part of the cells.
 /// </param>
 /// <param name="HasNumber">Whether a cell has a stored number: without one there is nothing approved that could stay.</param>
+/// <param name="HasError">Whether a cell has a stored error of its own, which says already that it can't be calculated; <c>null</c> - none has.</param>
 /// <param name="Rows">Kept rows of approved months, and kept numbers of the year; <c>null</c> - the pass has none.</param>
 internal sealed record ApprovedMonthMarks(
     IReadOnlyList<FormulaErrorRow> Stored,
@@ -25,7 +26,8 @@ internal sealed record ApprovedMonthMarks(
     (int PeriodKey, int TableDefId, int ColumnDefId)? ChangedIn,
     Func<int, bool> IsGone,
     Func<FormulaCellOutcome, bool> HasNumber,
-    ApprovedRows? Rows = null)
+    ApprovedRows? Rows = null,
+    Func<CellAddress, bool>? HasError = null)
 {
     /// <summary>Some mark was worked out again or lost its cell: it may have to go, although nothing is written.</summary>
     public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m)) || Rows?.Different.Values.Any(cells => cells.Count > 0) == true
@@ -80,9 +82,13 @@ internal sealed record ApprovedMonthMarks(
         return (upserts, [.. Stored.Where(m => IsLeftOver(m) || (IsWorkedOut(m) && !still.Contains(m.Address))).Select(m => m.Address)]);
     }
 
-    /// <summary>Kept numbers of the year that can't be calculated today: the number stands there, and nothing else would say so.</summary>
+    /// <summary>
+    /// Kept numbers of the year that can't be calculated today: the number, or the empty cell, stands there, and nothing else would say so. The
+    /// error of an empty cell from before the approval stays and says it.
+    /// </summary>
     private IEnumerable<FormulaCellOutcome> NotCalculable()
-        => Rows is null ? [] : Rows.WorkedOut.Outcomes.Values.Where(o => o.Kind is not null && Rows.OfYear.Contains(o.Address) && HasNumber(o));
+        => Rows is null ? [] : Rows.WorkedOut.Outcomes.Values.Where(o => o.Kind is not null && Rows.OfYear.Contains(o.Address)
+                                                                          && (HasNumber(o) || HasError?.Invoke(o.Address) != true));
 
     private bool IsLeftOver(FormulaErrorRow mark) => OutcomeOf(mark.Address) is null && IsGone(mark.FormulaDefId);
 
@@ -107,6 +113,19 @@ internal sealed record ApprovedRows(IReadOnlySet<(int TableDefId, string RowKey)
 
     /// <summary>Cells whose number differs from the stored one, by instance.</summary>
     public Dictionary<long, Dictionary<CellAddress, CellRecord>> Different { get; } = [];
+
+    /// <summary>A number of the year is written after all, by what comes after its formula: it is no kept cell any more.</summary>
+    /// <param name="instanceId">Instance.</param>
+    /// <param name="address">Cell.</param>
+    public void Release(long instanceId, CellAddress address)
+    {
+        OfYear.Remove(address);
+        WorkedOut.Outcomes.Remove(address);
+        if (Different.TryGetValue(instanceId, out var cells))
+        {
+            cells.Remove(address);
+        }
+    }
 
     /// <summary>The cells of one instance.</summary>
     /// <param name="instanceId">Instance.</param>
