@@ -71,8 +71,6 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
         await SetInputAsync(world, 4, 100m); // The job for April writes another number.
         var april = JsonSerializer.Serialize(new FormulaRecalculationRequest(
             0, Period(4), [new DirtyCell(0, world.Doc.ColumnDefIds[3], world.Doc.TableDefId, 3, PeriodKey: Period(4))], world.Doc.DocumentId));
-        await FailAsync(world, april);
-        Assert.Empty(await MarkedAsync(world)); // A job that failed has written nothing.
         if (!mayRunsAfter)
         {
             await RunAgainAsync(world, Now.AddMinutes(-1), 5);
@@ -97,6 +95,51 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
             await Job(db, world, Substitute.For<IBackgroundJobScheduler>(), Periods(world), marks: MarksOf(db, world))
                 .ExecuteAsync(april, new CapturingJobProgress(), CancellationToken.None);
         }
+    }
+
+    /// <summary>
+    /// The job for April that a recalculation has put in the queue fails for good, and April keeps the number of before. No journal of a month
+    /// says so: April and May, which is calculated from it, are out of date until their next run, as after the lost job of an edit.
+    /// </summary>
+    /// <param name="approved">
+    /// The sheet is approved in April: it keeps its number and says that the formulas were not worked out. The next run of the month takes that
+    /// away too: one of its open sheets, or the run that every sheet returned to work gets.
+    /// </param>
+    [Theory]
+    [Trait("Requirement", "fx-missed-month-looks-current")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_job_of_a_full_recalculation_leaves_its_months_out_of_date(bool approved)
+    {
+        var world = await ArrangeAsync(Chain);
+        await CalculatedAsync(world, 3, 4, 5);
+        if (approved)
+        {
+            await ApproveAsync(world, 4);
+        }
+
+        var before = await OutputAsync(world, 4);
+        Assert.Empty(await OutOfDateAsync(world));
+
+        await FailAsync(world, JsonSerializer.Serialize(new FormulaRecalculationRequest(
+            0, Period(4), [new DirtyCell(0, world.Doc.ColumnDefIds[3], world.Doc.TableDefId, 3, PeriodKey: Period(4))], world.Doc.DocumentId)));
+
+        Assert.Equal(before, await OutputAsync(world, 4));
+        Assert.Equal([Period(4), Period(5)], await OutOfDateAsync(world));
+        await RunAgainAsync(world, Now.AddMinutes(1), 4);
+        Assert.Equal([Period(5)], await OutOfDateAsync(world));
+        await RunAgainAsync(world, Now.AddMinutes(1), 5);
+        Assert.Empty(await OutOfDateAsync(world));
+    }
+
+    private static async Task ApproveAsync(World world, int month)
+    {
+        await using var db = world.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+             VALUES ({world.Doc.DocumentId}, {world.Doc.SheetDefId}, {Period(month)}, {(byte)DocumentStatus.Approved}, {Now.AddHours(-1)})
+             """);
     }
 
     /// <summary>A later run of the month becomes the current one.</summary>
@@ -125,7 +168,8 @@ public sealed partial class FormulaRecalculationDocumentPassSqlTests
                    FROM aud.RowChange AS rc
                    JOIN calc.CalculationRun AS r
                      ON r.DocumentId = rc.DocumentId AND r.PeriodKey = rc.PeriodKey AND r.Status = {CalculationRun.CurrentStatus}
-                  WHERE rc.DocumentId = {world.Doc.DocumentId} AND rc.Origin = {CellChangeOrigins.ReadByOtherMonth} AND rc.ChangedAt > r.StartedAt
+                  WHERE rc.DocumentId = {world.Doc.DocumentId} AND rc.ChangedAt > r.StartedAt
+                    AND rc.Origin IN ({CellChangeOrigins.ReadByOtherMonth}, {CellChangeOrigins.FormulasNotWorkedOut})
                  """)
             .OrderBy(p => p).ToListAsync();
     }
