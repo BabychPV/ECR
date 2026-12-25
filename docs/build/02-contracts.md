@@ -2951,6 +2951,7 @@ periods, sourceProjectYears, approvedPeriods }` (`null` — не рахувал�
 ```csharp
 public interface IProjectPurgeStore
 {
+    public Task LockProjectAsync(int projectId, CancellationToken ct); // first lock of a portion, before the structure of its documents
     public Task<ProjectPurgeFacts?> ReadFactsAsync(int projectId, bool lockForDelete, CancellationToken ct);
     public Task<long> PurgeAsync(int projectId, IReadOnlyList<long> documentIds, CancellationToken ct);
 }
@@ -2961,7 +2962,7 @@ public interface IProjectPurgeStore
 ✎ 29.11 (картка document-purge). Видалення ОДНОГО документа будь-якого стану з усіма даними — дзеркало
 `IProjectPurgeStore` (`GET /api/v1/documents/{id}/deletion-preview`, `POST /api/v1/documents/{id}/purge` з `{ code, reason }`,
 `code` — ключ документа, точний збіг; право те саме `Project.DeleteWithData`). Обробник `PurgeDocumentHandler`, одна
-транзакція: структура документа виключно першою дією (`ISheetEditGate`), рядки документа й проєкту під `UPDLOCK`; далі
+транзакція: рядок проєкту під `UPDLOCK`, структура документа виключно (`ISheetEditGate`), рядок документа під `UPDLOCK`; далі
 задачі документа в `itg.JobProgress` скасовуються, історія погодження (`wf.ApprovalEvent`, `calc.SubmissionSnapshot`) +
 `IDocumentDeletionStore.DeleteAsync`; `aud.SecurityEvent` `DocumentDeletedWithData` (причина, кількості, місяці, затверджені
 місяці). Проєкт, його періоди, прогони рівня проєкту й сусідні документи лишаються. Відмови: `422 ECR-DOC-0422` —
@@ -2972,6 +2973,7 @@ public interface IProjectPurgeStore
 ```csharp
 public interface IDocumentPurgeStore
 {
+    public Task LockProjectOfAsync(long documentId, CancellationToken ct); // first lock of the deletion, before the structure
     public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);
     public Task<ProjectPurgeResult> PurgeAsync(long documentId, CancellationToken ct);
 }
@@ -3551,7 +3553,9 @@ public interface IRegistryStore
     public Task<RegistryEntry?> FindEntryAsync(long registryEntryId, CancellationToken ct);
     public Task<RegistryEntry?> FindEntryByCodeAsync(int registryDefId, string code, CancellationToken ct);
     public Task<IReadOnlyList<RegistryEntryLink>> ListInboundLinksAsync(
-    public Task<int> CountReferencesAsync(long registryEntryId, CancellationToken ct);
+    public Task<RegistryEntryReferences> CountReferencesAsync(long registryEntryId, CancellationToken ct);
+    public Task<RegistryEntryReferences> CountReferencesFromOutsideAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
+    public Task<IReadOnlyDictionary<long, RegistryEntryReferences>> CountReferencesByEntryAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
     public Task<bool> HasOpenPeriodAsync(CancellationToken ct);
     public Task<IReadOnlyList<RegistryValue>> ListValuesAsync(long registryEntryId, CancellationToken ct);
     public void Add(RegistryEntry entry);

@@ -46,6 +46,10 @@ public sealed class ProjectPurgeStore(
     }
 
     /// <inheritdoc />
+    public Task LockProjectAsync(int projectId, CancellationToken ct)
+        => db.Database.SqlQuery<int>($"SELECT p.Id AS Value FROM doc.Project AS p WITH (UPDLOCK, ROWLOCK) WHERE p.Id = {projectId}").ToListAsync(ct);
+
+    /// <inheritdoc />
     public async Task<ProjectPurgeFacts?> ReadFactsAsync(int projectId, bool lockForDelete, CancellationToken ct)
     {
         // ⚠ UPDLOCK у транзакції видалення: паралельна активація/архівація чи нова прив'язка чекають кінця видалення.

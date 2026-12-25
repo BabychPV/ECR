@@ -172,7 +172,11 @@ public sealed class PurgeDocumentHandler(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            // ⛔ X8-05: структура документа — ВИНЯТКОВО й першою дією (порядок `doc-structure` → решта, як у всіх писарів).
+            // The project before the structure, as in a move of the project. Until the structure is free (its wait has a limit), others who want
+            // the project wait too, as they do for a move.
+            await purge.LockProjectOfAsync(documentId, innerCt).ConfigureAwait(false);
+
+            // ⛔ X8-05: структура документа — ВИНЯТКОВО й перед рештою (порядок `doc-structure` → решта, як у всіх писарів).
             if (await structureGate.EnterStructureAsync(documentId, exclusive: true, innerCt).ConfigureAwait(false) is null)
             {
                 throw NotFound(documentId);

@@ -415,6 +415,7 @@ public sealed class PurgeProjectHandler(
             var number = index;
             await uow.ExecuteInTransactionAsync(async innerCt =>
             {
+                await purge.LockProjectAsync(projectId, innerCt).ConfigureAwait(false);
                 foreach (var document in portion.OrderBy(d => d.DocumentId))
                 {
                     await structureGate.EnterStructureAsync(document.DocumentId, exclusive: true, innerCt).ConfigureAwait(false);

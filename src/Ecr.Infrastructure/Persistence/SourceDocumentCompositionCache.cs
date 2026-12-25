@@ -41,14 +41,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class SourceDocumentCompositionCache
 {
-    /// <summary>Скільки областей тримати (база × шаблон × довідник); понад — кеш скидається цілком.</summary>
+    /// <summary>How many scopes are kept; when one more comes, the one that was not used the longest leaves.</summary>
     public const int MaxScopes = 16;
 
     /// <summary>How many source states (fingerprints) a scope keeps, the least recently used one leaves first.</summary>
     public const int MaxStatesPerScope = 4;
 
-    /// <summary>States of a scope, the most recently used one last; the list is locked while used.</summary>
-    private readonly ConcurrentDictionary<string, List<Entry>> _entries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Scope> _entries = new(StringComparer.Ordinal);
+
+    /// <summary>Held while a scope is added: two new scopes at once don't exceed the limit.</summary>
+    private readonly Lock _adding = new();
+    private long _uses;
     private long _hits;
     private long _misses;
 
@@ -65,8 +68,10 @@ public sealed class SourceDocumentCompositionCache
     /// <returns><c>true</c> — збіг відбитка.</returns>
     internal bool TryGet(string scope, string fingerprint, out SourceDocumentComposition value)
     {
-        if (_entries.TryGetValue(scope, out var states))
+        if (_entries.TryGetValue(scope, out var found))
         {
+            found.UsedAt = Interlocked.Increment(ref _uses);
+            var states = found.States;
             lock (states)
             {
                 var index = states.FindIndex(e => string.Equals(e.Fingerprint, fingerprint, StringComparison.Ordinal));
@@ -93,12 +98,7 @@ public sealed class SourceDocumentCompositionCache
     /// <param name="value">Склад і роки документів (незмінні записи).</param>
     internal void Set(string scope, string fingerprint, SourceDocumentComposition value)
     {
-        if (_entries.Count >= MaxScopes && !_entries.ContainsKey(scope))
-        {
-            _entries.Clear();
-        }
-
-        var states = _entries.GetOrAdd(scope, static _ => []);
+        var states = ScopeOf(scope).States;
         lock (states)
         {
             states.RemoveAll(e => string.Equals(e.Fingerprint, fingerprint, StringComparison.Ordinal));
@@ -109,6 +109,31 @@ public sealed class SourceDocumentCompositionCache
 
             states.Add(new Entry(fingerprint, value));
         }
+    }
+
+    /// <summary>The scope, added when it is new: then the one that was not used the longest makes room for it.</summary>
+    private Scope ScopeOf(string scope)
+    {
+        if (!_entries.TryGetValue(scope, out var found))
+        {
+            lock (_adding)
+            {
+                if (!_entries.TryGetValue(scope, out found))
+                {
+                    while (_entries.Count >= MaxScopes)
+                    {
+                        _entries.TryRemove(_entries.MinBy(e => e.Value.UsedAt).Key, out _);
+                    }
+
+                    found = new Scope { UsedAt = Interlocked.Increment(ref _uses) };
+                    _entries[scope] = found;
+                    return found;
+                }
+            }
+        }
+
+        found.UsedAt = Interlocked.Increment(ref _uses);
+        return found;
     }
 
     /// <summary>Скидає кеш (тести, діагностика).</summary>
@@ -158,6 +183,21 @@ public sealed class SourceDocumentCompositionCache
     }
 
     private sealed record Entry(string Fingerprint, SourceDocumentComposition Value);
+
+    private sealed class Scope
+    {
+        private long _usedAt;
+
+        /// <summary>States of the scope, the most recently used one last; the list is locked while used.</summary>
+        public List<Entry> States { get; } = [];
+
+        /// <summary>Number of the last use, among those of all scopes.</summary>
+        public long UsedAt
+        {
+            get => Interlocked.Read(ref _usedAt);
+            set => Interlocked.Exchange(ref _usedAt, value);
+        }
+    }
 }
 
 /// <summary>Склад газу з документів HSE400 разом із місяцями, де він «введений нулями».</summary>

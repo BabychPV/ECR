@@ -1674,11 +1674,14 @@ public sealed partial class SourceEventSyncJob(
     }
 
     /// <summary>
-    /// Гарди видалення ще раз — під блокуванням аркуша, рядка і періоду, у транзакції видалення (L3-04):
+    /// Гарди видалення ще раз — під блокуванням аркуша, періоду, станів і рядка (саме в цьому порядку), у транзакції видалення (L3-04):
     /// стан періоду, стан аркуша, правка людини.
     /// </summary>
     /// <returns>Подія покриття, якщо рядок видаляти вже не можна; <c>null</c> — можна.</returns>
     /// <remarks>
+    /// The states come before the row, as in the return of a month. The first event of a year sheet holds the approved states of the whole year,
+    /// so the next ones have none left to wait for; an event of an ordinary month reads the state of its own month only, which the lock of the sheet
+    /// keeps as it is, and no return of another month wants its row.
     /// Рядок береться <c>UPDLOCK, HOLDLOCK</c>: правка людини, що ще не закомітилась, дочекається видалення
     /// (і відмовить), а закомічена — видна наступному оператору (RCSI бере знімок на початку оператора).
     /// </remarks>
@@ -1697,9 +1700,6 @@ public sealed partial class SourceEventSyncJob(
         await using var command = connection.CreateCommand();
         command.Transaction = tx;
         command.CommandText = $"""
-            SELECT COUNT(*) FROM doc.TableRow WITH (UPDLOCK, HOLDLOCK)
-             WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
-
             -- ⛔ L3-04: стан ПЕРІОДУ — теж під блокуванням у цій транзакції (HOLDLOCK тримає рядок doc.Period до
             -- коміту: PeriodStateJob/Reopen з UPDLOCK дочекаються видалення, а закриття, що вже закомітилось
             -- після рішення, видно цьому оператору — RCSI бере знімок на початку оператора).
@@ -1749,6 +1749,10 @@ public sealed partial class SourceEventSyncJob(
                            AND r.TableInstanceId = @instance AND r.RowKey = @rowKey)) AS x
              ORDER BY x.Rank;
 
+            -- After the states: the return of a month holds its state and then takes the rows of the year.
+            SELECT COUNT(*) FROM doc.TableRow WITH (UPDLOCK, HOLDLOCK)
+             WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
+
             -- ⛔ R5-Q1-01: c.DocumentId = @document — провідна колонка IX_CellChange_Cell; без неї скан УСЬОГО
             -- журналу аудиту під HOLDLOCK на doc.Period/doc.TableRow вище (екземпляри мапи — лише її документа).
             -- ✎ Q-3 (тисячі EF на місяць): рядок — ЗМІННОЮ, а не з'єднанням: з'єднання виконувалось сканом усіх змін
@@ -1784,9 +1788,6 @@ public sealed partial class SourceEventSyncJob(
         command.Parameters.Add("@approved", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Approved;
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        await reader.ReadAsync(ct).ConfigureAwait(false);
-        await reader.NextResultAsync(ct).ConfigureAwait(false);
-
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             return new CoverageEvent(
@@ -1808,6 +1809,8 @@ public sealed partial class SourceEventSyncJob(
                 CoverageDetails.EventRemovalSheetSubmitted(state.SourceEventId, state.RowKey!, status));
         }
 
+        // The set of the lock of the row, then that of the changes made by people.
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
         await reader.NextResultAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         if (reader.GetInt32(0) > 0)

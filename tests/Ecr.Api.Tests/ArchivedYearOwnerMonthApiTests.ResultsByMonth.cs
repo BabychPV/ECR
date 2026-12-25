@@ -14,6 +14,8 @@ namespace Ecr.Api.Tests;
 
 public sealed partial class ArchivedYearOwnerMonthApiTests
 {
+    private static readonly string[] OldAndNewResult = ["1111.25", "2222.25"];
+
     /// <summary>
     /// A calculated row with a column for each month: the run of October left an old result for November, November has one of its own. Whoever
     /// opens October sees the result of November in the column of November - in the grid, in the export and in the results by month - before
@@ -68,7 +70,7 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
         }
 
         static string Seen(string text)
-            => string.Join(" and ", new[] { "1111.25", "2222.25" }.Where(n => text.Contains(n, StringComparison.Ordinal)));
+            => string.Join(" and ", OldAndNewResult.Where(n => text.Contains(n, StringComparison.Ordinal)));
 
         async Task<string> YearAsync()
         {

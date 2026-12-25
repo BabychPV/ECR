@@ -75,6 +75,12 @@ public sealed partial class DocumentLockOrderDeadlockTests(SqlServerFixture sql)
 
         /// <summary>Порядок видалення документа: стани, потім документ.</summary>
         StatesThenDocument,
+
+        /// <summary>
+        /// The same deletion further on: the states of the sheets are deleted, the document comes next. For a reader who takes the states from
+        /// <c>IX_ApprovalState_Document</c>: the lock above can lie on another index of the table, and then the two don't meet.
+        /// </summary>
+        StatesDeletedThenDocument,
     }
 
     [Theory]
@@ -159,6 +165,10 @@ public sealed partial class DocumentLockOrderDeadlockTests(SqlServerFixture sql)
             await ExecAsync(first, tx,
                 $"UPDATE wf.ApprovalState SET SubmittedAt = SYSUTCDATETIME() WHERE DocumentId = {doc.DocumentId} " +
                 $"AND SheetDefId = {doc.SheetDefId} AND PeriodKey = {doc.PeriodKey.Value};");
+        }
+        else if (contender == Contender.StatesDeletedThenDocument)
+        {
+            await ExecAsync(first, tx, $"DELETE FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId};");
         }
         else
         {
