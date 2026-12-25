@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -16,8 +17,8 @@ namespace Ecr.Api.Tests;
 /// <content>
 /// What a switched binding and the numbers of the year cost with 1 and with many documents: commands, pages, processor time.
 /// <para>
-/// In CI: 20 documents, and only the number of commands is checked. To measure, set <c>ECR_PERF_READERS=1000</c> (documents) and run this one test with
-/// <c>--logger "console;verbosity=detailed"</c>: it works in a database of its own with 100,000 formulas, which stays on the server, and prints a table.
+/// In CI: 20 documents; checked are the number of commands and how many pages more a document costs. To measure, set
+/// <c>ECR_PERF_READERS=1000</c> (documents) and run this one test with <c>--logger "console;verbosity=detailed"</c>: it works in a database of its own with 100,000 formulas, which stays on the server, and prints a table.
 /// The login needs the right to create a database and an event session (sysadmin). The test writes its event files (<c>ecr_cost_*.xel</c>) to the log
 /// folder of the server and leaves them there.
 /// </para>
@@ -39,7 +40,15 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
     private sealed record Statement(string Text, long Pages, long CpuMicroseconds);
 
-    private sealed record Cost(string Name, IReadOnlyList<string> Commands, IReadOnlyList<Statement> Statements, long Milliseconds);
+    /// <param name="PagesPerDocument">How many pages more the step may read for every further document.</param>
+    private sealed record Cost(
+        string Name, int PagesPerDocument, IReadOnlyList<string> Commands, IReadOnlyList<Statement> Statements, long Milliseconds)
+    {
+        public long Pages => Statements.Sum(s => s.Pages);
+    }
+
+    /// <summary>The same step reads some pages more or fewer each time: the server takes another plan or refreshes its statistics.</summary>
+    private const long PagesOfChance = 2_000;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -60,8 +69,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         var documents = measured ? many : 20;
         await tests.AddOtherFormulasAsync(tables: measured ? 1000 : 2); // Before both, so that only the number of documents differs.
-        var one = await tests.CostsAsync(1);
-        var all = await tests.CostsAsync(documents);
+        List<Cost> one = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
+        List<Cost> all = [.. await tests.CostsAsync(documents), .. await tests.CostsOfAnApprovedSheetAsync(documents)];
 
         Print(1, one);
         Print(documents, all);
@@ -71,6 +80,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 all[i].Commands.Count <= one[i].Commands.Count,
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
+            var allowed = one[i].Pages + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            Assert.True(
+                all[i].Pages <= allowed, $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, allowed {allowed}");
         }
     }
 
@@ -81,7 +93,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await BindSecondColumnAsync(world);
         await CalculateYearAsync(world);
         await CloneDocumentAsync(world, documents - 1);
-        await SubmitFebruaryAsync(world);
+        await CloseFebruaryAsync(world, approved: false);
         await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
         await RefreshStatisticsAsync(world);
 
@@ -100,7 +112,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await press.RefreshRegistryAsync();
         foreach (var turn in new[] { "first", "again" })
         {
-            costs.Add(await CostOfAsync($"save of the switch, marks of submitted months, {turn}", async () =>
+            costs.Add(await CostOfAsync($"save of the switch, marks of submitted months, {turn}", 60, async () =>
             {
                 await using var db = world.Builder.CreateContext();
                 var marked = await new BindingMonthStore(db).NoteSubmittedAsync(question, Now.AddMinutes(6), CancellationToken.None);
@@ -108,9 +120,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             }));
         }
 
-        costs.Add(await CostOfAsync("run of February of one document, after the switch", () => press.RunAsync(world, Period(2))));
+        costs.Add(await CostOfAsync("run of February of one document, after the switch", 20, () => press.RunAsync(world, Period(2))));
         Assert.Contains(costs[^1].Commands, c => c.Contains("AS told", StringComparison.Ordinal));
-        costs.Add(await CostOfAsync("run of February of one document, nothing new", () => press.RunAsync(world, Period(2))));
+        costs.Add(await CostOfAsync("run of February of one document, nothing new", 20, () => press.RunAsync(world, Period(2))));
 
         await AddYearFormulaAsync(world);
         await RefreshStatisticsAsync(world);
@@ -123,14 +135,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
 
         foreach (var turn in new[] { "first", "again" })
         {
-            costs.Add(await CostOfAsync($"numbers of the year of all documents, {turn}", async () =>
+            costs.Add(await CostOfAsync($"numbers of the year of all documents, {turn}", 40, async () =>
             {
                 var open = await press.UseAsync(s => s.GetRequiredService<IRowMonthAnchors>().WithOpenRowsAsync(targets, null, CancellationToken.None));
                 Assert.Equal(documents, open.Count);
             }));
         }
 
-        costs.Add(await CostOfAsync("return of February of one document", () => press.UseAsync(async s =>
+        costs.Add(await CostOfAsync("return of February of one document", 20, () => press.UseAsync(async s =>
         {
             var database = s.GetRequiredService<EcrDbContext>().Database;
             await database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -145,6 +157,27 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         })));
         Assert.Contains(costs[^1].Commands, c => c.Contains("[cfg].[TableRelationDef]", StringComparison.Ordinal));
         return costs;
+    }
+
+    /// <summary>
+    /// A run of February changes a number that an approved sheet of the same month reads. <paramref name="documents"/> documents have such a sheet; the
+    /// run is of one.
+    /// </summary>
+    private async Task<List<Cost>> CostsOfAnApprovedSheetAsync(int documents)
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.PerMonthCopies);
+        var (other, source) = await OtherSheetInFebruaryAsync(world, reader: "Sum(Src.Q[period.Month])", dependent: true);
+        await CloneDocumentAsync(world, documents - 1);
+        await CloseFebruaryAsync(world, approved: true);
+        await PublishVersionAsync(world, source, "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[period.Month] * 6;");
+        await RefreshStatisticsAsync(world);
+
+        await using var press = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true);
+        await press.RefreshRegistryAsync();
+        var changed = await CostOfAsync("run of February beside an approved sheet, its number changes", 20, () => press.RunAsync(world, Period(2)));
+        Assert.Contains(changed.Commands, c => c.Contains("INSERT aud.StructureChange", StringComparison.Ordinal));
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+        return [changed, await CostOfAsync("run of February beside an approved sheet, nothing new", 20, () => press.RunAsync(world, Period(2)))];
     }
 
     private void Print(int documents, IReadOnlyList<Cost> costs)
@@ -180,10 +213,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>Commands from the client, pages and processor time from an event session of the server.</summary>
-    private async Task<Cost> CostOfAsync(string name, Func<Task> action)
+    private async Task<Cost> CostOfAsync(string name, int pagesPerDocument, Func<Task> action)
     {
         var session = "ecr_cost_" + Guid.NewGuid().ToString("N");
-        var watched = await StartWatchingAsync(session);
+        await StartWatchingAsync(session);
         var seen = new ConcurrentQueue<string>();
         var clock = new Stopwatch();
         using (var counter = new SqlClientCommandCounter(
@@ -206,10 +239,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             counter.AssertObserved();
         }
 
-        return new Cost(name, [.. seen], watched ? await StopWatchingAsync(session) : [], clock.ElapsedMilliseconds);
+        return new Cost(name, pagesPerDocument, [.. seen], await StopWatchingAsync(session), clock.ElapsedMilliseconds);
     }
 
-    private async Task<bool> StartWatchingAsync(string session)
+    private async Task StartWatchingAsync(string session)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -223,16 +256,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             EXEC (@create);
             ALTER EVENT SESSION [{session}] ON SERVER STATE = START;
             """;
-        try
-        {
-            await command.ExecuteNonQueryAsync();
-            return true;
-        }
-        catch (SqlException e)
-        {
-            output.WriteLine("Pages and processor time are not measured: " + e.Message);
-            return false;
-        }
+        await command.ExecuteNonQueryAsync();
     }
 
     private async Task<List<Statement>> StopWatchingAsync(string session)
@@ -265,6 +289,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             }
         }
 
+        Assert.NotEmpty(found); // Without events the pages would be 0 and every limit kept.
         return found;
     }
 
@@ -333,13 +358,16 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             new SqlParameter("@count", count));
     }
 
-    private static async Task SubmitFebruaryAsync(World world)
+    /// <summary>Submits February of the first sheet in every document, or approves it.</summary>
+    private static async Task CloseFebruaryAsync(World world, bool approved)
     {
         await using var db = world.Builder.CreateContext();
         await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
-            SELECT d.Id, {world.Doc.SheetDefId}, {Period(2)}, 1, {Now}, 5 FROM doc.Document AS d WHERE d.ProjectId = {world.Doc.ProjectId}
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId, ApprovedAt, ApprovedByUserId)
+            SELECT d.Id, {world.Doc.SheetDefId}, {Period(2)}, CASE WHEN {approved} = CAST(1 AS bit) THEN 2 ELSE 1 END, {Now}, 5,
+                   CASE WHEN {approved} = CAST(1 AS bit) THEN {Now} END, CASE WHEN {approved} = CAST(1 AS bit) THEN 6 END
+              FROM doc.Document AS d WHERE d.ProjectId = {world.Doc.ProjectId}
             """);
     }
 
