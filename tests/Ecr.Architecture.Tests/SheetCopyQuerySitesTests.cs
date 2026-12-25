@@ -163,6 +163,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =
             "the document of ONE instance by its id, the original or a copy; the marks it asks for are per sheet and month, the original and "
             + "its copies together, because one run calculates all of them (ReaderMonthMarksTests.SheetCopies)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.Header.cs"] =
+            "F46: which sheets the document has in its months, the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs"] =
             "the document of ONE instance by its id, the original or a copy; which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =

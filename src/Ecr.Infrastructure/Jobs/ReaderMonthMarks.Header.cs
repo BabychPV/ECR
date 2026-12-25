@@ -37,10 +37,11 @@ public sealed partial class ReaderMonthMarks : IDocumentMonthMarks
                        CAST(IIF(v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS OfYear
                   FROM OPENJSON({JsonSerializer.Serialize(asked)}) WITH (p int '$') AS k
                   JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                    ON i.PeriodKey = k.p AND i.DocumentId = {documentId}
+                    ON i.PeriodKey = k.p
                   JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                   JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                   JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                 WHERE i.DocumentId = {documentId}
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
