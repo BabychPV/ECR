@@ -3,6 +3,7 @@ import { Button, Group, Modal, Stack } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
+import { refreshAllRequiredInputs } from '@/features/grid/requiredInputsServer';
 import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -62,6 +63,8 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['document-tables', documentId] }),
       queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId] }),
+      // The list of required inputs is one for the whole document: without this it does not know the copy's tables (F58).
+      ...(dataChanged ? [refreshAllRequiredInputs(queryClient, documentId)] : []),
       // A copy added or deleted changes the inputs of the calculation; a new name does not.
       dataChanged
         ? refreshAfterDataChange(queryClient, documentId, { kind: 'document' })
