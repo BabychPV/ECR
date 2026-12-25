@@ -2,9 +2,11 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -50,6 +52,7 @@ public sealed partial class BindingMonthStoreCostTests
         try
         {
             await OtherYearsPortionAsync(chain, 1);
+            await OpenWithSheetsAsync(chain);
             await NameTemplatesAsync();
             await PricesAsync(chain, methodologyId, documents: 1); // The first time the plans are made, and that reads pages too.
             var one = await PricesAsync(chain, methodologyId, documents: 1);
@@ -60,6 +63,7 @@ public sealed partial class BindingMonthStoreCostTests
             }
 
             await OtherYearsPortionAsync(chain, 99);
+            await OpenWithSheetsAsync(chain);
             await NameTemplatesAsync();
             var thousand = await PricesAsync(chain, methodologyId, documents: 1_000);
             await WhoWaitsForThePublicationAsync(chain, documents: 1_000);
@@ -80,8 +84,35 @@ public sealed partial class BindingMonthStoreCostTests
         }
         finally
         {
+            await RemoveSheetsAsync(chain);
             await RemoveYearsAsync(chain);
         }
+    }
+
+    /// <summary>
+    /// The months are open and the documents have their sheet, so the publication asks everything it can about them (which may be calculated).
+    /// </summary>
+    private async Task OpenWithSheetsAsync(TestDocument chain)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE doc.Period SET State = {(byte)PeriodState.Open} WHERE ProjectId = {chain.ProjectId};
+            INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, IsIncluded, CopyOrdinal)
+            SELECT d.Id, {chain.SheetDefId}, 1, 1
+              FROM doc.Document AS d
+             WHERE d.ProjectId = {chain.ProjectId}
+               AND NOT EXISTS (SELECT 1 FROM doc.DocumentSheet AS s WHERE s.DocumentId = d.Id AND s.SheetDefId = {chain.SheetDefId});
+            """);
+    }
+
+    private async Task RemoveSheetsAsync(TestDocument chain)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        await db.Database.ExecuteSqlAsync($"""
+            DELETE s FROM doc.DocumentSheet AS s JOIN doc.Document AS d ON d.Id = s.DocumentId WHERE d.ProjectId = {chain.ProjectId};
+            """);
     }
 
     private const string Marks = "publication: marks";
@@ -96,6 +127,7 @@ public sealed partial class BindingMonthStoreCostTests
                 .UseSqlServer(sql.ConnectionString, o => o.CommandTimeout(SetUpSeconds)).AddInterceptors(counter).Options);
         await db.Database.OpenConnectionAsync();
         var prices = new Dictionary<string, (int, long)>();
+        var times = new List<string>();
         var clock = new TestClock(new DateTime(2026, 2, 1, 8, 0, 0, DateTimeKind.Utc));
         var store = new BindingMonthStore(db, clock);
         var bindings = new CalculationBindingStore(db);
@@ -104,6 +136,15 @@ public sealed partial class BindingMonthStoreCostTests
         Assert.Equal([chain.TableDefId], tables);
         var months = await PriceAsync("publication: calculated months", () => store.ListCalculatedAsync(tables, CancellationToken.None));
         Assert.Equal(documents * MonthsOfYear, months.Count);
+
+        // Inside the transaction of the publication too: the row of the outbox and the one of the version are locked meanwhile.
+        var trigger = new CalculationTrigger(
+            Substitute.For<IBackgroundJobScheduler>(), new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
+        var calculable = await PriceAsync(
+            "publication: which months may be calculated",
+            () => trigger.FilterRecalculableAsync(
+                [.. months.Select(m => new CalculationTarget(m.DocumentId, new PeriodKey(m.PeriodKey)))], CancellationToken.None));
+        Assert.Equal(months.Count, calculable.Count);
         await PriceAsync(Marks, async () =>
         {
             await store.MarkPublishedAsync(tables, months, CancellationToken.None);
@@ -127,13 +168,16 @@ public sealed partial class BindingMonthStoreCostTests
         await PriceAsync(
             Failure,
             () => new DocumentCalcStatusStore(db).LastFailuresOfYearAsync(document, chain.ProjectId, year, DateTime.UnixEpoch, CancellationToken.None));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"time, {documents} documents: {string.Join("; ", times)}"));
         return prices;
 
         async Task<T> PriceAsync<T>(string name, Func<Task<T>> act)
         {
             var pages = await SessionPagesAsync(db);
             counter.Count = 0;
+            var watch = Stopwatch.StartNew();
             var result = await act();
+            times.Add(string.Create(CultureInfo.InvariantCulture, $"{name} {watch.Elapsed.TotalMilliseconds:0} ms"));
             var commands = counter.Count;
             prices[name] = (commands, await SessionPagesAsync(db) - pages);
             return result;
