@@ -785,24 +785,19 @@ public sealed class DeleteRegistryEntryHandler(
         }
 
         var everything = ids.Concat(parts.Select(p => p.Entry.Id)).ToList();
-        var references = await registries.CountReferencesFromOutsideAsync(everything, ct).ConfigureAwait(false);
-        if (references.Total > 0)
-        {
-            // Блокування: той самий текст відмови, що й у поштучному шляху, — для першого блокованого запису.
-            // Its numbers are its own and those of its parts. One question for the set: each of them scans the archive.
-            var byEntry = await registries.CountReferencesByEntryAsync(everything, ct).ConfigureAwait(false);
-            var ownParts = parts.ToLookup(p => p.Root, p => p.Entry.Id);
-            foreach (var id in ids)
-            {
-                var one = ownParts[id].Prepend(id)
-                    .Aggregate(RegistryEntryReferences.None, (sum, own) => sum.Plus(byEntry.GetValueOrDefault(own, RegistryEntryReferences.None)));
-                if (one.Total > 0)
-                {
-                    throw ReferencedRefusal(found[id], id, one);
-                }
-            }
 
-            throw ReferencedRefusal(found[ids[0]], ids[0], references);
+        // Блокування: той самий текст відмови, що й у поштучному шляху, — для першого блокованого запису.
+        // Its numbers are its own and those of its parts. One question for the set, because each of them scans the archive.
+        var byEntry = await registries.CountReferencesByEntryAsync(everything, ct).ConfigureAwait(false);
+        var ownParts = parts.ToLookup(p => p.Root, p => p.Entry.Id);
+        foreach (var id in ids)
+        {
+            var references = ownParts[id].Prepend(id)
+                .Aggregate(RegistryEntryReferences.None, (sum, own) => sum.Plus(byEntry.GetValueOrDefault(own, RegistryEntryReferences.None)));
+            if (references.Total > 0)
+            {
+                throw ReferencedRefusal(found[id], id, references);
+            }
         }
 
         var now = clock.UtcNow;
