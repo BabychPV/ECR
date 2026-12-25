@@ -168,11 +168,11 @@ public sealed partial class YearLayoutYearModesApiTests
                     @run datetime2 = '{Now:yyyy-MM-dd'T'HH:mm:ss}', @tag nvarchar(20) = N'P{Guid.NewGuid():N}';
             DECLARE @changed datetime2 = {(state == "registries changed after the run" ? "DATEADD(hour, 1, @run)" : "DATEADD(day, -10, @run)")};
             DECLARE @edited int = {(state == "edited after the run" ? 1 : 0)};
-            """) + Arrangement.Replace("/*tables*/", string.Join(',', tables), StringComparison.Ordinal)).ConfigureAwait(false);
+            """) + PriceArrangement.Replace("/*tables*/", string.Join(',', tables), StringComparison.Ordinal)).ConfigureAwait(false);
         await RunAsync(connection, "EXEC sys.sp_updatestats").ConfigureAwait(false);
     }
 
-    private const string Arrangement = """
+    private const string PriceArrangement = """
 
         SET NOCOUNT ON; SET XACT_ABORT ON;
         DECLARE @name nvarchar(200) = NCHAR(123) + N'"en":"Price"' + NCHAR(125);
