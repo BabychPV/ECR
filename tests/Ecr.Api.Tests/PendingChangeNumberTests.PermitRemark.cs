@@ -21,11 +21,14 @@ public sealed partial class PendingChangeNumberTests
     /// A sheet of the year, February is approved, the permit now gives another limit. The approved month keeps the old one, and the answer of
     /// «Refresh from the permit» says so - on whatever page of the year the person presses the button.
     /// </summary>
+    /// <remarks>
+    /// The later months are opened while the binding is off, so they get the rows of January and nothing from the permit: with the binding on
+    /// they cannot be opened today (<see cref="A_later_month_of_a_year_sheet_with_rows_of_a_permit_opens"/>).
+    /// </remarks>
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(3, true)]
-    [InlineData(3, false)]
-    public async Task A_limit_held_back_by_an_approved_month_is_named_after_a_refresh(int month, bool openedBefore)
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task A_limit_held_back_by_an_approved_month_is_named_after_a_refresh(int month)
     {
         var (doc, h) = await PermitDocumentAsync();
         await using var _ = h;
@@ -35,10 +38,15 @@ public sealed partial class PendingChangeNumberTests
         {
             var userName = await YearOfPermitAsync(doc);
             using var app = FailFirstEnqueue.StoppedQueueHost(sql, plan: null);
-            foreach (var opened in new[] { January, new PeriodKey(202602) }.Concat(openedBefore ? [page] : []).Distinct())
+            await OpenAsync(app, January);
+            await SwitchBindingAsync(false);
+            using (var other = FailFirstEnqueue.StoppedQueueHost(sql, plan: null))
             {
-                await OpenAsync(app, opened);
+                await OpenAsync(other, new PeriodKey(202602));
+                await OpenAsync(other, new PeriodKey(202603));
             }
+
+            await SwitchBindingAsync(true);
 
             await ApprovedMonths.ApproveAsync(sql, doc.DocumentId, doc.SheetDefId, new PeriodKey(202602));
             var limitColumn = await ColumnCodeAsync(db, doc.ColumnDefIds[1]);
@@ -70,6 +78,10 @@ public sealed partial class PendingChangeNumberTests
         {
             await YearLayoutCleanup.ResetAsync(db, [doc.TemplateVersionId]);
         }
+
+        async Task SwitchBindingAsync(bool on)
+            => Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.PermitSheetBinding SET IsActive = {on} WHERE SheetTableDefId = {doc.TableDefId}"));
 
         async Task OpenAsync(EcrApiFactory app, PeriodKey period)
         {

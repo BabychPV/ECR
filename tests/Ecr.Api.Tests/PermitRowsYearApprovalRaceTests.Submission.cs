@@ -33,6 +33,15 @@ public sealed partial class PermitRowsYearApprovalRaceTests
             var gate = new CommitGate();
             using var app = AppWith(gate);
             using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+
+            // March is opened before January: opened after it, March cannot be opened at all today, and that is another test
+            // (PendingChangeNumberTests.A_later_month_of_a_year_sheet_with_rows_of_a_permit_opens). January is still opened for the first time.
+            await using (var before = app.Services.CreateAsyncScope())
+            {
+                await before.ServiceProvider.GetRequiredService<IRowStore>()
+                    .EnsureTableInstancesAsync(s.Doc.DocumentId, new PeriodKey(March), CancellationToken.None).ConfigureAwait(true);
+            }
+
             await using var scope = app.Services.CreateAsyncScope();
             Task Open() => scope.ServiceProvider.GetRequiredService<IRowStore>()
                 .EnsureTableInstancesAsync(s.Doc.DocumentId, new PeriodKey(January), CancellationToken.None);
