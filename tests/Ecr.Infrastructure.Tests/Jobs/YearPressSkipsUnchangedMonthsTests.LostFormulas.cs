@@ -38,7 +38,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                 CancellationToken.None);
         }
 
-        Assert.Equal([202604], await OutOfDateAsync(document));
+        var outOfDate = await OutOfDateAsync(document);
+        Assert.Equal([202604], outOfDate);
 
         var again = await PressAsync(builder, document, screen: 202601, Press.AddMinutes(20));
 
