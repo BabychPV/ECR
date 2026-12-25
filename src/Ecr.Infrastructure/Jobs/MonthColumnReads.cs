@@ -72,6 +72,7 @@ internal static class MonthColumnReads
     }
 
     /// <summary>The month <see cref="OnlyMonthOf"/> gives for the bindings of some methodologies, asked of the database: the same rule.</summary>
+    /// <remarks>⛔ No <c>let</c> for the outputs: EF can't translate a query that is kept in a variable, and finds out only when it runs.</remarks>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
     /// <param name="tableDefIds">Its tables.</param>
@@ -82,17 +83,18 @@ internal static class MonthColumnReads
         return (from b in db.CalculationBindings.AsNoTracking()
             where b.IsActive && tableDefIds.Contains(b.TableDefId) && methodologyIds.Contains(b.MethodologyId)
             join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
-            let outputs = db.MethodologyOutputs.Where(
-                o => db.MethodologyVersions.Any(v => v.Id == o.MethodologyVersionId && v.MethodologyId == b.MethodologyId))
             select new OnlyMonth(
                 b.MethodologyId,
                 c.IsMonthColumn
                 && db.TableDefs.Any(t => t.Id == b.TableDefId && !copied.Contains(t.SheetDefId) && db.SheetDefs.Any(
                     s => s.Id == t.SheetDefId
                          && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId && v.Layout == TemplateLayout.YearWithMonthColumns)))
-                && outputs.Any() && !db.MethodologyDependencies.Any(d => d.ToMethodologyId == b.MethodologyId)
+                && db.MethodologyOutputs.Any(
+                    o => db.MethodologyVersions.Any(v => v.Id == o.MethodologyVersionId && v.MethodologyId == b.MethodologyId))
+                && !db.MethodologyDependencies.Any(d => d.ToMethodologyId == b.MethodologyId)
                 && !db.ColumnDefs.Any(x => x.TableDefId == b.TableDefId && !x.IsDeleted && x.IsMonthColumn && x.MonthNumber != c.MonthNumber
-                                           && outputs.Any(o => o.Code == x.Code))
+                                           && db.MethodologyOutputs.Any(o => o.Code == x.Code && db.MethodologyVersions.Any(
+                                               v => v.Id == o.MethodologyVersionId && v.MethodologyId == b.MethodologyId)))
                     ? c.MonthNumber
                     : null))
             .Distinct();
