@@ -448,20 +448,19 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// AC-1 / AC-U: a yearly template (<c>YearWithMonthColumns</c> layout) — both "months in columns" and "instance per period"
-    /// cannot be bound, and the server says so BEFORE the form (<c>cell-binding-support</c>) with the same router that refuses
-    /// the write; the refusal title is its own, not "mapping is not in that state". A regular template's table can be bound.
+    /// pi-binding-year: month columns of a yearly template (<c>YearWithMonthColumns</c> layout) are bound as in a regular one, in
+    /// "months in columns" and in "instance per period", and the support answer the dialog asks for says so.
     /// </summary>
     /// <remarks>The layout registry is pinned to the test's version: the real one reads the shared database (B121).</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Yearly_layout_does_not_offer_binding_regular_one_does()
+    public async Task Month_columns_of_a_yearly_layout_are_bound_as_in_a_regular_one()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var year = await builder.BuildAsync(
-            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, monthColumns: 12,
+            periodKey: 202601, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Fixed, monthColumns: 12,
             layoutKind: TableLayoutKind.MonthsInColumns, ct: CancellationToken.None);
         var perPeriod = await builder.AddTableAsync(year, TableLayoutKind.PerPeriodInstance, monthColumns: 12, rowCount: 1);
         var plain = await ArrangeAsync();
@@ -474,17 +473,19 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
             using var support = await admin.GetAsync(new Uri($"/api/v1/tables/{tableId}/cell-binding-support", UriKind.Relative));
             Assert.True(support.StatusCode == HttpStatusCode.OK, $"{support.StatusCode}: {app.ErrorsText}");
             var body = await JsonAsync(support);
-            Assert.False(body.GetProperty("bindable").GetBoolean());
-            Assert.Equal("piBinding.routedTable", body.GetProperty("reasonKey").GetString());
+            Assert.True(body.GetProperty("bindable").GetBoolean(), body.GetRawText());
+            Assert.Equal(JsonValueKind.Null, body.GetProperty("reasonKey").ValueKind);
         }
 
-        using var refused = await admin.PostAsJsonAsync(
+        await using var db = Db();
+        var row = await db.RowDefs.Where(r => r.TableDefId == year.TableDefId).Select(r => r.RowKeyValue).SingleAsync();
+        using var bound = await admin.PostAsJsonAsync(
             new Uri("/api/v1/cell-bindings", UriKind.Relative),
-            Body(plain with { DraftId = 0, TableDefId = year.TableDefId, Months = [.. year.MonthColumnDefIds] }) );
-        var refusal = await JsonAsync(refused);
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("err.ECR-INT-0409.bindingRoutedTable", refusal.GetProperty("messageKey").GetString());
-        Assert.NotEqual("The mapping is not in that state", refusal.GetProperty("title").GetString());
+            Body(plain with { DraftId = 0, TableDefId = year.TableDefId, Months = [.. year.MonthColumnDefIds], Row = row }));
+        var made = await JsonAsync(bound);
+        Assert.True(bound.StatusCode == HttpStatusCode.Created, $"{bound.StatusCode}: {made.GetRawText()}\n{app.ErrorsText}");
+        Assert.Equal(12, made.GetProperty("bindings").GetArrayLength());
+        await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE TableDefId = {year.TableDefId}");
 
         using var ok = await admin.GetAsync(new Uri($"/api/v1/tables/{plain.TableDefId}/cell-binding-support", UriKind.Relative));
         var okBody = await JsonAsync(ok);
