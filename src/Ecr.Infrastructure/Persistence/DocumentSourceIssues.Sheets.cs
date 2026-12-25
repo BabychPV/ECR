@@ -32,8 +32,8 @@ internal sealed partial class DocumentSourceIssues
     }
 
     /// <summary>
-    /// Reads together what <see cref="ListAsync"/> needs for many documents, so that a document of the list costs no command of its own:
-    /// approvals, sources, recorded states and the journal of the sources.
+    /// Reads together what <see cref="ListAsync"/> needs for many documents: approvals, links, recorded states and the journal of the sources.
+    /// A document of the list costs no command of its own; a source document does, once for all documents that read it.
     /// </summary>
     /// <param name="months">Document - its periods.</param>
     /// <param name="ct">Cancellation token.</param>
