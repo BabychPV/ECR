@@ -515,6 +515,7 @@ public sealed partial class JobWorker(
     {
         try
         {
+            var marked = await MarkExpiringAsync().ConfigureAwait(false);
             IReadOnlyList<string> ended;
             await using (var scope = scopes.CreateAsyncScope())
             {
@@ -525,7 +526,7 @@ public sealed partial class JobWorker(
 
             // B80 N5: системне закриття (отруйна, скасована з мертвим власником) «залежних з затвердженими» —
             // покрита ними звичайна робота повертається.
-            await MarkReadersAsync(ended).ConfigureAwait(false);
+            await MarkReadersAsync([.. ended.Except(marked, StringComparer.Ordinal)]).ConfigureAwait(false);
             await ReturnCoveredAsync(ended).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Прибирання — не робота воркера: збій іде в журнал, цикл живе.
@@ -583,11 +584,6 @@ public sealed partial class JobWorker(
             // людиною виконуваної) — покрита робота повертається. Стан читається з бази після фіксації: відкладена,
             // повернута в чергу чи втрачена оренда — не кінець, і повернення не буде.
             // ✎ B80-N5f: ціль NULL (знята чергою) — за payload.
-            if (phases.NotDone && FailedFormulaJobMarks.IsCandidate(job.JobCode))
-            {
-                await MarkReadersAsync([job.Claim.JobId]).ConfigureAwait(false);
-            }
-
             if (ApprovedDependentsFallback.IsCandidate(job.JobCode, job.TargetKey, job.PayloadJson))
             {
                 await ReturnCoveredAsync([job.Claim.JobId]).ConfigureAwait(false);
@@ -656,9 +652,6 @@ public sealed partial class JobWorker(
         public long BodyStarted { get; set; }
 
         public long BodyEnded { get; set; }
-
-        /// <summary>The job ended for good without its result: failed, cancelled, stopped at a limit. Not when it waits for another attempt.</summary>
-        public bool NotDone { get; set; }
     }
 
     private async Task ExecuteClaimedAsync(ClaimedJob job, JobPhaseClock phases, CancellationToken stopping)
@@ -726,7 +719,7 @@ public sealed partial class JobWorker(
 #pragma warning restore CA1031
         {
             LogJobResolveFailed(logger, job.JobCode, claim.JobId, ex);
-            phases.NotDone = true;
+            await MarkLostFormulasAsync(job).ConfigureAwait(false);
             await SettleAsync(claim.JobId, q => q.FailAsync(
                     claim, Ecr.Application.Errors.StoredMessage.Encode("jobs.notResolvable", ("jobCode", job.JobCode)), ErrorCodes.Internal, CancellationToken.None))
                 .ConfigureAwait(false);
@@ -737,7 +730,7 @@ public sealed partial class JobWorker(
         {
             // ⛔ Невідома задача — гучна відмова, не вічне «виконується».
             LogUnknownJob(logger, job.JobCode, claim.JobId);
-            phases.NotDone = true;
+            await MarkLostFormulasAsync(job).ConfigureAwait(false);
             await SettleAsync(claim.JobId, q => q.FailAsync(
                     claim, Ecr.Application.Errors.StoredMessage.Encode("jobs.notRegistered", ("jobCode", job.JobCode)), ErrorCodes.Internal, CancellationToken.None))
                 .ConfigureAwait(false);
@@ -853,7 +846,7 @@ public sealed partial class JobWorker(
         if (lease.TimedOut && !lease.CancelRequested && !stopping.IsCancellationRequested
             && (cancelled || failure is not null))
         {
-            phases.NotDone = true;
+            await MarkLostFormulasAsync(job).ConfigureAwait(false);
             await FailOvertimeAsync(job, clock).ConfigureAwait(false);
             return;
         }
@@ -883,7 +876,7 @@ public sealed partial class JobWorker(
             {
                 // Д-1 (огляд O1): комірки задачі злиття — у нову задачу цілі ДО Failed. Навпаки
                 // збій між двома записами губив би їх; так — щонайбільше зайвий перерахунок.
-                phases.NotDone = true;
+                await MarkLostFormulasAsync(job).ConfigureAwait(false);
                 await RequeueExhaustedAsync(job).ConfigureAwait(false);
                 await FailDeferralExhaustedAsync(job, deferred, clock.UtcNow - since!.Value, clock).ConfigureAwait(false);
                 return;
@@ -899,7 +892,11 @@ public sealed partial class JobWorker(
         {
             // Зупинка хоста без запиту скасування — задачу не скасовано, її повертають у чергу.
             var shutdown = stopping.IsCancellationRequested && !lease.CancelRequested;
-            phases.NotDone = !shutdown;
+            if (!shutdown)
+            {
+                await MarkLostFormulasAsync(job).ConfigureAwait(false);
+            }
+
             await SettleAsync(claim.JobId, q => shutdown
                     ? q.ReleaseAsync(claim, CancellationToken.None)
                     : q.AcknowledgeCancelAsync(claim, CancellationToken.None))
@@ -932,7 +929,7 @@ public sealed partial class JobWorker(
             return;
         }
 
-        phases.NotDone = true;
+        await MarkLostFormulasAsync(job).ConfigureAwait(false);
         LogJobFailed(logger, claim.JobId, job.JobCode, failure);
         Observability.InfrastructureMetrics.RecordJobFailed(job.JobCode, "error");
         var reason = JobRetryPolicy.FailureText(failure, correlationId);
@@ -1192,29 +1189,51 @@ public sealed partial class JobWorker(
     }
 
     /// <summary>
+    /// The job ends for good without its result (failed, cancelled, stopped at a limit; not when it waits for another attempt): what it had to
+    /// work out is marked first. ⛔ Before its row is closed: a process that dies in between leaves a job that is taken over, not a job that is
+    /// over and says nothing. If it is taken over and succeeds, the mark costs one recalculation of the month.
+    /// </summary>
+    private Task MarkLostFormulasAsync(ClaimedJob job)
+        => FailedFormulaJobMarks.IsCandidate(job.JobCode)
+            ? WithMarksAsync(job.Claim.JobId, marks => marks.OnNotDoneAsync(job.Claim.JobId, job.PayloadJson, CancellationToken.None))
+            : Task.CompletedTask;
+
+    /// <summary>The same for the jobs that the queue is about to close because their workers are gone.</summary>
+    /// <returns>Jobs that have their marks.</returns>
+    private async Task<IReadOnlyList<string>> MarkExpiringAsync()
+    {
+        IReadOnlyList<string> marked = [];
+        await WithMarksAsync(
+                "(expired)",
+                async marks => marked = await marks.OnExpiringAsync(JobQueueLimits.MaxReclaims, CancellationToken.None).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        return marked;
+    }
+
+    /// <summary>
     /// The jobs ended without their result: the months that read what they had to work out are marked (<see cref="FailedFormulaJobMarks"/>;
     /// it leaves out other jobs and those that go on).
     /// </summary>
-    private async Task MarkReadersAsync(IReadOnlyCollection<string> jobIds)
-    {
-        if (jobIds.Count == 0)
-        {
-            return;
-        }
+    private Task MarkReadersAsync(IReadOnlyCollection<string> jobIds)
+        => jobIds.Count == 0
+            ? Task.CompletedTask
+            : WithMarksAsync(string.Join(", ", jobIds), marks => marks.OnEndedAsync(jobIds, CancellationToken.None));
 
+    private async Task WithMarksAsync(string jobs, Func<FailedFormulaJobMarks, Task> mark)
+    {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
             if (scope.ServiceProvider.GetService<FailedFormulaJobMarks>() is { } marks)
             {
-                await marks.OnEndedAsync(jobIds, CancellationToken.None).ConfigureAwait(false);
+                await mark(marks).ConfigureAwait(false);
             }
         }
-#pragma warning disable CA1031 // The jobs are closed already; the worker lives on.
+#pragma warning disable CA1031 // The jobs are over with or without the marks; the worker lives on.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            LogMarkReadersFailed(logger, string.Join(", ", jobIds), ex);
+            LogMarkReadersFailed(logger, jobs, ex);
         }
     }
 
