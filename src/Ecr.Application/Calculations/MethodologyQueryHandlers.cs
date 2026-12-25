@@ -296,7 +296,8 @@ public sealed class SimulateMethodologyHandler(
     /// </remarks>
     internal static string Describe(CalculationTraceStep step)
     {
-        var line = $"{step.StepOrder}. {step.StepCode} = {step.Value}";
+        // F118: the number as formulas write it, not in the language of the server.
+        var line = string.Create(CultureInfo.InvariantCulture, $"{step.StepOrder}. {step.StepCode} = {step.Value}");
 
         // ⚠ `TraceJson` тут несе КОД ПОМИЛКИ-значення: саме його кладе туди
         // `GenericCalculationModule` (`s.Error` у п'ятій позиції). Ім'я поля
