@@ -425,6 +425,56 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>What the present run of the document calculated.</summary>
+    /// <summary>
+    /// A run of the second sheet waits for the document, or for a registry, and the first sheet is marked in that time. The run starts after the mark, so
+    /// it would end the mark without having calculated the first sheet: it has to calculate the document.
+    /// </summary>
+    /// <remarks>The mark is written just before the job takes its start, which it does after the wait for the document.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-B1")]
+    public async Task A_mark_written_while_a_run_of_another_sheet_waits_makes_it_a_run_of_the_document()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
+        var marked = 0;
+        var waiting = new BeforeTheStart(async () =>
+        {
+            await using var other = arranged.Builder.CreateContext();
+            marked = await OutOfDateMarks.MarkAsync(
+                other, new TestClock(Now.AddMinutes(1)), arranged.Document.ProjectId,
+                [new(arranged.Document.DocumentId, arranged.Document.PeriodKey.Value, arranged.Document.SheetDefId)],
+                CellChangeOrigins.HeaderChanged, CancellationToken.None);
+        });
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString).AddInterceptors(waiting).Options);
+
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 2_000m, at: Now.AddMinutes(2), context: db);
+
+        Assert.Equal(1, marked);
+        Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+    }
+
+    /// <summary>Does something once, before the job looks whether a registry is being written: the last thing before it takes its start.</summary>
+    private sealed class BeforeTheStart(Func<Task> act) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!_done && command.CommandText.Contains("WITH (REPEATABLEREAD, FORCESEEK)", StringComparison.Ordinal))
+            {
+                _done = true;
+                await act();
+            }
+
+            return result;
+        }
+    }
+
     private static async Task<string?> ScopeOfRunAsync(Arranged arranged)
     {
         await using var db = arranged.Builder.CreateContext();
