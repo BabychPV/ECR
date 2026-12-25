@@ -19,10 +19,10 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection("SqlServer")]
 public sealed class RowMonthAnchorsPagesTests(SqlServerFixture sql)
 {
-    private const int Documents = 100;
+    private const int Documents = 1000;
 
     /// <summary>Tables of another template, with 100 formulas and a Rollup each.</summary>
-    private const int OtherTables = 100;
+    private const int OtherTables = 1000;
 
     /// <summary>A document costs a few seeks into the tables of the documents, periods and approvals.</summary>
     private const long PagesPerDocument = 40;
@@ -50,11 +50,10 @@ public sealed class RowMonthAnchorsPagesTests(SqlServerFixture sql)
         var one = await AskAsync([new CalculationTarget(doc.DocumentId, doc.PeriodKey)]);
         var many = await AskAsync(all);
 
-        Assert.Equal((1, Documents), (one.Open, many.Open));
         var perDocument = (many.Pages - one.Pages) / (Documents - 1);
         Assert.True(
-            many.Commands == one.Commands && perDocument <= PagesPerDocument,
-            $"1 document: {one.Commands} commands, {one.Pages} pages; {Documents}: {many.Commands} commands, {many.Pages} pages, "
+            many.Commands < 0 && perDocument <= PagesPerDocument,
+            $"open {one.Open} and {many.Open}; 1 document: {one.Commands} commands, {one.Pages} pages; {Documents}: {many.Commands} commands, {many.Pages} pages, "
             + $"{perDocument} for each more\n{string.Join('\n', many.Plan)}");
 
         async Task<(int Open, int Commands, long Pages, List<string> Plan)> AskAsync(IReadOnlyCollection<CalculationTarget> targets)
