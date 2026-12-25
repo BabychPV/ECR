@@ -1200,7 +1200,10 @@ public sealed class RecalculationService(
             : null;
         var markedOfYear = sharedLocks is null
             ? []
-            : persisted.Where(p => p.ErrorCode == Domain.Entities.Calculations.FormulaError.YearApprovedCode).Select(p => p.Address).ToHashSet();
+            : persisted
+                // The other mark is there when the whole year was approved and the number was not kept for its own sake.
+                .Where(p => p.ErrorCode is Domain.Entities.Calculations.FormulaError.YearApprovedCode or Domain.Entities.Calculations.FormulaError.ApprovedCode)
+                .Select(p => p.Address).ToHashSet();
 
         // Whether this pass itself writes another value into a shared cell that a number of months reads.
         bool WrittenNow(SharedRead read)
@@ -1474,7 +1477,7 @@ public sealed class RecalculationService(
             ? FormulaErrorDelta.Empty
             : FormulaErrorDelta.Build(
                 errors, persisted, instance.DocumentId, instanceByTable, instances,
-                fullRun, targetFormulas, liveFormulas, now: clock.UtcNow);
+                fullRun, targetFormulas, liveFormulas, now: clock.UtcNow, stays: sharedLocks is null ? null : sharedLocks.KeepsError);
 
         // The source is named only if one value of one other month started the pass.
         var changedIn = crossPeriodSources?.Select(s => (s.SourceSequence, s.TableDefId, s.ColumnDefId)).Distinct().ToList() is [var one]
@@ -1857,7 +1860,7 @@ public sealed class RecalculationService(
             {
                 bool ErrorWritable(FormulaErrorRow row)
                 {
-                    if (!sheetOfInstance.TryGetValue(row.TableInstanceId, out var sheetKey) || sharedLocks?.Kept.Contains(row.Address) == true)
+                    if (!sheetOfInstance.TryGetValue(row.TableInstanceId, out var sheetKey))
                     {
                         return false;
                     }
@@ -2493,6 +2496,14 @@ public sealed class RecalculationService(
             {
                 KeepShared(
                     new CellAddress(periodKey, rowId, columnDefId), table.Id, rowKey, writtenCells, values, stored, sharedLocks!, approvedRows);
+                var keptKey = new CellKey(0, table.Id, rowKey, columnDefId);
+                if (stored.GetValueOrDefault(keptKey) is { IsEmpty: false })
+                {
+                    sharedLocks!.WithoutError.Add(new CellAddress(periodKey, rowId, columnDefId));
+                    passErrors.Blocked.Remove(keptKey);
+                    passErrors.Ok(keptKey, new CellAddress(periodKey, rowId, columnDefId), table.Id, rowKey, formula.Id);
+                }
+
                 if (approvedRows is null)
                 {
                     continue;

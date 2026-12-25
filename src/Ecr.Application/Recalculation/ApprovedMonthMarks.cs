@@ -28,7 +28,8 @@ internal sealed record ApprovedMonthMarks(
     ApprovedRows? Rows = null)
 {
     /// <summary>Some mark was worked out again or lost its cell: it may have to go, although nothing is written.</summary>
-    public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m)) || Rows?.Different.Values.Any(cells => cells.Count > 0) == true;
+    public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m)) || Rows?.Different.Values.Any(cells => cells.Count > 0) == true
+                           || NotCalculable().Any();
 
     /// <summary>What to write and what to remove.</summary>
     /// <param name="documentId">Document.</param>
@@ -46,7 +47,9 @@ internal sealed record ApprovedMonthMarks(
         var notWritten = different.Select(i => (i.Key, Cells: i.Value.Values.Where(c => kept(i.Key, c)).Select(c => c.Address)));
         if (Rows is not null)
         {
-            notWritten = notWritten.Concat(Rows.Different.Select(i => (i.Key, Cells: i.Value.Keys.AsEnumerable())));
+            notWritten = notWritten.Concat(Rows.Different.Select(i => (i.Key, Cells: i.Value.Keys.AsEnumerable())))
+                .Concat(NotCalculable().GroupBy(o => o.TableDefId).SelectMany(t => instances.Where(i => i.TableDefId == t.Key).Take(1)
+                    .Select(i => (i.TableInstanceId, Cells: t.Select(o => o.Address)))));
         }
 
         foreach (var (instanceId, cells) in notWritten)
@@ -76,6 +79,10 @@ internal sealed record ApprovedMonthMarks(
 
         return (upserts, [.. Stored.Where(m => IsLeftOver(m) || (IsWorkedOut(m) && !still.Contains(m.Address))).Select(m => m.Address)]);
     }
+
+    /// <summary>Kept numbers of the year that can't be calculated today: the number stands there, and nothing else would say so.</summary>
+    private IEnumerable<FormulaCellOutcome> NotCalculable()
+        => Rows is null ? [] : Rows.WorkedOut.Outcomes.Values.Where(o => o.Kind is not null && Rows.OfYear.Contains(o.Address) && HasNumber(o));
 
     private bool IsLeftOver(FormulaErrorRow mark) => OutcomeOf(mark.Address) is null && IsGone(mark.FormulaDefId);
 

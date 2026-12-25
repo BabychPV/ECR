@@ -662,7 +662,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   for (const [id, acc] of calc) {
     const { cause, sheet } = acc;
     // The entry belongs to the first month of the year only because the value is worked out there; every month shows it.
-    const ofYear = ['yearHeld', 'yearHeldMethodology', 'yearOutdated', 'yearMissing'].includes(cause.kind);
+    const ofYear = ['yearHeld', 'yearHeldMethodology', 'yearOutdated', 'yearMissing', 'yearNumber'].includes(cause.kind);
     const months = ofYear ? '' : monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
