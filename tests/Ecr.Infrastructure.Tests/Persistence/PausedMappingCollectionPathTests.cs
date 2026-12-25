@@ -180,24 +180,29 @@ public sealed class PausedMappingCollectionPathTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "row-formula-readers")]
-    [InlineData(FormulaScope.Cell)]
-    [InlineData(FormulaScope.Row)]
-    public async Task A_column_written_by_a_formula_of_a_cell_or_of_a_row_has_a_formula_in_the_preview(FormulaScope scope)
+    [InlineData(FormulaScope.Cell, false, true)]
+    [InlineData(FormulaScope.Row, false, false)]
+    [InlineData(FormulaScope.Row, true, true)]
+    public async Task A_column_written_by_formulas_of_cells_or_of_every_row_has_a_formula_in_the_preview(FormulaScope scope, bool everyRow, bool filled)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(ct: CancellationToken.None);
         await using var db = builder.CreateContext();
-        var formula = new FormulaDef(chain.TableDefId, scope, "1", ExpressionDialect.Template);
-        if (scope == FormulaScope.Cell)
+        foreach (var row in everyRow ? chain.RowDefIds : [chain.RowDefIds[0]])
         {
-            formula.AssignCell(chain.RowDefIds[0], chain.ColumnDefIds[2]);
-        }
-        else
-        {
-            formula.AssignRow(chain.RowDefIds[0]);
+            var formula = new FormulaDef(chain.TableDefId, scope, "1", ExpressionDialect.Template);
+            if (scope == FormulaScope.Cell)
+            {
+                formula.AssignCell(row, chain.ColumnDefIds[2]);
+            }
+            else
+            {
+                formula.AssignRow(row);
+            }
+
+            db.FormulaDefs.Add(formula);
         }
 
-        db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync(CancellationToken.None);
         var stand = await ArrangeAsync(db, chain, keepEntityActive: true);
         try
@@ -205,7 +210,7 @@ public sealed class PausedMappingCollectionPathTests(SqlServerFixture sql)
             var data = await new MappingPreviewStore(db).LoadAsync(
                 stand.SourceEntityId, FromUtc, ToUtc, maxPoints: 100, CancellationToken.None);
 
-            Assert.True(Assert.Single(data!.Columns, c => c.ColumnDefId == chain.ColumnDefIds[2]).HasFormula);
+            Assert.Equal(filled, Assert.Single(data!.Columns, c => c.ColumnDefId == chain.ColumnDefIds[2]).HasFormula);
         }
         finally
         {

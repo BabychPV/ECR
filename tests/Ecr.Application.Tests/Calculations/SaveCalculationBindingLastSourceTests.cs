@@ -190,6 +190,20 @@ public sealed class SaveCalculationBindingLastSourceTests
         Assert.False(saved.IsActive);
     }
 
+    /// <summary>The total has a formula, the row beside it has none: without the methodology its cell would stay empty.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task Unbinding_is_refused_when_only_the_total_has_a_formula()
+    {
+        Locked(TemplateVersionStatus.Published);
+        _structure = StructureWithColumnFormula(ofRow: true, ordinaryRow: true);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => Unbind(MethodologyId, "OUT1"));
+
+        Assert.Equal(ErrorCodes.LastSourceOfPublishedColumn, error.ErrorCode);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public async Task Відв_язка_останнього_джерела_на_чернетці_проходить()
@@ -260,7 +274,7 @@ public sealed class SaveCalculationBindingLastSourceTests
     private void Commit() => _committed = [.. _rows.Where(b => b.IsActive).Select(b => b.ColumnDefId)];
 
     /// <summary>Версія, у якій колонку рахує формула шаблону (область <c>Column</c>).</summary>
-    private static TemplateVersion StructureWithColumnFormula(bool ofRow = false)
+    private static TemplateVersion StructureWithColumnFormula(bool ofRow = false, bool ordinaryRow = false)
     {
         var version = new TemplateVersion(1, "1.0.0.0", 1, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Name("S1"), 1);
@@ -278,6 +292,12 @@ public sealed class SaveCalculationBindingLastSourceTests
         var row = new RowDef(TableDefId, RowKey.Create("TOTAL"), 1, Name("Total"), RowKind.Item);
         typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(row, 77);
         table.AddRow(row);
+        if (ordinaryRow)
+        {
+            var ordinary = new RowDef(TableDefId, RowKey.Create("R1"), 2, Name("R1"), RowKind.Item);
+            typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(ordinary, 78);
+            table.AddRow(ordinary);
+        }
 
         var formula = new FormulaDef(TableDefId, ofRow ? FormulaScope.Row : FormulaScope.Column, "1", ExpressionDialect.Template);
         if (ofRow)

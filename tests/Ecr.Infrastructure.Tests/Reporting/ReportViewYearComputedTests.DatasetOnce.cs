@@ -120,6 +120,32 @@ public sealed partial class ReportViewYearComputedTests
         }
     }
 
+    /// <summary>
+    /// The row beside such a total keeps a value a person entered. It belongs to January and is approved with it, whatever September is: otherwise
+    /// a report of approved numbers loses the row.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task An_entered_shared_value_beside_a_total_of_a_row_has_the_status_of_its_month()
+    {
+        try
+        {
+            var (tpl, v, doc) = await YearSheetAsync(layout: 1, firstMonth: 1, sharedInR2: FormulaScope.Row);
+            await AddCellAsync(doc, v.TableId, 209901, v.Cols["SHARED"], 7, calculated: true, rowKey: "R2");
+            await StatesAsync(doc, v.TableId, (209901, 2), (209909, 0));
+            var view = await PublishDatasetAsync(tpl, ReportDatasetSourceShape.Wide, "PLAIN_M09");
+
+            var rows = await QueryAsync($"SELECT _RowKey, [Shared], _Status FROM rpt.[{view}] WHERE _DocumentId = {doc} ORDER BY _RowKey");
+
+            Assert.Equal([("R1", 11m, (byte)2), ("R2", 7m, (byte)0)], rows.Select(r => ((string)r[0]!, (decimal)r[1]!, (byte)r[2]!)));
+        }
+        finally
+        {
+            await StatesAsync(_documents.Count == 0 ? 0 : _documents[^1], 0);
+            await CleanupAsync();
+        }
+    }
+
     /// <summary>A document whose January was never opened: its rows still stand for the year (its first period), and no value is lost.</summary>
     [Fact]
     [Trait("Requirement", "rpt-shared-value-once")]

@@ -190,6 +190,35 @@ public sealed class PublishChecksTests
         Assert.False(jan.IsComputed);
     }
 
+    /// <summary>
+    /// A formula of a row fills its own row only. The column has its numbers without a formula of its own only when every row of data has one, and
+    /// never in a table where people add rows.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "row-formula-readers")]
+    [InlineData(TableRowMode.Fixed, 1, false)]
+    [InlineData(TableRowMode.Fixed, 21, true)]
+    [InlineData(TableRowMode.Dynamic, 21, false)]
+    [InlineData(TableRowMode.Mixed, 21, false)]
+    public void A_formula_column_beside_ordinary_rows_needs_a_formula_in_every_row(TableRowMode mode, int rowsWithFormula, bool published)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var table = builder.Table(builder.Sheet("Water"), "Main", mode);
+        builder.Column(table, "Sum", CellDataType.Formula);
+        builder.Row(table, "HEAD", 1, RowKind.Header);
+        var rows = new List<RowDef> { builder.Row(table, "TOTAL", 2) };
+        rows.AddRange(Enumerable.Range(1, 20).Select(i => builder.Row(table, $"R{i}", i + 2)));
+        foreach (var row in rows.Take(rowsWithFormula))
+        {
+            builder.Formula(table, "1", FormulaScope.Row, row: row);
+        }
+
+        var found = PublishChecks.CheckStructure(builder.Version()).Count(d => d.Code == ExpressionErrors.CalculatedWithoutSource);
+
+        Assert.Equal(published ? 0 : 1, found);
+    }
+
     /// <summary>The only row of the table has a formula, so the column has a value in every row: the version can be published.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
