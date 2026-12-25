@@ -795,8 +795,9 @@ BEGIN
     ------------------------------------------------------------------------
     -- The locks first, and this procedure is the one that gives way. People go on working in the other years: a save has its row and then
     -- wants its cell, the first opening of a month has the instance and then writes rows, so no order of whole tables fits both. Whoever
-    -- asks for a table meanwhile queues behind this wait. So each lock is waited for 2 seconds at most (six tables, about 12 seconds in an
-    -- attempt), and after that or a deadlock everything is given back, the others go on, and it is tried again after 5 seconds. Nothing is
+    -- asks for a table meanwhile queues behind this wait. So each lock is waited for 1 second at most (six tables, about 6 seconds in an
+    -- attempt, shorter than the 15 seconds a cell save waits: `LockWaitGuard.LockTimeoutMs`), and after that or a deadlock everything is
+    -- given back, the others go on, and it is tried again after 5 seconds. Nothing is
     -- changed or read before the last lock is there, and the copy of step 1 stays, so a repetition costs nothing. The end is 30 minutes: then
     -- the run is `Failed` as after any other error.
     --
@@ -809,7 +810,7 @@ BEGIN
     BEGIN
         BEGIN TRY
             SET DEADLOCK_PRIORITY LOW;
-            SET LOCK_TIMEOUT 2000;
+            SET LOCK_TIMEOUT 1000;
 
             BEGIN TRAN;
 

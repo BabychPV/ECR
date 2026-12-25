@@ -13,7 +13,7 @@ public sealed partial class RestoreYearTests
     /// there has its row and then writes its cell, as every writer does. The edit is saved and the year is moved.
     /// </summary>
     /// <remarks>
-    /// Mutation: in step 2 of <c>arc.usp_ArchiveYear</c> remove <c>SET DEADLOCK_PRIORITY LOW</c> and <c>SET LOCK_TIMEOUT 2000</c> - red, the edit can be
+    /// Mutation: in step 2 of <c>arc.usp_ArchiveYear</c> remove <c>SET DEADLOCK_PRIORITY LOW</c> and <c>SET LOCK_TIMEOUT 1000</c> - red, the edit can be
     /// the victim of a deadlock; let the CATCH of the loop throw at once - red, the transfer fails.
     /// </remarks>
     [Fact]
