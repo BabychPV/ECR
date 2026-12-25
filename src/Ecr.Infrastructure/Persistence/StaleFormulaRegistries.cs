@@ -91,22 +91,22 @@ internal static class StaleFormulaRegistries
     /// formulas read it and have not been calculated since: it is a column of a statement that runs anyway. Without the table one approved sheet
     /// would hold every sheet that reads any reader of the registry.
     /// <para>
-    /// A change before a last run of ONE sheet comes without a table: what reads that sheet elsewhere was made from its old number, and the table that
-    /// would tell so is the one just calculated. Any run of the document ends that.
+    /// A change before a last run of ONE sheet comes without a table, only with the sheets it left out: what reads that sheet elsewhere was made
+    /// from its old number, and the table that would tell so is the one just calculated. Any run of the document ends that.
     /// </para>
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
-        (SELECT DISTINCT q.Code AS Code, q.ChangedAt AS ChangedAt, td.Id AS TableDefId,
-                CASE WHEN td.Id IS NOT NULL THEN q.CopyId END AS SheetCopyId, td.SheetDefId AS SheetDefId
+        (SELECT DISTINCT q.Code AS Code, q.ChangedAt AS ChangedAt, CASE WHEN q.OfOneSheet = 0 THEN q.TableId END AS TableDefId,
+                CASE WHEN q.OfOneSheet = 0 THEN q.CopyId END AS SheetCopyId, td.SheetDefId AS SheetDefId
            FROM (SELECT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableId, reads.SheetCopyId AS CopyId,
                         CASE WHEN rd.DataChangedAt <= x.StartedAt
                               AND EXISTS (SELECT 1 FROM calc.CalculationRun AS sr WHERE sr.Id = x.RunId AND {FullCalculation.IsOfOneSheet("sr")})
                              THEN 1 ELSE 0 END AS OfOneSheet
                    FROM {ChangedOf(One(document), period)}) AS q
-           LEFT JOIN cfg.TableDef AS td ON td.Id = q.TableId AND q.OfOneSheet = 0
-          ORDER BY Code, TableDefId, SheetCopyId
+           JOIN cfg.TableDef AS td ON td.Id = q.TableId
+          ORDER BY Code, TableDefId, SheetCopyId, SheetDefId
             FOR JSON PATH)
         """;
 
