@@ -174,13 +174,17 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
     public async Task A_sheet_that_prints_its_name_is_submitted_after_waiting()
     {
         var s = await ArrangeAsync(November.NeverOpened, faults: false).ConfigureAwait(true);
+        int column;
         await using (var db = Context())
         {
-            var column = s.Doc.ColumnDefIds[0];
+            // A column of November: one of the whole year is calculated in January, not by opening November.
+            column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.MonthNumber == Nov % 100)
+                .Select(c => c.Id).SingleAsync().ConfigureAwait(true);
             await db.ColumnDefs.Where(c => c.Id == column)
                 .ExecuteUpdateAsync(x => x.SetProperty(c => c.DataType, CellDataType.Formula)).ConfigureAwait(true);
             var formula = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, "SHEETNAME()", ExpressionDialect.Template);
             formula.AssignColumn(column);
+            formula.SetEvaluationOrder(1);
             db.FormulaDefs.Add(formula);
             await db.SaveChangesAsync().ConfigureAwait(true);
         }
@@ -221,7 +225,7 @@ public sealed class UnopenedMonthSubmissionApiTests(SqlServerFixture sql)
         await using var after = Context();
         var kept = await after.SubmissionSnapshots.Where(x => x.DocumentId == s.Doc.DocumentId && x.PeriodKey == Nov)
             .Select(x => x.PayloadJson).SingleAsync().ConfigureAwait(true);
-        Assert.Contains(SubmissionPayload.Read(kept), c => c.Column == s.Doc.ColumnDefIds[0] && !string.IsNullOrEmpty(c.Value));
+        Assert.Contains(SubmissionPayload.Read(kept), c => c.Column == column && !string.IsNullOrEmpty(c.Value));
     }
 
     private static async Task<((HttpStatusCode Status, string Body) Answer, long Ms)> TimedAsync(
