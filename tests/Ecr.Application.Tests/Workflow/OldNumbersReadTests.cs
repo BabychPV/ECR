@@ -385,7 +385,120 @@ public sealed class OldNumbersReadTests
         Assert.Empty(await BehindAsync(_c.Sheet));
 
         SheetMoments? Calculated(int a, int b) => SheetMoments.ReadEntries($$"""{"{{_a.Sheet}}":"{{Text(a)}}","{{_b.Sheet}}":"{{Text(b)}}"}""");
-        static string Text(int minutes) => Found.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// B of March reads A of February, C reads B. The document was calculated at +4, A of February was submitted at +5, and at +10 only another sheet of March
+    /// was calculated. That run says nothing about B, which holds the old number of A until a run of the document at +10.
+    /// </summary>
+    /// <param name="document">Minute of the last run of the document in March.</param>
+    /// <param name="held">Whether C is held.</param>
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(10, false)]
+    public async Task A_run_of_another_sheet_does_not_make_the_reader_of_a_submitted_source_new(int document, bool held)
+    {
+        Reads(_b, _a, CrossPeriod, -1);
+        Reads(_c, _b, Cell);
+        _months[202602] = Since(new ChangedFormulaRegistry("R1", _a.Table));
+        _submitted[(_a.Sheet, 202602)] = At(Found.AddMinutes(5));
+        _months[March] = AfterRunOfAnotherSheet(at: 10, document);
+
+        int[] expected = held ? [March] : [];
+        Assert.Equal(expected, await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_b.Sheet)); // Its own submission takes the number of A.
+    }
+
+    /// <summary>
+    /// A is submitted at +5 and approved, the run of the document at +10 gives B its number. A registry changes at +15 and another sheet is calculated alone at
+    /// +20: whether B is new is known from the run before.
+    /// </summary>
+    [Fact]
+    public async Task A_run_of_another_sheet_does_not_make_a_reader_old_that_the_document_has_calculated()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(5));
+        _months[March] = AfterRunOfAnotherSheet(at: 20, document: 10) with { ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = ["R2"] };
+
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>A and then B were calculated alone after the change. Both are new, although the month as a whole is not.</summary>
+    [Fact]
+    public async Task What_runs_of_one_sheet_have_calculated_in_the_order_of_the_reads_is_not_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Fresh() with { RegistriesBeforeSheetRun = ["R1"], RunStartedAt = Found.AddMinutes(1), NumbersSince = Runs(a: 1, b: -60) };
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(2), NumbersSince = Runs(a: 1, b: 2) };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        NumbersSince? Runs(int a, int b)
+            => NumbersSince.ReadEntries($$"""{"document":"{{Text(-60)}}","whole":"{{Text(-60)}}","{{_a.Sheet}}":"{{Text(a)}}","{{_b.Sheet}}":"{{Text(b)}}"}""");
+    }
+
+    /// <summary>
+    /// A and B are submitted, the registry changes, then A is calculated alone and approved. B was submitted after A, but before A got its new number: the
+    /// person who approves B is told. The approval of A may also have no submission that is known.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_approval_is_told_of_a_source_recalculated_after_the_submission(bool submissionKnown)
+    {
+        Reads(_b, _a, Cell);
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(-3));
+        if (submissionKnown)
+        {
+            _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(-5));
+        }
+
+        _months[March] = Fresh() with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = ["R1"], RunStartedAt = Found.AddMinutes(1),
+            Sheets = SheetMoments.ReadEntries($$"""{"{{_a.Sheet}}":"{{Text(1)}}","{{_b.Sheet}}":"{{Text(-60)}}"}"""),
+        };
+
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_b.Sheet, CancellationToken.None)).Formulas);
+    }
+
+    /// <summary>
+    /// A of February has its new number since it was submitted and is approved, B and C are of March and read it one after the other. Nothing is to be done in
+    /// February: the month to recalculate is the one in which the old number is.
+    /// </summary>
+    [Fact]
+    public async Task The_month_to_recalculate_is_the_one_of_the_reader_when_its_source_is_new()
+    {
+        Reads(_b, _a, CrossPeriod, -1);
+        Reads(_c, _b, Cell);
+        _months[202602] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with { ApprovedSheets = [_a.Sheet] };
+        _submitted[(_a.Sheet, 202602)] = At(Found.AddMinutes(5));
+
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>
+    /// A got its number twice: from a run at +1, after the change of the registry, and from its submission at +8, after a lost job was found at +7. B was
+    /// calculated in between, so it has seen the first one only.
+    /// </summary>
+    [Fact]
+    public async Task A_source_that_became_new_twice_leaves_a_reader_from_in_between_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _submitted[(_a.Sheet, March)] = At(Found.AddMinutes(8));
+        _months[March] = Fresh() with
+        {
+            ApprovedSheets = [_a.Sheet], RegistriesBeforeSheetRun = ["R1"], RunStartedAt = Found.AddMinutes(2),
+            LostFormulaTables = new Dictionary<int, DateTime> { [_a.Table] = Found.AddMinutes(7) },
+            Sheets = SheetMoments.ReadEntries($$"""{"{{_a.Sheet}}":"{{Text(1)}}","{{_b.Sheet}}":"{{Text(2)}}"}"""),
+        };
+
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
     }
 
     /// <summary>
@@ -575,6 +688,17 @@ public sealed class OldNumbersReadTests
         void Read(int reader, byte kind, int tableId, int columnId, int row, short? month)
             => _reads.Add(FormulaDependency.ForFormula(reader, kind, tableId, $"r{row}", columnId, filterJson: null, month, _reads.Count));
     }
+
+    /// <summary>The last run calculated one sheet that has methodologies; what the others hold is of the last run of the document.</summary>
+    private static CalculationFreshness AfterRunOfAnotherSheet(int at, int document)
+        => Fresh() with
+        {
+            RunStartedAt = Found.AddMinutes(at),
+            Sheets = SheetMoments.ReadEntries($$"""{"9000":"{{Text(at)}}"}"""),
+            NumbersSince = NumbersSince.ReadEntries($$"""{"document":"{{Text(document)}}","whole":"{{Text(document)}}","9000":"{{Text(at)}}"}"""),
+        };
+
+    private static string Text(int minutes) => Found.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
 
     private static SubmissionMoments At(DateTime at) => new(at, at);
 
