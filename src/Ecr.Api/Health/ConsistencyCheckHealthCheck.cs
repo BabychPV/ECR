@@ -74,8 +74,24 @@ public sealed class ConsistencyCheckHealthCheck(
                 data: new Dictionary<string, object>(StringComparer.Ordinal) { ["reason"] = "overdue", ["since"] = at });
         }
 
+        if (last is not { } ran)
+        {
+            return HealthCheckResult.Healthy(await Text(
+                "health.consistency.none",
+                "No check has finished yet. The data consistency check starts by itself at night.",
+                null, cancellationToken).ConfigureAwait(false));
+        }
+
         return HealthCheckResult.Healthy(await Text(
-            "health.consistency.ok", "The data consistency check runs on schedule.", null, cancellationToken).ConfigureAwait(false));
+            "health.consistency.last",
+            "The data consistency check runs on schedule. The last finished check started {at} ({atLocal} server time).",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["at"] = ran.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
+                ["atLocal"] = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(ran, DateTimeKind.Utc), Zone)
+                    .ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            },
+            cancellationToken).ConfigureAwait(false));
     }
 
     private Task<string> Text(string key, string fallback, IReadOnlyDictionary<string, string>? parameters, CancellationToken ct)

@@ -325,6 +325,20 @@
   text-align: center;
 }
 
+/* An approved month whose data was changed later: a sign at the upper left corner, clear of the name and of the other signs. */
+.ecr-month-strip-changed {
+  position: absolute;
+  top: -10px;
+  left: 2px;
+  padding: 0 2px;
+  border: 1px solid var(--mantine-color-statusWarning-text);
+  border-radius: 7px;
+  background: var(--ecr-surface, var(--mantine-color-body));
+  color: var(--mantine-color-statusWarning-text);
+  font-size: 0.5625rem;
+  line-height: 1.1;
+}
+
 .ecr-month-strip-next {
   display: inline-flex;
   align-items: center;

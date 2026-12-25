@@ -189,7 +189,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
     }
 
     private static async Task<decimal?> ShownAsync(HttpClient client, World w, int month)
-        => Value(await RowAsync(client, w, w.Results[month]), "ZRES");
+        => Value(await RowAsync(client, w, w.Results[month], w.Results[month] == w.Inputs[month] ? w.RowKey : null), "ZRES");
 
     private static async Task<decimal?> MonthResultAsync(HttpClient client, World w)
         => Value(await RowAsync(client, w, w.Inputs[5]), "X_M05");
@@ -262,7 +262,8 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
     /// <param name="place">Where the column of the whole year is.</param>
     /// <param name="withReader">Another methodology reads the shared result: in the run of January and in the run of May.</param>
     /// <param name="rowMode">Whether people add rows.</param>
-    private async Task<World> ArrangeAsync(SharedColumn place, bool withReader = false, TableRowMode rowMode = TableRowMode.Fixed)
+    /// <param name="withStatus">The table has a STATUS, and the result of the year counts only its rows with ON.</param>
+    private async Task<World> ArrangeAsync(SharedColumn place, bool withReader = false, TableRowMode rowMode = TableRowMode.Fixed, bool withStatus = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -305,6 +306,11 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             db.ColumnDefs.AddRange(readers);
         }
 
+        if (withStatus)
+        {
+            db.ColumnDefs.Add(new ColumnDef(doc.TableDefId, EcrCode.Create("STATUS"), Name("STATUS"), 5, CellDataType.String));
+        }
+
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(
             $"UPDATE cfg.TemplateVersion SET Layout = {(int)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId}");
@@ -316,7 +322,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             db,
             place == SharedColumn.InYearTable
                 ? $"rows from {target};\ntable Src = {source};\noutput Z: kg = Sum(Src.IN[5]) * 2;"
-                : $"rows from {source};\noutput Z: kg = row.IN[5] * 2;",
+                : $"rows from {source}{(withStatus ? " active when row.STATUS == \"ON\"" : string.Empty)};\noutput Z: kg = row.IN[5] * 2;",
             "Z", shared);
         if (withReader)
         {

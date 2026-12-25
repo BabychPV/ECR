@@ -511,6 +511,8 @@ public sealed class GetTableSliceHandler(
         // ✎ perf-open (all1217): сторінка — той самий прохід зрізу з мемо класу рядка (`SliceRowsDecisionsAsync`: запис і
         // фарбування з ОДНОГО контексту зрізу), а не
         // поштучний `Decide` на кожну адресу (`CanEditCellsAsync`: 2 000 рядків × 45 колонок = 90 тис. викликів на сторінку).
+        // The whole table is asked twice, "may be edited" here and "may be coloured" below: one reading serves both.
+        using var oneReading = headRowIds is null ? access.ReuseSliceContexts(rowsStayAsTheyAre: true) : null;
         var pageDecisions = headRowIds is null
             ? null
             // The rows just read as live need no second look by id; otherwise the decision service finds them itself.

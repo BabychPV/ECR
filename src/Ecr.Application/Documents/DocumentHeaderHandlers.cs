@@ -190,7 +190,11 @@ public sealed class PatchDocumentHeaderHandler(
     // ✎ Rule (h), human 08.11 (Contract tab): a permit picked in a header field must cover every month the document
     // holds data in. `null` (direct constructor in tests) — the rule is off.
     IPermitRegistryIndex? permitTargets = null,
-    IPermitDataMonthsReader? dataMonths = null)
+    IPermitDataMonthsReader? dataMonths = null,
+
+    // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
+    // handlers built by hand in tests.
+    IRecalcOutbox? outbox = null)
 {
     /// <summary>Тип події журналу безпеки.</summary>
     public const string EventType = "DocumentHeaderChanged";
@@ -367,7 +371,7 @@ public sealed class PatchDocumentHeaderHandler(
         // шапки не бачить (вона пише aud.SecurityEvent, не aud.CellChange) — подання йшло зі старими HDR.*.
         // Тепер або шапка й усі задачі разом, або нічого; воркер бачить задачі лише з комітом (стару шапку не
         // прочитає). Quartz у пам'яті — ПІСЛЯ коміту, як і досі: до коміту його задача прочитала б стару шапку.
-        var enlist = jobs.EnlistsInCallerTransaction;
+        var recalculation = new Calculations.ChangeRecalculation(jobs, outbox);
 
         // B35 W-2: поставлені задачі йдуть у відповідь — клієнт стежить за ними й перечитує зрізи після перерахунку.
         IReadOnlyList<HeaderRecalculationJobDto> queued = [];
@@ -394,17 +398,19 @@ public sealed class PatchDocumentHeaderHandler(
                 document.OwnerUserId)
                 .ConfigureAwait(false);
 
-            if (enlist && changed > 0)
-            {
-                queued = await EnqueueRecalculationAsync(documentId, project, userId, mayPreempt, innerCt).ConfigureAwait(false);
-            }
+            IReadOnlyList<CalculationTarget> targets = changed > 0
+                ? await RecalculatedMonthsAsync(documentId, project, innerCt).ConfigureAwait(false)
+                : [];
+            await recalculation
+                .BeforeCommitAsync(
+                    targets,
+                    async token => queued = await EnqueueRecalculationAsync(targets, userId, mayPreempt, token).ConfigureAwait(false),
+                    innerCt)
+                .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         // ⚠ Quartz: після коміту й поза транзакцією — задача, поставлена до коміту, під RCSI прочитала б стару шапку.
-        if (!enlist && changed > 0)
-        {
-            queued = await EnqueueRecalculationAsync(documentId, project, userId, mayPreempt, ct).ConfigureAwait(false);
-        }
+        await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
 
         var values = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
         return HeaderVersion.ToDto(
@@ -841,25 +847,16 @@ public sealed class PatchDocumentHeaderHandler(
     /// </remarks>
     /// <returns>Поставлені задачі з їхніми періодами (B35 W-2) — у порядку періодів.</returns>
     private async Task<IReadOnlyList<HeaderRecalculationJobDto>> EnqueueRecalculationAsync(
-        long documentId, Domain.Entities.Documents.Project project, int userId, bool mayPreempt, CancellationToken ct)
+        IReadOnlyList<CalculationTarget> months, int userId, bool mayPreempt, CancellationToken ct)
     {
         var queued = new List<HeaderRecalculationJobDto>();
-        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
-        foreach (var period in project.Periods.OrderBy(p => p.PeriodKeyValue))
+        foreach (var (documentId, period) in months)
         {
-            if (period.State == PeriodState.Scheduled
-                || Calculations.RecalculationWritePolicy.Check(
-                    window, period.State, hasSubmittedSheets: false)
-                != Calculations.RecalculationWriteDenial.None)
-            {
-                continue;
-            }
-
-            var target = RecalculateDocumentHandler.TargetOf(documentId, period.Key);
+            var target = RecalculateDocumentHandler.TargetOf(documentId, period);
             var payload = new
             {
                 DocumentId = documentId,
-                PeriodKey = period.PeriodKeyValue,
+                PeriodKey = period.Value,
                 TriggeredByUserId = (int?)userId,
                 SheetDefId = (int?)null,
             };
@@ -871,10 +868,26 @@ public sealed class PatchDocumentHeaderHandler(
             // ⚠ Порожній id адресував би `GET /jobs/` (перелік під System.ViewHealth) — такого клієнту не віддаємо.
             if (!string.IsNullOrEmpty(jobId))
             {
-                queued.Add(new HeaderRecalculationJobDto(jobId, period.PeriodKeyValue));
+                queued.Add(new HeaderRecalculationJobDto(jobId, period.Value));
             }
         }
 
         return queued;
+    }
+
+    /// <summary>The months of the document that a recalculation may write, in their order.</summary>
+    private async Task<IReadOnlyList<CalculationTarget>> RecalculatedMonthsAsync(
+        long documentId, Domain.Entities.Documents.Project project, CancellationToken ct)
+    {
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
+        return
+        [
+            .. project.Periods
+                .Where(p => p.State != PeriodState.Scheduled
+                            && Calculations.RecalculationWritePolicy.Check(window, p.State, hasSubmittedSheets: false)
+                            == Calculations.RecalculationWriteDenial.None)
+                .OrderBy(p => p.PeriodKeyValue)
+                .Select(p => new CalculationTarget(documentId, p.Key)),
+        ];
     }
 }

@@ -113,7 +113,16 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
             expected,
             (await ListAsync(await ArrangeAsync(new Options { MonthBridgeCode = code, MonthBridgeLink = link }))).Count);
 
-    /// <summary>Паливо Lookup-коміркою — за полем NAME запису, а не за ідентифікатором.</summary>
+    /// <summary>The registry's name field may have any code, or the entry no value in it: the name and the code still count.</summary>
+    [Theory]
+    [InlineData("TITLE", "F1", "F1")]
+    [InlineData(null, Gas, "F1")]
+    [InlineData(null, "F1", "FG_Internal")]
+    public async Task A_lookup_fuel_is_known_without_a_field_called_NAME(string? field, string name, string code)
+        => Assert.Single(await ListAsync(await ArrangeAsync(
+            new Options { FuelAsLookup = true, FuelNameField = field, FuelEntryName = name, FuelEntryCode = code })));
+
+    /// <summary>Паливо Lookup-коміркою — за текстом запису, а не за ідентифікатором.</summary>
     [Fact]
     public async Task Паливо_Lookup_за_назвою_запису()
         => Assert.Single(await ListAsync(await ArrangeAsync(new Options { FuelAsLookup = true })));
@@ -458,6 +467,14 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
 
         public bool FuelAsLookup { get; init; }
 
+        /// <summary>Code of the text field of the fuel registry that holds the name; <c>null</c> - the entry has no value there.</summary>
+        public string? FuelNameField { get; init; } = "NAME";
+
+        /// <summary>Name of the fuel entry as the pages show it.</summary>
+        public string FuelEntryName { get; init; } = "F1";
+
+        public string FuelEntryCode { get; init; } = "F1";
+
         public bool FuelInJanuary { get; init; }
 
         public bool VolumeInJanuary { get; init; }
@@ -616,13 +633,18 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
         text.MarkKey(true);
         var prefix = new RegistryFieldDef(stream.Id, EcrCode.Create("PREFIX"), Text("PREFIX"), CellDataType.String, 2);
         prefix.MarkKey(o.CompositeKey);
-        var name = new RegistryFieldDef(fuel.Id, EcrCode.Create("NAME"), Text("NAME"), CellDataType.String, 1);
+        var name = new RegistryFieldDef(fuel.Id, EcrCode.Create(o.FuelNameField ?? "NAME"), Text("Name"), CellDataType.String, 1);
         db.RegistryFieldDefs.AddRange(text, prefix, name);
         var entry = new RegistryEntry(stream.Id, EcrCode.Create("S1"), Text("S1"), 1, Stamp);
-        var fuelEntry = new RegistryEntry(fuel.Id, EcrCode.Create("F1"), Text("F1"), 1, Stamp);
+        var fuelEntry = new RegistryEntry(fuel.Id, EcrCode.Create(o.FuelEntryCode), Text(o.FuelEntryName), 1, Stamp);
         db.RegistryEntries.AddRange(entry, fuelEntry);
         await db.SaveChangesAsync();
-        db.RegistryValues.AddRange(Value(entry.Id, text.Id, Gas), Value(entry.Id, prefix.Id, "FG_Internal"), Value(fuelEntry.Id, name.Id, Gas));
+        db.RegistryValues.AddRange(Value(entry.Id, text.Id, Gas), Value(entry.Id, prefix.Id, "FG_Internal"));
+        if (o.FuelNameField is not null)
+        {
+            db.RegistryValues.Add(Value(fuelEntry.Id, name.Id, Gas));
+        }
+
 
         // Land: паливо, обсяг березня й квітня.
         var land = world.Land;

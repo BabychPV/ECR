@@ -139,20 +139,29 @@ public static class SourceLinks
         EcrDbContext db, CancellationToken ct, IReadOnlyCollection<int>? directTemplateIds = null)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var readable = ReadableTableIds(db);
         var known = directTemplateIds?.ToList() ?? [];
+
+        // Only templates with one document per project are asked for their tables, from the template down by seeks and up to the first
+        // table that can be read. Over ReadableTableIds the month columns of every template were read on each submit and approval
+        // (23,000 pages in a database with many templates). The rule is the same one; a test compares the two.
+        // ⚠ APPLY with TOP (1), not EXISTS: the optimizer turns EXISTS into a join in an order of its own, which changes with the statistics.
+        var withMonths = db.Database.SqlQuery<int>($"""
+            SELECT t.Id AS Value
+              FROM cfg.Template AS t
+             CROSS APPLY (SELECT TOP (1) 1 AS Found
+                            FROM cfg.TemplateVersion AS v WITH (FORCESEEK)
+                            JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.TemplateVersionId = v.Id
+                            JOIN cfg.TableDef AS d WITH (FORCESEEK) ON d.SheetDefId = s.Id
+                            JOIN cfg.ColumnDef AS c WITH (FORCESEEK) ON c.TableDefId = d.Id
+                           WHERE v.TemplateId = t.Id AND s.IsDeleted = 0 AND d.IsDeleted = 0
+                             AND c.IsDeleted = 0 AND c.IsMonthColumn = 1 AND c.MonthNumber IS NOT NULL) AS readable
+             WHERE t.SingleDocumentPerProject = 1
+            """);
         var rows = await (
                 from t in db.Templates.AsNoTracking()
                 where known.Contains(t.Id)
                       || db.FormulaDependencies.Any(d => d.SourceTemplateId == t.Id)
-                      || (t.SingleDocumentPerProject
-                          && (from v in db.TemplateVersions
-                              where v.TemplateId == t.Id
-                              join s in db.SheetDefs on v.Id equals s.TemplateVersionId
-                              where !s.IsDeleted
-                              join d in db.TableDefs on s.Id equals d.SheetDefId
-                              where readable.Contains(d.Id)
-                              select d.Id).Any())
+                      || withMonths.Contains(t.Id)
                 orderby t.Id
                 select new { t.Id, t.Code, t.SourceState, t.SourcePolicy, t.SourceRecalculateDependents, t.SourceStateChangedAt })
             .ToListAsync(ct).ConfigureAwait(false);

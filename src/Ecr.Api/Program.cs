@@ -300,6 +300,7 @@ builder.Services.AddScoped<Ecr.Api.Health.IRecalculationWorkerProbe, Ecr.Api.Hea
 // F-4: база часових поясів ОС — лише попередження (Degraded), старт не блокується.
 builder.Services.AddSingleton<Ecr.Api.Health.ITimeZoneOffsetProvider, Ecr.Api.Health.SystemTimeZoneOffsetProvider>();
 builder.Services.AddSingleton<Ecr.Api.Health.HealthResultCache>();
+builder.Services.AddSingleton<Ecr.Api.Startup.AirTypeStartupStatus>();
 builder.Services.AddHealthChecks()
     .AddCheck<Ecr.Api.Health.DatabaseHealthCheck>("db", tags: ["db", "ready"])
     .AddCheck<Ecr.Api.Health.JobsHealthCheck>("jobs", tags: ["ready"])
@@ -308,6 +309,8 @@ builder.Services.AddHealthChecks()
     // Вʼюхи rpt.v_* для SSRS: збій генерації (>250 колонок, зіткнення імен) — жовтий, публікацію не відкочує.
     .AddCheck<Ecr.Api.Health.ReportViewsHealthCheck>("reportviews", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.ManualMarksHealthCheck>("manualmarks", tags: ["ready"])
+    // The air permit types the start could not deploy: repeated by the sweep, yellow meanwhile.
+    .AddCheck<Ecr.Api.Health.AirTypesHealthCheck>("airtypes", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.ApprovedContentHealthCheck>("approvedcontent", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.RegistryUsesHealthCheck>("registryuses", tags: ["ready"])
     // Вʼюхи звітних наборів rpt.ds_*: опублікована редакція без своєї вʼюхи — жовтий (звіт читає попередню або нічого).

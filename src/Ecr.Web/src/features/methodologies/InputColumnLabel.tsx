@@ -1,4 +1,4 @@
-import { useMemo, type JSX } from 'react';
+import { Fragment, useMemo, type JSX, type ReactNode } from 'react';
 import { Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -28,17 +28,30 @@ export function useInputColumnNames(methodologyId: number, versionId: number): R
 }
 
 /**
+ * A code is one long word to the browser and holds its column wide: let it break after an underscore (the text itself stays as
+ * it is, so copying and searching are unchanged).
+ */
+function breakableCode(code: string): ReactNode {
+  return code.split(/(?<=_)/).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
+/**
  * ✎ fx-live-leftovers-2 (AC-2): the script field shows the column name (`nameL10n`), the code in small type beside it; without a name (no column with such
  * a code or an older server) — only the code, as before.
  */
 export function InputColumnLabel({ code, name }: { code: string; name?: string | undefined }): JSX.Element {
-  if (name === undefined || name.length === 0 || name === code) return <>{code}</>;
+  if (name === undefined || name.length === 0 || name === code) return <>{breakableCode(code)}</>;
 
   return (
     <>
       {name}{' '}
       <Text span size="xs" c="dimmed">
-        ({code})
+        ({breakableCode(code)})
       </Text>
     </>
   );
