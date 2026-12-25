@@ -433,6 +433,50 @@ public sealed class CrossPeriodFanOutTests(SqlServerFixture sql)
         Assert.Equal(0, count);
     }
 
+    /// <summary>
+    /// The month that reads stands on another version of the template: the same sheet, table and column have other ids there. It is calculated again, and
+    /// its job gets the ids of its own version, because it looks for its formulas by them.
+    /// </summary>
+    /// <remarks>Mutation: the changed columns keep the ids of the month they were changed in - no job, the number stays old and nobody says so.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-on-another-version")]
+    public async Task A_month_on_another_template_version_that_reads_the_change_is_calculated_again()
+    {
+        var (document, builder) = await ArrangeAsync();
+        var (_, table, column, _) = ArrangeNarrow(document, kind: 3, offset: -1, tableOfPeriod: _ => 0);
+        var other = new TemplateBuilder { TemplateVersionId = OtherVersion, NextId = 501 };
+        var otherTable = other.Table(other.Sheet("S"), "T1");
+        var otherColumn = other.Column(otherTable, "C1");
+        var otherFormula = other.Formula(otherTable, "[C1] * 2");
+        _versions.ListFormulaDependenciesAsync(OtherVersion, Arg.Any<CancellationToken>()).Returns(
+        [
+            FormulaDependency.ForFormula(otherFormula.Id, 3, otherTable.Id, "R1", otherColumn.Id, null, -1, 0),
+        ]);
+        _metadata!.GetAsync(OtherVersion, Arg.Any<CancellationToken>()).Returns(other.Build());
+        _rows.GetTableInstancesAsync(document.DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<TableInstanceRef>)
+            [
+                call.ArgAt<PeriodKey>(1).Value == 202601
+                    ? new TableInstanceRef(1, document.DocumentId, table.Id, Version, 202601)
+                    : new TableInstanceRef(2, document.DocumentId, otherTable.Id, OtherVersion, call.ArgAt<PeriodKey>(1).Value),
+            ]);
+
+        await using var db = builder.CreateContext();
+        var count = await Narrow(db).EnqueueReadersAsync(
+            document.DocumentId, new PeriodKey(202601), [(table.Id, column.Id)],
+            onlyEarlierReaders: false, hops: 1, CancellationToken.None);
+
+        Assert.Equal(1, count);
+        using var json = JsonDocument.Parse(Assert.Single(_enqueued).PayloadJson);
+        var cell = Assert.Single(json.RootElement.GetProperty("Cells").EnumerateArray().ToList());
+        Assert.Equal(
+            (otherTable.Id, otherColumn.Id, 1, 202602),
+            (cell.GetProperty("TableDefId").GetInt32(), cell.GetProperty("ColumnDefId").GetInt32(),
+                cell.GetProperty("SourcePeriod").GetInt32(), cell.GetProperty("PeriodKey").GetInt32()));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
