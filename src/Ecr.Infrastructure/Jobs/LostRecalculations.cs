@@ -62,7 +62,8 @@ public sealed partial class LostRecalculations(
          WHERE DispatchedAt IS NULL AND ClaimedUntil IS NULL AND AvailableAt > @available AND LastError = @error;
         """;
 
-    // @error is NULL when a person stops the service: that is no failure. Otherwise the health check `recalcoutbox` shows it.
+    // @error is NULL when a person stops the service: that is no failure, so the attempt that queued the job is not counted either (the
+    // submission would say «could not be started»). Otherwise the health check `recalcoutbox` shows it.
     private static readonly string ReopenSql = $"""
         WITH closed AS (
             SELECT o.Id, o.Kind, o.DedupKey, o.DispatchedAt, o.ClaimedUntil, o.AvailableAt, o.Attempts, o.LastError,
@@ -70,7 +71,8 @@ public sealed partial class LostRecalculations(
               FROM itg.RecalcOutbox AS o
              WHERE o.DispatchedAt >= @since)
         UPDATE closed SET DispatchedAt = NULL, ClaimedUntil = NULL, AvailableAt = CASE WHEN @error IS NULL THEN @available ELSE DATEADD(second, {WaitSql}, @available) END,
-               LastError = CASE WHEN Attempts > 0 THEN @error END
+               LastError = CASE WHEN Attempts > 0 THEN @error END,
+               Attempts = CASE WHEN @error IS NULL AND Attempts > 0 THEN Attempts - 1 ELSE Attempts END
         OUTPUT inserted.Id, inserted.Kind, inserted.Attempts
          WHERE Newest = 1
            AND NOT EXISTS (SELECT 1 FROM itg.RecalcOutbox AS w WITH (UPDLOCK, HOLDLOCK)
