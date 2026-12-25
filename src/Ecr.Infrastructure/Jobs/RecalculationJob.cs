@@ -502,6 +502,8 @@ public sealed partial class RecalculationJob(
     /// row, see <see cref="UnlockedMonthRecalculation"/>) after the last run that calculated the whole document. A run that a newer one
     /// replaced served the mark too, therefore not only the current one. ⛔ The moment of the full calculation is compared, not only asked for:
     /// a run of one sheet or a reader pass knows it too, from the run before it (<see cref="Persistence.PartialRunInheritance"/>).
+    /// A changed registry is marked once for the month, at the first table that reads it (<see cref="RegistryMonthMarks"/>): that is no mark of one
+    /// sheet, and it counts for this sheet too.
     /// </summary>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
@@ -522,7 +524,8 @@ public sealed partial class RecalculationJob(
                           FROM aud.RowChange AS rc
                           JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
                          WHERE rc.DocumentId = {0} AND rc.PeriodKey BETWEEN {1} AND {2} AND rc.TableRowId = 0 AND rc.[Action] = 3
-                           AND rc.Origin IN ({{origins}}) AND t.SheetDefId <> {3}
+                           AND rc.Origin IN ({{origins}})
+                           AND (t.SheetDefId <> {3} OR rc.Origin = N'{{CellChangeOrigins.RegistryChanged}}')
                          GROUP BY rc.PeriodKey) AS m
                  WHERE NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
