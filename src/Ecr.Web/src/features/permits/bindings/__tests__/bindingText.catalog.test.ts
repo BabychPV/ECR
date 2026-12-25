@@ -31,6 +31,12 @@ describe('тексти попереджень прив’язки (CL-30)', () =
     expect(Catalog['permits.sheetBinding.warning.approvedMonthsNamed']).toContain('{months}');
   });
 
+  it('rows whose shared values do not show yet: the text says how many, which month keeps them and what to do', () => {
+    const kind = warningKind({ code: 'binding.warning.firstMonthHeld', text: 'x' });
+    expect(warningText(kind, { count: '2', month: '01.2026' })).toBe('permits.sheetBinding.warning.firstMonthHeld {"count":"2","month":"01.2026"}');
+    expect(Catalog['permits.sheetBinding.warning.firstMonthHeld']).toContain('{month}');
+  });
+
   it('approved months: the sheet is named in the language of the reader when the server sent that name', () => {
     const args = { count: '2', months: 'Pumps: 02.2026', 'months@en': 'Pumps (language of the reader): 02.2026' };
     expect(warningText('approvedMonths', args)).toContain('Pumps (language of the reader): 02.2026');

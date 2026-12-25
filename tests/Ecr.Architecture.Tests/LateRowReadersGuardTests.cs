@@ -120,6 +120,7 @@ public sealed partial class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/OrphanScanner.cs"] = (Use.Whole, 3, "Marks rows whose registry entry is gone."),
         ["src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs"] = (Use.Whole, 2, "Moves marks to the month the value is kept in."),
         ["src/Ecr.Infrastructure/Persistence/PageCellReader.cs"] = (Use.Store, 1, "Cells of the rows of a page, by id; the caller asks the rule."),
+        ["src/Ecr.Infrastructure/Persistence/PermitBindingService.Year.cs"] = (Use.Writer, 3, "A new row of the permit goes to the month and to the first month of the year; an approved first month does not show it."),
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = (Use.Writer, 6, "Adds and refreshes rows from the permit."),
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] = (Use.Open, 1, "Months with data for a permit: shared numbers of a late row lie in the first month."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs"] = (Use.Whole, 6, "Is an entry used by any archived row."),

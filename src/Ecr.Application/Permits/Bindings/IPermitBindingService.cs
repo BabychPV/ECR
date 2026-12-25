@@ -14,7 +14,7 @@ namespace Ecr.Application.Permits.Bindings;
 public sealed record PermitMaterialization(
     int Rows,
     IReadOnlyList<PermitBindingIssue> Warnings,
-    IReadOnlyList<(long RowId, int ColumnId)>? ChangedCells = null,
+    IReadOnlyList<PermitChangedCell>? ChangedCells = null,
     long EntryTableInstanceId = 0)
 {
     /// <summary>Нічого не створено, попереджень немає.</summary>
@@ -129,4 +129,11 @@ public sealed record PermitRefreshResult(
     int Updated,
     IReadOnlyList<string> RemovedFromPermit,
     IReadOnlyList<PermitBindingIssue> Warnings,
-    IReadOnlyList<(long RowId, int ColumnId)> ChangedCells);
+    IReadOnlyList<PermitChangedCell> ChangedCells);
+
+/// <summary>A cell the permit wrote. A year sheet keeps the values shared by its months in the first month, so a cell names its place.</summary>
+/// <param name="RowId">Row.</param>
+/// <param name="ColumnId">Column.</param>
+/// <param name="PeriodKey">Month that keeps the cell.</param>
+/// <param name="TableInstanceId">Table of that month.</param>
+public sealed record PermitChangedCell(long RowId, int ColumnId, int PeriodKey, long TableInstanceId);

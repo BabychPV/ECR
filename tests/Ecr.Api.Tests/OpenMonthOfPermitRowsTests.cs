@@ -68,7 +68,8 @@ public sealed partial class OpenMonthOfPermitRowsTests(SqlServerFixture sql, ITe
 
     /// <summary>
     /// The permit gives another limit and one more row since January was opened. A month that opens now gets the same as a month that was
-    /// open and is refreshed from the permit: the same rows with the same limits on both pages.
+    /// open and is refreshed from the permit: the same rows with the same limits on both pages. One difference on a sheet kept once a year:
+    /// the limit of a row that January has belongs to January, so only the refresh, which somebody asks for, changes it.
     /// </summary>
     /// <param name="year">A sheet kept once a year; otherwise every month has its own rows (control).</param>
     [Theory]
@@ -106,17 +107,16 @@ public sealed partial class OpenMonthOfPermitRowsTests(SqlServerFixture sql, ITe
             output.WriteLine($"refreshed: January [{Text(await PageAsync(person, refreshed, January))}] February [{Text(await PageAsync(person, refreshed, February))}] stored [{Text(await StoredAsync(refreshed, February))}]");
 
             Assert.Equal(s.RowKeys.Append(added).Order(), await RowsAsync(s, February));
-            Assert.Equal(await PageAsync(person, refreshed, February), february);
+            var asked = await PageAsync(person, refreshed, February);
+            string[] january = [Row(s, 0, 12.5m), Row(s, 1, 3m), Row(s, 2, 7.25m)];
+            Assert.Equal([Row(s, 0, 99m), .. january[1..], $"{added}=5"], asked);
+            Assert.Equal(year ? [.. january, $"{added}=5"] : asked, february);
             if (!year)
             {
                 Assert.Equal((await StoredAsync(refreshed, February)).Count, (await StoredAsync(s, February)).Count);
             }
 
-            Assert.Equal([Row(s, 0, 12.5m), Row(s, 1, 3m), Row(s, 2, 7.25m)], await PageAsync(person, s, January));
-            if (!year)
-            {
-                Assert.Contains(Row(s, 0, 99m), february);
-            }
+            Assert.Equal(year ? february : [.. january], await PageAsync(person, s, January));
         }
         finally
         {

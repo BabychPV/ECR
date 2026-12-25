@@ -246,6 +246,7 @@ export type WarningKind =
   | 'rowDeleted'
   | 'cellNotFromPermit'
   | 'approvedMonths'
+  | 'firstMonthHeld'
   | 'sheetLocked'
   | 'periodUnknown'
   | 'periodClosed'
@@ -268,6 +269,7 @@ export function warningKind(warning: PermitPreviewWarning): WarningKind {
     case 'rowDeleted':
     case 'cellNotFromPermit':
     case 'approvedMonths':
+    case 'firstMonthHeld':
     case 'sheetLocked':
     case 'periodUnknown':
     // CL-30: `PermitBindingService` returns `binding.warning.periodClosed`; without this case - "other".
