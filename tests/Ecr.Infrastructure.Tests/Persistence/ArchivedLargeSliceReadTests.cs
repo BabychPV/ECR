@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -57,6 +58,11 @@ public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
             Assert.Equal(new[] { large, small }.Order(), batch.Keys.Order());
             AssertWhole(batch[large], rows);
             Assert.Equal(7m, Assert.Single(batch[small]).Value.ValueNumeric);
+
+            // The small table alone reads by the plan kept from the large one.
+            Assert.Equal(7m, Assert.Single(await reader.ReadArchivedSliceAsync(small, CancellationToken.None)).Value.ValueNumeric);
+            await AssertPlansAsync("WHERE r.TableInstanceId = @instance");
+            await AssertPlansAsync("ORDER BY ti.Id, c.TableRowId, c.ColumnDefId");
         }
         finally
         {
@@ -71,6 +77,26 @@ public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
                 DELETE FROM arc.TableRow WHERE PeriodKey = {PeriodKey} AND TableInstanceId IN ({large}, {small});
                 DELETE FROM arc.TableInstance WHERE PeriodKey = {PeriodKey} AND Id IN ({large}, {small});
                 """);
+        }
+    }
+
+    /// <summary>
+    /// The month is read once, from the compressed table, and the rows are known before its cells. Left to the server, the read of several
+    /// tables took every cell of the month, looked each one up in the compressed table and scanned <c>arc.TableRow</c> once per cell.
+    /// </summary>
+    private async Task AssertPlansAsync(string marker)
+    {
+        XNamespace sp = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var plans = await PlanCache.PlansAsync(sql.ConnectionString, marker);
+        Assert.NotEmpty(plans);
+        foreach (var plan in plans.Select(XDocument.Parse))
+        {
+            Assert.All(
+                plan.Descendants(sp + "Object").Where(o => (string?)o.Attribute("Table") == "[CellValue]"),
+                o => Assert.Equal("[CCI_arc_CellValue]", (string?)o.Attribute("Index")));
+            Assert.DoesNotContain(
+                plan.Descendants(sp + "NestedLoops").Select(l => l.Elements(sp + "RelOp").Last()),
+                inner => inner.Descendants(sp + "Object").Any(o => (string?)o.Attribute("Table") is "[TableRow]" or "[CellValue]"));
         }
     }
 

@@ -74,7 +74,7 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
 
     /// <summary>
     /// The typed report views (of the version and the stable one) have an archive part of their own: every month shows the numbers of
-    /// January, before and after the year has gone to the archive.
+    /// January, before and after the year has gone to the archive. The view with rows by month shows each number once, in its own row.
     /// </summary>
     [Fact]
     public async Task The_typed_report_views_of_an_archived_year_show_the_number_of_the_owner_month()
@@ -83,7 +83,7 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
         List<string> views = [];
         try
         {
-            string template, shared, january;
+            string template, shared, january, table;
             await using (var db = sql.CreateContext())
             {
                 (await db.TemplateVersions.SingleAsync(v => v.Id == s.Document.TemplateVersionId)).Publish(1, new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc));
@@ -92,6 +92,7 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
                 var januaryId = s.Document.MonthColumnDefIds[0];
                 shared = await db.ColumnDefs.Where(c => c.Id == s.Shared).Select(c => c.Code).SingleAsync();
                 january = await db.ColumnDefs.Where(c => c.Id == januaryId).Select(c => c.Code).SingleAsync();
+                table = await db.TableDefs.Where(t => t.Id == s.Document.TableDefId).Select(t => t.Code).SingleAsync();
                 await new ReportViewGenerator(db).GenerateAsync(s.Document.TemplateVersionId, CancellationToken.None);
             }
 
@@ -100,6 +101,10 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
                  WHERE v.schema_id = SCHEMA_ID(N'rpt') AND v.name LIKE N'v[_]{template}[_]%'
                    AND EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = v.object_id AND c.name = N'{january}')
                 """)).Split('|', StringSplitOptions.RemoveEmptyEntries)];
+
+            // The view with rows by month has a shape of its own and is read below.
+            var byMonth = Assert.Single(views, v => v.EndsWith("_mm", StringComparison.Ordinal));
+            views.Remove(byMonth);
             Assert.True(views.Count >= 2, $"views found: {string.Join(", ", views)}");
 
             var expected = string.Join("; ", Opened.Select(p => $"{p} 11.00 31.00"));
@@ -109,9 +114,27 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
             // The other views with this column show one month of the year; it has the same numbers.
             Assert.All(before, x => Assert.True(x.Length > 0 && expected.Contains(x, StringComparison.Ordinal), x));
 
+            // Rows by month: every number once, so that a sum doesn't double. The columns common to the year (and those of a month under
+            // their old names) are in the row of the year, _Month 0; the number of a month is in its row, in the column named after the
+            // table. A month without a sheet of its own has its row in the first month of the year.
+            const string rowsByMonth =
+                "205501 0 11.00 31.00 -; 205501 1 - - 31.00; 205501 2 - - -; 205501 3 - - -; 205501 4 - - -; 205501 6 - - -; 205501 7 - - -; "
+                + "205501 8 - - -; 205501 10 - - -; 205501 11 - - -; 205501 12 - - -; 205505 5 - - 41.00; 205509 9 - - 51.00";
+            Assert.Equal(rowsByMonth, await RowsByMonthAsync());
+
             await ArchiveAsync(s);
 
             Assert.Equal(before, await WideAsync());
+            Assert.Equal(rowsByMonth, await RowsByMonthAsync());
+
+            Task<string> RowsByMonthAsync()
+                => ScalarAsync($"""
+                    SELECT STRING_AGG(CONCAT(_PeriodKey, ' ', _Month, ' ', ISNULL(CONVERT(varchar(40), CAST([{shared}] AS decimal(18, 2))), '-'), ' ',
+                                             ISNULL(CONVERT(varchar(40), CAST([{january}] AS decimal(18, 2))), '-'), ' ',
+                                             ISNULL(CONVERT(varchar(40), CAST([{table}] AS decimal(18, 2))), '-')), '; ')
+                           WITHIN GROUP (ORDER BY _PeriodKey, _Month)
+                      FROM rpt.[{byMonth}] WHERE _DocumentId = {s.Document.DocumentId}
+                    """);
 
             async Task<List<string>> WideAsync()
             {

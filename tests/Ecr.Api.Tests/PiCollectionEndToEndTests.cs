@@ -248,13 +248,20 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             again = await stand.ChangesSinceSubmissionAsync();
 
             // A change of another sheet of the document has come since: the records of this one are counted again, but not while its lock
-            // is held, where everybody who wants to write into the sheet waits.
+            // is held, where everybody who wants to write into the sheet waits. The mark (how many records there are, also of rows) is cheap and is
+            // read around the count, and once more under the lock: only there does it hold until the commit.
             await stand.NoteChangeOfAnotherSheetAsync();
             HttpResponseMessage approved;
             var counted = new List<bool>();
+            var marked = new List<bool>();
             using (new SqlClientCommandCounter(new CommandTally(), command =>
             {
-                if (command.CommandText.Contains("@columns", StringComparison.Ordinal)
+                if (command.CommandText.Contains("aud.RowChange", StringComparison.Ordinal)
+                    && command.CommandText.Contains("SELECT COUNT_BIG(*)", StringComparison.Ordinal))
+                {
+                    marked.Add(stand.SheetIsLocked());
+                }
+                else if (command.CommandText.Contains("@columns", StringComparison.Ordinal)
                     && command.CommandText.Contains("SELECT COUNT_BIG(*)", StringComparison.Ordinal))
                 {
                     counted.Add(stand.SheetIsLocked());
@@ -268,6 +275,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
             Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync());
             Assert.Equal([false], counted);
+            Assert.Equal([false, false, true], marked);
             var last = await stand.EmissionAsync();
             pi.Set(Flow, Mid.AddHours(6), 9.5m);
             await stand.CollectAsync(From, To);
