@@ -84,11 +84,16 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         List<Cost> one = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
         List<Cost> all = [.. await tests.CostsAsync(documents), .. await tests.CostsOfAnApprovedSheetAsync(documents)];
 
+        // F151: each measurement leaves a project in the database and the next one reads a little more for it, whatever its own size: one document measured
+        // after 200 read more pages than the 200 did. So one document is measured on both sides, and the age of the database is not taken for the price of a document.
+        List<Cost> oneAgain = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
+
         Print(1, one);
         Print(documents, all);
-        var setups = one.Concat(all).SelectMany(c => c.Statements.Where(s => s.Text.Contains(SetupPart, StringComparison.Ordinal))
+        Print(1, oneAgain);
+        var setups = one.Concat(all).Concat(oneAgain).SelectMany(c => c.Statements.Where(s => s.Text.Contains(SetupPart, StringComparison.Ordinal))
             .Select(s => (c.Name, s.Pages))).ToList();
-        Assert.True(setups.Count >= 8, $"four runs, with 1 and with {documents} documents, asked for the setup {setups.Count} times");
+        Assert.True(setups.Count >= 12, $"four runs, with 1, with {documents} and with 1 document again, asked for the setup {setups.Count} times");
         Assert.All(setups, s => Assert.True(
             s.Pages <= PagesOfTheSetupWithItsPlan,
             $"{s.Name}: the setup of one document cost {s.Pages} pages, allowed {PagesOfTheSetupWithItsPlan}: it reads what belongs to others"));
@@ -101,9 +106,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 all[i].Commands.Count <= one[i].Commands.Count,
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
-            var allowed = one[i].Pages + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            var alone = Math.Max(one[i].Pages, oneAgain[i].Pages);
+            var allowed = alone + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
             Assert.True(
-                all[i].Pages <= allowed, $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, allowed {allowed}");
+                all[i].Pages <= allowed,
+                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, allowed {allowed}");
         }
     }
 
