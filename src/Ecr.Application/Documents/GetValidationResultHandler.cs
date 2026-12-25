@@ -70,7 +70,7 @@ public sealed class GetValidationResultHandler(
     /// </summary>
     private async Task<List<ValidationMessage>> ReconcileAsync(
         List<ValidationMessage> stored, DateTime validatedAt, Security.AccessProfile profile, long documentId, PeriodKey periodKey,
-        CancellationToken ct)
+        YearFacts? year, CancellationToken ct)
     {
         if (methodologies is null || rowStore is null)
         {
@@ -79,13 +79,15 @@ public sealed class GetValidationResultHandler(
 
         // ✎ огляд MED-4a: спершу свіжість УСЬОГО документа (≤ 2 SQL). Свіжий документ — жоден аркуш не застарілий (замикання
         // аркуша — підмножина документа), тож поаркушева перевірка йде лише коли документ застарів.
-        var freshness = await Issues.SheetMonthState
-            .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
-            .ConfigureAwait(false);
+        var freshness = year?.Freshness.GetValueOrDefault(periodKey.Value)
+            ?? await Issues.SheetMonthState
+                .FreshnessAsync(methodologies, documentId, periodKey.Value, tableDefIds: null, ct)
+                .ConfigureAwait(false);
         IReadOnlyList<ValidationMessage> live = [];
-        if (freshness.IsStale || freshness.NeverCalculated)
+        if (MustAskSheets(freshness))
         {
-            var instances = (await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
+            var instances = (year?.Instances.GetValueOrDefault(periodKey.Value)
+                             ?? await rowStore.GetTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false))
                 .Where(i => i.SheetCopyId is null)
                 .ToList();
             if (instances.Count > 0)
@@ -94,7 +96,8 @@ public sealed class GetValidationResultHandler(
                 var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
                 live = await Issues.SheetMonthState.LiveStaleMessagesAsync(
                         new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile),
-                        snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct)
+                        snapshot, versionId, instances.Select(i => i.TableDefId).ToHashSet(), documentId, periodKey.Value, ct,
+                        year?.Bindings)
                     .ConfigureAwait(false);
             }
         }
@@ -112,6 +115,41 @@ public sealed class GetValidationResultHandler(
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);
     }
+
+    /// <summary>What <see cref="ReconcileAsync"/> asks of each month, read once for all months of a year.</summary>
+    /// <param name="Freshness">Freshness of the whole document per month.</param>
+    /// <param name="Instances">Tables of the months whose sheets are asked.</param>
+    /// <param name="Bindings">Methodologies of those tables; <c>null</c> - the store knows no approvals (a test double).</param>
+    private sealed record YearFacts(
+        IReadOnlyDictionary<int, CalculationFreshness> Freshness,
+        IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>> Instances,
+        ResultBindings? Bindings);
+
+    private async Task<YearFacts?> ReadFactsAsync(long documentId, IReadOnlyList<int> months, CancellationToken ct)
+    {
+        if (methodologies is null || rowStore is null || months.Count < 2)
+        {
+            return null;
+        }
+
+        var freshness = await Issues.SheetMonthState
+            .FreshnessManyAsync(methodologies, documentId, months, tableDefIds: null, ct).ConfigureAwait(false);
+        var asked = months.Where(m => freshness.TryGetValue(m, out var f) && MustAskSheets(f)).ToList();
+        if (asked.Count == 0)
+        {
+            return new YearFacts(freshness, new Dictionary<int, IReadOnlyList<TableInstanceRef>>(), null);
+        }
+
+        var instances = await rowStore.GetTableInstancesOfPeriodsAsync(documentId, asked, ct).ConfigureAwait(false);
+        var tables = instances.Values.SelectMany(i => i).Where(i => i.SheetCopyId is null).Select(i => i.TableDefId).Distinct().ToList();
+        var bindings = tables.Count == 0
+            ? null
+            : await ResultBindings.ReadWithoutVersionsAsync(methodologies, documentId, asked, tables, ct).ConfigureAwait(false);
+        return new YearFacts(freshness, instances, bindings);
+    }
+
+    /// <summary>⛔ A run of one sheet is newer than the changes of the others: the month as a whole looks up to date then.</summary>
+    private static bool MustAskSheets(CalculationFreshness freshness) => freshness.MayHaveSheetBehind;
 
     private static bool IsLegacyCheck(ValidationMessage m)
         => m.SourceTableDefId is null && m.RuleCode.StartsWith("REL-", StringComparison.Ordinal);
@@ -164,10 +202,11 @@ public sealed class GetValidationResultHandler(
             await monthRouter.PrimeDocumentsAsync(documentId, months, ct).ConfigureAwait(false);
         }
 
+        var facts = await ReadFactsAsync(documentId, months, ct).ConfigureAwait(false);
         var runs = new List<(int Period, StoredValidationResult Stored)>(months.Count);
         foreach (var month in months)
         {
-            if (await ReadAsync(documentId, new PeriodKey(month), ct).ConfigureAwait(false) is { } result)
+            if (await ReadMonthAsync(documentId, new PeriodKey(month), facts, ct).ConfigureAwait(false) is { } result)
             {
                 runs.Add((month, result));
             }
@@ -207,8 +246,11 @@ public sealed class GetValidationResultHandler(
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період.</param>
     /// <param name="ct">Токен скасування.</param>
-    public async Task<StoredValidationResult?> ReadAsync(
-        long documentId, PeriodKey periodKey, CancellationToken ct)
+    public Task<StoredValidationResult?> ReadAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
+        => ReadMonthAsync(documentId, periodKey, year: null, ct);
+
+    private async Task<StoredValidationResult?> ReadMonthAsync(
+        long documentId, PeriodKey periodKey, YearFacts? year, CancellationToken ct)
     {
         // ⛔ Ті самі дві перевірки, що й у самої валідації (`A7-53`, `ФВ-6.13`):
         // список зауважень несе підписи рядків і колонок, тобто ЗМІСТ
@@ -239,7 +281,7 @@ public sealed class GetValidationResultHandler(
         // це та сама неправда, що й порожній дашборд замість збою (`A7-04`).
         var stored = await ReconcileAsync(
                 JsonSerializer.Deserialize<List<ValidationMessage>>(summary.MessagesJson) ?? [], summary.RunAt, profile, documentId,
-                periodKey, ct)
+                periodKey, year, ct)
             .ConfigureAwait(false);
 
         // ⛔ S6 (ФВ-6.6): підсумок збережено цілком (його читає подання), а

@@ -56,6 +56,8 @@ export type IssueCauseKind =
   /** One value for the whole year was not renewed: an approved month shows it. */
   | 'yearHeld'
   | 'yearHeldMethodology'
+  /** Rows added after the first month was approved have no result of the year. */
+  | 'yearMissing'
   | 'inactive';
 
 /** Where "Show cells/rows" leads: the first cell of the cause in the grid. */
@@ -306,7 +308,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     for (const earlier of [false, true]) {
       const held = group.held.filter((column) => column.earlierMethodology === earlier);
       if (held.length === 0) continue;
-      const kind: IssueCauseKind = earlier ? 'yearHeldMethodology' : 'yearHeld';
+      const kind: IssueCauseKind = group.missingYear ? 'yearMissing' : earlier ? 'yearHeldMethodology' : 'yearHeld';
       const cause = causeOf(`columns:${kind}`, kind, 'issues', null);
       cause.count += held.length;
       cause.tables.add(group.sheetName.length > 0 ? `${group.sheetName} · ${group.tableName}` : group.tableName);
@@ -372,6 +374,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     missingInputs: 9,
     rejected: 10,
     unmatched: 11,
+    yearMissing: 12,
     yearHeld: 12,
     yearHeldMethodology: 12,
     approvedNumber: 12,

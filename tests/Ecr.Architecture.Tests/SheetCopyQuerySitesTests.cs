@@ -216,6 +216,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "moved out of RecalculationJob.Selective.cs, rule unchanged: an approval of any copy of a source sheet wakes the month",
         ["src/Ecr.Infrastructure/Jobs/NightlyInputChangeQuery.cs"] =
             "зміни екземплярів і повернення затвердженого — будь-яка копія будить документ (надмножина, «сумніваєшся — рахуй»)",
+        ["src/Ecr.Infrastructure/Jobs/NightlyChangeDependence.cs"] =
+            "fx-nightly-dependent-docs: template versions of the source documents - instances of any view (a copy is of the same version)",
         ["src/Ecr.Infrastructure/Jobs/CrossPeriodFanOut.cs"] =
             "читачі за (таблиця, колонка); вид розрізняє прогін періоду-читача; Distinct за періодами",
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] = "позначки ручних значень — за Id рядка; лічильник за TableDefId; "
@@ -223,6 +225,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = "Q-17 для копій не діє: екземпляр копії не «маршрутизований»",
         ["src/Ecr.Infrastructure/Persistence/ArchivedOwnerCells.cs"] = "originals only (SheetCopyId IS NULL): a sheet copy has no months of its owner",
         ["src/Ecr.Infrastructure/Persistence/MonthRoutedCellStore.cs"] = "Q-17 — лише оригінали (OriginalOnly)",
+        ["src/Ecr.Infrastructure/Persistence/LateRowYearResults.cs"] = "originals only, like LateRowReader",
+        ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = "originals only (SheetCopyId IS NULL): approved sheets no run calculates",
         ["src/Ecr.Infrastructure/Persistence/LateRowReader.cs"] = "originals only: a sheet copy has its own rows and no first month of the year",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.Archive.cs"] = "originals only (SheetCopyId IS NULL), as the live counters",
         ["src/Ecr.Infrastructure/Persistence/TableFillStore.cs"] = "заповненість — лише оригінали (OriginalOnly), копії не входять",

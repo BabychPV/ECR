@@ -191,7 +191,7 @@ public sealed partial class YearResultInApprovedMonthTests
         return await db.CalculationRuns.CountAsync(r => r.DocumentId == w.Doc.DocumentId && r.PeriodKey == Period(1));
     }
 
-    /// <summary>A submitted month shows another number of the year than the one it was submitted with: its approver is told, once.</summary>
+    /// <summary>A submitted month shows another number of the year than the one it was submitted with: its approver is told.</summary>
     [Fact]
     public async Task A_submitted_month_is_marked_when_the_result_of_the_year_changes()
     {
@@ -207,6 +207,7 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
 
+        // One entry: January changes the number March shows. What March's own run changes is its stored copy, which nobody sees.
         Assert.Equal(60m, await ShownAsync(writer, w, 3));
         Assert.Equal(1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
     }
@@ -252,7 +253,7 @@ public sealed partial class YearResultInApprovedMonthTests
     private static async Task<List<JsonElement>> HeldAsync(HttpClient client, World w)
     {
         var issues = await client.GetFromJsonAsync<JsonElement>(Uri(w, $"calculation-issues?periodKey={Period(5)}&year=true"));
-        return [.. issues.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "YearResultHeld")];
+        return [.. issues.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() is "YearResultHeld" or "YearResultMissing")];
     }
 
     private static Task<int> JournalOfMarchAsync(World w, string operation) => JournalAsync(w, 3, operation);

@@ -333,7 +333,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         var s = await ArrangeAsync(Shape.Year, calculated: true, MethodologyEngine.Script).ConfigureAwait(true);
         try
         {
-            using var app = Boot(Shape.Year);
+            using var app = Boot(Shape.Year, databaseQueue: true);
             using var client = await SignInAsync(app, s).ConfigureAwait(true);
             List<Command> commands = [];
             for (var round = 1; round <= 3; round++)

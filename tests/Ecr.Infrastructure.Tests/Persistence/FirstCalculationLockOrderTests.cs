@@ -19,8 +19,15 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// whether the writer already holds what comes later in the order. No timing decides the result.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
+public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql) : IAsyncLifetime
 {
+    /// <summary>Documents of tens of thousands of cells: their cells are removed at the end of the test.</summary>
+    private readonly List<long> _large = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, _large);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -168,6 +175,7 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
         }
 
         var doc = await builder.BuildAsync(periodKey: month, columnCount: columns, rowCount: 6500, ct: CancellationToken.None);
+        _large.Add(doc.DocumentId);
         CellRecord Cell(long row, int column) => new(
             new CellAddress(doc.PeriodKey, row, doc.ColumnDefIds[column]), doc.TableDefId,
             new CellValueData { ValueNumeric = row + column, IsCalculated = column > 0 });
@@ -193,12 +201,32 @@ public sealed class FirstCalculationLockOrderTests(SqlServerFixture sql)
             CancellationToken.None));
         var plans = await PlansOfTheCellWriteAsync();
         await ExecuteAsync(other, "ROLLBACK");
+        var left = await RemoveCellsAsync(month, doc);
         await StatisticsAsync("WITH FULLSCAN");
 
         Assert.True(error is null, $"{error?.Message}\nPlans: {plans}");
         Assert.Contains("Seek", plans, StringComparison.Ordinal);
         Assert.DoesNotContain("Scan", plans, StringComparison.Ordinal);
         Assert.DoesNotContain("Hash Match", plans, StringComparison.Ordinal);
+        Assert.Equal(0, left);
+    }
+
+    /// <summary>The database is shared by the whole pass and its size is checked at the end: a document of this size does not stay.</summary>
+    /// <returns>How many cells of the document are left.</returns>
+    private async Task<int> RemoveCellsAsync(int month, TestDocument doc)
+    {
+        await SharedDataCleanup.DeleteCellsAsync(sql.ConnectionString, [doc.DocumentId]);
+        await using var connection = await OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 120;
+        command.CommandText = """
+            SELECT COUNT(*) FROM doc.CellValue AS c
+              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+             WHERE c.PeriodKey = @month AND r.TableInstanceId = @instance;
+            """;
+        command.Parameters.AddWithValue("@month", month);
+        command.Parameters.AddWithValue("@instance", doc.TableInstanceId);
+        return (int)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>Statistics of the rows and the cells; the plans made before are dropped.</summary>

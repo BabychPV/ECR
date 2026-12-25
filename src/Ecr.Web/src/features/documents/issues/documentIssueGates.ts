@@ -49,6 +49,9 @@ export const GateKeys = {
   staleResults: 'err.ECR-SUB-4221.staleMethodologyResults',
   neverCalculated: 'err.ECR-SUB-4221.neverCalculated',
   neverCalculatedNoRight: 'err.ECR-SUB-4221.neverCalculatedNoRight',
+  staleSourceSheet: 'err.ECR-SUB-4221.staleSourceSheet',
+  staleSources: 'err.ECR-SUB-4221.staleSources',
+  staleSourcesNoRight: 'err.ECR-SUB-4221.staleSourcesNoRight',
 } as const;
 
 /** Document gate kind; `null` — it is not a gate (a table finding, the header). A response without a key — the old «hidden». */
@@ -85,6 +88,15 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
 /** The month of the sheet was never calculated: cured by a recalculation, like results that are out of date, but not changed since one. */
 export function isNeverCalculated(finding: ValidationFindingDto): boolean {
   return finding.messageKey === GateKeys.neverCalculated || finding.messageKey === GateKeys.neverCalculatedNoRight;
+}
+
+/** The sheet uses results of another sheet that are out of date: recalculating this one doesn't help, the text says what does. */
+export function isStaleSource(finding: ValidationFindingDto): boolean {
+  return (
+    finding.messageKey === GateKeys.staleSourceSheet ||
+    finding.messageKey === GateKeys.staleSources ||
+    finding.messageKey === GateKeys.staleSourcesNoRight
+  );
 }
 
 /**

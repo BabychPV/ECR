@@ -76,12 +76,16 @@ public sealed partial class EditAutoRecalculationQuartzReviewTests
     /// <summary>The events of a source: the widest window of all requests, everything when one of them asks for everything, for everybody.</summary>
     [Fact]
     [Trait("Card", "fx-refresh-event-row-conflict")]
-    public Task Events_job_merges_the_requests_of_its_run_as_a_waiting_job_does()
-        => RunningAsWaitingAsync<ISourceEventSyncJob>(
+    public async Task Events_job_merges_the_requests_of_its_run_as_a_waiting_job_does()
+    {
+        var merged = await RunningAsWaitingAsync<ISourceEventSyncJob>(
             """{"sourceEntityId":5,"fromUtc":"2026-02-01T00:00:00Z","toUtc":"2026-03-01T00:00:00Z","busy":[{"documentId":1,"periodKey":202602}],"repeat":1}""",
             """{"sourceEntityId":5,"fromUtc":"2026-01-01T00:00:00Z","toUtc":"2026-02-01T00:00:00Z","busy":[{"documentId":2,"periodKey":202601}],"repeat":2}""",
             """{"sourceEntityId":5,"fromUtc":"2026-02-01T00:00:00Z","toUtc":"2026-04-01T00:00:00Z","changedSinceUtc":"2026-02-10T00:00:00Z"}""",
             """{"sourceEntityId":5,"fromUtc":"2026-01-01T00:00:00Z","toUtc":"2026-04-01T00:00:00Z","confirmRemoval":false,"confirmedRemovals":null,"changedSinceUtc":null,"repeat":2}""");
+
+        Assert.Null(JsonNode.Parse(merged)!["busy"]);
+    }
 
     /// <summary>The run that failed for good or was cancelled passes on everything that arrived while it ran.</summary>
     [Theory]
@@ -228,7 +232,8 @@ public sealed partial class EditAutoRecalculationQuartzReviewTests
         }
     }
 
-    private async Task RunningAsWaitingAsync<TJob>(string first, string second, string third, string expected)
+    /// <returns>The payload of the job queued after the run.</returns>
+    private async Task<string> RunningAsWaitingAsync<TJob>(string first, string second, string third, string expected)
         where TJob : IBackgroundJob
     {
         string[] requests = [first, second, third];
@@ -256,7 +261,9 @@ public sealed partial class EditAutoRecalculationQuartzReviewTests
         }
 
         job.Release.TrySetResult();
-        AssertSame(expected, await job.Second.Task.WaitAsync(Safety));
+        var merged = await job.Second.Task.WaitAsync(Safety);
+        AssertSame(expected, merged);
+        return merged;
     }
 
     private async Task<RunningWorld> RunningWorldAsync(GatedPayloadJob job, IJobProgressStore? progress = null)

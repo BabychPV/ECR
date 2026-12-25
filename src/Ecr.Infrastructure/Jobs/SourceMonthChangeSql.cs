@@ -26,6 +26,10 @@ namespace Ecr.Infrastructure.Jobs;
 /// ⚠ Every table is asked by a seek and the journals by the index of the document. The server took a small table, or one that had grown since
 /// its last statistics, for cheaper to read whole, and then did so for each asked month: the price followed the records of other documents.
 /// </para>
+/// <para>
+/// The journal of rows is read once per document too. Asked for each month, it cost a seek in every partition of the journal for each of
+/// them: 12 months read 356 pages with one record of another document, 828 with 100,000. The hash join keeps that order.
+/// </para>
 /// </remarks>
 internal static class SourceMonthChangeSql
 {
@@ -72,10 +76,17 @@ internal static class SourceMonthChangeSql
                            SELECT 1 FROM wf.ApprovalEvent AS e WITH (FORCESEEK) WHERE e.DocumentId = m.D AND e.At >= m.Since AND e.Action <> {4})
             UNION
             SELECT m.P
-              FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
-              JOIN doc.Document AS sd ON sd.Id = m.D
-             WHERE m.K IN (0, -2)
-               AND EXISTS (SELECT 1 FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId))) WHERE rc.DocumentId = m.D AND rc.ChangedAt >= m.Since)
+              FROM (SELECT g.D, l.LastAt
+                      FROM (SELECT v.D, MIN(v.Since) AS Since
+                              FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS v
+                              JOIN doc.Document AS sd ON sd.Id = v.D
+                             WHERE v.K IN (0, -2)
+                             GROUP BY v.D) AS g
+                     CROSS APPLY (SELECT MAX(rc.ChangedAt) AS LastAt
+                                    FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId)))
+                                   WHERE rc.DocumentId = g.D AND rc.ChangedAt >= g.Since) AS l) AS x
+             INNER HASH JOIN OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m
+                ON m.D = x.D AND m.K IN (0, -2) AND x.LastAt >= m.Since
             UNION
             SELECT m.P
               FROM OPENJSON({3}) WITH (P int, Since datetime2(7), D bigint, K int, A int) AS m

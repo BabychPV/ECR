@@ -1,9 +1,12 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -82,6 +85,40 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         finally
         {
             await RemoveOthersAsync(chain);
+        }
+    }
+
+    /// <summary>
+    /// The usual shape of a real database: nearly every document is of the same template, in projects on other versions of it. None of them has
+    /// the table of the changed binding. Each has twelve months of ten tables and a current run in every month.
+    /// </summary>
+    [Fact]
+    public async Task Documents_on_another_version_of_the_template_do_not_make_the_list_dearer()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        var other = await builder.BuildAsync(ct: CancellationToken.None);
+        await CurrentRunAsync(builder, chain, chain.PeriodKey.Value);
+        await MakeVersionOfSameTemplateAsync(builder, other, chain);
+        await NameTemplatesAsync();
+        try
+        {
+            await OtherYearsAsync(other, 500);
+            var few = await ListAsync(chain);
+            await OtherYearsAsync(other, 1_500);
+            var many = await ListAsync(chain);
+
+            output.WriteLine($"500 other documents: {few.Commands} commands, {few.Pages} pages ({few.Detail})");
+            output.WriteLine($"2,000 other documents: {many.Commands} commands, {many.Pages} pages ({many.Detail})");
+            Assert.True(few.Pages > 0, "the pages were not seen");
+            Assert.Equal(few.Commands, many.Commands);
+            Assert.True(
+                many.Pages <= few.Pages + DeeperIndexes,
+                $"500 other documents: {few.Pages} pages, 2,000: {many.Pages} pages\n{few.Detail}\n{many.Detail}");
+        }
+        finally
+        {
+            await RemoveYearsAsync(other);
             await SupersedeAsync(chain);
         }
     }
@@ -161,6 +198,53 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         }
     }
 
+    /// <summary>
+    /// The project itself names another version than the one of the table: it moved on from a later month (the version of the earlier months stands
+    /// in its timeline), or the template of the document is attached to it next to the main one.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_version_the_project_names_only_in_its_timeline_or_its_templates_is_found(bool inTimeline, bool byDocument)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        var newer = await builder.BuildAsync(ct: CancellationToken.None);
+        await CurrentRunAsync(builder, chain, chain.PeriodKey.Value);
+        await NameTemplatesAsync();
+        try
+        {
+            await using var db = builder.CreateContext();
+            var named = inTimeline
+                ? db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO doc.ProjectTemplateVersion (ProjectId, TemplateId, FromPeriodKey, TemplateVersionId)
+                    SELECT p.Id, v.TemplateId, {chain.PeriodKey.Value}, v.Id
+                      FROM doc.Project AS p JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE p.Id = {chain.ProjectId};
+                    """)
+                : db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO doc.ProjectTemplate (ProjectId, TemplateId, CurrentTemplateVersionId)
+                    SELECT p.Id, v.TemplateId, v.Id
+                      FROM doc.Project AS p JOIN cfg.TemplateVersion AS v ON v.Id = p.TemplateVersionId WHERE p.Id = {chain.ProjectId};
+                    """);
+            Assert.Equal(1, await named);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.Project SET TemplateVersionId = (SELECT n.TemplateVersionId FROM doc.Project AS n WHERE n.Id = {newer.ProjectId})
+                 WHERE Id = {chain.ProjectId};
+                """);
+
+            var month = Assert.Single(
+                await new BindingMonthStore(db).ListCalculatedAsync([chain.TableDefId], byDocument, CancellationToken.None));
+
+            Assert.Equal((chain.DocumentId, chain.PeriodKey.Value), (month.DocumentId, month.PeriodKey));
+        }
+        finally
+        {
+            await SupersedeAsync(chain);
+        }
+    }
+
     /// <summary>A copy of the sheet with its own table in the first month.</summary>
     private static async Task<long> CopySheetAsync(EcrDbContext db, TestDocument chain)
     {
@@ -212,11 +296,40 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
             await command.ExecuteNonQueryAsync();
         }
 
+        foreach (var (text, parameters) in recorder.Commands)
+        {
+            output.WriteLine(await IndexesAsync(connection, text, parameters));
+        }
+
         var reads = messages.SelectMany(m => Reads().Matches(m))
             .GroupBy(m => m.Groups[1].Value)
             .Select(g => (Table: g.Key, Pages: g.Sum(m => long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))))
             .OrderByDescending(r => r.Pages).ToList();
         return (recorder.Commands.Count, reads.Sum(r => r.Pages), string.Join(", ", reads.Select(r => $"{r.Table} {r.Pages}")));
+    }
+
+    /// <summary>The tables of the plan that was really used, with the way each is read.</summary>
+    private static async Task<string> IndexesAsync(SqlConnection connection, string text, List<SqlParameter> parameters)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SET STATISTICS XML ON;\n{text};\nSET STATISTICS XML OFF;";
+        command.Parameters.AddRange([.. parameters.Select(p => (SqlParameter)((ICloneable)p).Clone())]);
+        await using var reader = await command.ExecuteReaderAsync();
+        var reads = new List<string>();
+        do
+        {
+            while (await reader.ReadAsync())
+            {
+                if (reader.FieldCount == 1 && reader.GetValue(0) is string plan && plan.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    reads.AddRange(XDocument.Parse(plan).Descendants()
+                        .Where(e => e.Name.LocalName == "Object" && e.Parent?.Parent?.Name.LocalName == "RelOp" && e.Attribute("Index") is not null)
+                        .Select(e => $"{e.Parent!.Parent!.Attribute("PhysicalOp")?.Value} {e.Attribute("Table")?.Value}.{e.Attribute("Index")?.Value}"));
+                }
+            }
+        }
+        while (await reader.NextResultAsync());
+        return string.Join("; ", reads);
     }
 
     /// <summary>Thousands of rows next to another test run: once more than the usual 30 seconds. What is measured are pages, not time.</summary>
@@ -251,6 +364,88 @@ public sealed partial class BindingMonthStoreCostTests(SqlServerFixture sql, ITe
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM doc.TableInstance
              WHERE PeriodKey = {other.PeriodKey.Value} AND TableDefId = {other.TableDefId} AND DocumentId <> {other.DocumentId};
+            DELETE FROM doc.Document WHERE ProjectId = {other.ProjectId} AND Id <> {other.DocumentId};
+            """);
+    }
+
+    /// <summary>The project of <paramref name="other"/> stands on another version of the template of <paramref name="chain"/>, with ten tables and twelve months.</summary>
+    private static async Task MakeVersionOfSameTemplateAsync(TestDocumentBuilder builder, TestDocument other, TestDocument chain)
+    {
+        await using var db = builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE v SET TemplateId = (SELECT cv.TemplateId FROM doc.Project AS cp JOIN cfg.TemplateVersion AS cv ON cv.Id = cp.TemplateVersionId
+                                        WHERE cp.Id = {chain.ProjectId})
+              FROM cfg.TemplateVersion AS v JOIN doc.Project AS p ON p.TemplateVersionId = v.Id
+             WHERE p.Id = {other.ProjectId};
+            """);
+        for (var i = 2; i <= 10; i++)
+        {
+            db.TableDefs.Add(new TableDef(
+                other.SheetDefId, EcrCode.Create($"MORE{i}_{other.TableDefId}"), LocalizedText.FromJson($$"""{"en":"Table {{i}}"}"""), i,
+                TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed));
+        }
+
+        await db.SaveChangesAsync();
+        for (var month = 1; month <= 12; month++)
+        {
+            await builder.AddPeriodAsync(other, new PeriodKey((other.PeriodKey.Value / 100 * 100) + month));
+        }
+    }
+
+    /// <summary>Documents of the project, each with every table of its sheet and a current run in every month of the project.</summary>
+    private async Task OtherYearsAsync(TestDocument other, int count)
+    {
+        // In portions: the log of the shared test database has a ceiling (TestDatabaseSizeTests).
+        const int portion = 100;
+        for (var done = 0; done < count; done += portion)
+        {
+            await OtherYearsPortionAsync(other, portion);
+        }
+    }
+
+    private async Task OtherYearsPortionAsync(TestDocument other, int count)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        var prefix = $"BY{Guid.NewGuid():N}"[..12];
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT d.ProjectId, CONCAT({prefix}, N'_', n.i), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i
+                           FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+             WHERE d.Id = {other.DocumentId};
+
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT p.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, d.Id, t.Id, SYSUTCDATETIME(), SYSUTCDATETIME()
+              FROM doc.Document AS d
+              JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+             CROSS JOIN cfg.TableDef AS t
+             WHERE d.ProjectId = {other.ProjectId} AND d.BusinessKey LIKE {prefix + "%"} AND t.SheetDefId = {other.SheetDefId};
+
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT d.ProjectId, p.PeriodKey, d.Id, N'Current', '2026-01-10T08:00:00', '2026-01-10T08:01:00'
+              FROM doc.Document AS d
+              JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+             WHERE d.ProjectId = {other.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            CHECKPOINT;
+            """);
+    }
+
+    private async Task RemoveYearsAsync(TestDocument other)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(SetUpSeconds);
+        await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM calc.CalculationRun WHERE ProjectId = {other.ProjectId};
+            CHECKPOINT;
+            WHILE EXISTS (SELECT 1 FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+                           WHERE d.ProjectId = {other.ProjectId} AND d.Id <> {other.DocumentId})
+            BEGIN
+                DELETE TOP (20000) i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+                 WHERE d.ProjectId = {other.ProjectId} AND d.Id <> {other.DocumentId};
+                CHECKPOINT;
+            END;
             DELETE FROM doc.Document WHERE ProjectId = {other.ProjectId} AND Id <> {other.DocumentId};
             """);
     }

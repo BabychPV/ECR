@@ -441,7 +441,8 @@ public sealed partial class NightlyRecalculationTests(SqlServerFixture sql)
                         await PublicationAsync(db, "TemplateVersion", at);
                         break;
                     case "methodologyPublication":
-                        await PublicationAsync(db, "calc.MethodologyVersion", at);
+                        // No such version: what is not known wakes every document (NightlyDependentDocumentsTests has the known ones).
+                        await PublicationAsync(db, "calc.MethodologyVersion", at, int.MaxValue);
                         break;
                     case "rowFilterChange":
                         await StructureChangeAsync(db, 0, "calc.MethodologyRowFilter", at);
@@ -1092,10 +1093,10 @@ public sealed partial class NightlyRecalculationTests(SqlServerFixture sql)
             VALUES ({at}, {templateVersionId}, {entityType}, 1, 0, N'Update', 1)
             """);
 
-    private static Task<int> PublicationAsync(EcrDbContext db, string entityType, DateTime at)
+    private static Task<int> PublicationAsync(EcrDbContext db, string entityType, DateTime at, int entityId = 1)
         => db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.PublicationEvent (ChangedAt, EntityType, EntityId, ChangeReason, ChangedByUserId)
-            VALUES ({at}, {entityType}, 1, N'PSS-15 test', 1)
+            VALUES ({at}, {entityType}, {entityId}, N'PSS-15 test', 1)
             """);
 
     private static Task<int> AnyUserAsync(EcrDbContext db)
@@ -1172,12 +1173,13 @@ internal static class NightlyJobParts
 {
     public static RecalculationJob Job(
         EcrDbContext db, ICalculationRunner runner, IBackgroundJobScheduler jobs, DateTime at,
-        Func<RecalculationRequest, Task>? probe = null, bool withGraph = true)
+        Func<RecalculationRequest, Task>? probe = null, bool withGraph = true,
+        IDependencyGraphProvider? graph = null, Microsoft.Extensions.Logging.ILogger<RecalculationJob>? logger = null)
     {
         var clock = new TestClock(at);
         return new RecalculationJob(
             db, runner, RunHandler(db, clock), FormulaService(), clock, jobs,
-            dependencyGraph: withGraph ? DependencyGraphTestKit.Provider(db) : null)
+            dependencyGraph: withGraph ? graph ?? DependencyGraphTestKit.Provider(db) : null, logger: logger)
         {
             NightlyDecisionProbe = probe,
         };

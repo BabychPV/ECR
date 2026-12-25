@@ -62,6 +62,16 @@ describe('AC-2: причина ECR-SUB-4221 за видом відмови', () 
     },
   );
 
+  it.each(['err.ECR-SUB-4221.staleSourceSheet', 'err.ECR-SUB-4221.staleSources', 'err.ECR-SUB-4221.staleSourcesNoRight'])(
+    'results of another sheet are out of date (%s): its own reason and no "Recalculate" for this sheet, which would not help',
+    (messageKey) => {
+      const item = buildDocumentIssues(sources([finding({ messageKey })])).items[0];
+      expect(item?.why).toContain('inspector.issues.why.staleSource');
+      expect(item?.targetLabel).not.toBe('recalculate');
+      expect(item?.target).toBeNull();
+    },
+  );
+
   it('submitBlockedWhy відрізняє види', () => {
     const id = (key: string) => key;
     expect(submitBlockedWhy(true, id)).toBe('inspector.issues.why.staleResults');
