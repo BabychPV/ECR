@@ -30,6 +30,16 @@ public sealed partial class WorkflowTransactionTests
         var later = Now.AddMinutes(10);
         Assert.Equal(new SubmissionMoments(later, later), Assert.Single(await MomentsAsync(world).ConfigureAwait(true)).Value);
         Assert.Equal(own.Value, Assert.Single(await MomentsAsync(world, copyId).ConfigureAwait(true)).Value);
+
+        // The copy is approved, its original is not.
+        await using (var db = CreateContext())
+        {
+            db.ApprovalStates.Single(s => s.DocumentId == world.DocumentId && s.SheetCopyId == copyId).Approve(UserId, later);
+            _ = await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        Assert.Equal(own.Value with { Approved = true }, Assert.Single(await MomentsAsync(world, copyId).ConfigureAwait(true)).Value);
+        Assert.False(Assert.Single(await MomentsAsync(world).ConfigureAwait(true)).Value.Approved);
     }
 
     /// <summary>The moment before the calculation is a fact of the snapshot of this submission; an older snapshot does not lend its own.</summary>

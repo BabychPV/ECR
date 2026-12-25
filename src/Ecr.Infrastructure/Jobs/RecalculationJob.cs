@@ -3279,7 +3279,13 @@ public sealed partial class RecalculationJob(
         var bound = await db.CalculationBindings
             .AsNoTracking()
             .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
+            .Select(b => new
+            {
+                b.TableDefId,
+                b.ColumnDefId,
+                b.MethodologyId,
+                YearLayout = db.TemplateVersions.Any(v => v.Id == templateVersionId && v.Layout == Domain.Enums.TemplateLayout.YearWithMonthColumns),
+            })
             .Distinct()
             .OrderBy(b => b.TableDefId)
             .ThenBy(b => b.ColumnDefId)
@@ -3316,7 +3322,9 @@ public sealed partial class RecalculationJob(
             id => id, id => new Domain.Services.MonthColumnNames(links?[id] ?? [], monthCodes ?? Domain.Services.MonthColumnCodes.Default));
 
         return new OwnerReaderMetadata(
-            tables, readers, edges, MonthColumnReads.Bound(bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId)), tables, fieldReads, edges),
+            tables, readers, edges,
+            MonthColumnReads.Bound(
+                bound.Select(b => (b.TableDefId, b.ColumnDefId, b.MethodologyId)), tables, fieldReads, edges, bound.Exists(b => b.YearLayout)),
             fieldReads, monthNames);
     }
 
@@ -4059,7 +4067,8 @@ public sealed partial class RecalculationJob(
     /// <remarks>
     /// The order is fixed: the document, the months of its project, its tables there, and only then their versions. A plan the server makes while the
     /// database is nearly empty begins with the versions and asks every month of the installation for every table: 145 thousand pages with forty
-    /// projects, and it is kept when the database fills up.
+    /// projects, and it is kept when the database fills up. A table in a month that is not a period of the project is not found here; no way to
+    /// make one is known.
     /// </remarks>
     internal static Task<List<DocumentTable>> DocumentTablesAsync(EcrDbContext db, long documentId, CancellationToken ct)
         => db.Database

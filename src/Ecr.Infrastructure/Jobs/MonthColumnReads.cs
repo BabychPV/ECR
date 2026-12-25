@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/MonthColumnReads.cs
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,13 +24,17 @@ internal static class MonthColumnReads
     /// <param name="tableColumns">Columns of its table.</param>
     /// <param name="outputs">Codes of the outputs of the methodology; none - not known.</param>
     /// <param name="takenByAnother">Another methodology depends on it.</param>
+    /// <param name="yearLayout">The document has one table for the year. With a table per month every month shows its own number in every month column.</param>
     /// <remarks>
     /// A run calculates every bound methodology in every month; a month column only shows the number of its own one. The number of another month
     /// has two more ways out: a methodology that depends on this one takes it there, and a column of that month with the code of an output shows
     /// it without a binding (<c>MonthRowResultOverlay</c>). In doubt it counts in every month: a pass too many, not an old number.
+    /// A dataset over a stream of results takes them by the month of the run: it may show the number January has for a column of March, which no page
+    /// shows, and nothing here says when that one is old.
     /// </remarks>
-    public static byte? OnlyMonthOf(ColumnDef filled, IEnumerable<ColumnDef> tableColumns, IReadOnlySet<string> outputs, bool takenByAnother)
-        => MonthOf(filled) is { } month && !takenByAnother && outputs.Count > 0
+    public static byte? OnlyMonthOf(
+        ColumnDef filled, IEnumerable<ColumnDef> tableColumns, IReadOnlySet<string> outputs, bool takenByAnother, bool yearLayout)
+        => yearLayout && MonthOf(filled) is { } month && !takenByAnother && outputs.Count > 0
            && !tableColumns.Any(c => !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != month && outputs.Contains(c.Code))
             ? month
             : null;
@@ -39,9 +44,11 @@ internal static class MonthColumnReads
     /// <param name="tables">Tables with their columns.</param>
     /// <param name="fields">What the scripts read, with their outputs; one that is not a script reads no month column of another month.</param>
     /// <param name="edges">Which methodology depends on which.</param>
+    /// <param name="yearLayout">The version has one table for the year.</param>
     public static List<RecalculationJob.OwnerReaderBinding> Bound(
         IEnumerable<(int TableDefId, int ColumnDefId, int MethodologyId)> bindings, IEnumerable<TableDef> tables,
-        Dictionary<int, RecalculationJob.ScriptFieldReads> fields, IReadOnlyList<Application.Ports.MethodologyEdge> edges)
+        Dictionary<int, RecalculationJob.ScriptFieldReads> fields, IReadOnlyList<Application.Ports.MethodologyEdge> edges,
+        bool yearLayout)
     {
         var columns = tables.ToDictionary(t => t.Id, t => t.Columns);
         var taken = edges.Select(e => e.ToMethodologyId).ToHashSet();
@@ -51,7 +58,7 @@ internal static class MonthColumnReads
             {
                 OnlyMonth = fields.TryGetValue(b.MethodologyId, out var script)
                             && columns.TryGetValue(b.TableDefId, out var ofTable) && ofTable.FirstOrDefault(c => c.Id == b.ColumnDefId) is { } filled
-                    ? OnlyMonthOf(filled, ofTable, script.Outputs, taken.Contains(b.MethodologyId))
+                    ? OnlyMonthOf(filled, ofTable, script.Outputs, taken.Contains(b.MethodologyId), yearLayout)
                     : null,
             }),
         ];
@@ -69,7 +76,11 @@ internal static class MonthColumnReads
                 o => db.MethodologyVersions.Any(v => v.Id == o.MethodologyVersionId && v.MethodologyId == b.MethodologyId))
             select new OnlyMonth(
                 b.MethodologyId,
-                c.IsMonthColumn && outputs.Any() && !db.MethodologyDependencies.Any(d => d.ToMethodologyId == b.MethodologyId)
+                c.IsMonthColumn
+                && db.TableDefs.Any(t => t.Id == b.TableDefId && db.SheetDefs.Any(
+                    s => s.Id == t.SheetDefId
+                         && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId && v.Layout == TemplateLayout.YearWithMonthColumns)))
+                && outputs.Any() && !db.MethodologyDependencies.Any(d => d.ToMethodologyId == b.MethodologyId)
                 && !db.ColumnDefs.Any(x => x.TableDefId == b.TableDefId && !x.IsDeleted && x.IsMonthColumn && x.MonthNumber != c.MonthNumber
                                            && outputs.Any(o => o.Code == x.Code))
                     ? c.MonthNumber

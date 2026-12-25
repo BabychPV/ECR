@@ -40,7 +40,8 @@ internal sealed class ChangedNames
                || MonthColumnReads.TakesInOtherMonth(
                    Month,
                    MonthColumnReads.OnlyMonthOf(
-                       filled, version.ColumnsById.Values.Where(c => c.TableDefId == filled.TableDefId), outputs, takenByAnother));
+                       filled, version.ColumnsById.Values.Where(c => c.TableDefId == filled.TableDefId), outputs, takenByAnother,
+                       version.YearLayout));
     }
 
     /// <summary>Codes of the tables of <see cref="Codes"/>: a script may read them from another table (<c>calc.MethodologyReadTable</c>).</summary>

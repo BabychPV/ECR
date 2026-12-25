@@ -66,6 +66,9 @@ public sealed record TemplateVersionSnapshot(
     /// </summary>
     public bool WorkflowNone { get; init; }
 
+    /// <summary>The version has one table for the year (<c>TemplateLayout.YearWithMonthColumns</c>); read with the sheets, no command of its own.</summary>
+    public bool YearLayout { get; init; }
+
     /// <summary>Псевдоніми таблиці для місяця <paramref name="monthNumber"/>; порожньо — немає.</summary>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="monthNumber">Місяць 1..12.</param>
