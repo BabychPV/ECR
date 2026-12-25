@@ -80,6 +80,13 @@ public interface IRegistryFieldReaderStore
     public Task<IReadOnlyList<DocumentMonth>> ListDocumentMonthsAsync(
         long documentId, int periodKey, bool year, CancellationToken ct);
 
+    /// <summary>
+    /// The days on which some edition of some library starts (published or deprecated): an importer can change what it reads on
+    /// each of them.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct);
+
     /// <summary>Methodologies with a binding to a table of these template versions.</summary>
     /// <param name="templateVersionIds">Versions.</param>
     /// <param name="ct">Cancellation token.</param>

@@ -55,7 +55,9 @@ public sealed class PublishMethodologyHandler(
     // tests) — the old after-commit enqueue.
     IRecalcOutbox? recalcOutbox = null,
     // publish-both-at-once: null (manual assembly, tests) - no template is published beside this methodology.
-    IPublicationOrder? order = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    IPublicationOrder? order = null,
+    // F53: an edition of a library must not make its importers read a retired registry field; null (manual assembly) - no check.
+    Registries.Retirement.RegistryFieldReaders? retiredReaders = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
     private RecalcIntentRef? _publishIntent;
@@ -614,6 +616,32 @@ public sealed class PublishMethodologyHandler(
         return await MethodologyRegistryChecks
             .LoadShapesAsync(parsed, registryStore, registryKeys, ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The importers of a library, judged with the edition that is being published (F53): none may come to read a retired field.
+    /// Costs one read of the definitions while nothing is retired.
+    /// </summary>
+    private async Task RefuseImportersOfRetiredFieldsAsync(DateOnly from, CancellationToken ct)
+    {
+        if (registryStore is null || retiredReaders is null)
+        {
+            return;
+        }
+
+        var definitions = (await registryStore.ListDefinitionsAsync(ct).ConfigureAwait(false)).ToDictionary(d => d.Id);
+        var retired = definitions.Values.Where(d => d.Fields.Any(f => f.IsRetired)).Select(d => d.Id).ToList();
+        if (retired.Count == 0)
+        {
+            return;
+        }
+
+        var shapes = RegistryShapeCatalog.From([.. definitions.Values], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
+        var reaching = definitions.Keys
+            .Where(id => retired.Exists(r => Registries.Retirement.RegistryFieldReads.MayReach(id, r, definitions))).ToList();
+        var reads = await retiredReaders.ImporterReadsAsync(reaching, shapes, from, ct).ConfigureAwait(false);
+        await Registries.Retirement.RetiredFieldGuard
+            .RefuseAsync(registryStore, _ => reads, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1951,6 +1979,10 @@ public sealed class PublishMethodologyHandler(
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
                 await Templates.DependencyCyclePublishCheck
                     .RefuseMethodologiesAsync(dependencyGraph, [methodology.Id], onCycle, token).ConfigureAwait(false);
+                if (methodology.Kind == MethodologyKind.Library)
+                {
+                    await RefuseImportersOfRetiredFieldsAsync(from, token).ConfigureAwait(false);
+                }
 
                 await audit.WritePublicationEventAsync(
                     new PublicationEventRecord(
