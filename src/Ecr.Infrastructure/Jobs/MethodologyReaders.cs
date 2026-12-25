@@ -18,6 +18,24 @@ internal sealed class ChangedNames
     /// <summary>Names of month columns: only a script that reads them for another month counts.</summary>
     public HashSet<string> MonthBases { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The changed month columns by their code: a script that names one takes it in every month it is calculated in
+    /// (<see cref="MonthColumnReads"/>).
+    /// </summary>
+    internal Dictionary<string, MonthColumn> MonthCodes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A month column of a template version.</summary>
+    /// <param name="Version">Template version; <c>null</c> - columns of two months have the code.</param>
+    /// <param name="Month">Its month.</param>
+    internal readonly record struct MonthColumn(TemplateVersionSnapshot? Version, byte Month)
+    {
+        /// <summary>Whether a methodology that fills the column is calculated in another month than this one.</summary>
+        /// <param name="filledColumnDefId">Column the methodology fills.</param>
+        public bool IsTakenBy(int filledColumnDefId)
+            => Version?.ColumnsById.TryGetValue(filledColumnDefId, out var filled) != true
+               || MonthColumnReads.TakesInOtherMonth(Month, MonthColumnReads.MonthOf(filled!));
+    }
+
     /// <summary>Codes of the tables of <see cref="Codes"/>: a script may read them from another table (<c>calc.MethodologyReadTable</c>).</summary>
     public HashSet<string> Tables { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -28,7 +46,7 @@ internal sealed class ChangedNames
     public bool UnknownReadsMonths { get; init; }
 
     /// <summary>Nothing changed that a script could read.</summary>
-    public bool IsEmpty => Codes.Count == 0 && MonthBases.Count == 0;
+    public bool IsEmpty => Codes.Count == 0 && MonthBases.Count == 0 && MonthCodes.Count == 0;
 
     /// <summary>Adds the names of other changed columns.</summary>
     /// <param name="other">Their names.</param>
@@ -37,7 +55,14 @@ internal sealed class ChangedNames
         Codes.UnionWith(other.Codes);
         MonthBases.UnionWith(other.MonthBases);
         Tables.UnionWith(other.Tables);
+        foreach (var (code, column) in other.MonthCodes)
+        {
+            AddMonthCode(code, column);
+        }
     }
+
+    private void AddMonthCode(string code, MonthColumn column)
+        => MonthCodes[code] = MonthCodes.TryGetValue(code, out var known) && known.Month != column.Month ? default : column;
 
     /// <summary>Adds a column that a script reads by its own code.</summary>
     /// <param name="snapshot">Template version of the column.</param>
@@ -51,13 +76,18 @@ internal sealed class ChangedNames
         }
     }
 
-    /// <summary>Adds a month column that a script reads for another month.</summary>
+    /// <summary>Adds a month column that a script reads for another month: by its name and the number of the month, or by its code.</summary>
     /// <param name="snapshot">Template version of the column.</param>
     /// <param name="column">Column.</param>
     /// <param name="byTable">A script that reads its table by name counts too: for which month is not recorded.</param>
     public void AddMonth(TemplateVersionSnapshot snapshot, ColumnDef column, bool byTable)
     {
         MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+        if (MonthColumnReads.MonthOf(column) is { } month)
+        {
+            AddMonthCode(column.Code, new MonthColumn(snapshot, month));
+        }
+
         if (byTable && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
         {
             Tables.Add(table.Code);
@@ -79,11 +109,12 @@ internal sealed class MethodologyReaders
 {
     private sealed record Version(int Id, int MethodologyId, MethodologyEngine Engine);
 
-    private readonly record struct Binding(int MethodologyId, int TableDefId);
+    private readonly record struct Binding(int MethodologyId, int TableDefId, int ColumnDefId);
 
     private readonly record struct Field(int VersionId, string Code, bool OtherMonths);
 
     private readonly List<Binding> _bindings;
+    private readonly ILookup<int, int> _filled;
     private readonly List<Version> _versions;
     private readonly ILookup<int, Field> _fields;
     private readonly ILookup<int, string> _tables;
@@ -101,6 +132,7 @@ internal sealed class MethodologyReaders
         List<Binding> bindings, List<Version> versions, List<Field> fields, List<TableOrLibrary> tables, List<Version> libraries)
     {
         _bindings = bindings;
+        _filled = bindings.ToLookup(b => b.MethodologyId, b => b.ColumnDefId);
         _versions = versions;
         _fields = fields.ToLookup(f => f.VersionId);
         _tables = tables.Where(t => t.Library == 0).ToLookup(t => t.VersionId, t => t.Code);
@@ -136,10 +168,10 @@ internal sealed class MethodologyReaders
             : (await db.CalculationBindings
                 .AsNoTracking()
                 .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
-                .Select(b => new { b.MethodologyId, b.TableDefId })
+                .Select(b => new { b.MethodologyId, b.TableDefId, b.ColumnDefId })
                 .Distinct()
                 .ToListAsync(ct)
-                .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId));
+                .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId, b.ColumnDefId));
         if (bindings.Count == 0)
         {
             return new MethodologyReaders([], [], [], [], []);
@@ -236,7 +268,7 @@ internal sealed class MethodologyReaders
         var next = new Queue<int>(seen);
         while (next.TryDequeue(out var id))
         {
-            if (ReadsItself(id, changed))
+            if (ReadsItself(id, version.MethodologyId, changed))
             {
                 return true;
             }
@@ -250,13 +282,17 @@ internal sealed class MethodologyReaders
         return false;
     }
 
-    private bool ReadsItself(int versionId, ChangedNames changed)
+    /// <param name="versionId">Version of the methodology, or of a library it imports.</param>
+    /// <param name="methodologyId">The methodology that is calculated.</param>
+    /// <param name="changed">Changed columns.</param>
+    private bool ReadsItself(int versionId, int methodologyId, ChangedNames changed)
     {
         var fields = _fields[versionId];
         return ((changed.Codes.Count > 0 || changed.UnknownReadsMonths) && !fields.Any())
                || _tables[versionId].Any(changed.Tables.Contains)
                || fields.Any(f => f.Code == MethodologyReadField.AllFields
                                   || changed.Codes.Contains(f.Code)
-                                  || (f.OtherMonths && changed.MonthBases.Contains(f.Code)));
+                                  || (f.OtherMonths && changed.MonthBases.Contains(f.Code))
+                                  || (changed.MonthCodes.TryGetValue(f.Code, out var column) && _filled[methodologyId].Any(column.IsTakenBy)));
     }
 }

@@ -4,7 +4,6 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Services;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
 
@@ -189,7 +188,7 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
             var names = new ChangedNames();
             if (column.IsMonthColumn)
             {
-                names.MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
+                names.AddMonth(snapshot, column, byTable: false);
             }
             else
             {
