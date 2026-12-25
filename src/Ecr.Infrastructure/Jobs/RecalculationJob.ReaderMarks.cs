@@ -229,7 +229,8 @@ public sealed partial class RecalculationJob
     /// <remarks>
     /// One command. The changes of bindings are few and found by the index of the journal; what an approval holds is still shown.
     /// The state before the first change is compared with the one of now: switched off and on again is no change, and a record of it would keep
-    /// an approved month out of date for ever.
+    /// an approved month out of date for ever. For the same reason a switch is told once: a run that calculates only a part of a sheet does not
+    /// move the moment of the sheet on, so what <see cref="MonthNumbers"/> has written down since the switch is asked too.
     /// </remarks>
     private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsAsync(
         long documentId, int period, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
@@ -247,7 +248,8 @@ public sealed partial class RecalculationJob
                 SELECT f.Instance, f.TableDefId, f.ColumnDefId, f.MethodologyId, f.OutputCode, f.IsActive
                   FROM (
                 SELECT i.Id AS Instance, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.IsActive, sc.OldJson,
-                       ROW_NUMBER() OVER (PARTITION BY i.Id, b.Id ORDER BY sc.ChangedAt, sc.Id) AS N
+                       ROW_NUMBER() OVER (PARTITION BY i.Id, b.Id ORDER BY sc.ChangedAt, sc.Id) AS N,
+                       MAX(sc.ChangedAt) OVER (PARTITION BY i.Id, b.Id) AS LastAt
                   FROM aud.StructureChange AS sc
                   JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
                   JOIN cfg.ColumnDef AS c ON c.Id = b.ColumnDefId AND c.IsDeleted = 0
@@ -256,13 +258,20 @@ public sealed partial class RecalculationJob
                  WHERE sc.EntityType = {2}
                    AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                 WHERE r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({3}) AS j)
-                                  AND sc.ChangedAt >= COALESCE({{FullCalculation.SinceOfSheet("r", "t.SheetDefId")}}, {{FullCalculation.SinceOrAssumed("r")}}))
+                                  AND sc.ChangedAt >= COALESCE(
+                                      {{FullCalculation.SinceOfSheet("r", "t.SheetDefId")}}, {{FullCalculation.RecordedOfSheet("r", "t.SheetDefId")}},
+                                      {{FullCalculation.SinceOrAssumed("r")}}))
                    AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)) AS f
                  WHERE f.N = 1
                    AND ISNULL(JSON_VALUE(f.OldJson, '$.isActive'), 'false') <> CASE WHEN f.IsActive = 1 THEN 'true' ELSE 'false' END
+                   AND NOT EXISTS (SELECT 1 FROM aud.StructureChange AS told
+                                    WHERE told.EntityType = {4} AND told.Operation = {5}
+                                      AND told.CorrelationId = CONCAT({6}, {0}, N':', f.ColumnDefId) AND told.ChangedAt >= f.LastAt
+                                      AND CASE WHEN told.NewJson IS NULL THEN 0 ELSE 1 END = f.IsActive)
                 OPTION (RECOMPILE)
                 """,
-                period, documentId, CalculationBindingChange.BindingEntityType, runsNow))
+                period, documentId, CalculationBindingChange.BindingEntityType, runsNow, RecalculationSkips.AuditEntityType,
+                MonthNumbers.Operation, MonthNumbers.Head(documentId)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var plans = guards.Where(g => g.DocumentId == documentId).Select(g => g.Plan).ToList();
