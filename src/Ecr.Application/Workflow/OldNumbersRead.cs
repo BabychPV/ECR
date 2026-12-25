@@ -101,6 +101,9 @@ public sealed class OldNumbersRead(
     private List<int> _yearMonths = [];
     private Dictionary<int, int> _monthOfColumn = [];
 
+    /// <summary>Year layout: the tables with a column of the year that takes a number; the formula of a row, which names no column, fills it too.</summary>
+    private HashSet<int> _tablesOfYear = [];
+
     /// <summary>The months to be recalculated before the sheet holds no old number; empty - it reads none, or it is approved and keeps its numbers.</summary>
     /// <param name="sheetDefId">Sheet.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -242,12 +245,20 @@ public sealed class OldNumbersRead(
 
         // A copy of a sheet keeps every number in its own month.
         _yearMonths = months;
-        _monthOfColumn = snapshot.Sheets.Where(s => s.Id != readerCopy?.SheetDefId).SelectMany(s => s.Tables)
+        var tables = snapshot.Sheets.Where(s => s.Id != readerCopy?.SheetDefId).SelectMany(s => s.Tables)
             .Where(t => !t.IsDeleted && t.LayoutKind is Domain.Enums.TableLayoutKind.MonthsInColumns or Domain.Enums.TableLayoutKind.PerPeriodInstance)
+            .ToList();
+        _tablesOfYear = [.. tables.Where(t => t.Columns.Any(IsNumberOfYear)).Select(t => t.Id)];
+        _monthOfColumn = tables
             .SelectMany(t => t.Columns)
             .Where(c => !c.IsMonthColumn || (c.MonthNumber is { } number && months.Contains(before + number)))
             .ToDictionary(c => c.Id, c => c.IsMonthColumn ? c.MonthNumber!.Value : FirstMonth);
     }
+
+    /// <summary>As <see cref="Recalculation.FormulaOutputs.TotalsOfRows"/>: a formula that names no column fills only those that take a number.</summary>
+    private static bool IsNumberOfYear(ColumnDef column)
+        => column is { IsDeleted: false, IsMonthColumn: false }
+           && Recalculation.FormulaTargetTypes.Accepts(column.DataType, Ecr.Expressions.Ast.ExpressionValueType.Number);
 
     /// <summary>The month a number of the column is kept and calculated in, seen from a month.</summary>
     private int KeptIn(int? columnDefId, int month)
@@ -262,6 +273,11 @@ public sealed class OldNumbersRead(
             .. _formulasByTable!.SelectMany(t => t).Where(n => n.SheetDefId == sheetDefId)
                 .Select(n => (Formula: n, Month: KeptIn(n.ColumnDefId, periodKey)))
                 .Where(n => n.Month == periodKey || _monthOfColumn[n.Formula.ColumnDefId!.Value] == FirstMonth),
+
+            // The formula of a row fills the columns of this month and those of the year: the same formula, once in each month.
+            .. _formulasByTable!.SelectMany(t => t)
+                .Where(n => n.SheetDefId == sheetDefId && n.ColumnDefId is null && _tablesOfYear.Contains(n.TableDefId) && _yearMonths[0] != periodKey)
+                .Select(n => (n, _yearMonths[0])),
         ];
 
     /// <summary>The formulas whose numbers are read there by a formula of the month, each with the month that keeps it.</summary>
