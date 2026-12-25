@@ -183,6 +183,8 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         var versions = await (
                 from version in db.MethodologyVersions.AsNoTracking()
                 join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                // Libraries only: a published script of another kind has an output, an importer compiles every import as a
+                // library, where an output is an error, so a script that imports it never calculates.
                 where owner.Kind == MethodologyKind.Library && version.Status != TemplateVersionStatus.Draft
                 orderby version.Id
                 select new { version.Id, owner.Code, version.Status, version.EffectiveFrom, version.Engine, version.ScriptHash })
@@ -344,6 +346,17 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                 new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart), m.Approved)),
         ];
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct)
+        => await (
+                from version in db.MethodologyVersions.AsNoTracking()
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                where owner.Kind == MethodologyKind.Library && version.EffectiveFrom != null
+                      && (version.Status == TemplateVersionStatus.Published || version.Status == TemplateVersionStatus.Deprecated)
+                select version.EffectiveFrom!.Value)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlySet<int>> ListBoundMethodologiesAsync(
