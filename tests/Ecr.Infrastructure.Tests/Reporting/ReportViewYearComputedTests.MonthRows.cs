@@ -1,8 +1,10 @@
 // tests/Ecr.Infrastructure.Tests/Reporting/ReportViewYearComputedTests.MonthRows.cs
 using System.Globalization;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -33,14 +35,12 @@ public sealed partial class ReportViewYearComputedTests
                 VALUES (209901, {january.R1}, {v.Cols["TYPED"]}, {v.TableId}, 3, 0),
                        (209901, {january.R2}, {v.Cols["CALC"]}, {v.TableId}, 6, 1)
                 """);
-            if (rowMonths)
-            {
-                // The number of March from before the months of the rows were known: it stays stored and is not shown.
-                await ExecuteAsync($"""
-                    INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
-                    VALUES (209903, {march.R2}, {v.Cols["CALC"]}, {v.TableId}, 7, 1)
-                    """);
-            }
+
+            // A number worked out in March before the whole year was kept in January: it stays stored and is not shown.
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                VALUES (209903, {march.R2}, {v.Cols["CALC"]}, {v.TableId}, 7, 1)
+                """);
 
             await GenerateAsync(v.VersionId, routing: false);
 
@@ -57,6 +57,66 @@ public sealed partial class ReportViewYearComputedTests
                     ? ["209901 R1 3/", "209901 R2 /6", "209903 R1 3/", "209903 R2 /6", "209909 R1 3/", "209909 R2 /6"]
                     : ["209901 R1 3/", "209901 R2 /6"];
                 Assert.True(expected.SequenceEqual(shown), $"{view}: {string.Join("; ", shown)}");
+            }
+        }
+        finally
+        {
+            await CleanupAsync();
+        }
+    }
+
+    /// <summary>
+    /// fx-year-table-stale-copy-in-wide-view: only a leftover goes. A row of a later month stays where the month is its own: something typed in
+    /// it, a copy of the sheet, a project that is not kept by months (the rule of rpt.fn_CellOwner).
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-year-table-stale-copy-in-wide-view")]
+    public async Task A_later_month_with_numbers_of_its_own_stays_in_the_views_of_a_year_table()
+    {
+        try
+        {
+            var (templateId, tpl) = await NewTemplateAsync();
+            var v = await AddRowMonthVersionAsync(templateId, rowMonths: false);
+            await SetLayoutAsync(v.VersionId, 1);
+            var monthly = await NewDocumentAsync(v.VersionId, PeriodKind.Monthly);
+            var quarterly = await NewDocumentAsync(v.VersionId, PeriodKind.Quarterly);
+            long copyId;
+            await using (var db = _sql.CreateContext())
+            {
+                var sheetDefId = await db.TableDefs.Where(t => t.Id == v.TableId).Select(t => t.SheetDefId).FirstAsync();
+                var original = new DocumentSheet(monthly, sheetDefId);
+                db.DocumentSheets.Add(original);
+                await db.SaveChangesAsync();
+                var copy = original.CreateCopy(2);
+                db.DocumentSheets.Add(copy);
+                await db.SaveChangesAsync();
+                copyId = copy.Id;
+            }
+
+            var march = await InstanceAsync(monthly, 209903, v.TableId);
+            var copied = await InstanceAsync(monthly, 209903, v.TableId, copyId);
+            var quarter = await InstanceAsync(quarterly, 209903, v.TableId);
+            await ExecuteAsync($"""
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
+                VALUES (209903, {march.R1}, {v.Cols["TYPED"]}, {v.TableId}, 5, 0),
+                       (209903, {march.R2}, {v.Cols["CALC"]}, {v.TableId}, 7, 1),
+                       (209903, {copied.R2}, {v.Cols["CALC"]}, {v.TableId}, 8, 1),
+                       (209903, {quarter.R2}, {v.Cols["CALC"]}, {v.TableId}, 9, 1)
+                """);
+
+            await GenerateAsync(v.VersionId, routing: false);
+
+            foreach (var view in new[] { Sanitize($"v_{tpl}_S_T_v1"), Sanitize($"v_{tpl}_S_T") })
+            {
+                foreach (var (doc, expected) in new[] { (monthly, new[] { "1 R1 5/", "2 R2 /8" }), (quarterly, new[] { "1 R2 /9" }) })
+                {
+                    var shown = (await QueryAsync(
+                            "SELECT _SheetCopyOrdinal, _RowKey, CAST([TYPED] AS decimal(34, 16)), CAST([CALC] AS decimal(34, 16)) "
+                            + $"FROM rpt.[{view}] WHERE _DocumentId = {doc} ORDER BY _SheetCopyOrdinal, _RowKey"))
+                        .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r[0]} {r[1]} {(decimal?)r[2]:0.#}/{(decimal?)r[3]:0.#}"))
+                        .ToList();
+                    Assert.True(expected.SequenceEqual(shown), $"{view}: {string.Join("; ", shown)}");
+                }
             }
         }
         finally
