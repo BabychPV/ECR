@@ -47,6 +47,17 @@ public sealed class OutOfDateRecordTests
         Assert.Equal(2, Assert.Single(record.GetProperty("s").EnumerateArray()).GetProperty("i").GetInt32());
     }
 
+    [Fact]
+    public void A_registry_is_named_to_every_reader()
+    {
+        var facts = Facts(1, hidden: 0) with { Registries = [new OutOfDateRegistry("FUEL", Name("Fuels"), At)] };
+        var record = Parse(OutOfDateRecord.ForReader(OutOfDateRecord.Write(facts), _ => false)!);
+
+        Assert.Equal((1, 2), (record.GetProperty("n").GetInt32(), record.GetProperty("h").GetInt32()));
+        var entry = Assert.Single(record.GetProperty("s").EnumerateArray());
+        Assert.Equal(("FUEL", OutOfDateRecord.Registry), (entry.GetProperty("s").GetString(), entry.GetProperty("w").GetString()));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("numbers of unit 4 are wrong")]
@@ -60,7 +71,7 @@ public sealed class OutOfDateRecordTests
         => new(
             "hash", OutOfDateFacts.Changed, At,
             [.. Enumerable.Range(1, sheets).Select(i => new OutOfDateChange(i, $"S{i}", Name($"Sheet {i}"), 202601, At, "Person", "UserEdit"))],
-            [new OutOfDateSource(900, "SRC", Name("Source"), NeverCalculated: false)], hidden);
+            [new OutOfDateSource(900, "SRC", Name("Source"), NeverCalculated: false)], [], hidden);
 
     private static LocalizedText Name(string name) => new(new Dictionary<string, string> { ["en"] = name });
 

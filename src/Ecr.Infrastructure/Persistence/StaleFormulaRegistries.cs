@@ -56,10 +56,22 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
         (SELECT DISTINCT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ChangedOf($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)}
+           FROM {ChangedOf(One(document), period)}
           ORDER BY rd.Code
             FOR JSON PATH)
         """;
+
+    /// <summary>The ids (<c>RegistryDefId</c>) of all such registries that the formulas of some tables of the document read.</summary>
+    /// <param name="document">As in <see cref="Json"/>.</param>
+    /// <param name="period">As in <see cref="Json"/>.</param>
+    /// <param name="tables">Parameter with the ids of the tables as JSON.</param>
+    public static string OfTables(string document, string period, string tables) => $"""
+        SELECT rd.Id AS RegistryDefId
+          FROM {ChangedOf(One(document), period)}
+           AND reads.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tables}) AS j)
+        """;
+
+    private static string One(string document) => $"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd";
 
     /// <summary>
     /// <c>x</c>, <c>rd</c> and <c>reads</c> of named documents. ⛔ The registries that changed come first and the tables by an <c>APPLY</c>

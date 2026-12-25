@@ -179,7 +179,10 @@ public sealed class LayerRulesTests
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
         // At most two rows for each sheet of one document; a sheet left out would be approved without a word about it.
-        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<Row>", 1),
+        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OwnMonth>", 1),
+
+        // One row for each column changed in another month of the year; one left out could name the wrong person.
+        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),
 
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),

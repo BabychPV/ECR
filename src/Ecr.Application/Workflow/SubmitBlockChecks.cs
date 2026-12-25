@@ -193,6 +193,12 @@ public static class SubmitBlockChecks
     {
         /// <summary>The numbers don't hold the inputs, or there are none.</summary>
         public bool IsBehind => Own.IsStale || Own.NeverCalculated || Behind.Count > 0;
+
+        /// <summary>The methodologies of the sheet and all whose results they read.</summary>
+        public IReadOnlyCollection<int> Methodologies { get; init; } = [];
+
+        /// <summary>The tables those others write to.</summary>
+        public IReadOnlyCollection<int> SourceTables { get; init; } = [];
     }
 
     /// <summary>A sheet whose results are read and don't hold its inputs.</summary>
@@ -245,7 +251,11 @@ public static class SubmitBlockChecks
         var behind = await SourcesBehindAsync(
             methodologies, versions, scriptRuntime, snapshot, templateVersionId, sheet.Id, boundMethodologyIds, sources, ofMonth,
             sheetIsBehind: own.IsStale || own.NeverCalculated, documentId, periodKey, mostSources, ct).ConfigureAwait(false);
-        return new SheetFreshness(own, behind, freshnessTables);
+        return new SheetFreshness(own, behind, freshnessTables)
+        {
+            Methodologies = [.. boundMethodologyIds.Union(sources.Methodologies)],
+            SourceTables = sources.Tables,
+        };
     }
 
     /// <summary>

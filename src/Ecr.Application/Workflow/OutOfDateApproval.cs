@@ -6,6 +6,7 @@ using Ecr.Application.Documents.Issues;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Workflow;
@@ -28,16 +29,23 @@ public sealed record OutOfDateChange(
 /// <param name="NeverCalculated">It was never calculated in this month.</param>
 public sealed record OutOfDateSource(int SheetDefId, string SheetCode, LocalizedText SheetName, bool NeverCalculated);
 
+/// <summary>A registry the calculation uses and which changed after it.</summary>
+/// <param name="Code">Its code.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="ChangedAt">Last change, UTC.</param>
+public sealed record OutOfDateRegistry(string Code, LocalizedText Name, DateTime ChangedAt);
+
 /// <summary>Why the numbers of a submitted sheet are out of date; the dialog and the refusal without a confirmation show the same.</summary>
 /// <param name="Hash">Mark of these facts; goes back with the approval as the confirmation.</param>
 /// <param name="State"><see cref="Changed"/> or <see cref="NeverCalculated"/>.</param>
 /// <param name="CalculatedAt">When the numbers were calculated; <c>null</c> - never.</param>
 /// <param name="Changes">Sheets changed since then, newest first.</param>
 /// <param name="Behind">Sheets read by this one that were not calculated again.</param>
+/// <param name="Registries">Registries changed since then, by code.</param>
 /// <param name="HiddenSheets">How many more sheets there are that the person may not see.</param>
 public sealed record OutOfDateFacts(
     string Hash, string State, DateTime? CalculatedAt, IReadOnlyList<OutOfDateChange> Changes, IReadOnlyList<OutOfDateSource> Behind,
-    int HiddenSheets)
+    IReadOnlyList<OutOfDateRegistry> Registries, int HiddenSheets)
 {
     /// <summary>Inputs changed after the calculation.</summary>
     public const string Changed = "changed";
@@ -91,7 +99,7 @@ public sealed class OutOfDateApproval(
         var month = await MonthAsync(documentId, key, ct).ConfigureAwait(false);
         return new Ahead(
             month,
-            month.MayHaveSheetBehind ? await FactsAsync(profile, documentId, sheetDefId, key, ct).ConfigureAwait(false) : null);
+            month.MayHaveSheetBehind ? await FactsAsync(profile, month, documentId, sheetDefId, key, ct).ConfigureAwait(false) : null);
     }
 
     /// <summary>
@@ -138,7 +146,7 @@ public sealed class OutOfDateApproval(
             new Dictionary<string, object?>
             {
                 ["messageKey"] = first ? RequiredMessageKey : ChangedMessageKey,
-                ["count"] = (facts.Changes.Count + facts.Behind.Count + facts.HiddenSheets).ToString(CultureInfo.InvariantCulture),
+                ["count"] = (facts.Changes.Count + facts.Behind.Count + facts.Registries.Count + facts.HiddenSheets).ToString(CultureInfo.InvariantCulture),
                 ["outOfDate"] = facts,
             });
     }
@@ -148,12 +156,12 @@ public sealed class OutOfDateApproval(
 
     private static bool SameState(CalculationFreshness a, CalculationFreshness b)
         => a.RunStartedAt == b.RunStartedAt && a.CalculatedAt == b.CalculatedAt && a.InputsChangedAt == b.InputsChangedAt
-           && a.LastInputAt == b.LastInputAt && a.NeverCalculated == b.NeverCalculated && a.ApprovedSheets.SequenceEqual(b.ApprovedSheets)
+           && a.LastInputAt == b.LastInputAt && a.ChangedRegistryCodes.SequenceEqual(b.ChangedRegistryCodes) && a.NeverCalculated == b.NeverCalculated && a.ApprovedSheets.SequenceEqual(b.ApprovedSheets)
            && (a.Sheets?.Entries ?? new Dictionary<int, Calculations.SheetMoments.Moment>())
                .SequenceEqual(b.Sheets?.Entries ?? new Dictionary<int, Calculations.SheetMoments.Moment>());
 
     private async Task<OutOfDateFacts?> FactsAsync(
-        AccessProfile profile, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
+        AccessProfile profile, CalculationFreshness month, long documentId, int sheetDefId, PeriodKey key, CancellationToken ct)
     {
         var versionId = await Documents.DocumentPeriodVersion.GetAsync(documents, documentId, key.Value, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
@@ -167,10 +175,17 @@ public sealed class OutOfDateApproval(
         var sheet = await SubmitBlockChecks.FreshnessOfSheetAsync(
             methodologies, versions, scriptRuntime, snapshot, versionId, tables, bound, documentId, key.Value, mostSources: int.MaxValue, ct)
             .ConfigureAwait(false);
-        if (sheet is not { IsBehind: true })
+
+        // The submission does not stop for a changed registry, so its answer says nothing about one; the person who approves is told.
+        var registries = month.ChangedRegistryCodes.Count == 0
+            ? []
+            : await RegistriesAsync(snapshot, month, sheet, tables, bound, documentId, key, ct).ConfigureAwait(false);
+        if (sheet is not { IsBehind: true } && registries.Count == 0)
         {
             return null;
         }
+
+        sheet ??= new SubmitBlockChecks.SheetFreshness(month with { InputsChangedAt = null, NeverCalculated = false }, [], tables);
 
         // Every sheet that is behind was calculated at a moment of its own; from the oldest one on nothing is missed.
         var old = sheet.Behind.Where(b => b.Of.IsStale).Select(b => (b.Sheet.Id, b.Of, b.Tables)).ToList();
@@ -182,7 +197,8 @@ public sealed class OutOfDateApproval(
         var since = old.Min(o => o.Of.Sheets?.Of(o.Id).At ?? o.Of.RunStartedAt);
         var changed = since is { } from
             ? await changedInputs.LastBySheetAsync(
-                documentId, key.Value, from, old.Exists(o => o.Tables is null) ? null : [.. old.SelectMany(o => o.Tables!).Distinct().Order()], ct)
+                documentId, key.Value, from, old.Exists(o => o.Tables is null) ? null : [.. old.SelectMany(o => o.Tables!).Distinct().Order()],
+                sheet.Methodologies, snapshot, ct)
                 .ConfigureAwait(false)
             : [];
 
@@ -196,10 +212,27 @@ public sealed class OutOfDateApproval(
             .Select(b => new OutOfDateSource(b.Sheet.Id, b.Sheet.Code, b.Sheet.NameL10n, b.Of.NeverCalculated)).ToList();
         var hidden = changed.Select(c => c.SheetDefId).Concat(sheet.Behind.Select(b => b.Sheet.Id)).Distinct().Count(id => !Sees(id));
         var state = sheet.Own.NeverCalculated ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.Changed;
-        return new OutOfDateFacts(Hash(state, sheet, changed), state, sheet.Own.CalculatedAt, changes, behind, hidden);
+        return new OutOfDateFacts(
+            Hash(state, sheet, changed, registries), state,
+            sheet.Own.CalculatedAt ?? (registries.Count > 0 ? month.RunStartedAt : null), // Only formulas calculate the sheet.
+            changes, behind, [.. registries.Select(r => new OutOfDateRegistry(r.Code, r.Name, r.ChangedAt))], hidden);
     }
 
-    private static string Hash(string state, SubmitBlockChecks.SheetFreshness sheet, IReadOnlyList<ChangedInput> changed)
+    /// <summary>The changed registries behind the numbers of the sheet; an approved sheet that is read keeps its numbers, whatever changed.</summary>
+    private Task<IReadOnlyList<ChangedRegistry>> RegistriesAsync(
+        TemplateVersionSnapshot snapshot, CalculationFreshness month, SubmitBlockChecks.SheetFreshness? sheet, List<int> own, IReadOnlyList<int> bound,
+        long documentId, PeriodKey key, CancellationToken ct)
+    {
+        var open = snapshot.Sheets.Where(s => !month.ApprovedSheets.Contains(s.Id)).SelectMany(s => s.Tables).Where(t => !t.IsDeleted)
+            .Select(t => t.Id).ToHashSet();
+        return changedInputs.RegistriesAsync(
+            documentId, key.Value, sheet?.Methodologies ?? bound,
+            [.. own.Union(sheet?.SourceTables ?? []).Where(open.Contains)],
+            [.. open.Where(t => sheet is null ? own.Contains(t) : sheet.Tables?.Contains(t) != false || sheet.SourceTables.Contains(t))], ct);
+    }
+
+    private static string Hash(
+        string state, SubmitBlockChecks.SheetFreshness sheet, IReadOnlyList<ChangedInput> changed, IReadOnlyList<ChangedRegistry> registries)
     {
         var text = new StringBuilder(state).Append('|').Append(sheet.Own.RunStartedAt?.Ticks);
         foreach (var c in changed)
@@ -210,6 +243,11 @@ public sealed class OutOfDateApproval(
         foreach (var b in sheet.Behind)
         {
             text.Append(CultureInfo.InvariantCulture, $"|{b.Sheet.Id}/{b.Of.NeverCalculated}/{b.Of.RunStartedAt?.Ticks}");
+        }
+
+        foreach (var r in registries)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"|{r.Code}/{r.ChangedAt.Ticks}");
         }
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..32];

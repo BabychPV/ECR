@@ -18,6 +18,9 @@ public static class OutOfDateRecord
     /// <summary>Length of the column; what doesn't fit is counted, never cut.</summary>
     public const int MaxLength = 1000;
 
+    /// <summary>Cause of an entry that is a registry: it has no sheet (id 0), and everybody may read it.</summary>
+    public const string Registry = "registry";
+
     private static readonly JsonSerializerOptions Options = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -33,6 +36,7 @@ public static class OutOfDateRecord
             .Select(c => new Entry(c.SheetDefId, c.SheetCode, c.SheetName.Values, c.PeriodKey, c.ChangedAt, c.ChangedBy, c.Cause))
             .Concat(facts.Behind.Select(b => new Entry(
                 b.SheetDefId, b.SheetCode, b.SheetName.Values, null, null, null, b.NeverCalculated ? OutOfDateFacts.NeverCalculated : OutOfDateFacts.NotCalculatedAgain)))
+            .Concat(facts.Registries.Select(r => new Entry(0, r.Code, r.Name.Values, null, r.ChangedAt, null, Registry)))
             .ToList();
         for (var kept = entries.Count; ; kept--)
         {
@@ -55,7 +59,7 @@ public static class OutOfDateRecord
             return reason;
         }
 
-        var seen = content.Sheets.Where(e => canRead(e.Id)).ToList();
+        var seen = content.Sheets.Where(e => e.Cause == Registry || canRead(e.Id)).ToList();
         var hidden = content.Sheets.Count - seen.Count;
         return hidden == 0 ? reason : Text(content with { Total = content.Total - hidden, Hidden = content.Hidden + hidden, Sheets = seen });
     }
