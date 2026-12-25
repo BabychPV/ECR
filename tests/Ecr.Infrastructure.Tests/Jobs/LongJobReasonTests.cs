@@ -42,8 +42,8 @@ public sealed class LongJobReasonTests
     }
 
     /// <summary>
-    /// H13: a refusal of twenty sheets. The person has to return every one of them, so every one has to be in what the job keeps; now those
-    /// behind "(+N)" are kept nowhere.
+    /// H13: a refusal of twenty sheets. The person has to return every one of them, so every one has to be in what the job keeps: the short
+    /// reason leaves those behind "(+N)" out, the details beside it name them.
     /// </summary>
     [Theory]
     [InlineData("en")]
@@ -52,11 +52,33 @@ public sealed class LongJobReasonTests
     [Trait(TestCategories.Category, TestCategories.Static)]
     public void Every_sheet_of_a_long_refusal_can_be_found_in_the_job(string language)
     {
-        Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(LockedMonths(), "c-1"), out var envelope));
+        Assert.True(JobProgressMessageCodec.TryDecode(
+            JobRetryPolicy.FailureDetails(LockedMonths()) ?? JobRetryPolicy.FailureText(LockedMonths(), "c-1"), out var envelope));
         var kept = string.Join(' ', envelope.Params!.Values);
 
         var missing = Names().Values.Select(n => n.Values[language]).Where(n => !kept.Contains(n, StringComparison.Ordinal)).ToList();
         Assert.True(missing.Count == 0, $"{missing.Count} of {Sheets} sheets are kept nowhere: {string.Join(", ", missing)}");
+    }
+
+    /// <summary>The details have a bound of their own, and what is left out there is counted: named and counted make the whole list.</summary>
+    [Theory]
+    [InlineData(200, false)]
+    [InlineData(5000, true)]
+    [Trait(TestCategories.Category, TestCategories.Static)]
+    public void The_details_are_bounded_and_count_what_is_left_out(int sheets, bool cut)
+    {
+        var details = JobRetryPolicy.FailureDetails(LockedMonths(sheets));
+
+        Assert.NotNull(details);
+        Assert.True(details.Length <= IJobProgressStore.MaxErrorDetailsLength, details.Length.ToString(CultureInfo.InvariantCulture));
+        Assert.True(JobProgressMessageCodec.TryDecode(details, out var envelope));
+        foreach (var (key, value) in envelope.Params!.Where(p => p.Key.StartsWith("sheetMonths", StringComparison.Ordinal)))
+        {
+            var parts = value.Split("; ");
+            var more = parts[^1].StartsWith("… (+", StringComparison.Ordinal);
+            Assert.True(cut == more, $"{key}: {details.Length} characters, {parts.Length} entries");
+            Assert.Equal(sheets, more ? parts.Length - 1 + int.Parse(parts[^1][4..^1], CultureInfo.InvariantCulture) : parts.Length);
+        }
     }
 
     [Fact]
@@ -70,11 +92,12 @@ public sealed class LongJobReasonTests
 
         Assert.True(JobProgressMessageCodec.TryDecode(JobRetryPolicy.FailureText(error, "c-1"), out var envelope));
         Assert.Equal("A: 01.2026; B: 02.2026", envelope.Params!["months"]);
+        Assert.Null(JobRetryPolicy.FailureDetails(error));
     }
 
-    private static Dictionary<string, LocalizedText> Names()
+    private static Dictionary<string, LocalizedText> Names(int sheets = Sheets)
     {
-        return Enumerable.Range(1, Sheets).ToDictionary(
+        return Enumerable.Range(1, sheets).ToDictionary(
             i => $"SHEET{i:00}",
             i => new LocalizedText(new Dictionary<string, string>
             {
@@ -86,9 +109,9 @@ public sealed class LongJobReasonTests
     }
 
     /// <summary>The refusal of a move to another version: twenty sheets with six approved months each.</summary>
-    private static ConcurrencyConflictException LockedMonths()
+    private static ConcurrencyConflictException LockedMonths(int sheets = Sheets)
     {
-        var names = Names();
+        var names = Names(sheets);
         var months = names.Keys
             .SelectMany(code => Enumerable.Range(1, 12).Where(m => m % 2 == 1).Select(m => (code, 202600 + m)))
             .ToList();
