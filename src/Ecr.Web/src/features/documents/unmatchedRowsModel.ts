@@ -29,6 +29,9 @@ export const YearResultHeldKind = 'YearResultHeld';
 /** Rows added after the first month of the year was approved have no result of the year; an entry per column, like the held one. */
 export const YearResultMissingKind = 'YearResultMissing';
 
+/** A value of the whole year stays, because an approved month shows it, although data of another month changed since; one entry per column. */
+export const YearResultOutdatedKind = 'YearResultOutdated';
+
 /** The approved months of a held column: the server gives twelve digits, January first (`001000000000` — March). */
 export function heldMonthsOf(digits: string | null | undefined): readonly number[] {
   return [...(digits ?? '')].flatMap((digit, index) => (digit === '1' ? [index + 1] : []));
@@ -180,6 +183,8 @@ export interface UnmatchedTableGroup {
   readonly held: readonly HeldColumnRef[];
   /** The columns in `held` have no result at all (`YearResultMissing`) instead of an approved one. */
   readonly missingYear: boolean;
+  /** The columns in `held` were not compared with a new number: data of another month changed (`YearResultOutdated`). */
+  readonly outdatedYear: boolean;
 }
 
 /**
@@ -217,6 +222,7 @@ export function groupUnmatchedRows(
       inactiveCount: number;
       held: Map<string, HeldColumnRef>;
       missingYear: boolean;
+      outdatedYear: boolean;
       tableKey: string;
       rows: Map<string, UnmatchedRowRef>;
       traceOff: Map<number, TraceOffMethodology>;
@@ -232,9 +238,10 @@ export function groupUnmatchedRows(
     const stepError = issue.kind === StepErrorKind;
     const inactive = issue.kind === RowInactiveKind;
     const missingYear = issue.kind === YearResultMissingKind;
-    const held = issue.kind === YearResultHeldKind || missingYear;
+    const outdatedYear = issue.kind === YearResultOutdatedKind;
+    const held = issue.kind === YearResultHeldKind || missingYear || outdatedYear;
     const key = held
-      ? `${tableKey}!year${missingYear ? 'Missing' : ''}`
+      ? `${tableKey}!year${missingYear ? 'Missing' : outdatedYear ? 'Outdated' : ''}`
       : inactive
       ? `${tableKey}!inactive`
       : stepError
@@ -257,6 +264,7 @@ export function groupUnmatchedRows(
         inactiveCount: 0,
         held: new Map(),
         missingYear,
+        outdatedYear,
         tableKey,
         rows: new Map(),
         traceOff: new Map(),
@@ -342,6 +350,7 @@ export function groupUnmatchedRows(
         inactiveCount: group.inactiveCount,
         held: [...group.held.values()],
         missingYear: group.missingYear,
+        outdatedYear: group.outdatedYear,
       };
     });
 }

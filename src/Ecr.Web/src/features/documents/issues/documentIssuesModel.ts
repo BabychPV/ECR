@@ -660,7 +660,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   for (const [id, acc] of calc) {
     const { cause, sheet } = acc;
     // The entry belongs to the first month of the year only because the value is worked out there; every month shows it.
-    const ofYear = cause.kind === 'yearHeld' || cause.kind === 'yearMissing';
+    const ofYear = cause.kind === 'yearHeld' || cause.kind === 'yearMissing' || cause.kind === 'yearOutdated';
     const months = ofYear ? '' : monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
@@ -940,7 +940,7 @@ function gateWhy(gate: GateKind): string {
 }
 
 /** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
-const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing']);
+const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
@@ -1105,6 +1105,11 @@ function calcText(
           params.heldMonths.length > 0
             ? t('inspector.issues.calc.yearHeld.why', { months: params.heldMonths })
             : t('inspector.issues.calc.yearHeld.whyReleased'),
+      };
+    case 'yearOutdated':
+      return {
+        problem: t('inspector.issues.calc.yearHeld.problem', { columns: params.indicators }),
+        why: t('inspector.issues.calc.yearOutdated.why', { months: params.heldMonths }),
       };
     case 'yearMissing':
       return {

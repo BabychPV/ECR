@@ -413,7 +413,7 @@ public sealed class GetCalculationIssuesHandler(
         // An entry about a column is only for a reader of the column; a column that no longer exists holds nothing.
         var visible = rows
             .Where(r => readable.CanReadTable(r.TableDefId)
-                        && (r.Kind is not (ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultMissing) || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
+                        && (r.Kind is not (ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultMissing or ICalculationIssueStore.YearResultOutdated) || (r.HeldColumn is { } held && readable.CanReadColumn(held.ColumnDefId))))
             .ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
