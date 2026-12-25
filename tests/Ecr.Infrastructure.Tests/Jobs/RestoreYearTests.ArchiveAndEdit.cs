@@ -19,8 +19,10 @@ public sealed partial class RestoreYearTests
     [Trait("Finding", "D-L3")]
     public async Task The_transfer_of_a_year_and_an_edit_in_another_year_both_end()
     {
-        const int archivedMonth = 202804;
-        const int openMonth = 202904;
+        // A month of its own: the archive moves a whole month, and all tests have one database.
+        const int archivedMonth = 208103;
+        const int openMonth = 208203;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, archivedMonth, archivedMonth);
         var archived = await DocumentAsync(archivedMonth);
         await CellAsync(archived, 0, 1, 77m);
         var open = await DocumentAsync(openMonth);
@@ -45,7 +47,7 @@ public sealed partial class RestoreYearTests
             """));
         var transferred = await transfer;
 
-        Assert.True(waits, "The transfer did not wait for the edit.");
+        Assert.True(waits, $"The transfer did not wait for the edit: {transferred?.Message}");
         Assert.True(edit is null, $"The edit in another year: {edit?.Message}");
         Assert.True(transferred is null, $"The transfer of the year: {transferred?.Message}");
         Assert.Equal(6m, await ValueAsync(open, 0, 1));

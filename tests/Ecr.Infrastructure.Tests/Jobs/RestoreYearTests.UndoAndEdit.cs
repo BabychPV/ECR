@@ -19,7 +19,9 @@ public sealed partial class RestoreYearTests
     [Trait("Finding", "H10")]
     public async Task The_undo_of_a_failed_return_and_an_edit_of_the_same_row_both_end()
     {
-        const int period = 202706;
+        // A month of its own: the failed return leaves it in the archive, where it would stop the next test that archives the same month.
+        const int period = 208101;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
         var doc = await DocumentAsync(period);
         await CellAsync(doc, 0, 1, 77m);
         await CellAsync(doc, 1, 2, 88m);

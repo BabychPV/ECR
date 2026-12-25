@@ -20,22 +20,25 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class DocumentLockOrderDeadlockTests
 {
     /// <summary>
-    /// The owner of a document is changed while its header is saved: the save takes the states of the sheets and then the row of the document,
-    /// so the change of the owner takes them in the same order. The builder makes user 1 the owner.
+    /// The owner of a document is changed while somebody has deleted the states of its sheets and wants the row of the document next, as the deletion
+    /// of a draft does. So the change of the owner takes the states first as well. The builder makes user 1 the owner.
     /// </summary>
-    /// <remarks>Mutation: lock the document before the states in <c>TransferDocumentOwnerHandler</c> - red with 1205.</remarks>
+    /// <remarks>
+    /// Mutation: lock the document before the states in <c>TransferDocumentOwnerHandler</c> - red with 1205. A save of the header is no such ring in
+    /// a small table: it locks the states in the primary key, the count of the submitted sheets in <c>IX_ApprovalState_Document</c>.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "D-L1")]
-    public async Task Change_of_the_owner_does_not_deadlock_with_a_save_of_the_header()
+    public async Task Change_of_the_owner_does_not_deadlock_with_the_deletion_of_the_states()
     {
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
         await using var db = CreateContext();
         var (handler, newOwner) = await OwnerChangeAsync(db, doc.ProjectId);
 
         var outcome = await RunScenarioAsync(
-            doc, Contender.StatesThenDocument, () => handler.HandleAsync(doc.DocumentId, new TransferDocumentOwnerRequest(newOwner), CancellationToken.None));
+            doc, Contender.StatesDeletedThenDocument, () => handler.HandleAsync(doc.DocumentId, new TransferDocumentOwnerRequest(newOwner), CancellationToken.None));
 
         AssertNoDeadlock(outcome);
         Assert.Equal(newOwner, await ScalarAsync<int>($"SELECT CreatedByUserId FROM doc.Document WHERE Id = {doc.DocumentId}"));
