@@ -517,9 +517,11 @@ public sealed partial class MaterializeCollectedDataJob(
         //   (`ФВ-2.16`): підтвердження — дія людини, інтеграція його не дає.
         var events = new List<CoverageEvent>();
 
-        events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
-            task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual,
-            CoverageDetails.KeptManual(kept))));
+        if (written.KeptManual.Count > 0)
+        {
+            events.Add(new CoverageEvent(
+                task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(written.KeptManual)));
+        }
 
         events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
             task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,

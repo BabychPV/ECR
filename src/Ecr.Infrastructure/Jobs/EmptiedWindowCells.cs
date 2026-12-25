@@ -71,8 +71,7 @@ internal static class EmptiedWindowCells
          WHERE {Asked}
            AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS later
                             WHERE later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = c.ColumnDefId
-                              AND later.ChangedAt >= c.ChangedAt AND later.PeriodKey = c.KeptIn
-                              AND (later.ChangedAt > c.ChangedAt OR later.Id > c.Id))
+                              AND later.PeriodKey = c.KeptIn AND later.Id > c.Id)
         """;
 
     private const string Tables = $"""

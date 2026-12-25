@@ -165,13 +165,12 @@ public sealed partial class MaterializeCellBindingTests
         Assert.Equal(origin, await w.Stand.LastOriginAsync(w.Column));
     }
 
-    /// <summary>The person clears the cell. It stays empty.</summary>
-    /// <remarks>Known red: 754.</remarks>
+    /// <summary>F145: the person clears the cell while the job writes. It is given back to the source, so the number of the job is there.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "field-mapping-owner-race")]
-    public async Task A_cell_cleared_while_the_job_writes_stays_empty()
+    public async Task A_cell_cleared_while_the_job_writes_is_filled_by_it()
     {
         await using var w = await MappedAsync();
         await w.RunAsync();
@@ -182,7 +181,7 @@ public sealed partial class MaterializeCellBindingTests
         await w.RunAsync();
 
         Assert.Equal(1, w.Meanwhile.Ran);
-        Assert.All(await NumbersAsync(w.Stand), n => Assert.Null(n.Value));
+        Assert.Equal([(202601, w.Column, 754m)], await NumbersAsync(w.Stand));
     }
 
     /// <summary>Rows of a source of events go by another method of the writer. The same rule holds there.</summary>

@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// right after the cell was bound leaves no mark, and the next number of PI replaces it.
 /// </para>
 /// <para>
+/// F109: a mapped cell has no mark, the journal says who holds it. The entry of a person is newer than the one the plan has seen when its number
+/// (<c>Id</c>) is higher; its time only limits how far back the look goes. An entry that empties the cell takes nothing: the source fills it.
+/// </para>
+/// <para>
 /// A number of the whole year is worked out by the jobs of all months. The later month wins: when it has stored its number meanwhile
 /// (<c>ext.CellSourceValue</c>), the number of the older one is not written.
 /// </para>
@@ -34,21 +39,35 @@ internal sealed class OwnerCellsAtCommit : IDisposable
 {
     private static readonly ConditionalWeakTable<EcrDbContext, OwnerCellsAtCommit> Active = new();
 
-    private const string TakenSql = """
-        SELECT c.N, CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Typed
+    /// <summary>The cells of a write that were taken meanwhile.</summary>
+    internal const string TakenSql = $"""
+        SELECT c.N, CAST(CASE WHEN o.TableRowId IS NULL AND typed.Id IS NULL THEN 0 ELSE 1 END AS bit) AS Typed
           FROM OPENJSON(@cells)
                WITH (N int '$.n', DocumentId bigint '$.d', TableDefId int '$.t', PeriodKey int '$.p', RowKey nvarchar(100) '$.r',
-                     ColumnDefId int '$.c', BindingId int '$.b', WindowStartUtc datetime2(3) '$.s') AS c
+                     ColumnDefId int '$.c', BindingId int '$.b', WindowStartUtc datetime2(3) '$.s', SeenEntryId bigint '$.e') AS c
          INNER LOOP JOIN doc.TableInstance AS i
             ON i.PeriodKey = c.PeriodKey AND i.DocumentId = c.DocumentId AND i.TableDefId = c.TableDefId AND i.SheetCopyId IS NULL
          INNER LOOP JOIN doc.TableRow AS r
             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = c.RowKey AND r.IsDeleted = 0
           LEFT LOOP JOIN doc.CellFormulaOverride AS o
-            ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = c.ColumnDefId
+            ON o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = c.ColumnDefId AND c.SeenEntryId IS NULL
           LEFT LOOP JOIN ext.CellSourceValue AS v
             ON v.TableInstanceId = i.Id AND v.PeriodKey = i.PeriodKey AND v.BindingId = c.BindingId AND v.WindowStartUtc > c.WindowStartUtc
-         WHERE o.TableRowId IS NOT NULL OR v.BindingId IS NOT NULL;
+         OUTER APPLY (SELECT TOP (1) e.Id, e.NewValue
+                        FROM aud.CellChange AS e
+                       WHERE c.SeenEntryId IS NOT NULL AND e.DocumentId = c.DocumentId AND e.TableRowId = r.Id
+                         AND e.ColumnDefId = c.ColumnDefId AND e.ChangedAt > DATEADD(minute, -{ClockToleranceMinutes}, SYSUTCDATETIME())
+                         AND e.PeriodKey = r.PeriodKey AND e.Id > c.SeenEntryId AND e.Origin IN ({CellChangeOrigins.HumanOriginsSql})
+                       ORDER BY e.Id DESC) AS newest
+         OUTER APPLY (SELECT newest.Id WHERE DATALENGTH(newest.NewValue) > 0) AS typed
+         WHERE o.TableRowId IS NOT NULL OR v.BindingId IS NOT NULL OR typed.Id IS NOT NULL;
         """;
+
+    /// <summary>
+    /// How far back the look at the journal goes. It covers the time from the plan to the commit and the difference between the clocks of the
+    /// servers; an entry that is older was there for the plan to see.
+    /// </summary>
+    private const string ClockToleranceMinutes = "60";
 
     private readonly EcrDbContext _db;
     private readonly List<Cell> _cells;
@@ -64,8 +83,10 @@ internal sealed class OwnerCellsAtCommit : IDisposable
     /// <param name="ColumnDefId">Column.</param>
     /// <param name="BindingId">Binding of a number of the whole year; <c>null</c> - not such a number.</param>
     /// <param name="WindowStartUtc">Start of the window that number was folded for.</param>
+    /// <param name="SeenEntryId">A mapped cell: the newest entry of a person in the journal the plan has seen, 0 - none. <c>null</c> - a bound cell.</param>
     public sealed record Cell(
-        long WrittenFrom, long DocumentId, int TableDefId, int KeptIn, string RowKey, int ColumnDefId, int? BindingId, DateTime? WindowStartUtc);
+        long WrittenFrom, long DocumentId, int TableDefId, int KeptIn, string RowKey, int ColumnDefId, int? BindingId, DateTime? WindowStartUtc,
+        long? SeenEntryId = null);
 
     /// <summary>Until the result is disposed, every commit of the context looks at these cells first; <c>null</c> - there are none.</summary>
     /// <param name="db">Context of the write.</param>
@@ -106,6 +127,7 @@ internal sealed class OwnerCellsAtCommit : IDisposable
                 r = c.RowKey,
                 c = c.ColumnDefId,
                 b = c.BindingId,
+                e = c.SeenEntryId,
                 s = c.WindowStartUtc?.ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture),
             })),
         };

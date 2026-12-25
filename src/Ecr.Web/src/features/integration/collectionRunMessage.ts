@@ -161,6 +161,9 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.pointCeiling', params);
     case 'coverageEvents.keptManual':
       return t('coverageEvents.keptManual', params);
+    // F109: several cells of a table, told in one line.
+    case 'coverageEvents.keptManualCells':
+      return t('coverageEvents.keptManualCells', params);
     case 'coverageEvents.writeConflict':
       return t('coverageEvents.writeConflict', params);
     case 'coverageEvents.needsConfirmation':

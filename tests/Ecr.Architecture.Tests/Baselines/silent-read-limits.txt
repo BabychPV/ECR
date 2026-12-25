@@ -140,6 +140,7 @@ told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|RunAllAsync(MaxIssues)|2
 told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|RunAsync(MaxIssues)|2|a full rule is marked incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxIssues)|4|a rule that reaches it is marked as incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxPeriods)|1|a rule that reaches it is marked as incomplete and closes no old finding
+told|src/Ecr.Infrastructure/Jobs/CoverageDetails.cs|Take(CellsNamed)|1|examples in a line of the journal; their full number stands in front of them
 told|src/Ecr.Infrastructure/Jobs/CoverageDetails.cs|Take(RowsNamed)|1|examples in a line of the journal; their full number stands in front of them
 told|src/Ecr.Infrastructure/Jobs/DatasetRangeCheckJob.cs|Take(MaxRowsPerDataset)|1|rows of a data set in the journal; marked as cut
 told|src/Ecr.Infrastructure/Jobs/DocumentsNotWrittenException.cs|Take(Named)|1|the count stands beside the examples
