@@ -176,7 +176,8 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
     /// <summary>
     /// Changes in a table without month columns: the statement reads each change and the columns of the table a few times, not the columns
     /// of the table for every change and every month. Tables of other templates add nothing.
-    /// A database of its own: green alone, it counted 4,302 pages after the classes of batch 19 had filled the shared journal.
+    /// A database of its own: green alone, it counted 4,302 pages after the classes of batch 19 had filled the shared journal. What a large
+    /// journal costs is measured by <see cref="A_large_journal_of_other_documents_adds_only_the_depth_of_its_index"/>.
     /// </summary>
     [Fact]
     public async Task The_columns_of_a_table_are_not_read_for_every_change_and_month()
@@ -215,6 +216,61 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
                 before <= (10 * (changes + columns)) + (3 * rows.Length * partitions),
                 $"{before} pages for {changes} changes in a table of {columns} columns, {partitions} partitions of the journal");
             Assert.True(after <= before + 10, $"{before} pages before, {after} after 30 tables of another template");
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Both journals get 100,000 records of other documents, spread over 18 months. The asked document is sought once in each partition of a
+    /// journal, whatever the number of asked months, so all they may add are the levels of the index.
+    /// </summary>
+    /// <remarks>
+    /// Red with the statement before (25.12): 356 pages with one record, 828 with 100,000, because the journal of rows was asked for each of
+    /// the 12 months. With 200,000 records over 36 months it read 1,314 pages.
+    /// </remarks>
+    [Fact]
+    public async Task A_large_journal_of_other_documents_adds_only_the_depth_of_its_index()
+    {
+        const int foreign = 100_000;
+        var ct = CancellationToken.None;
+        var own = SqlServerFixture.WithOwnDatabase("_srcmonthjournal");
+        await own.InitializeAsync();
+        try
+        {
+            var source = await new TestDocumentBuilder(own.ConnectionString).BuildAsync(columnCount: 40, ct: ct);
+            await using var db = own.CreateContext();
+            await CellChangesAsync(
+                db, source.DocumentId, Anchor, [.. Enumerable.Range(0, 60).Select(i => source.ColumnDefIds[i % 40])], CellChangeOrigins.UserEdit, At, ct);
+            (int P, DateTime Since, long Document, int? Covering, int? Anchor)[] rows =
+                [.. Enumerable.Range(1, 12).Select(m => (202600 + m, At.AddMinutes(-m), source.DocumentId, (int?)-2, (int?)Anchor))];
+            await db.Database.OpenConnectionAsync(ct);
+
+            await ForeignAsync(1);
+            var one = await PagesAsync(db, rows, ct);
+            await ForeignAsync(foreign);
+            var many = await PagesAsync(db, rows, ct);
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS aud.RowChange; UPDATE STATISTICS aud.CellChange;", ct);
+            var known = await PagesAsync(db, rows, ct);
+
+            // Two journals, three levels at most in each partition.
+            var partitions = (await db.Database.SqlQuery<int>($"SELECT f.fanout AS Value FROM sys.partition_functions AS f WHERE f.name = N'pf_AuditByMonth'")
+                .ToListAsync(ct)).Single();
+            Assert.True(
+                Math.Max(many, known) <= one + (2 * 3 * partitions),
+                $"{one} pages with 1 foreign record; {many} with {foreign}, {known} with new statistics; {partitions} partitions");
+
+            Task<int> ForeignAsync(int records) => db.Database.ExecuteSqlAsync($"""
+                SELECT TOP ({records}) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) AS N INTO #n FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+                SELECT DATEADD(MONTH, N % 18, {At}), {source.DocumentId} + 1 + N % 50, {Anchor}, 1, 1, N, N'R1', 1, 1, {CellChangeOrigins.UserEdit} FROM #n;
+
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                SELECT DATEADD(MONTH, N % 18, {At}), {Anchor}, {source.DocumentId} + 1 + N % 50, N, N'R1', 1, N'1', N'2', 1, {CellChangeOrigins.UserEdit} FROM #n;
+                """, ct);
         }
         finally
         {
