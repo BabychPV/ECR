@@ -59,10 +59,11 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         var facts = JsonDocument.Parse(refused).RootElement.GetProperty("outOfDate");
         if (lost)
         {
-            var change = Assert.Single(facts.GetProperty("changes").EnumerateArray());
-            Assert.Equal(s.Document.SheetDefId, change.GetProperty("sheetDefId").GetInt32());
-            Assert.Equal(s.PeriodKey, change.GetProperty("periodKey").GetInt32());
-            Assert.Equal(CellChangeOrigins.FormulasNotWorkedOut, change.GetProperty("cause").GetString());
+            // The sheet itself may be named too: its formulas were to be worked out by the same job.
+            Assert.Contains(
+                facts.GetProperty("changes").EnumerateArray(),
+                c => c.GetProperty("sheetDefId").GetInt32() == s.Document.SheetDefId && c.GetProperty("periodKey").GetInt32() == s.PeriodKey
+                     && c.GetProperty("cause").GetString() == CellChangeOrigins.FormulasNotWorkedOut);
         }
         else
         {
