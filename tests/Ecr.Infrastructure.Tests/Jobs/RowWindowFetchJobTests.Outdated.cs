@@ -259,10 +259,14 @@ public sealed partial class RowWindowFetchJobTests
                 return "later";
             });
         var inner = services.GetRequiredService<ICellPatcher>();
-        var job = new RowWindowFetchJob(
-            services.GetRequiredService<EcrDbContext>(), [source], patcher?.Invoke(inner) ?? inner, services.GetRequiredService<IntegrationActor>(),
-            clock, jobs, coverage: services.GetRequiredService<ICoverageJournal>());
-        return await Record.ExceptionAsync(() => job.ExecuteAsync(
-            new RowWindowFetchRequest(stand.InstanceId, 202601), Substitute.For<IJobProgress>(), CancellationToken.None));
+        var job = ActivatorUtilities.CreateInstance<RowWindowFetchJob>(
+            services, new IExternalDataSource[] { source }, patcher?.Invoke(inner) ?? inner, clock, jobs, Substitute.For<ICalculationTrigger>());
+        Exception? error = null;
+        var cost = await ConnectionCost.OfAsync(
+            services.GetRequiredService<EcrDbContext>(),
+            async () => error = await Record.ExceptionAsync(() => job.ExecuteAsync(
+                new RowWindowFetchRequest(stand.InstanceId, 202601), Substitute.For<IJobProgress>(), CancellationToken.None)));
+        output.WriteLine($"pass: {cost.Commands} commands, {cost.Pages} pages");
+        return error;
     }
 }
