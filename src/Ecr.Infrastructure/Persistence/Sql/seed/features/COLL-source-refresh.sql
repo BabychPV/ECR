@@ -4,6 +4,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'jobs.kind.sourceRefresh', N'en', N'Newest values of the source', 1),
     (N'jobs.sourceRefreshReading', N'en', N'Reading: {sources}', 1),
+    (N'jobs.sourceRefreshOtherJobReads', N'en', N'Waiting: another job is reading the values for the time windows of the rows from {sources}. When it ends, this refresh goes on by itself.', 1),
     (N'jobs.sourceRefreshWriting', N'en', N'Writing the values into the document', 1),
     (N'jobs.sourceRefreshDone', N'en', N'The newest values are in the document', 1),
     (N'jobs.sourceRefreshFailed', N'en', N'The newest values did not come from: {sources}', 1),
@@ -35,6 +36,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'jobs.kind.sourceRefresh', N'kz', N'Дереккөздің ең жаңа мәндері'),
     (N'jobs.sourceRefreshReading', N'ru', N'Чтение: {sources}'),
     (N'jobs.sourceRefreshReading', N'kz', N'Оқылуда: {sources}'),
+    (N'jobs.sourceRefreshOtherJobReads', N'ru', N'Ожидание: другая задача читает из {sources} значения за временные окна строк. Когда она закончит, это обновление продолжится само.'),
+    (N'jobs.sourceRefreshOtherJobReads', N'kz', N'Күтуде: басқа тапсырма жолдардың уақыт терезелеріндегі мәндерді {sources} дереккөзінен оқып жатыр. Ол аяқталған соң бұл жаңарту өзі жалғасады.'),
     (N'jobs.sourceRefreshWriting', N'ru', N'Запись значений в документ'),
     (N'jobs.sourceRefreshWriting', N'kz', N'Мәндер құжатқа жазылуда'),
     (N'jobs.sourceRefreshDone', N'ru', N'Новейшие значения в документе'),

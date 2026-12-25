@@ -81,7 +81,7 @@ public sealed class SourceRefreshStore(EcrDbContext db, SourceRefreshSettings se
     private static SourceRefreshStep StepOf(string? message)
         => (JobProgressMessageCodec.TryDecode(message, out var envelope) ? envelope.Key : null) switch
         {
-            SourceRefreshJob.ReadingKey => SourceRefreshStep.Reading,
+            SourceRefreshJob.ReadingKey or SourceRefreshJob.OtherJobReadsKey => SourceRefreshStep.Reading,
             SourceRefreshJob.WritingKey => SourceRefreshStep.Writing,
             _ => SourceRefreshStep.Waiting,
         };

@@ -35,6 +35,9 @@ public sealed class SourceRefreshJob(
     /// <summary>Catalogue key of the progress while the sources are read.</summary>
     public const string ReadingKey = "jobs.sourceRefreshReading";
 
+    /// <summary>Catalogue key of the progress while the job of a table reads the time windows of its rows (<c>sources</c>).</summary>
+    public const string OtherJobReadsKey = "jobs.sourceRefreshOtherJobReads";
+
     /// <summary>Catalogue key of the progress while the values are written.</summary>
     public const string WritingKey = "jobs.sourceRefreshWriting";
 
@@ -103,6 +106,22 @@ public sealed class SourceRefreshJob(
                 .ReportKeyAsync(
                     5 + ((ReadPercent - 5) * (all - reading.Waiting.Count) / all), ReadingKey,
                     new Dictionary<string, string>(StringComparer.Ordinal) { ["sources"] = await NamesAsync(reading.Waiting, ct).ConfigureAwait(false) }, ct)
+                .ConfigureAwait(false);
+            throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
+        }
+
+        // The job of a table asks the source for the same windows: beside it every row would be read twice, and the older answer could be written
+        // last. It is waited for like any other reading.
+        if (!nobodyWaits && await TablesOfOtherJobsAsync(feeds, lookup, ct).ConfigureAwait(false) is { Count: > 0 } tables)
+        {
+            await progress
+                .ReportKeyAsync(
+                    ReadPercent, OtherJobReadsKey,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["sources"] = await NamesOfTablesAsync(tables, request.PeriodKey, ct).ConfigureAwait(false),
+                    },
+                    ct)
                 .ConfigureAwait(false);
             throw await LaterAsync(request, lookup, ct).ConfigureAwait(false);
         }
@@ -346,6 +365,37 @@ public sealed class SourceRefreshJob(
         TooEarly = 2,
     }
 
+    /// <summary>
+    /// The tables whose own job reads the windows of the rows now, or is to begin; one that takes too long is not waited for. A repeat that is put
+    /// off is none of them: this refresh reads the rows sooner.
+    /// </summary>
+    private async Task<List<long>> TablesOfOtherJobsAsync(SourceFeeds feeds, SourceJobLookup lookup, CancellationToken ct)
+    {
+        if (feeds.WindowTables.Count == 0)
+        {
+            return [];
+        }
+
+        var tables = feeds.WindowTables.ToDictionary(t => DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(t)));
+        var busy = await lookup.BusyTargetsAsync(tables.Keys, clock.UtcNow - settings.MaxReading, ct).ConfigureAwait(false);
+        return [.. busy.Select(key => tables[key])];
+    }
+
+    /// <summary>Names of the sources that the rows of these tables ask.</summary>
+    private async Task<string> NamesOfTablesAsync(List<long> tables, int periodKey, CancellationToken ct)
+    {
+        var names = await (
+                from i in db.TableInstances.AsNoTracking().OriginalOnly()
+                where i.PeriodKeyValue == periodKey && tables.Contains(i.Id)
+                join m in db.RowWindowMaps on i.TableDefId equals m.TableDefId
+                where m.IsActive
+                from s in m.Sources
+                join e in db.SourceEntities on s.SourceEntityId equals e.Id
+                select new { e.Id, Name = e.DisplayName ?? e.Code })
+            .Distinct().OrderBy(e => e.Id).ToListAsync(ct).ConfigureAwait(false);
+        return string.Join(", ", names.Select(n => n.Name));
+    }
+
     /// <summary>Reads the next portion of the rows with a time window; returns the sources of the rows that are still to be read.</summary>
     private async Task<List<int>> WindowsAsync(SourceFeeds feeds, SourceRefreshRequest request, CancellationToken ct)
     {
@@ -383,6 +433,9 @@ public sealed class SourceRefreshJob(
                         && v.ErrorCode != RowWindowFetchJob.NeedsConfirmationCode && v.ErrorCode != ErrorCodes.AccessDenied
                         // A conflict of this refresh: an older one that is not read again (its map is switched off) holds nobody.
                         && (v.ErrorCode != RowWindowFetchJob.WriteConflictCode || v.RetrievedAt >= asked)
+                        // A source or a mapping that is switched off is not asked, so its last failure would never end.
+                        && db.SourceEntities.Any(e => e.Id == v.SourceEntityId && e.IsActive)
+                        && db.RowWindowMaps.Any(m => m.Id == v.RowWindowMapId && m.IsActive)
                         && db.TableRows.Any(r => r.PeriodKeyValue == request.PeriodKey && r.TableInstanceId == v.TableInstanceId
                                                  && r.RowKeyValue == v.RowKey && !r.IsDeleted))
             .Select(v => new { v.SourceEntityId, Conflict = v.ErrorCode == RowWindowFetchJob.WriteConflictCode })
