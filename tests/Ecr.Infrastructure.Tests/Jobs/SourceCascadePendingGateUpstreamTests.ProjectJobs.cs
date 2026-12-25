@@ -29,7 +29,11 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await using var db = Context();
         var templated = new Document(w.Source.ProjectId, $"RNG{tag}_T", 1, DateTime.UtcNow, template);
         var plain = new Document(w.Source.ProjectId, $"RNG{tag}_P", 1, DateTime.UtcNow);
-        db.Documents.AddRange(templated, plain);
+
+        // One after the other: the range of the possible sources without a template ends before the document that has one.
+        db.Documents.Add(plain);
+        await db.SaveChangesAsync();
+        db.Documents.Add(templated);
         await db.SaveChangesAsync();
         long? waiting = null;
         try
@@ -214,8 +218,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
             var text = $"10 source documents {few}, 1,000 source documents {many}, with two more years {years}; reads of 10: {fewReads}; of 1,000: {manyReads}";
             Assert.True(few.Commands == (ownProject ? 4 : 1) && many.Commands == few.Commands && years.Commands == few.Commands, text);
 
-            // A tenth of a page a document: narrow ranges of the indexes of the own documents (17 pages for 1,000 documents, read three times), of their
-            // template (7) and of their tables in the year (9). Measured 71; a look-up for each document would be 2,000 and more.
+            // A tenth of a page a document: narrow ranges of the index of the own documents (18 pages for 1,000, read three times) and of their
+            // template (6). A look-up for each document would be 2,000 and more; a work table of their tables was 333.
             Assert.True(many.Pages <= few.Pages + 100, text);
             Assert.True(years.Pages <= many.Pages + 60, text);
         }

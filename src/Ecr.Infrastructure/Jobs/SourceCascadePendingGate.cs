@@ -709,8 +709,11 @@ public sealed partial class SourceCascadePendingGate(
     private async Task<IReadOnlyDictionary<(int Edge, int Year), long>> ChosenOfYearAsync(
         HashSet<int> edgeKeys, int projectId, int year, CancellationToken ct)
     {
-        const string hasTable = $"""
-            EXISTS (SELECT 1
+        // TOP keeps the question about one document in its place, and LOOP JOIN keeps the order: otherwise the server read the tables of every
+        // document first and looked them up in a work table (333 pages for 1,000 documents).
+        const string withTable = $"""
+            CROSS APPLY (SELECT TOP (1) f.Found FROM (
+                    SELECT 1 AS Found
                       FROM OPENJSON(@months) WITH (PeriodKey int '$') AS k
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                            ON i.PeriodKey = k.PeriodKey AND i.DocumentId = d.Id
@@ -720,7 +723,7 @@ public sealed partial class SourceCascadePendingGate(
                       FROM OPENJSON(@gaps) WITH (Lo int '$[0]', Hi int '$[1]') AS g
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
                            ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = d.Id
-                     WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql})
+                     WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql}) AS f) AS has
             """;
         const string statement = $"""
             SELECT t.Id AS TemplateId, chosen.Id AS DocumentId
@@ -732,16 +735,19 @@ public sealed partial class SourceCascadePendingGate(
                             FROM (SELECT named.Id
                                     FROM (SELECT TOP (1) d.Id
                                             FROM doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId)))
-                                           WHERE d.TemplateId = t.Id AND d.Id BETWEEN own.FirstId AND own.LastId AND d.ProjectId = p.Id AND {hasTable}
+                                                 {withTable}
+                                           WHERE d.TemplateId = t.Id AND d.Id BETWEEN own.FirstId AND own.LastId AND d.ProjectId = p.Id
                                            ORDER BY d.Id DESC) AS named
                                   UNION ALL
                                   SELECT plain.Id
                                     FROM (SELECT TOP (1) d.Id
                                             FROM doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId)))
+                                                 {withTable}
                                            WHERE p.MainTemplateId = t.Id AND d.TemplateId IS NULL AND d.Id BETWEEN own.FirstId AND own.LastId
-                                             AND d.ProjectId = p.Id AND {hasTable}
+                                             AND d.ProjectId = p.Id
                                            ORDER BY d.Id DESC) AS plain) AS x) AS chosen
              WHERE chosen.Id IS NOT NULL
+            OPTION (LOOP JOIN)
             """;
         var rows = await db.Database.SqlQueryRaw<ChosenRow>(
                 statement,
