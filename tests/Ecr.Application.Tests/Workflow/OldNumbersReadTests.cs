@@ -209,6 +209,65 @@ public sealed class OldNumbersReadTests
         Assert.Equal([_a.Formula], (await Question().CausesAsync(_b.Sheet, CancellationToken.None)).Formulas);
     }
 
+    /// <summary>
+    /// The registry has two readers, A and an approved sheet. The run after the change has calculated A; the approved sheet keeps its number, so the
+    /// month stays marked for ever. That mark holds nobody.
+    /// </summary>
+    [Fact]
+    public async Task A_change_that_only_an_approved_sheet_has_not_seen_holds_nobody()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _c.Table)) with { ApprovedSheets = [_c.Sheet] };
+
+        Assert.Empty(await BehindAsync(_b.Sheet));
+        Assert.Same(OldNumbersRead.Causes.None, await Question().CausesAsync(_b.Sheet, CancellationToken.None));
+    }
+
+    /// <summary>The number that is read has not been calculated since the change, whoever else reads the registry: refused as before.</summary>
+    /// <remarks><paramref name="approved"/>: another reader is approved; <paramref name="ofMethodology"/>: a methodology has not seen another registry.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_source_not_calculated_since_the_change_holds_its_reader(bool approved, bool ofMethodology)
+    {
+        Reads(_b, _a, Cell);
+        ChangedFormulaRegistry[] left = approved ? [new("R1", _a.Table), new("R1", _c.Table)] : [new("R1", _a.Table)];
+        string[] codes = ofMethodology ? ["R1", "R2"] : ["R1"];
+        _months[March] = new CalculationFreshness(null, null, codes)
+        {
+            RunStartedAt = Found.AddMinutes(1), FormulaRegistries = left, ApprovedSheets = approved ? [_c.Sheet] : [],
+        };
+
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+        Assert.Equal([_a.Formula], (await Question().CausesAsync(_b.Sheet, CancellationToken.None)).Formulas);
+    }
+
+    /// <summary>
+    /// The run took over the results of a methodology that reads the registry (its inputs are older than the run), but calculated every formula: the
+    /// change is not seen by the methodology only, and a formula is not old for that.
+    /// </summary>
+    [Fact]
+    public async Task A_registry_that_only_a_methodology_has_not_seen_makes_no_formula_old()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = new CalculationFreshness(null, null, ["R1"]) { RunStartedAt = Found.AddMinutes(1) };
+
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>A sheet reads the original of another sheet: a copy that was left out says nothing about that number.</summary>
+    [Fact]
+    public async Task A_change_that_only_a_copy_of_the_source_has_not_seen_holds_nobody()
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table, SheetCopyId: 7));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table));
+        Assert.Equal([March], await BehindAsync(_b.Sheet));
+    }
+
     [Fact]
     public async Task Approved_reader_holds_no_old_number()
     {
@@ -251,7 +310,12 @@ public sealed class OldNumbersReadTests
 
     private static CalculationFreshness Fresh() => new(null, null);
 
-    private static CalculationFreshness Changed() => new(null, null, ["R1"]);
+    /// <summary>The registry changed in a month without a run: any formula that reads it may be old.</summary>
+    private static CalculationFreshness Changed() => Since(new ChangedFormulaRegistry("R1"));
+
+    /// <summary>The registry changed, and only these tables have not been calculated since.</summary>
+    private static CalculationFreshness Since(params ChangedFormulaRegistry[] left)
+        => new(null, null, ["R1"]) { RunStartedAt = left.Any(l => l.TableDefId is not null) ? Found.AddMinutes(1) : null, FormulaRegistries = left };
 
     private OldNumbersRead Question() => new(_methodologies, _versions, _snapshot, Version, Document, March, _periods, workflow: _workflow);
 

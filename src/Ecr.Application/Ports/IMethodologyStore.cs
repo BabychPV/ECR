@@ -729,6 +729,12 @@ public sealed record CalculationFreshness(
     public IReadOnlyDictionary<int, DateTime> LostFormulaTables { get; init; } = new Dictionary<int, DateTime>();
 
     /// <summary>
+    /// The registries of <see cref="ChangedRegistryCodes"/> that template formulas read, each with a table whose formulas have not been calculated since.
+    /// An approved sheet stays here for ever, a sheet the last run has calculated is not here. Known only when the whole document is asked.
+    /// </summary>
+    public IReadOnlyList<ChangedFormulaRegistry> FormulaRegistries { get; init; } = [];
+
+    /// <summary>
     /// A sheet of the month may be out of date or never calculated although the last run has seen every change. Asked with the inputs of
     /// the whole document, so it can say yes to a change the sheet doesn't read; "no" is certain.
     /// </summary>
@@ -766,6 +772,12 @@ public sealed record CalculationFreshness(
     /// <summary>Чи змінилися входи після розрахунку — числа застарілі.</summary>
     public bool IsStale => InputsChangedAt is not null;
 }
+
+/// <summary>A registry that changed after the formulas of a table were calculated.</summary>
+/// <param name="Code">Code of the registry.</param>
+/// <param name="TableDefId">The table; <c>null</c> - the month has no run, so any formula that reads the registry may be old.</param>
+/// <param name="SheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
+public sealed record ChangedFormulaRegistry(string Code, int? TableDefId = null, long? SheetCopyId = null);
 
 /// <summary>Підпис версії методології для людини: код методології й номер версії (F-21).</summary>
 /// <param name="MethodologyVersionId">Версія.</param>
