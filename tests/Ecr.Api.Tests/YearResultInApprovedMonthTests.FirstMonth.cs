@@ -239,4 +239,31 @@ public sealed partial class YearResultInApprovedMonthTests
         EditedDuringCalculation,
         Calculated,
     }
+
+    /// <summary>
+    /// Rows added after the first month was approved have no number of the year. The entry names each of them, so that the grid can say it at
+    /// the empty cell itself, not only in the first one; the row of the template has its number and is not named.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "D26")]
+    public async Task Every_row_without_a_number_of_the_year_is_named_with_the_month_that_holds_it()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns, rowMode: Ecr.Domain.Enums.TableRowMode.Mixed);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchMayAsync(app, writer, w, 10m);
+        await RecalculateAsync(app, writer, w);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        await AddMayRowAsync(app, writer, w, "ADDED", 7m);
+        await AddMayRowAsync(app, writer, w, "LATER", 8m);
+
+        var missing = Assert.Single(await HeldAsync(writer, w), h => h.GetProperty("kind").GetString() == "YearResultMissing");
+        Assert.StartsWith("1", missing.GetProperty("errorCode").GetString(), StringComparison.Ordinal);
+        Assert.True(
+            missing.TryGetProperty("rowKeys", out var keys) && keys.ValueKind == JsonValueKind.Array,
+            $"The rows without a number are not named: {missing}");
+        Assert.Equal(["ADDED", "LATER"], keys.EnumerateArray().Select(k => k.GetString()));
+    }
 }
