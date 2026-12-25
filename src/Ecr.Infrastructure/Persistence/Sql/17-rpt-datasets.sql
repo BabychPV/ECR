@@ -178,6 +178,7 @@ GO
 -- the _PeriodKey of its rows), and one for every month that has rows which stay as they are (IsYear = 0: a copy of a sheet, a monthly
 -- version). It is small and stands BEFORE the wide view: a filter of a report by project, period or year is applied here, so the months of
 -- the other years are never read, although the rows of a year are put together from twelve of them.
+-- The months of the second part are found once for all projects (m), not anew for every period of every project.
 CREATE OR ALTER FUNCTION rpt.fn_DatasetYearList (@TemplateCode nvarchar(100), @SheetCode nvarchar(100), @TableCode nvarchar(100))
 RETURNS TABLE
 AS
@@ -191,18 +192,19 @@ RETURN
     SELECT pe.ProjectId, pe.PeriodKey, pe.PeriodKey, pe.PeriodKey, 0
       FROM doc.Period AS pe
       JOIN doc.Project AS pr ON pr.Id = pe.ProjectId
-     WHERE pr.PeriodKind <> 0
-        OR EXISTS (SELECT 1
-                     FROM (SELECT ti.PeriodKey, ti.DocumentId, ti.TableDefId, ti.SheetCopyId FROM doc.TableInstance AS ti
-                           UNION ALL
-                           SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
-                     JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = pe.ProjectId
-                     JOIN cfg.TableDef AS td ON td.Id = i.TableDefId AND td.Code = @TableCode
-                     JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
-                     JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-                     JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
-                    WHERE i.PeriodKey = pe.PeriodKey AND (i.SheetCopyId IS NOT NULL
-                           OR td.Id NOT IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)));
+      LEFT JOIN (SELECT DISTINCT d.ProjectId, i.PeriodKey
+                   FROM (SELECT ti.PeriodKey, ti.DocumentId, ti.TableDefId, ti.SheetCopyId FROM doc.TableInstance AS ti
+                         UNION ALL
+                         SELECT ta.PeriodKey, ta.DocumentId, ta.TableDefId, ta.SheetCopyId FROM arc.TableInstance AS ta) AS i
+                   JOIN doc.Document AS d ON d.Id = i.DocumentId
+                   JOIN cfg.TableDef AS td ON td.Id = i.TableDefId AND td.Code = @TableCode
+                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId AND sd.Code = @SheetCode
+                   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
+                   JOIN cfg.Template AS t ON t.Id = tv.TemplateId AND t.Code = @TemplateCode
+                  WHERE i.SheetCopyId IS NOT NULL
+                     OR td.Id NOT IN (SELECT y.TableDefId FROM rpt.fn_DatasetYearTables(@TemplateCode, @SheetCode, @TableCode) AS y)) AS m
+        ON m.ProjectId = pe.ProjectId AND m.PeriodKey = pe.PeriodKey
+     WHERE pr.PeriodKind <> 0 OR m.ProjectId IS NOT NULL;
 GO
 
 -- Months of a year sheet that have a value of their own (a cell in a column of that month or a result of its
@@ -306,7 +308,7 @@ BEGIN
     -- of them are carried as text: MAX gets the value of ONE row, never compares it with another, and both ways are exact.
     DECLARE @col TABLE (Id int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeName sysname NOT NULL, TypeText nvarchar(60) NOT NULL,
                         Bytes int NOT NULL, Mo tinyint NOT NULL, Computed bit NOT NULL, TypedIn nvarchar(max) NULL, IsTotal bit NOT NULL,
-                        Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL);
+                        Pack nvarchar(200) NULL, Unpack nvarchar(200) NULL, Cond nvarchar(max) NULL, HasValue nvarchar(400) NULL, Blk int NULL, At int NULL);
     -- Columns of the table by code, once for all: the month - of the newest version, computed or written by a formula - in any version.
     -- Computed - in all versions; a column that is computed in some only: TypedIn - the versions where it is entered.
     DECLARE @def TABLE (Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, Mo tinyint NULL, Computed bit NOT NULL, HasFormula bit NOT NULL,
@@ -354,12 +356,41 @@ BEGIN
                        WHEN TypeName = N'bit' THEN N'CAST({0} AS tinyint)' ELSE N'{0}' END,
            Unpack = CASE WHEN Bytes = 0 THEN N'{0}'
                          WHEN @wide = 1 AND TypeName LIKE N'%date%' THEN N'CONVERT(' + TypeText + N', {0}, 126)'
-                         WHEN @wide = 1 OR TypeName = N'bit' THEN N'CAST({0} AS ' + TypeText + N')' ELSE N'{0}' END;
+                         WHEN @wide = 1 OR TypeName = N'bit' THEN N'CAST({0} AS ' + TypeText + N')' ELSE N'{0}' END,
+           HasValue = N'w.' + QUOTENAME(Name) + N' IS NOT NULL',
+           Cond = CASE WHEN Mo = 0 THEN N'p.IsFirst = 1'
+                       WHEN Computed = 1 THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(Mo AS nvarchar(3)) + N')'
+                       WHEN TypedIn IS NOT NULL
+                       THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(Mo AS nvarchar(3)) + N' OR (p.Takes & '
+                            + CAST(POWER(2, Mo - 1) AS nvarchar(10)) + N' <> 0 AND w.[_TemplateVersion] IN (' + TypedIn + N')))'
+                       ELSE N'p.Takes & ' + CAST(POWER(2, Mo - 1) AS nvarchar(10)) + N' <> 0' END;
+
+    -- rpt-wide-view-row-size: as text a number takes up to 30 bytes, and the wide view gives the columns side by side on their way INTO the
+    -- grouping: a row may be refused all the same. So the numbers are read as blocks from the view beside, where there is one (rpt.fn_BlockViewName) and taken out after the grouping. @group - a block
+    -- under one condition.
+    DECLARE @from1 sysname = OBJECT_NAME(@ObjectId), @beside sysname = rpt.fn_BlockViewName(OBJECT_NAME(@ObjectId));
+    DECLARE @group TABLE (No int NOT NULL PRIMARY KEY, Blk int NOT NULL, Cond nvarchar(max) NOT NULL);
+    -- @tok: the end of the names of its blocks. It changes when the places change their meaning, so what is made here fails then instead of
+    -- taking the number of another column.
+    DECLARE @tok nvarchar(30) = (SELECT TOP (1) SUBSTRING(bc.name, 4, 30) FROM sys.columns AS bc
+                                  WHERE bc.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@beside)) AND bc.name LIKE N'[_]b0[_]%');
+    IF @wide = 1 AND @tok IS NOT NULL
+    BEGIN
+        SET @from1 = @beside;
+        UPDATE c SET Blk = p.Slot / 50, At = p.Slot % 50, HasValue = CONCAT(N'SUBSTRING(w.[_b', p.Slot / 50, @tok, N'], ', p.Slot % 50 * 20 + 1, N', 20) <> 0x00')
+          FROM @col AS c
+          JOIN (SELECT cd.Code COLLATE DATABASE_DEFAULT AS Code, MIN(vs.Slot) AS Slot
+                  FROM rpt.ViewSlot AS vs JOIN cfg.ColumnDef AS cd ON cd.Id = vs.ColumnDefId WHERE vs.ViewName = @beside AND vs.Scope = 0 GROUP BY cd.Code) AS p
+            ON p.Code = c.Name COLLATE DATABASE_DEFAULT
+         WHERE c.TypeName IN (N'decimal', N'numeric');
+        INSERT INTO @group (No, Blk, Cond)
+        SELECT ROW_NUMBER() OVER (ORDER BY g.Blk, g.Cond), g.Blk, g.Cond FROM (SELECT DISTINCT Blk, Cond FROM @col WHERE Blk IS NOT NULL) AS g;
+    END
 
     -- Has the row of a month a value of that month; has a row a shared value; below: has the first row given an entered one for a month without
     -- a table; is there a total of the year.
     DECLARE @hasMonth nvarchar(max) = (SELECT N' WHEN ' + CAST(g.Mo AS nvarchar(3)) + N' THEN CASE WHEN '
-                                            + STUFF((SELECT N' OR w.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n WHERE n.Mo = g.Mo
+                                            + STUFF((SELECT N' OR ' + n.HasValue FROM @col AS n WHERE n.Mo = g.Mo
                                                       ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'') + N' THEN 1 ELSE 0 END'
                                          FROM (SELECT DISTINCT Mo FROM @col WHERE Mo > 0) AS g ORDER BY g.Mo
                                           FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
@@ -371,13 +402,14 @@ BEGIN
                                           FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
     DECLARE @hasTotal nvarchar(max) = STUFF((SELECT N' OR a.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n WHERE n.IsTotal = 1
                                               ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
-    DECLARE @hasShared nvarchar(max) = STUFF((SELECT N' OR w.' + QUOTENAME(n.Name) + N' IS NOT NULL' FROM @col AS n WHERE n.Mo = 0
+    DECLARE @hasShared nvarchar(max) = STUFF((SELECT N' OR ' + n.HasValue FROM @col AS n WHERE n.Mo = 0
                                                ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 4, N'');
     -- Service columns: the keys of the row stand in the grouping (so a filter of the report reaches the tables), the others - of the first row.
     DECLARE @keys TABLE (Name sysname NOT NULL PRIMARY KEY);
     INSERT INTO @keys VALUES (N'_ProjectId'), (N'_ProjectCode'), (N'_DocumentId'), (N'_DocumentKey'), (N'_RowKey'), (N'_SheetCopyOrdinal');
     DECLARE @svc nvarchar(max) = (SELECT N', ' + CASE WHEN c.name = N'_PeriodKey' THEN N'l.KeyPeriod AS [_PeriodKey]'
                                                       WHEN c.name = N'_ProjectId' THEN N'l.ProjectId AS [_ProjectId]'
+                                                      WHEN c.name = N'_DocumentId' THEN N'o.Id AS [_DocumentId]'
                                                       WHEN c.name COLLATE DATABASE_DEFAULT IN (SELECT k.Name COLLATE DATABASE_DEFAULT FROM @keys AS k)
                                                       THEN N'w.' + QUOTENAME(c.name)
                                                       ELSE N'CAST(MAX(CASE WHEN p.IsFirst = 1 THEN '
@@ -391,25 +423,29 @@ BEGIN
                                    WHERE c.object_id = @ObjectId AND c.name LIKE N'[_]%' AND c.name NOT IN (N'_Status', N'_RecalculatedAfterSubmission')
                                    ORDER BY c.column_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @take nvarchar(max) = (SELECT N',
-        ' + REPLACE(n.Unpack, N'{0}', N'MAX(CASE WHEN ' + CASE WHEN n.Mo = 0 THEN N'p.IsFirst = 1'
-                                                               WHEN n.Computed = 1 THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(n.Mo AS nvarchar(3)) + N')'
-                                                               WHEN n.TypedIn IS NOT NULL
-                                                               THEN N'(p.IsYear = 0 OR w.[_PeriodKey] % 100 = ' + CAST(n.Mo AS nvarchar(3)) + N' OR (p.Takes & '
-                                                                    + CAST(POWER(2, n.Mo - 1) AS nvarchar(10)) + N' <> 0 AND w.[_TemplateVersion] IN (' + n.TypedIn + N')))'
-                                                               ELSE N'p.Takes & ' + CAST(POWER(2, n.Mo - 1) AS nvarchar(10)) + N' <> 0' END
-                                                       + N' THEN ' + REPLACE(n.Pack, N'{0}', N'w.' + QUOTENAME(n.Name)) + N' END)')
+        ' + REPLACE(n.Unpack, N'{0}', N'MAX(CASE WHEN ' + n.Cond + N' THEN ' + REPLACE(n.Pack, N'{0}', N'w.' + QUOTENAME(n.Name)) + N' END)')
                                           + N' AS ' + QUOTENAME(n.Name)
-                                     FROM @col AS n ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+                                     FROM @col AS n WHERE n.Blk IS NULL ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    DECLARE @blocks nvarchar(max) = (SELECT CONCAT(N',
+        MAX(CASE WHEN ', g.Cond, N' THEN w.[_b', g.Blk, @tok, N'] END) AS [_y', g.No, N']')
+                                       FROM @group AS g ORDER BY g.No FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
+    DECLARE @numbers nvarchar(max) = (SELECT CONCAT(N',
+        CAST(NULLIF(SUBSTRING(z.[_y', g.No, N'], ', n.At * 20 + 1, N', 20), 0x00) AS ', n.TypeText, N') AS ', QUOTENAME(n.Name))
+                                        FROM @col AS n JOIN @group AS g ON g.Blk = n.Blk AND g.Cond = n.Cond
+                                       ORDER BY n.Id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)');
     DECLARE @counts nvarchar(200) = N'CASE WHEN h.HasMonth = 1 OR (h.HasShared = 1 AND p.IsFirst = 1) THEN ';
 
     -- Statuses from the lowest: draft, rejected, submitted, approved.
     DECLARE @rank nvarchar(200) = N'CASE w.[_Status] WHEN 0 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 ELSE 3 END';
     DECLARE @codes nvarchar(1000) = CONCAT(N'N''', REPLACE(@TemplateCode, N'''', N''''''), N''', N''', REPLACE(@SheetCode, N'''', N''''''), N''', N''',
                                            REPLACE(@TableCode, N'''', N''''''), N'''');
+    -- o: the document stands before the wide view, like the project and the year. A filter on it does not pass the grouping by itself: a
+    -- report for one document calculated all of them.
     SET @Sql = CONCAT(N'(SELECT a.*, CAST(v.S AS tinyint) AS [_ValueStatus], CAST(COALESCE(v.S, a.[_FirstStatus]) AS tinyint) AS [_Status],
         CAST(CASE WHEN t.Taken = 1 AND a.[_FirstRecalculated] = 1 THEN 1 ELSE a.[_ValueRecalculated] END AS tinyint) AS [_RecalculatedAfterSubmission]
    FROM rpt.fn_DatasetYearList(', @codes, N') AS l
-  CROSS APPLY (SELECT ', STUFF(@svc, 1, 2, N''), N',
+   JOIN doc.Document AS o ON o.ProjectId = l.ProjectId
+  CROSS APPLY (', N'SELECT z.*' + @numbers + N' FROM (', N'SELECT ', STUFF(@svc, 1, 2, N''), N',
         MIN(', @counts, @rank, N' END) AS [_ValueRank],
         ', CASE WHEN @hasTotal IS NULL THEN N'NULL' ELSE N'MIN(CASE WHEN m.PeriodKey IS NOT NULL THEN ' + @rank + N' END)' END, N' AS [_TotalRank],
         MIN(CASE WHEN p.IsFirst = 1 THEN ', @rank, N' END) AS [_FirstRank], MAX(p.Present) AS [_Present],
@@ -417,8 +453,8 @@ BEGIN
         MAX(CASE WHEN p.IsFirst = 1 THEN w.[_Status] END) AS [_FirstStatus],
         CAST(COALESCE(MAX(', @counts, N'w.[_RecalculatedAfterSubmission] END), MAX(CASE WHEN p.IsFirst = 1 THEN w.[_RecalculatedAfterSubmission] END))
              AS tinyint) AS [_ValueRecalculated],
-        COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, N'
-   FROM rpt.', QUOTENAME(OBJECT_NAME(@ObjectId)), N' AS w
+        COALESCE(MAX(', @counts, N'w.[_PeriodKey] END), MIN(w.[_PeriodKey])) AS [_ValuePeriodKey]', @take, @blocks, N'
+   FROM rpt.', QUOTENAME(@from1), N' AS w
   CROSS APPLY rpt.fn_DatasetYearRow(', @codes, N', w.[_TemplateVersion], w.[_DocumentId], w.[_PeriodKey], w.[_SheetCopyOrdinal]) AS p
   CROSS APPLY (SELECT ', COALESCE(N'CASE w.[_PeriodKey] % 100' + @hasMonth + N' ELSE 0 END', N'0'), N' AS HasMonth, ',
         COALESCE(N'CASE WHEN ' + @hasShared + N' THEN 1 ELSE 0 END', N'0'), N' AS HasShared) AS h',
@@ -426,8 +462,8 @@ BEGIN
              ELSE CONCAT(N'
    LEFT JOIN rpt.fn_DatasetYearValueMonths(', @codes, N', l.ProjectId, l.Lo, l.Hi) AS m
      ON l.IsYear = 1 AND m.DocumentId = w.[_DocumentId] AND m.PeriodKey = w.[_PeriodKey]') END, N'
-  WHERE w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
-  GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]) AS a
+  WHERE w.[_DocumentId] = o.Id AND w.[_ProjectId] = l.ProjectId AND w.[_PeriodKey] BETWEEN l.Lo AND l.Hi AND p.IsYear = l.IsYear
+  GROUP BY w.[_ProjectId], w.[_ProjectCode], w.[_DocumentId], w.[_DocumentKey], w.[_RowKey], w.[_SheetCopyOrdinal]', CASE WHEN @numbers IS NOT NULL THEN N') AS z' END, N') AS a
   CROSS APPLY (SELECT ', COALESCE(N'CASE WHEN l.IsYear = 1 AND (' + @hasTaken + N') THEN 1 ELSE 0 END', N'0'), N' AS Taken, ',
                     COALESCE(N'CASE WHEN ' + @hasTotal + N' THEN 1 ELSE 0 END', N'0'), N' AS Total) AS t
   CROSS APPLY (SELECT MIN(r.R) AS R FROM (VALUES (a.[_ValueRank]), (CASE WHEN t.Taken = 1 THEN a.[_FirstRank] END),
@@ -1500,14 +1536,38 @@ BEGIN
         THROW 50432, @msg, 1;
     END
 
-    SET @sql = CONCAT(N'SELECT TOP (@top) q.* FROM (
+    -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). A wider data set is sorted with its numbers
+    -- in blocks of fifty, kept in a temporary table: taken out in the same statement the server would unfold every block for every number and
+    -- give up (error 8632). A narrower data set is read as before.
+    DECLARE @list nvarchar(max) = N'q.*', @outer nvarchar(max), @sort nvarchar(200) = N'[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]';
+    IF (SELECT COUNT(*) FROM cfg.ReportDatasetColumn WHERE RevisionId = @RevisionId) * 17 + 600 > 8060
+    BEGIN
+        DECLARE @c TABLE (Ord int NOT NULL PRIMARY KEY, Name sysname NOT NULL, TypeText nvarchar(60) NOT NULL, At int NULL);
+        INSERT INTO @c (Ord, Name, TypeText)
+        SELECT r.column_ordinal, r.name, r.system_type_name FROM sys.dm_exec_describe_first_result_set(CONCAT(N'SELECT q.* FROM (', @body, N') AS q'), NULL, 0) AS r
+         WHERE r.name IS NOT NULL AND r.is_hidden = 0;
+        UPDATE c SET At = n.At
+          FROM @c AS c JOIN (SELECT Ord, ROW_NUMBER() OVER (ORDER BY Ord) - 1 AS At FROM @c WHERE TypeText LIKE N'decimal%' AND LEFT(Name, 1) <> N'_') AS n ON n.Ord = c.Ord;
+        IF EXISTS (SELECT 1 FROM @c WHERE At IS NOT NULL)
+            SELECT @list = STUFF(COALESCE((SELECT N', q.' + QUOTENAME(c.Name) FROM @c AS c WHERE c.At IS NULL ORDER BY c.Ord FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), N'')
+                                 + (SELECT N', CAST(' + STUFF((SELECT N' + ISNULL(CAST(q.' + QUOTENAME(c.Name) + N' AS binary(20)), 0x00)' FROM @c AS c WHERE c.At / 50 = b.No
+                                                                ORDER BY c.At FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 3, N'')
+                                           + N' AS varbinary(1000)) AS [_y' + CAST(b.No AS nvarchar(5)) + N']'
+                                      FROM (SELECT DISTINCT At / 50 AS No FROM @c WHERE At IS NOT NULL) AS b ORDER BY b.No FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N''),
+                   @outer = STUFF((SELECT N', ' + CASE WHEN c.At IS NULL THEN N'q.' + QUOTENAME(c.Name)
+                                                       ELSE CONCAT(N'CAST(NULLIF(SUBSTRING(q.[_y', c.At / 50, N'], ', c.At % 50 * 20 + 1, N', 20), 0x00) AS ', c.TypeText, N') AS ', QUOTENAME(c.Name)) END
+                                     FROM @c AS c ORDER BY c.Ord FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
+    END
+
+    SET @sql = CONCAT(N'SELECT TOP (@top) ', @list, N' ' + LEFT(@outer, 0) + N'INTO #page', N' FROM (
 ', @body, N'
 ) AS q
  WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3): під старими правилами й довідковий — спільний для проєктів (NULL); ✎ project-window 4d: під новими — лише рядки проєкту-власника місяця
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)
- ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]
-OPTION (RECOMPILE);');
+ ORDER BY q.', @sort, N'
+OPTION (RECOMPILE);', N'
+SELECT ' + @outer + N' FROM #page AS q ORDER BY q.' + @sort + N';');
     EXEC sys.sp_executesql @sql, N'@top int, @p int, @pf int, @pt int, @so int',
          @top = @Top, @p = @ProjectId, @pf = @PeriodFrom, @pt = @PeriodTo, @so = @SourceOrdinal;
 END;
@@ -1543,7 +1603,8 @@ GO
 -- Стан вʼюх наборів — для картки `reportdatasets` на /health/ready. Рядок на діючий набір з опублікованою редакцією:
 --   Current — вʼюха збудована з опублікованої редакції;
 --   Missing — вʼюхи немає (публікація її не створила: опис не зібрався або читачі тримали блокування);
---   Stale   — вʼюха є, але від ІНШОЇ редакції (нова не зібралась — звіт читає попередню);
+--   Stale   — вʼюха є, але від ІНШОЇ редакції (нова не зібралась — звіт читає попередню), або її джерело змінилося після
+--             неї: вʼюхи джерела немає чи блоки чисел мають інше імʼя (звіт дає помилку, доки набір не зібрано знову);
 --   Foreign — імʼя rpt.ds_<Код> зайняте обʼєктом, якого генератор не створював.
 -- Лише читає. EXECUTE AS OWNER: текст вʼюхи (позначка з номером редакції) службі без VIEW DEFINITION не видно.
 -- -----------------------------------------------------------------------------
@@ -1557,13 +1618,18 @@ BEGIN
     SELECT x.ViewName, x.PublishedRevision, x.ViewRevision,
            CAST(CASE WHEN x.ObjType IS NULL THEN N'Missing'
                      WHEN x.ObjType <> 'V' OR x.Pos = 0 THEN N'Foreign'
-                     WHEN x.ViewRevision = x.PublishedRevision THEN N'Current'
+                     WHEN x.ViewRevision = x.PublishedRevision AND x.Broken = 0 THEN N'Current'
                      ELSE N'Stale' END AS nvarchar(16)) AS [State]
       FROM (
         SELECT CAST(N'ds_' + d.Code AS sysname) AS ViewName, r.Revision AS PublishedRevision, o.[type] AS ObjType, p.Pos,
                -- Позначка: «-- ECR report dataset <Код>, revision <N>.» — 11 знаків «, revision ».
                TRY_CAST(CASE WHEN p.Pos > 0 AND q.RevPos > 0 AND q.DotPos > q.RevPos
-                             THEN SUBSTRING(def.Body, q.RevPos + 11, q.DotPos - q.RevPos - 11) END AS int) AS ViewRevision
+                             THEN SUBSTRING(def.Body, q.RevPos + 11, q.DotPos - q.RevPos - 11) END AS int) AS ViewRevision,
+               CASE WHEN EXISTS (SELECT 1 FROM sys.sql_expression_dependencies AS dep
+                                   LEFT JOIN sys.objects AS so ON so.schema_id = SCHEMA_ID(N'rpt') AND so.name = dep.referenced_entity_name
+                                   LEFT JOIN sys.columns AS bc ON bc.object_id = so.object_id AND bc.name LIKE N'[_]b0[_]%'
+                                  WHERE dep.referencing_id = o.object_id AND dep.referenced_schema_name = N'rpt' AND dep.referenced_database_name IS NULL
+                                    AND (so.object_id IS NULL OR CHARINDEX(SUBSTRING(bc.name, 4, 30) + N']', def.Body) = 0)) THEN 1 ELSE 0 END AS Broken
           FROM cfg.ReportDataset AS d
           JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
           LEFT JOIN sys.objects AS o ON o.schema_id = SCHEMA_ID(N'rpt') AND o.name = N'ds_' + d.Code

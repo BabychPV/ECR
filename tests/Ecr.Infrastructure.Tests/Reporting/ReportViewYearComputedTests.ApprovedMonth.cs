@@ -83,7 +83,8 @@ public sealed partial class ReportViewYearComputedTests
 
     /// <summary>
     /// A binding with a condition on a column of another month, which may be open while September is approved: whatever that month says later,
-    /// the views show what the grid shows. A condition on a column without a month can't change: one approved month locks it (DependentMonthsApiTests).
+    /// the views and "rows by month" show what the grid shows. A condition on a column without a month can't change: one approved month locks it
+    /// (DependentMonthsApiTests).
     /// </summary>
     [Fact]
     [Trait("Requirement", "rpt-month-rows-by-field")]
@@ -107,7 +108,7 @@ public sealed partial class ReportViewYearComputedTests
             await ExecuteAsync($"UPDATE doc.CellValue SET ValueNumeric = 4 WHERE PeriodKey = 209903 AND TableDefId = {v.TableId} AND ColumnDefId = {c3}");
             var after = await ShownAsync();
 
-            Assert.Equal("grid 90, _v1 90, stable 90", before);
+            Assert.Equal("grid 90, _v1 90, stable 90, _v1_m 90, stable_m 90", before);
             var parts = after.Split(", ").Select(p => p[(p.LastIndexOf(' ') + 1)..]).Distinct().ToList();
             Assert.True(parts.Count == 1, after);
 
@@ -117,7 +118,12 @@ public sealed partial class ReportViewYearComputedTests
                     .SingleOrDefault(c => c.Address.TableRowId == rows[209909].R1 && c.Address.ColumnDefId == k9)?.Value.ValueNumeric;
                 async Task<decimal?> InViewAsync(string view)
                     => (await RowsAsync(view, doc)).Single(r => r.Period == 209909 && r.RowKey == "R1").KM09;
-                return $"grid {Shown(cell)}, _v1 {Shown(await InViewAsync(Sanitize($"v_{tpl}_S_T_v1")))}, stable {Shown(await InViewAsync(Sanitize($"v_{tpl}_S_T")))}";
+                async Task<decimal?> ByMonthAsync(string view)
+                    => (decimal?)Assert.Single(await QueryAsync(
+                        $"SELECT [K] FROM rpt.[{view}_m] WHERE _DocumentId = {doc} AND _PeriodKey = 209909 AND _RowKey = N'R1' AND _Month = 9"))[0];
+                var (version, stable) = (Sanitize($"v_{tpl}_S_T_v1"), Sanitize($"v_{tpl}_S_T"));
+                return $"grid {Shown(cell)}, _v1 {Shown(await InViewAsync(version))}, stable {Shown(await InViewAsync(stable))}, "
+                    + $"_v1_m {Shown(await ByMonthAsync(version))}, stable_m {Shown(await ByMonthAsync(stable))}";
             }
         }
         finally

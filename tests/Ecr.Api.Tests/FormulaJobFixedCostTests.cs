@@ -165,7 +165,9 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
             // Теплі раунди: граф залежностей — з кешу версії (0 звернень). Було (до L2b): 21 звернення, з них 1 —
             // читання графа (33 000 рядків у цьому світі).
             Assert.Equal(0, seen["SELECT cfg.FormulaDependency"]);
-            Assert.True(seen.Total == WarmCommands, $"{seen.Total} commands, expected {WarmCommands}.\n{seen.Format()}");
+            Assert.True(seen.Total == WarmCommands, $"{seen.Total} commands, expected {WarmCommands}.\n{seen.Format()}"
+                // The texts too: a verb and a table do not say which read came on top after other test classes.
+                + "\n" + string.Join("\n", texts.Select(t => t.ReplaceLineEndings(" ")).Select(t => t[..Math.Min(t.Length, 300)])));
             Assert.Equal(1, seen["UPDATE doc.TableInstance"]);
             warm.Add(watch.Elapsed);
         }

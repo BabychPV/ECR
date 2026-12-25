@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
@@ -113,6 +114,12 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
             // R4: a month approved with bindings of this table keeps its issues, as it keeps its results.
             .Where(i => !db.ApprovalStates.Any(a =>
                 a.DocumentId == i.DocumentId && a.PeriodKey == i.PeriodKey && a.SheetCopyId == i.SheetCopyId
+                && a.Status == Domain.Enums.DocumentStatus.Approved
+                && db.ApprovedBindingSetItems.Any(f => f.SetId == a.ApprovedBindingSetId && f.TableDefId == i.TableDefId)))
+
+            // An entry about a held number of the year belongs to the first month, and any approved month of the year holds the number.
+            .Where(i => i.Kind != ICalculationIssueStore.YearResultHeld || !db.ApprovalStates.Any(a =>
+                a.DocumentId == i.DocumentId && a.PeriodKey / 100 == i.PeriodKey / 100 && a.SheetCopyId == null
                 && a.Status == Domain.Enums.DocumentStatus.Approved
                 && db.ApprovedBindingSetItems.Any(f => f.SetId == a.ApprovedBindingSetId && f.TableDefId == i.TableDefId)));
         if (documentId is { } doc)
@@ -314,6 +321,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
 
         // A month returned since the run holds nothing any more, even when the first month is closed and no run follows.
         string StillApproved(string? months, int sheetDefId)
-            => string.Concat((months ?? string.Empty).Select((digit, index) => approved.Contains((sheetDefId, index + 1)) ? digit : '0'));
+            => string.Concat((months ?? string.Empty).Select(
+                (digit, index) => index >= HeldYearColumn.MonthCount || approved.Contains((sheetDefId, index + 1)) ? digit : '0'));
     }
 }

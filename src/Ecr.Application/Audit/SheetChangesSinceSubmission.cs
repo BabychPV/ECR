@@ -37,7 +37,10 @@ public sealed record ChangesSinceSubmissionTotals(
 /// <param name="SubmittedTicks">The submission.</param>
 /// <param name="DocumentRecords">Records of the document in the months of the sheet when they were counted.</param>
 /// <param name="SheetRecords">Records of the sheet.</param>
-public sealed record SheetRecordsAhead(long SubmittedTicks, long DocumentRecords, long SheetRecords);
+/// <param name="TableRowRecords">Records of rows for the tables of the sheet, with its other copies, when they were counted.</param>
+/// <param name="RowRecords">Records of rows of the sheet.</param>
+public sealed record SheetRecordsAhead(
+    long SubmittedTicks, long DocumentRecords, long SheetRecords, long TableRowRecords, long RowRecords);
 
 /// <summary>
 /// The numbers that changed after the submission, for the person who approves, and the check that the decision belongs to the
@@ -153,8 +156,13 @@ public sealed class SheetChangesSinceSubmission(
     {
         var mark = await store.ReadMarkAsync(scope, 0, ct).ConfigureAwait(false);
         var records = await store.CountRecordsAsync(scope, ct).ConfigureAwait(false);
-        return (new Seen(scope.SubmittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.RowRecords), mark);
+        var rows = await RowRecordsAsync(scope, mark, ct).ConfigureAwait(false);
+        return (new Seen(scope.SubmittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.TableRowRecords, rows), mark);
     }
+
+    /// <summary>The records of rows of the sheet; without any for its tables nothing is asked.</summary>
+    private async Task<long> RowRecordsAsync(SubmittedSheetScope scope, SubmittedSheetMark mark, CancellationToken ct)
+        => mark.TableRowRecords == 0 ? 0 : await store.CountRowRecordsAsync(scope, ct).ConfigureAwait(false);
 
     /// <summary>What the current person may read of the sheet; the moment of the submission is set by the caller.</summary>
     /// <param name="documentId">Document.</param>
@@ -264,17 +272,23 @@ public sealed class SheetChangesSinceSubmission(
         }
 
         var then = scope with { SubmittedAt = new DateTime(known.SubmittedTicks, DateTimeKind.Utc) };
-        var ahead = new SheetRecordsAhead(known.SubmittedTicks, known.DocumentRecords, known.SheetRecords);
+        var ahead = new SheetRecordsAhead(
+            known.SubmittedTicks, known.DocumentRecords, known.SheetRecords, known.TableRowRecords, known.RowRecords);
         for (var count = 0; count < CountsAhead; count++)
         {
             var mark = await store.ReadMarkAsync(then, known.ResultNote, ct).ConfigureAwait(false);
-            if (mark.DocumentRecords == ahead.DocumentRecords)
+            var (sameCells, sameRows) = (mark.DocumentRecords == ahead.DocumentRecords, mark.TableRowRecords == ahead.TableRowRecords);
+            if (sameCells && sameRows)
             {
                 break;
             }
 
             ahead = new SheetRecordsAhead(
-                known.SubmittedTicks, mark.DocumentRecords, await store.CountRecordsAsync(then, ct).ConfigureAwait(false));
+                known.SubmittedTicks,
+                mark.DocumentRecords,
+                sameCells ? ahead.SheetRecords : await store.CountRecordsAsync(then, ct).ConfigureAwait(false),
+                mark.TableRowRecords,
+                sameRows ? ahead.RowRecords : await RowRecordsAsync(then, mark, ct).ConfigureAwait(false));
         }
 
         return ahead;
@@ -302,15 +316,21 @@ public sealed class SheetChangesSinceSubmission(
         var known = Seen.Parse(seen) is { } parsed && parsed.SubmittedTicks == submittedAt.Ticks ? parsed : null;
         var now = scope with { SubmittedAt = submittedAt };
         var mark = await store.ReadMarkAsync(now, known?.ResultNote ?? 0, ct).ConfigureAwait(false);
-        var sameButCells = known is not null && mark.LastResultNote == known.ResultNote && mark.RowRecords == known.RowRecords;
+        var counted = ahead is not null && ahead.SubmittedTicks == submittedAt.Ticks ? ahead : null;
+
+        // Rows are counted again only when a record came for the tables of the sheet; it may belong to another copy of it.
+        var rows = known is not null && mark.TableRowRecords == known.TableRowRecords ? known.RowRecords
+            : counted is not null && counted.TableRowRecords == mark.TableRowRecords ? counted.RowRecords
+            : await RowRecordsAsync(now, mark, ct).ConfigureAwait(false);
+        var sameButCells = known is not null && mark.LastResultNote == known.ResultNote && rows == known.RowRecords;
         if (sameButCells && mark.DocumentRecords == known!.DocumentRecords)
         {
             return;
         }
 
         // Something was written into the document in these months; whether into this sheet, only its own records tell.
-        var records = ahead is not null && ahead.SubmittedTicks == submittedAt.Ticks && ahead.DocumentRecords == mark.DocumentRecords
-            ? ahead.SheetRecords
+        var records = counted is not null && counted.DocumentRecords == mark.DocumentRecords
+            ? counted.SheetRecords
             : await store.CountRecordsAsync(now, ct).ConfigureAwait(false);
         if (sameButCells && records == known!.SheetRecords)
         {
@@ -324,20 +344,22 @@ public sealed class SheetChangesSinceSubmission(
             {
                 ["messageKey"] = ChangedSinceSeenMessageKey,
                 ["count"] = Math.Max(1, records - (known?.SheetRecords ?? 0) + mark.ResultChanges).ToString(CultureInfo.InvariantCulture),
-                ["seenChanges"] = new Seen(submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.RowRecords).ToString(),
+                ["seenChanges"] = new Seen(
+                    submittedAt.Ticks, mark.DocumentRecords, records, mark.LastResultNote, mark.TableRowRecords, rows).ToString(),
             });
     }
 
     /// <summary>What a list was read at; travels to the screen and back as a text.</summary>
-    private sealed record Seen(long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote, long RowRecords)
+    private sealed record Seen(
+        long SubmittedTicks, long DocumentRecords, long SheetRecords, long ResultNote, long TableRowRecords, long RowRecords)
     {
         public override string ToString()
-            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}-{RowRecords}");
+            => string.Create(CultureInfo.InvariantCulture, $"{SubmittedTicks}-{DocumentRecords}-{SheetRecords}-{ResultNote}-{TableRowRecords}-{RowRecords}");
 
         public static Seen? Parse(string text)
         {
             var parts = text.Trim().Split('-');
-            var numbers = new long[5];
+            var numbers = new long[6];
             if (parts.Length != numbers.Length)
             {
                 return null;
@@ -351,7 +373,7 @@ public sealed class SheetChangesSinceSubmission(
                 }
             }
 
-            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4]);
+            return new Seen(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]);
         }
     }
 

@@ -69,7 +69,12 @@ public static class ApprovedBindingSetSql
         -- END approved-binding-set
         """;
 
-    /// <summary>One sheet, its active bindings now (<c>@sheetDefId</c>); returns the set and the row mark.</summary>
+    /// <summary>
+    /// One sheet (<c>@sheetDefId</c>) with the bindings whose numbers it shows now: its active ones, but for the columns of the whole
+    /// year that approved months of <c>@year</c> decide what those hold (<c>cfg.v_YearResultBinding</c>): their numbers are being approved, also
+    /// when the column is bound to something else by now. <c>@documentId</c> 0 - a sheet copy, it has results of its own. Returns the set
+    /// and the row mark.
+    /// </summary>
     public const string Capture = "SET NOCOUNT ON;\n" + Declare + "\n" + """
         INSERT INTO @frz (Grp, SheetDefId) VALUES (1, @sheetDefId);
 
@@ -78,6 +83,16 @@ public static class ApprovedBindingSetSql
         FROM   cfg.CalculationBinding b
         JOIN   cfg.TableDef t ON t.Id = b.TableDefId
         WHERE  t.SheetDefId = @sheetDefId AND b.IsActive = 1;
+
+        DELETE i
+        FROM   @frzItem i
+        JOIN   cfg.v_YearResultBinding h
+          ON   h.DocumentId = @documentId AND h.Yr = @year AND h.SheetDefId = @sheetDefId AND h.ColumnDefId = i.ColumnDefId;
+
+        INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+        SELECT 1, h.BindingId, h.TableDefId, h.ColumnDefId, h.MethodologyId, h.OutputCode, h.MatchJson
+        FROM   cfg.v_YearResultBinding h
+        WHERE  h.DocumentId = @documentId AND h.Yr = @year AND h.SheetDefId = @sheetDefId AND h.BindingId IS NOT NULL;
         """ + "\n" + Save + "\n" + """
         DECLARE @frzMark bigint = NEXT VALUE FOR doc.TableRowSeq;
         SELECT SetId AS BindingSetId, @frzMark AS RowMark FROM @frz;

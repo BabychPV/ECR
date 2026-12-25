@@ -207,10 +207,9 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchMayAsync(app, writer, w, 30m);
         await RecalculateAsync(app, writer, w);
 
-        // Today two entries, one mark: the edit of May also calculates January and March. January changes the number March shows, March
-        // its own stored copy, which nobody sees. The card fx-held-year-submitted-false-mark leaves the second out: then 1.
+        // One entry: January changes the number March shows. What March's own run changes is its stored copy, which nobody sees.
         Assert.Equal(60m, await ShownAsync(writer, w, 3));
-        Assert.Equal(2, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
+        Assert.Equal(1, await JournalOfMarchAsync(w, RecalculationSkips.AuditRecalculatedAfterSubmission));
     }
 
     /// <summary>The same when only the first month is calculated: then no run of the submitted month itself brings the mark.</summary>
@@ -257,9 +256,11 @@ public sealed partial class YearResultInApprovedMonthTests
         return [.. issues.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() is "YearResultHeld" or "YearResultMissing")];
     }
 
-    private static async Task<int> JournalOfMarchAsync(World w, string operation)
+    private static Task<int> JournalOfMarchAsync(World w, string operation) => JournalAsync(w, 3, operation);
+
+    private static async Task<int> JournalAsync(World w, int month, string operation)
     {
-        var sheetAndMonth = RecalculationSkips.AuditCorrelation(w.Doc.DocumentId, w.Doc.SheetDefId, Period(3));
+        var sheetAndMonth = RecalculationSkips.AuditCorrelation(w.Doc.DocumentId, w.Doc.SheetDefId, Period(month));
         await using var db = w.Builder.CreateContext();
         return await db.Database
             .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM aud.StructureChange WHERE CorrelationId = {sheetAndMonth} AND Operation = {operation}")

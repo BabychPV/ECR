@@ -96,6 +96,14 @@ public interface IRecalcOutbox
         string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="AddForCallerAsync"/> for documents and periods, one intent per project; the outbox finds the projects itself.
+    /// </summary>
+    /// <param name="targets">Documents and periods whose numbers the change of the caller makes old.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>What the caller may close.</returns>
+    public Task<IReadOnlyList<RecalcIntentTicket>> HoldForCallerAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+
+    /// <summary>
     /// The caller has queued the recalculation: its intents are done, unless a later change has written into them or the dispatcher has
     /// them already. Never throws except on cancellation: an intent that stays is dispatched, and the numbers are calculated once more.
     /// </summary>

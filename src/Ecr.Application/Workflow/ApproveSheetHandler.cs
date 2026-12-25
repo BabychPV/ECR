@@ -523,7 +523,8 @@ public sealed class ApproveSheetHandler(
             // R4: the final step only, for the original and for a sheet copy; under the exclusive lock of the sheet.
             if (state.Status == DocumentStatus.Approved && approvedContent is not null)
             {
-                var content = await approvedContent.CaptureAsync(sheetDefId, ct).ConfigureAwait(false);
+                var content = await approvedContent
+                    .CaptureAsync(sheetDefId, documentId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
                 state.HoldApprovedContent(content.BindingSetId, content.RowMark);
             }
 

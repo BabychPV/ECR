@@ -34,6 +34,11 @@ export function heldMonthsOf(digits: string | null | undefined): readonly number
   return [...(digits ?? '')].flatMap((digit, index) => (digit === '1' ? [index + 1] : []));
 }
 
+/** Follows the twelve months: the kept value comes from the methodology the column had when it was approved, not from the present one. */
+export function heldFromEarlierMethodology(digits: string | null | undefined): boolean {
+  return (digits ?? '').endsWith('M');
+}
+
 /** A column with one value for the whole year that keeps the approved value. */
 export interface HeldColumnRef {
   readonly code: string;
@@ -41,6 +46,8 @@ export interface HeldColumnRef {
   /** The first row where the new value would differ. */
   readonly rowKey: string;
   readonly months: readonly number[];
+  /** The column has another methodology now, or none. */
+  readonly earlierMethodology: boolean;
 }
 
 /** The column that must be filled in for the row to be calculated. */
@@ -285,6 +292,7 @@ export function groupUnmatchedRows(
         name: column === undefined ? code : collapseShortName(localized(column.nameL10n)) || code,
         rowKey: issue.rowKey,
         months: heldMonthsOf(issue.errorCode),
+        earlierMethodology: heldFromEarlierMethodology(issue.errorCode),
       });
       continue;
     }
