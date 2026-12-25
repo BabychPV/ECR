@@ -171,8 +171,8 @@ public sealed partial class ReportViewGenerator(
             {
                 // ✎ PSS-10: прогін «усі шаблони» без помилки, але з рядком Blocked (DDL шаблону не дочекався Sch-M за
                 // читачами, шаблон лишився старим). Той самий наслідок, що й 50424 нижче: збій на картці й відкладення.
-                Report(new ReportViewFailure(templateVersionId, left.Code, left.Reason, stableTemplateId));
-                throw Deferred(left.Reason);
+                Report(new ReportViewFailure(templateVersionId, left.Code, WithoutDetail(left.Reason), stableTemplateId));
+                throw Deferred(WithoutDetail(left.Reason));
             }
         }
         catch (SqlException ex)
@@ -200,7 +200,7 @@ public sealed partial class ReportViewGenerator(
             // The same for 50423: another writer has the template.
             if (ex.Number is BlockedError or BusyError)
             {
-                throw Deferred(ex.Message);
+                throw Deferred(WithoutDetail(ex.Message));
             }
 
             throw;
@@ -287,6 +287,7 @@ public sealed partial class ReportViewGenerator(
         (int Code, string Reason)? blocked = null;
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
+        var ended = false;
         if (wasClosed)
         {
             await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -342,9 +343,25 @@ public sealed partial class ReportViewGenerator(
                     LogStableWarning(logger, reader.GetString(0), reader.GetString(2));
                 }
             }
+
+            // The procedure gives its rows first and then the error that names the tables readers held (BlockedError): the error is behind them.
+            _ = await reader.NextResultAsync(ct).ConfigureAwait(false);
+            ended = true;
+        }
+        catch (SqlException ex) when (ex.Number >= FirstUserDefinedError)
+        {
+            ended = true;   // its own refusal: the lock of the template is given back already
+            throw;
         }
         finally
         {
+            // The lock of the template belongs to the session. A call cut off (time limit, cancel) can't give it back, and in the pool the session
+            // would keep it until somebody takes that connection: it is closed for good instead.
+            if (!ended && connection is SqlConnection cutOff)
+            {
+                SqlConnection.ClearPool(cutOff);
+            }
+
             if (wasClosed)
             {
                 await db.Database.CloseConnectionAsync().ConfigureAwait(false);
@@ -402,10 +419,16 @@ public sealed partial class ReportViewGenerator(
     /// </remarks>
     internal static string SafeMessage(SqlException ex, string correlationId)
         => ex.Number >= FirstUserDefinedError
-            ? ex.Message
+            ? WithoutDetail(ex.Message)
             : $"SQL Server error {ex.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}; the details are in the server log (correlation {correlationId})."
               + (ex.Number == MissingProcedureError ? MissingProcedureHint
                  : ex.Number == MissingObjectError ? MissingObjectHint : string.Empty);
+
+    /// <summary>What the server said about a view that was not made stands behind this in the text of the procedure: for the log only (SEC TIER2).</summary>
+    private const string DetailPrefix = " Detail: ";
+
+    private static string WithoutDetail(string message)
+        => message.IndexOf(DetailPrefix, StringComparison.Ordinal) is var at and >= 0 ? message[..at] + " The details are in the server log." : message;
 
     /// <summary>SQL Server 2812: «Could not find stored procedure».</summary>
     private const int MissingProcedureError = 2812;
