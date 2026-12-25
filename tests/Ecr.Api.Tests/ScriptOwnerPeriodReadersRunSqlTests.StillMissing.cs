@@ -60,6 +60,70 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await NewOrOutOfDateAsync(world, "Z", 2);
     }
 
+    /// <summary>The old version is valid again and the number is back: the mark goes, although its records stay.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task A_number_of_another_sheet_that_came_back_leaves_no_mark()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.PerMonthCopies);
+        var (other, source) = await OtherSheetInFebruaryAsync(world, reader: "Sum(Src.Q[period.Month])", dependent: true);
+        await ApproveAsync(world, 2);
+
+        await PublishVersionAsync(world, source, "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[period.Month] * 6;");
+        await RunMonthAsync(world, 2, minutes: 10);
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.MethodologyVersions.Where(v => v.MethodologyId == source && v.Version == "2.0")
+                .ExecuteUpdateAsync(x => x.SetProperty(v => v.Status, TemplateVersionStatus.Draft));
+        }
+
+        await RunMonthAsync(world, 2, minutes: 20);
+        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal(2, await NumbersRecordedAsync(world));
+    }
+
+    /// <summary>Records are kept for a reader only: a sheet that the approved one doesn't read leaves none, and no mark.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task A_number_that_the_approved_sheet_does_not_read_is_not_recorded()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.PerMonthCopies);
+        var (other, source) = await OtherSheetInFebruaryAsync(world, reader: "20", dependent: false);
+        await ApproveAsync(world, 2);
+
+        await PublishVersionAsync(world, source, "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[period.Month] * 6;");
+        await RunMonthAsync(world, 2, minutes: 10);
+
+        Assert.Empty(await MarkedAsync(world));
+        Assert.Equal(0, await NumbersRecordedAsync(world));
+    }
+
+    /// <summary>
+    /// The months in rows, and a script that goes through the rows itself: the number of the row of March is a number of March. Typing in March is
+    /// ordinary work and doesn't mark January.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", StillMissing)]
+    public async Task A_row_of_a_later_month_that_only_its_own_script_reads_marks_nothing()
+    {
+        var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
+        var months = await AddTableAsync(world, TableLayoutKind.PerPeriodInstance, ownSheet: true, [1, 3], "V", "Q");
+        await PublishOnAsync(world, months.TableDefId, months.Columns["Q"], "Q", $"rows from {months.Code};\noutput Q: kg = row.V * 2;");
+        await ApproveAsync(world, 1);
+
+        await JournalOfAsync(world, months, month: 1, row: 1, "V", "6", "26", minutes: 1);
+
+        Assert.Empty(await MarkedAsync(world));
+    }
+
     /// <summary>
     /// A year table with its months in rows, on the approved sheet itself. January is approved and locks its own row only; the row of March is
     /// open and typed in. The table is kept in January, and a methodology of January adds up all its rows.
@@ -126,6 +190,26 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await using var db = world.Builder.CreateContext();
         await db.CalculationBindings.Where(b => b.TableDefId == world.Doc.TableDefId).ExecuteDeleteAsync();
         return world;
+    }
+
+    /// <summary>A sheet with a calculated number of February, 20, and the sheet to approve with a script of its own.</summary>
+    private async Task<(AddedTable Other, int Source)> OtherSheetInFebruaryAsync(World world, string reader, bool dependent)
+    {
+        var other = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("Q", 2));
+        var source = await PublishOnAsync(
+            world, other.TableDefId, other.Columns[Code("Q", 2)], "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[period.Month] * 2;");
+        var table = dependent ? $"table Src = {other.Code};\n" : string.Empty;
+        var methodologyId = await PublishOnAsync(
+            world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z", $"rows from {world.TableCode};\n{table}output Z: kg = {reader};");
+        if (dependent)
+        {
+            await DependAsync(world, methodologyId, source);
+        }
+
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 10m);
+        await RunMonthAsync(world, 2, minutes: 0);
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 2));
+        return (other, source);
     }
 
     private async Task RunMonthAsync(World world, int month, int minutes)

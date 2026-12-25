@@ -1632,10 +1632,16 @@ public sealed partial class RecalculationJob(
                                                 .ConfigureAwait(false) > 0;
                                     }
 
-                                    await MarkReaderMonthsAsync(
+                                    var recorded = await MarkReaderMonthsAsync(
                                             request, period, run.Id, guards, formulaOutputs?.ChangedColumns ?? [], StepResultsAsync,
                                             YearInMemoryOf(chainScope, request, period), token)
                                         .ConfigureAwait(false);
+                                    if (carryOvers.ContainsKey(period))
+                                    {
+                                        await RecordForApprovedSheetsAsync(
+                                                request, period, run.Id, guards, StepResultsAsync, recorded, token)
+                                            .ConfigureAwait(false);
+                                    }
 
                                     // perf-chain-only-months-that-read-changes: what this run changes, while the previous one is current.
                                     if (monthSetups.TryGetValue(period, out var setup))
