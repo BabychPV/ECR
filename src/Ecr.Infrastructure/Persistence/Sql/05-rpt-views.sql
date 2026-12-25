@@ -1180,21 +1180,34 @@ BEGIN
 END;
 GO
 
--- The state of the stable views of a template (JSON: [{"n": view}]): the object and the time of its last change for each view and the views
--- made with it (_m, _mm, _b); one that is not there counts too. rpt.ViewFingerprint keeps it: when anything else made, changed or dropped
--- one of them, the state differs and the template is generated again.
-CREATE OR ALTER FUNCTION rpt.fn_StableViewsSig (@Views nvarchar(max))
+-- The state of views (JSON: [{"n": view}]): the object and the time of its last change for each view and the views made with it (_m, _mm, _b);
+-- one that is not there counts too. rpt.ViewFingerprint keeps it: when anything else made, changed or dropped one of them, the state differs
+-- and the version or the template is generated again.
+-- One view at a time by its number: a join to sys.objects may read all objects, and then waits for whoever is changing any view of rpt.
+CREATE OR ALTER FUNCTION rpt.fn_ViewsSig (@Views nvarchar(max))
 RETURNS varchar(64)
 AS
 BEGIN
-    RETURN CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((
-        SELECT v.n, p.s, o.object_id AS i, CONVERT(varchar(27), o.modify_date, 121) AS d
+    DECLARE @name nvarchar(400), @id int, @changed datetime, @state nvarchar(max) = N'';
+    DECLARE cur_state CURSOR LOCAL STATIC FOR
+        SELECT CASE WHEN LEN(v.n + p.s) > 128 THEN LEFT(v.n + p.s, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', v.n + p.s), 2), 12)
+                    ELSE v.n + p.s END
           FROM OPENJSON(COALESCE(@Views, N'[]')) WITH (n nvarchar(400) N'$.n') AS v
          CROSS JOIN (VALUES (N''), (N'_m'), (N'_mm'), (N'_b')) AS p (s)
-          LEFT JOIN sys.objects AS o ON o.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(
-                    CASE WHEN LEN(v.n + p.s) > 128 THEN LEFT(v.n + p.s, 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', v.n + p.s), 2), 12)
-                         ELSE v.n + p.s END), N'V')
-         ORDER BY v.n, p.s FOR XML RAW(N'r')), N'')), 2);
+         ORDER BY v.n, p.s;
+    OPEN cur_state;
+    FETCH NEXT FROM cur_state INTO @name;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SELECT @id = OBJECT_ID(N'rpt.' + QUOTENAME(@name), N'V'), @changed = NULL;
+        IF @id IS NOT NULL
+            SELECT @changed = o.modify_date FROM sys.objects AS o WHERE o.object_id = @id;
+        SET @state = CONCAT(@state, @name, N'|', @id, N'|', CONVERT(varchar(27), @changed, 121), N';');
+        FETCH NEXT FROM cur_state INTO @name;
+    END
+    CLOSE cur_state;
+    DEALLOCATE cur_state;
+    RETURN CONVERT(varchar(64), HASHBYTES('SHA2_256', @state), 2);
 END;
 GO
 
@@ -1356,12 +1369,7 @@ BEGIN
     -- perf-report-views-job-blocks-recalc (review HIGH): the current state of each version's views (rpt.ViewFingerprint.ViewsSig).
     DECLARE @vs TABLE (TemplateVersionId int NOT NULL PRIMARY KEY, Sig varchar(64) NOT NULL);
     INSERT INTO @vs (TemplateVersionId, Sig)
-    SELECT v.TemplateVersionId, CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT tt.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
-               FROM @tables AS tt
-               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V')
-               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(tt.ViewName) + 2 > 128 THEN LEFT(tt.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', tt.ViewName + N'_m'), 2), 12) ELSE tt.ViewName + N'_m' END))
-              WHERE tt.TemplateVersionId = v.TemplateVersionId ORDER BY tt.ViewName FOR XML RAW(N'r')), N'')), 2)
+    SELECT v.TemplateVersionId, rpt.fn_ViewsSig((SELECT tt.ViewName AS n FROM @tables AS tt WHERE tt.TemplateVersionId = v.TemplateVersionId FOR JSON PATH))
       FROM (SELECT DISTINCT TemplateVersionId FROM @tables) AS v;
 
     -- AN-155d: пропуск, якщо входи не змінилися з останньої успішної повної генерації й усі вʼюхи на місці.
@@ -2207,12 +2215,7 @@ next_table:
         -- The views were just written: their state after this call.
         DELETE FROM @vs;
         INSERT INTO @vs (TemplateVersionId, Sig)
-        SELECT v.TemplateVersionId, CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT tt.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
-                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
-               FROM @tables AS tt
-               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V')
-               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(tt.ViewName) + 2 > 128 THEN LEFT(tt.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', tt.ViewName + N'_m'), 2), 12) ELSE tt.ViewName + N'_m' END))
-              WHERE tt.TemplateVersionId = v.TemplateVersionId ORDER BY tt.ViewName FOR XML RAW(N'r')), N'')), 2)
+        SELECT v.TemplateVersionId, rpt.fn_ViewsSig((SELECT tt.ViewName AS n FROM @tables AS tt WHERE tt.TemplateVersionId = v.TemplateVersionId FOR JSON PATH))
           FROM (SELECT DISTINCT TemplateVersionId FROM @tables) AS v;
         UPDATE s SET Fingerprint = f.Fingerprint, ViewsSig = v.Sig
           FROM rpt.ViewFingerprint AS s JOIN @vfp AS f ON s.Kind = 'V' AND s.Id = f.TemplateVersionId
@@ -2627,7 +2630,7 @@ BEGIN
     IF @OnlyIfChanged = 1 AND @tid IS NOT NULL AND @clash IS NULL
     IF EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
                     WHERE s.Kind = 'S' AND s.Id = @tid AND s.Fingerprint = @tfp
-                      AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH)))
+                      AND s.ViewsSig = rpt.fn_ViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH)))
        AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                         WHERE gg.TemplateId = @tid AND CHARINDEX(N'rpt.ViewSlot', OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V'))) > 0
                           AND NOT EXISTS (SELECT 1 FROM rpt.ViewSlot AS vs WHERE vs.ViewName = gg.ViewName))
@@ -2650,7 +2653,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT TemplateId FROM @groups) AS gt
                         WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
                                            WHERE s.Kind = 'S' AND s.Id = gt.TemplateId
-                                             AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = gt.TemplateId FOR JSON PATH))))
+                                             AND s.ViewsSig = rpt.fn_ViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = gt.TemplateId FOR JSON PATH))))
        -- ✎ D-573: і вʼюха «місяць - рядок» кожної (ім'я - правило rpt.usp_GenerateMonthView).
        AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                         WHERE OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(gg.ViewName) + 2 > 128
@@ -2689,7 +2692,7 @@ BEGIN
             -- perf-report-views-job-blocks-recalc (AC-2): template fingerprint unchanged and all its views exist - no call.
             IF EXISTS (SELECT 1 FROM @sfp AS f JOIN rpt.ViewFingerprint AS s ON s.Kind = 'S' AND s.Id = f.TemplateId
                         WHERE f.TemplateId = @dTid
-                          AND s.ViewsSig = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @dTid FOR JSON PATH)))
+                          AND s.ViewsSig = rpt.fn_ViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @dTid FOR JSON PATH)))
                AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                                 WHERE gg.TemplateId = @dTid
                                   AND (OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') IS NULL
@@ -3793,7 +3796,7 @@ next_group:
     -- the same transaction as the views, under the template lock.
     IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND NOT EXISTS (SELECT 1 FROM @result WHERE Action = N'Blocked')
     BEGIN
-        DECLARE @tvs varchar(64) = rpt.fn_StableViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH));
+        DECLARE @tvs varchar(64) = rpt.fn_ViewsSig((SELECT g2.ViewName AS n FROM @groups AS g2 WHERE g2.TemplateId = @tid FOR JSON PATH));
         UPDATE rpt.ViewFingerprint SET Fingerprint = @tfp, ViewsSig = @tvs WHERE Kind = 'S' AND Id = @tid;
         IF NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint WHERE Kind = 'S' AND Id = @tid)
             INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('S', @tid, @tfp, @tvs);
