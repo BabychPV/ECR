@@ -919,8 +919,9 @@ public sealed partial class RowWindowFetchJob(
                             token)
                         .ConfigureAwait(false);
 
-                    // Another run has been here since this one looked, for another window, source or way to count: it cannot be known whose number
-                    // the cell has, so the row is read once more. The next run finds this record and compares it with the row as it is.
+                    // Another run has been here since this one looked, for another window, source or way to count, or the source has answered it
+                    // differently: it cannot be known whose number the cell has, so the row is read once more. The next run finds this record and
+                    // compares it with the row as it is.
                     var others = await db.RowWindowValues.AsNoTracking()
                         .Where(v => v.PeriodKey == instance.PeriodKeyValue && v.TableInstanceId == instance.Id && v.IsCurrent
                                     && v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey) && !superseded.Contains(v.Id))
@@ -928,7 +929,8 @@ public sealed partial class RowWindowFetchJob(
                         .ConfigureAwait(false);
                     foreach (var (item, value) in values)
                     {
-                        if (others.Exists(o => string.Equals(o.RowKey, item.RowKey, StringComparison.OrdinalIgnoreCase) && !IsOfTheSame(o, value)))
+                        if (others.Exists(o => string.Equals(o.RowKey, item.RowKey, StringComparison.OrdinalIgnoreCase)
+                                               && (!IsOfTheSame(o, value) || HasAnotherNumber(o, value))))
                         {
                             AskAgain(item);
                             Fill(item, value);
@@ -966,6 +968,11 @@ public sealed partial class RowWindowFetchJob(
             => one.FromUtc == two.FromUtc && one.ToUtc == two.ToUtc && one.RowWindowMapId == two.RowWindowMapId
                && one.SourceEntityId == two.SourceEntityId && string.Equals(one.SourceField, two.SourceField, StringComparison.OrdinalIgnoreCase)
                && one.Summary == two.Summary && one.TargetUnitId == two.TargetUnitId;
+
+        // A number of a person stays whatever the source has answered to either of them.
+        static bool HasAnotherNumber(RowWindowValue other, RowWindowValue own)
+            => other.Status is RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial
+               && own.Status != RowWindowValueStatus.KeptManual && other.ValueTarget != own.ValueTarget;
     }
 
     /// <summary>As a number that met a row being changed: the row is read again by a job of its own, and a refresh is not over until then.</summary>
