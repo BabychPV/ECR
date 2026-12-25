@@ -166,12 +166,12 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
     }
 
     /// <summary>
-    /// A value of a source that waits for an approved month hangs on that month and on the instance of its table. The move does not carry it
-    /// along and does not leave it behind either: it is refused, and the value goes on waiting. No month is approved here, so nothing has
-    /// to be reopened: the source is to be collected again.
+    /// The project is monthly, so the column of March moves from the instance of January to the period of March. The relocation carries cells
+    /// only: a value that waits there has no place after the move, so the move is refused and the value goes on waiting. No month is
+    /// approved here, so nothing has to be reopened: the source is to be collected again.
     /// </summary>
     [Fact]
-    public async Task A_document_with_a_waiting_value_is_not_moved_and_the_value_goes_on_waiting()
+    public async Task A_value_that_waits_in_a_column_that_moves_to_another_period_refuses_the_move()
     {
         var w = await ArrangeAsync();
         await WaitAsync(w, "R1", w.MonthColumns[2], "41.5");
@@ -184,6 +184,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             Assert.Equal(51810, error.Number);
             Assert.Contains("waitingValues (", error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("unknownReference", error.Message, StringComparison.Ordinal);
+            Assert.Contains("The target project is monthly", error.Message, StringComparison.Ordinal);
             Assert.Contains("Not held back by an approved month: 1.", error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("Reopen for edits", error.Message, StringComparison.Ordinal);
             Assert.Equal(before, await StateAsync(w));
@@ -197,6 +198,84 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         // Settled: nothing else stood in the way.
         await MoveAsync(w, "Apply");
         Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+    }
+
+    /// <summary>
+    /// The values that wait for an approved month go with the document: every line once, on its cell, with its value, months and decision.
+    /// </summary>
+    [Fact]
+    public async Task The_waiting_values_move_with_the_document_and_none_is_lost_or_doubled()
+    {
+        var w = await ArrangeAsync(layout: TableLayoutKind.PerPeriodInstance);
+        await ExecAsync($"""
+            UPDATE doc.Project SET PeriodKind = {(int)PeriodKind.Monthly} WHERE Id = {w.SourceProjectId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt) VALUES ({w.DocumentId}, {w.SheetDefId}, {Jan}, 2, '2026-11-20');
+            """);
+        await WaitAsync(w, "R1", w.MonthColumns[0], "41.5");
+        await WaitAsync(w, "R2", w.MonthColumns[0], value: null);
+        await ExecAsync($"UPDATE ext.WaitingCellValue SET LeftAt = '2026-11-27', LeftByUserId = 1, LeftApproved = N'40' WHERE DocumentId = {w.DocumentId} AND RowKey = N'R1';");
+        try
+        {
+            var waiting = await WaitingAsync(w);
+            var before = await StateAsync(w);
+
+            Assert.Equal(2, Int(Report(await MoveAsync(w, "Preview")), "WaitingValuesKept"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+            Assert.Equal(before, await StateAsync(w));
+
+            Assert.Equal(2, Int(Report(await MoveAsync(w, "Apply")), "WaitingValuesKept"));
+
+            Assert.Equal(w.TargetProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+
+            // Each still hangs on a cell of the document and on the approved month that holds it back.
+            Assert.Equal(2, await ScalarAsync($"""
+                SELECT COUNT(*) FROM ext.WaitingCellValue x
+                  JOIN doc.TableInstance i ON i.PeriodKey = x.PeriodKey AND i.Id = x.TableInstanceId AND i.DocumentId = x.DocumentId AND i.TableDefId = x.TableDefId
+                  JOIN wf.ApprovalState a ON a.DocumentId = x.DocumentId AND a.SheetDefId = JSON_VALUE(x.BlockersJson, '$[0].sheetDefId') AND a.PeriodKey = {Jan} AND a.Status = 2
+                 WHERE x.DocumentId = {w.DocumentId}
+                """));
+        }
+        finally
+        {
+            await ExecAsync($"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};");
+        }
+    }
+
+    /// <summary>
+    /// Months move to their own periods, and the column of January is in its own already: the value that waits there goes along. The way
+    /// back keeps it too, also with another value since; a value that began to wait after the move may hang on an instance that the way
+    /// back deletes, so it is refused.
+    /// </summary>
+    [Fact]
+    public async Task A_value_that_waits_in_its_own_period_moves_with_a_relocated_document_and_comes_back_with_it()
+    {
+        var w = await ArrangeAsync();
+        await WaitAsync(w, "R1", w.MonthColumns[0], "41.5");
+        try
+        {
+            await PreImageAsync(w);
+            var waiting = await WaitingAsync(w);
+            Assert.Equal(1, Int(Report(await MoveAsync(w, "Apply")), "WaitingValuesKept"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+
+            await WaitAsync(w, "R2", w.MonthColumns[0], "42.5");
+            Assert.Equal(51839, (await ReverseErrorAsync(w)).Number);
+            await ExecAsync($"""
+                DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId} AND RowKey = N'R2';
+                UPDATE ext.WaitingCellValue SET Value = N'43.5', LastSeenAt = '2026-11-28' WHERE DocumentId = {w.DocumentId};
+                """);
+            waiting = await WaitingAsync(w);
+
+            await RunAsync(await ComposeAsync("Reverse", w));
+
+            Assert.Equal(w.SourceProjectId, await ScalarAsync($"SELECT ProjectId FROM doc.Document WHERE Id = {w.DocumentId}"));
+            Assert.Equal(waiting, await WaitingAsync(w));
+        }
+        finally
+        {
+            await ExecAsync($"DELETE FROM ext.WaitingCellValue WHERE DocumentId = {w.DocumentId};");
+        }
     }
 
     /// <summary>
@@ -220,6 +299,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
 
             Assert.Contains("waitingValues (", message, StringComparison.Ordinal);
             Assert.Contains(await TextAsync("refused", language, ("count", "2")), message, StringComparison.Ordinal);
+            Assert.Contains(await TextAsync("relocated", language), message, StringComparison.Ordinal);
             Assert.Contains(await TextAsync("reopen", language, ("months", $"Air-{language} 2026-01")), message, StringComparison.Ordinal);
             var first = await TextAsync(
                 "cell", language, ("sheet", $"Air-{language}"), ("table", $"Flares-{language}"), ("row", "R1"), ("column", $"March-{language}"),
@@ -990,6 +1070,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["ext.SourceEventLink"] = "Counted", ["ext.RowWindowValue"] = "Counted",
         // ✎ D-603: значення PI комірок — за екземпляром, як ext.RowWindowValue (документ їх несе, синк перезгортає).
         ["ext.CellSourceValue"] = "Counted",
+        // fx-held-back-values: the lines go with the document unchanged; the way back compares which cells wait.
+        ["ext.WaitingCellValue"] = "Counted",
 
         // їде за документом, ні Move, ні Reverse не пишуть: шапка, індекс пошуку, позначка читання, результат перевірки, журнали
         // integ-recalc-coalesce: позначка «змінено під час перерахунку» — ключ DocumentId; Move відмовляє при живих задачах, тож
@@ -1005,12 +1087,6 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["arc.CellChange"] = "Archive", ["arc.CellPermitPart"] = "Archive", ["arc.TableInstance"] = "Archive",
         ["arc.CellFormulaOverride"] = "Archive", ["arc.TableRow"] = "Archive", ["arc.CellStyle"] = "Archive", ["arc.CellValue"] = "Archive", ["arc.CalcSnapshotRun"] = "Archive",
     };
-
-    /// <summary>
-    /// Reviewed, and on purpose not in the lists of the script: the move is refused while the document has rows there
-    /// (<see cref="A_document_with_a_waiting_value_is_not_moved_and_the_value_goes_on_waiting"/>).
-    /// </summary>
-    private static readonly HashSet<string> RefusedWhileRowsExist = new(StringComparer.Ordinal) { "ext.WaitingCellValue" };
 
     /// <summary>Класифіковані таблиці без жодного зі сканованих стовпців: прив'язані лише через FK, у переліку Move їх немає.</summary>
     private static readonly HashSet<string> ChildOnly = new(StringComparer.Ordinal) { "doc.EditAssignmentRecipient", "ext.SourceEventFieldMap", "ext.SourceEventValueMap" };
@@ -1036,11 +1112,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
             WHERE t.is_ms_shipped = 0 AND t.temporal_type <> 1 AND s.name <> N'dbo'
               AND c.name IN (N'DocumentId', N'TableInstanceId', N'TableRowId', N'CalculationRunId', N'ProjectId')
             """);
-        Assert.Empty(byColumn.Where(x => x.Kind == "D" && !knownDoc.Contains(x.Name) && !RefusedWhileRowsExist.Contains(x.Name)).Select(x => x.Name));
-
-        // The scan refuses only for a table that exists and is in neither list.
-        Assert.All(RefusedWhileRowsExist, name => Assert.Contains((name, "D"), byColumn));
-        Assert.DoesNotContain(RefusedWhileRowsExist, name => knownDoc.Contains(name) || knownProject.Contains(name));
+        Assert.Empty(byColumn.Where(x => x.Kind == "D" && !knownDoc.Contains(x.Name)).Select(x => x.Name));
         Assert.Empty(byColumn.Where(x => x.Kind == "P" && !knownProject.Contains(x.Name)).Select(x => x.Name));
 
         var byKey = await TablesAsync("""
