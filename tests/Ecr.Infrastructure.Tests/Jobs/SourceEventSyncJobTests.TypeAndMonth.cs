@@ -1,5 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceEventSyncJobTests.TypeAndMonth.cs
 using System.Globalization;
+using Ecr.Application.Documents.Dto;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Xunit;
 
@@ -72,4 +76,234 @@ public sealed partial class SourceEventSyncJobTests
             await DeactivateAsync(sibling.EntityId);
         }
     }
+
+    /// <summary>What keeps the row in January.</summary>
+    public enum JanuaryRow
+    {
+        /// <summary>The sheet of January is approved.</summary>
+        Approved,
+
+        /// <summary>January is closed.</summary>
+        Closed,
+
+        /// <summary>A person has typed 42 instead of 10.</summary>
+        Typed,
+    }
+
+    /// <summary>
+    /// Type and month change at once, and the January row must stay as it is to the byte: no second row, and the journal of coverage says
+    /// that the event starts in another month, where its row is and what to do.
+    /// </summary>
+    /// <param name="january">What keeps the row.</param>
+    /// <param name="siblingFirst">Which of the two templates is synchronised first after the change.</param>
+    [Theory]
+    [InlineData(JanuaryRow.Approved, false)]
+    [InlineData(JanuaryRow.Approved, true)]
+    [InlineData(JanuaryRow.Closed, false)]
+    [InlineData(JanuaryRow.Closed, true)]
+    [InlineData(JanuaryRow.Typed, false)]
+    [InlineData(JanuaryRow.Typed, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-N-3")]
+    public async Task Row_of_an_event_that_moved_away_is_not_touched(JanuaryRow january, bool siblingFirst)
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read();
+            source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End, volume: 10m), other);
+            await RunAsync(stand, source);
+            await KeepJanuaryAsync(stand, january);
+            var before = await RowVersionAsync(stand, "EF-E1");
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Ev("E1", Start.AddDays(5), End.AddDays(5), volume: 20m));
+            int[] order = siblingFirst
+                ? [sibling.EntityId, stand.EntityId, sibling.EntityId]
+                : [stand.EntityId, sibling.EntityId, stand.EntityId];
+            foreach (var entityId in order)
+            {
+                await RunAsync(stand, source, entityId: entityId);
+            }
+
+            Assert.Equal("EF-E1 in January", await RowsOfE1Async(stand));
+            Assert.Equal(before, await RowVersionAsync(stand, "EF-E1"));
+            Assert.Equal(january == JanuaryRow.Typed ? 42m : 10m, (await CellsAsync(stand, "EF-E1"))[stand.VolumeColumn].Numeric);
+            Assert.Equal(1L, await PeriodNotesAsync(sibling));
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    /// <summary>
+    /// The type changes first; only the old template is synchronised. Then the month changes, and the other template is synchronised only
+    /// now: it must still find the row.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-N-3")]
+    public async Task Row_is_found_when_the_other_template_is_synchronised_only_at_the_next_run()
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read();
+            source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End, volume: 10m), other);
+            await RunAsync(stand, source);
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Ev("E1", Start, End, volume: 10m));
+            await RunAsync(stand, source);
+            await RunAsync(stand, source);
+
+            source.ByTemplate[sibling.Code] = Read(Ev("E1", Start.AddDays(5), End.AddDays(5), volume: 10m));
+            await RunAsync(stand, source);
+            await RunAsync(stand, source, entityId: sibling.EntityId);
+            await RunAsync(stand, source);
+
+            Assert.Equal("EF-E1 in January", await RowsOfE1Async(stand));
+            Assert.Equal(1L, await PeriodNotesAsync(sibling));
+            Assert.Equal(["E2"], (await LinksAsync(stand)).Select(l => l.SourceEventId));
+            Assert.Equal("EF-E1", Assert.Single(await LinksOfMapAsync(sibling.MapId)).RowKey);
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    /// <summary>
+    /// The event is deleted in the source after its type changed: its row goes like that of any deleted event, whether the other template
+    /// was synchronised in between or not.
+    /// </summary>
+    /// <param name="siblingRan">The other template was synchronised before the deletion.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-N-3")]
+    public async Task Row_goes_when_the_event_is_deleted_after_its_type_changed(bool siblingRan)
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            var (other, third) = (Ev("E2", Start.AddHours(1), End.AddHours(1)), Ev("E3", Start.AddHours(2), End.AddHours(2)));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read(third);
+            source.ByTemplate[stand.EntityCode] = Read(Ev("E1", Start, End, volume: 10m), other);
+            await RunAsync(stand, source);
+            await RunAsync(stand, source, entityId: sibling.EntityId);
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Ev("E1", Start, End, volume: 10m), third);
+            await RunAsync(stand, source);
+            if (siblingRan)
+            {
+                await RunAsync(stand, source, entityId: sibling.EntityId);
+            }
+
+            source.ByTemplate[sibling.Code] = Read(third);
+            await RunAsync(stand, source, entityId: sibling.EntityId);
+            await RunAsync(stand, source);
+
+            Assert.Equal(["EF-E2", "EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+            Assert.DoesNotContain(
+                (await LinksAsync(stand)).Concat(await LinksOfMapAsync(sibling.MapId)), l => l.SourceEventId == "E1");
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    /// <summary>Commands of the three runs after events changed their type (<see cref="SourceEventHandOverPriceTests"/>).</summary>
+    /// <param name="events">Events that change.</param>
+    /// <param name="otherMonth">Their month changes too.</param>
+    /// <returns>Commands of the old template, of the other one and of the old one again; rows of the events at the end.</returns>
+    internal async Task<(int[] Commands, int Rows)> HandOverPriceAsync(int events, bool otherMonth)
+    {
+        await using var stand = await ArrangeAsync();
+        var sibling = await AddSiblingAsync(stand, LowerPriority);
+        try
+        {
+            SourceEvent[] Moving(int days) =>
+            [
+                .. Enumerable.Range(0, events).Select(i => Ev(
+                    string.Create(CultureInfo.InvariantCulture, $"M{i}"),
+                    Start.AddDays(days).AddSeconds(i), End.AddDays(days).AddSeconds(i), volume: 10m)),
+            ];
+            var other = Ev("E2", Start.AddHours(1), End.AddHours(1));
+            var source = new FakeEventSource();
+            source.ByTemplate[sibling.Code] = Read();
+            source.ByTemplate[stand.EntityCode] = Read([.. Moving(0), other]);
+            await RunAsync(stand, source);
+            Assert.Equal(events + 1, (await RowsAsync(stand)).Count);
+
+            source.ByTemplate[stand.EntityCode] = Read(other);
+            source.ByTemplate[sibling.Code] = Read(Moving(otherMonth ? 5 : 0));
+            var commands = new List<int>();
+            foreach (var entityId in new[] { stand.EntityId, sibling.EntityId, stand.EntityId })
+            {
+                using var counter = new SqlClientCommandCounter();
+                await RunAsync(stand, source, entityId: entityId);
+                counter.AssertObserved();
+                commands.Add(counter.Tally.Snapshot().Total);
+            }
+
+            return ([.. commands], (await RowsAsync(stand)).Count - 1);
+        }
+        finally
+        {
+            await DeactivateAsync(sibling.EntityId);
+        }
+    }
+
+    private async Task KeepJanuaryAsync(Stand stand, JanuaryRow january)
+    {
+        switch (january)
+        {
+            case JanuaryRow.Typed:
+                await HumanWriteAsync(stand, "EF-E1", new PatchCell(stand.VolumeCode, 42m));
+                break;
+            case JanuaryRow.Closed:
+                await ExecuteAsync(
+                    $"UPDATE doc.Period SET State = {(int)PeriodState.Closed} WHERE ProjectId = {stand.ProjectId} AND PeriodKey = 202601");
+                break;
+            default:
+                await using (var db = sql.CreateContext())
+                {
+                    var sheetDefId = Convert.ToInt32(
+                        await ScalarAsync($"SELECT SheetDefId FROM cfg.TableDef WHERE Id = {stand.TableDefId}"), CultureInfo.InvariantCulture);
+                    var state = new ApprovalState(stand.DocumentId, sheetDefId, 202601);
+                    state.Submit(stand.HumanId, Now);
+                    state.Approve(stand.HumanId, Now);
+                    db.ApprovalStates.Add(state);
+                    await db.SaveChangesAsync();
+                }
+
+                break;
+        }
+    }
+
+    private async Task<string> RowsOfE1Async(Stand stand)
+        => string.Join(", ", (await RowsAsync(stand))
+            .Where(r => r.RowKey == "EF-E1")
+            .Select(r => $"{r.RowKey} in {(r.TableInstanceId == stand.JanuaryInstanceId ? "January" : "February")}")
+            .Order(StringComparer.Ordinal));
+
+    private async Task<long> PeriodNotesAsync(Sibling sibling)
+        => (long)(await ScalarAsync(
+            $"SELECT COUNT_BIG(*) FROM itg.CollectionCoverage WHERE SourceEntityId = {sibling.EntityId} AND Details LIKE N'%eventPeriodChanged%'"))!;
 }
