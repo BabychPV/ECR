@@ -12,7 +12,8 @@ namespace Ecr.Application.Sources.CellBindings;
 /// <param name="Bindable">Binding is possible: the "PI" tab and the dialog offer the action.</param>
 /// <param name="ReasonKey">Explanation key when it is not; <c>null</c> when it is.</param>
 /// <param name="Table">Table code — the <c>{table}</c> placeholder of the explanation.</param>
-public sealed record CellBindingSupportDto(bool Bindable, string? ReasonKey, string Table);
+/// <param name="YearCells">The table is kept once a year: a cell without a month column can be bound too. Its number is that of the month of the row; a row without a month takes the newest month with data.</param>
+public sealed record CellBindingSupportDto(bool Bindable, string? ReasonKey, string Table, bool YearCells);
 
 /// <summary>
 /// ✎ integ-pi-binding-next AC-1: asked before the user fills in the form. The cells of every table can be bound, those of a year
@@ -22,7 +23,9 @@ public sealed record CellBindingSupportDto(bool Bindable, string? ReasonKey, str
 /// <param name="store">Binding store (table).</param>
 /// <param name="access">Access decisions.</param>
 /// <param name="currentUser">Current user.</param>
-public sealed class CellBindingSupportHandler(ICellSourceBindingStore store, IAccessDecisionService access, ICurrentUser currentUser)
+/// <param name="monthRouter">Layouts of the tables.</param>
+public sealed class CellBindingSupportHandler(
+    ICellSourceBindingStore store, IAccessDecisionService access, ICurrentUser currentUser, IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Binding support for a table; no table gives 404 <c>ECR-INT-0405</c>.</summary>
     /// <param name="tableDefId">Template table.</param>
@@ -34,6 +37,6 @@ public sealed class CellBindingSupportHandler(ICellSourceBindingStore store, IAc
             .ConfigureAwait(false);
 
         var table = await CellBindingSupport.RequireTableAsync(store, tableDefId, ct).ConfigureAwait(false);
-        return new CellBindingSupportDto(Bindable: true, ReasonKey: null, table.Code);
+        return new CellBindingSupportDto(Bindable: true, ReasonKey: null, table.Code, CellBindingSupport.IsYearTable(monthRouter, table));
     }
 }

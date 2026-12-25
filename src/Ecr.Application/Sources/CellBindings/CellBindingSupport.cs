@@ -200,7 +200,8 @@ internal static class CellBindingSupport
     /// запуску, що збирає відмови всіх колонок (<see cref="RequireBindableColumn"/> — те саме з винятком).
     /// </summary>
     /// <param name="column">Колонка.</param>
-    public static BusinessRuleException? BindableColumnRefusal(ColumnDef column)
+    /// <param name="yearTable">The table is kept once a year (<see cref="IsYearTable"/>): a column needs no month there.</param>
+    public static BusinessRuleException? BindableColumnRefusal(ColumnDef column, bool yearTable = false)
     {
         ArgumentNullException.ThrowIfNull(column);
 
@@ -216,7 +217,7 @@ internal static class CellBindingSupport
                 });
         }
 
-        if (!column.IsMonthColumn || column.MonthNumber is not (>= 1 and <= 12))
+        if (column.IsMonthColumn ? column.MonthNumber is not (>= 1 and <= 12) : !yearTable)
         {
             return new BusinessRuleException(
                 ErrorCodes.SourceUnitChanged,
@@ -242,6 +243,14 @@ internal static class CellBindingSupport
 
         return null;
     }
+
+    /// <summary>
+    /// The table is kept once a year. A cell without a month column is then of the month of its row, or one number for the whole year.
+    /// </summary>
+    /// <param name="router">Layouts of the tables; <c>null</c> - only direct constructors in tests.</param>
+    /// <param name="table">Table.</param>
+    public static bool IsYearTable(IMonthColumnRouter? router, TableDef table)
+        => router is { Enabled: true } && router.AppliesToTable(table);
 
     /// <summary>Форма згортки: лише 8 відомих видів.</summary>
     public static void RequireAggregation(AggregationKind aggregation)

@@ -388,8 +388,8 @@ function CheckResult({ check, target }: { readonly check: RowCheck; readonly tar
               const conflict = check.conflicts.get(c.id);
 
               return (
-                <Table.Tr key={c.id} data-month={c.monthNumber} data-conflict={conflict?.messageKey ?? ''}>
-                  <Table.Td>M{c.monthNumber}</Table.Td>
+                <Table.Tr key={c.id} data-month={c.monthNumber ?? ''} data-conflict={conflict?.messageKey ?? ''}>
+                  <Table.Td>{c.monthNumber === null ? '—' : `M${String(c.monthNumber)}`}</Table.Td>
                   <Table.Td ff="monospace">{c.code}</Table.Td>
                   <Table.Td>
                     {conflict === undefined ? (

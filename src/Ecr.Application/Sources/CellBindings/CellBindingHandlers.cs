@@ -90,7 +90,7 @@ public sealed class ListCellBindingsHandler(
 /// ⛔ Відмови: колонка-формула — <c>409 bindingTargetIsFormula</c>; комірку вже адресує мапінг поля —
 /// <c>409 bindingTargetHasLegacyMap</c>; не місячна/не числова колонка —
 /// <c>422 bindingNotMonthColumn</c>/<c>bindingTargetNotNumeric</c>; вікно — <c>422 cellWindow.*</c>; комірку вже займає
-/// чинна прив'язка — <c>409 bindingCellTaken</c>.
+/// чинна прив'язка — <c>409 bindingCellTaken</c>. A table kept once a year takes a column without a month too.
 /// </para>
 /// </remarks>
 public sealed class CreateCellBindingsHandler(
@@ -101,7 +101,8 @@ public sealed class CreateCellBindingsHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "CreateCellSourceBinding";
@@ -177,9 +178,10 @@ public sealed class CreateCellBindingsHandler(
             refusals.TryAdd(columnId, refusal);
         }
 
+        var yearTable = CellBindingSupport.IsYearTable(monthRouter, table);
         foreach (var column in ordered)
         {
-            if (CellBindingSupport.BindableColumnRefusal(column) is { } refusal)
+            if (CellBindingSupport.BindableColumnRefusal(column, yearTable) is { } refusal)
             {
                 Refuse(column.Id, refusal);
             }

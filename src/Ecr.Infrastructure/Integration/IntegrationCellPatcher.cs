@@ -153,7 +153,10 @@ public sealed partial class IntegrationCellPatcher(
             .Select(w => new Target(
                 w.TableInstanceId,
                 w.PeriodKey,
-                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed, Waiting = c.Waiting, Source = c.Source })],
+                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value)
+                {
+                    Governed = c.Governed, Waiting = c.Waiting, Source = c.Source, OwnMonth = c.OwnMonth,
+                })],
                 rowsOf: null))
             .ToList();
 
@@ -237,6 +240,9 @@ public sealed partial class IntegrationCellPatcher(
 
         /// <summary>Code of the source, for the journal of changes.</summary>
         public string? Source { get; init; }
+
+        /// <summary>Belongs to the month it is written from (<see cref="IntegrationCellValue.OwnMonth"/>).</summary>
+        public bool OwnMonth { get; init; }
     }
 
     /// <summary>Codes of the sources by cell; <c>null</c> — the caller named none.</summary>
@@ -280,6 +286,9 @@ public sealed partial class IntegrationCellPatcher(
 
         /// <summary>Column → the instance and period that own its cells, where a table keeps a value of the year once.</summary>
         public Dictionary<int, (long InstanceId, int PeriodKey)> OwnerOf { get; } = [];
+
+        /// <summary>What the owners of the cells hold, read for the whole batch; <c>null</c> — read for this target alone.</summary>
+        public OwnerFacts? Owners { get; set; }
 
         /// <summary>Sheets and months that hold a cell back, by <c>rowKey:columnCode</c>, for the CURRENT attempt.</summary>
         public Dictionary<string, List<WaitingBlocker>> Blockers { get; } = new(StringComparer.Ordinal);
@@ -538,6 +547,138 @@ public sealed partial class IntegrationCellPatcher(
         await ResolveRoutingAsync(live, tableIds, ct).ConfigureAwait(false);
     }
 
+    /// <summary>What the months that keep the cells of a target hold, by the addresses of the month it is written from.</summary>
+    /// <param name="Marks">Cells a person holds: <c>rowKey:columnCode</c>.</param>
+    /// <param name="Values">Present values.</param>
+    /// <param name="Closed">Those of the months that are closed for the document; <c>null</c> — not read.</param>
+    private sealed record OwnerFacts(HashSet<string> Marks, Dictionary<CellAddress, CellValueData> Values, HashSet<int>? Closed);
+
+    /// <summary>
+    /// pi-binding-year: bound cells that a year table keeps in another month than the one they are written from: a row with a month, or a
+    /// number of the year while its first month is closed.
+    /// </summary>
+    /// <remarks>
+    /// Whatever the number of documents: one command for the rows, one for the values, and per owner month (the first of the year) one for
+    /// the marks and one for its state. The logical slice (<see cref="LogicalValuesAsync"/>) would read the whole table once a document.
+    /// </remarks>
+    private async Task ReadOwnersAsync(List<Target> targets, CancellationToken ct)
+    {
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var ownerOf = new Dictionary<(Target Target, int ColumnDefId), PeriodKey>();
+        foreach (var target in targets)
+        {
+            foreach (var id in target.Cells.Select(c => c.ColumnDefId).Distinct().Where(target.ColumnById.ContainsKey))
+            {
+                ownerOf[(target, id)] = await monthRouter!
+                    .OwnerPeriodAsync(target.Routing!.Document, target.Routing.Table, target.ColumnById[id], target.PeriodKey, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        var documents = targets.Select(t => t.DocumentId).Distinct().ToList();
+        var tables = targets.Select(t => t.TableDefId).Distinct().ToList();
+        var months = ownerOf.Values.Select(p => p.Value).Distinct().ToList();
+        var keys = targets.SelectMany(t => t.Cells.Select(c => c.RowKey)).Distinct(StringComparer.Ordinal).ToList();
+        var rows = (await db.TableInstances
+                .AsNoTracking()
+                .Where(i => months.Contains(i.PeriodKeyValue) && tables.Contains(i.TableDefId) && documents.Contains(i.DocumentId)
+                            && i.SheetCopyId == null)
+                .Join(
+                    db.TableRows.Where(r => months.Contains(r.PeriodKeyValue) && keys.Contains(r.RowKeyValue) && !r.IsDeleted),
+                    i => new { i.PeriodKeyValue, i.Id },
+                    r => new { r.PeriodKeyValue, Id = r.TableInstanceId },
+                    (i, r) => new { i.DocumentId, i.TableDefId, i.PeriodKeyValue, r.RowKeyValue, r.Id })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(r => (r.DocumentId, r.TableDefId, r.PeriodKeyValue, r.RowKeyValue), r => r.Id);
+
+        var kept = new List<(Target Target, PlannedCell Cell, CellAddress Address)>();
+        foreach (var target in targets)
+        {
+            foreach (var cell in target.Cells)
+            {
+                if (ownerOf.TryGetValue((target, cell.ColumnDefId), out var month)
+                    && rows.TryGetValue((target.DocumentId, target.TableDefId, month.Value, cell.RowKey), out var rowId))
+                {
+                    kept.Add((target, cell, new CellAddress(month, rowId, cell.ColumnDefId)));
+                }
+            }
+        }
+
+        var marked = new HashSet<CellAddress>();
+        foreach (var month in kept.GroupBy(k => k.Address.PeriodKey))
+        {
+            var (period, ids) = (month.Key.Value, month.Select(k => k.Address.TableRowId).Distinct().ToList());
+            marked.UnionWith((await db.CellFormulaOverrides
+                    .AsNoTracking()
+                    .Where(o => o.PeriodKeyValue == period && ids.Contains(o.TableRowId))
+                    .Select(o => new { o.TableRowId, o.ColumnDefId })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .Select(o => new CellAddress(month.Key, o.TableRowId, o.ColumnDefId)));
+        }
+
+        var values = kept.Count == 0
+            ? new Dictionary<CellAddress, CellValueData>()
+            : await cellStore.ReadCellsAsync([.. kept.Select(k => k.Address).Distinct()], ct).ConfigureAwait(false);
+
+        var closed = await ClosedOwnersAsync(targets, ownerOf, ct).ConfigureAwait(false);
+        var cellsOf = kept.ToLookup(k => k.Target);
+        foreach (var target in targets)
+        {
+            var facts = new OwnerFacts(new HashSet<string>(StringComparer.Ordinal), [], closed?[target]);
+            foreach (var (_, cell, address) in cellsOf[target])
+            {
+                var column = target.ColumnById[cell.ColumnDefId];
+                if (marked.Contains(address))
+                {
+                    facts.Marks.Add($"{cell.RowKey}:{column.Code}");
+                }
+
+                if (values.TryGetValue(address, out var value) && target.Existing.TryGetValue(cell.RowKey, out var row))
+                {
+                    facts.Values[new CellAddress(target.PeriodKey, row.Id, cell.ColumnDefId)] = value;
+                }
+            }
+
+            target.Owners = facts;
+        }
+    }
+
+    /// <summary>The closed ones among the other months that keep the cells; <c>null</c> — a direct constructor without the store of periods.</summary>
+    private async Task<Dictionary<Target, HashSet<int>>?> ClosedOwnersAsync(
+        List<Target> targets, Dictionary<(Target Target, int ColumnDefId), PeriodKey> ownerOf, CancellationToken ct)
+    {
+        if (periods is null)
+        {
+            return null;
+        }
+
+        var closed = targets.ToDictionary(t => t, _ => new HashSet<int>());
+        var asked = targets
+            .SelectMany(t => t.Cells
+                .Where(c => !c.OwnMonth && ownerOf.TryGetValue((t, c.ColumnDefId), out var month) && month != t.PeriodKey)
+                .Select(c => (Target: t, Month: ownerOf[(t, c.ColumnDefId)].Value)))
+            .Distinct()
+            .GroupBy(a => a.Month, a => a.Target);
+        foreach (var month in asked)
+        {
+            var states = await periods
+                .FindPeriodStatesOfDocumentsAsync([.. month.Select(t => t.DocumentId).Distinct()], month.Key, ct)
+                .ConfigureAwait(false);
+            foreach (var target in month.Where(t => states.GetValueOrDefault(t.DocumentId) == PeriodState.Closed))
+            {
+                closed[target].Add(month.Key);
+            }
+        }
+
+        return closed;
+    }
+
     private static List<ApprovedMonthSkip> SkipsOf(
         List<(PlannedCell Cell, ColumnDef Column)> cells, Dictionary<string, string> monthsOf)
         => [.. cells
@@ -645,8 +786,10 @@ public sealed partial class IntegrationCellPatcher(
                 .ConfigureAwait(false);
         }
 
-        // 3. Manual value marks (D-603) — one query per batch period.
-        var overridden = await OverriddenCellsAsync([.. targets.Where(t => t.Pending)], ct).ConfigureAwait(false);
+        // 3. Manual value marks (D-603) — one query per batch period. Where the year table keeps bound cells in another month, the marks and
+        // the values are there.
+        await ReadOwnersAsync([.. targets.Where(t => t.Pending && t.Routing is not null && t.Cells.All(c => c.Governed))], ct).ConfigureAwait(false);
+        var overridden = await OverriddenCellsAsync([.. targets.Where(t => t.Pending && t.Owners is null)], ct).ConfigureAwait(false);
 
         var candidates = new Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>>();
         var kept = new Dictionary<Target, List<string>>();
@@ -654,7 +797,8 @@ public sealed partial class IntegrationCellPatcher(
         {
             var keptOfTarget = new List<string>();
             candidates[target] = KeepManual(
-                target.Cells, target.ColumnById, manual[target], keptOfTarget, overridden.GetValueOrDefault(target) ?? []);
+                target.Cells, target.ColumnById, manual[target], keptOfTarget,
+                target.Owners?.Marks ?? overridden.GetValueOrDefault(target) ?? []);
             kept[target] = keptOfTarget;
         }
 
@@ -672,7 +816,7 @@ public sealed partial class IntegrationCellPatcher(
             {
                 var values = target.Routing is null
                     ? current
-                    : await LogicalValuesAsync(target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false);
+                    : target.Owners?.Values ?? await LogicalValuesAsync(target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false);
 
                 // ⚠ D-462: clearing (Value = null) a row that does not exist yet is not a write: a row must not be created for the sake of emptiness.
                 var changed = candidates[target]
@@ -683,7 +827,8 @@ public sealed partial class IntegrationCellPatcher(
 
                 var (skippedClosed, skippedApproved) = target.Routing is null
                     ? ([], [])
-                    : await LockedOwnersAsync(target.Routing, target.PeriodKey, changed, ct).ConfigureAwait(false);
+                    : await LockedOwnersAsync(
+                            target.Routing, target.PeriodKey, [.. changed.Where(c => !c.Cell.OwnMonth)], target.Owners?.Closed, ct).ConfigureAwait(false);
 
                 if (skippedClosed.Count > 0)
                 {
@@ -804,7 +949,7 @@ public sealed partial class IntegrationCellPatcher(
     /// </para>
     /// </remarks>
     private async Task<(List<string> Closed, Dictionary<string, string> Approved)> LockedOwnersAsync(
-        Routing routing, PeriodKey periodKey, List<(PlannedCell Cell, ColumnDef Column)> changed, CancellationToken ct)
+        Routing routing, PeriodKey periodKey, List<(PlannedCell Cell, ColumnDef Column)> changed, HashSet<int>? knownClosed, CancellationToken ct)
     {
         var owners = new Dictionary<int, PeriodKey>();
         foreach (var column in changed.Select(c => c.Column).DistinctBy(c => c.Id))
@@ -824,7 +969,7 @@ public sealed partial class IntegrationCellPatcher(
         }
 
         var keys = owners.Values.Select(o => o.Value).Distinct().ToList();
-        var closedKeys = periods is not null
+        var closedKeys = knownClosed ?? (periods is not null
             ? (await periods.FindPeriodStatesAsync(routing.Document.DocumentId, keys, ct).ConfigureAwait(false))
                 .Where(s => s.Value == PeriodState.Closed)
                 .Select(s => s.Key)
@@ -835,7 +980,7 @@ public sealed partial class IntegrationCellPatcher(
                 .Select(p => p.PeriodKeyValue)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .ToHashSet();
+            .ToHashSet());
 
         var documentId = routing.Document.DocumentId;
         var sheetDefId = routing.Table.SheetDefId;

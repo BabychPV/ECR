@@ -44959,6 +44959,8 @@ export interface components {
             reasonKey: null | string;
             /** @description Table code — the `{table}` placeholder of the explanation. */
             table: string;
+            /** @description The table is kept once a year: a cell without a month column can be bound too. Its number is that of the month of the row; a row without a month takes the newest month with data. */
+            yearCells: boolean;
         };
         /** @description ✎ D-603: прив'язка комірки до PI у «Звідки це значення». */
         CellBindingView: {

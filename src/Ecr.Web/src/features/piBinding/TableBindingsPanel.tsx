@@ -8,7 +8,14 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { deactivateCellBinding, fetchCellBindingSupport, fetchCellBindings, type CellBinding } from './bindingApi';
-import { groupBindings, monthColumnsOf, monthsSummary, type BindingGroup, type BindingMonthColumn } from './bindingModel';
+import {
+  groupBindings,
+  monthColumnsOf,
+  monthsSummary,
+  yearColumnsOf,
+  type BindingGroup,
+  type BindingMonthColumn,
+} from './bindingModel';
 import { cellBindingKeys } from './bindingQueries';
 import { useBindingModal } from './useBindingModal';
 import { useLegacyConvertModal } from './useLegacyConvertModal';
@@ -46,6 +53,11 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
   });
   const canBind = canManage && support.data?.bindable === true;
 
+  // pi-binding-year: a table kept once a year also binds the cells without a month column, one by one.
+  const plainColumns = useMemo(() => yearColumnsOf(table.columns), [table.columns]);
+  const yearColumns = support.data?.yearCells === true ? plainColumns : [];
+  const bindableColumns = [...monthColumns, ...yearColumns];
+
   const list = useMemo(() => bindings.data ?? [], [bindings.data]);
   const groups = useMemo(() => groupBindings(list), [list]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -76,18 +88,26 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
   const openRow = (rowKey: string, label: string | null): void =>
     binding.open({ tableDefId: table.id, rowKey, rowLabel: label, monthColumns, columnDefId: null, existing: list });
 
+  const openCell = (rowKey: string, label: string | null, column: BindingMonthColumn): void =>
+    binding.open({ tableDefId: table.id, rowKey, rowLabel: label, monthColumns: [column], columnDefId: null, existing: list });
+
   const openEdit = (b: CellBinding): void =>
     binding.open({
       tableDefId: table.id,
       rowKey: b.rowKey,
       rowLabel: rowName(b.rowKey),
-      monthColumns,
+      monthColumns: bindableColumns,
       columnDefId: b.columnDefId,
       binding: b,
       existing: list,
     });
 
-  if (monthColumns.length === 0) {
+  if (bindableColumns.length === 0) {
+    if (plainColumns.length > 0 && support.isPending) return <Skeleton height={80} radius="sm" />;
+    if (plainColumns.length > 0 && support.isError) {
+      return <ErrorAlert error={support.error} onRetry={() => void support.refetch()} />;
+    }
+
     return (
       <Text size="sm" c="dimmed" data-testid="pi-bindings-no-months">
         {t('piBinding.noMonthColumns')}
@@ -98,6 +118,11 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
   return (
     <Stack gap="md" data-testid="pi-bindings-panel">
       <p className="ecr-ctor-hint">{t('piBinding.hint')}</p>
+      {yearColumns.length > 0 && (
+        <p className="ecr-ctor-hint" data-testid="pi-bindings-year-hint">
+          {t('piBinding.yearCellsHint')}
+        </p>
+      )}
 
       {support.data !== undefined && !support.data.bindable && (
         <Alert color="statusWarning" role="status" data-testid="pi-bindings-not-supported">
@@ -138,19 +163,32 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
                     </Text>
                   </Table.Td>
                   <Table.Td>
-                    <BoundCount rowKey={row.rowKey} list={list} months={monthColumns} />
+                    <BoundCount rowKey={row.rowKey} list={list} months={bindableColumns} />
                   </Table.Td>
                   <Table.Td>
                     {canBind && (
                       <Group justify="flex-start">
-                        <Button
-                          size="xs"
-                          variant="light"
-                          onClick={() => openRow(row.rowKey, row.label ?? null)}
-                          data-testid="pi-bindings-bind-row"
-                        >
-                          {t('piBinding.bindRow')}
-                        </Button>
+                        {monthColumns.length > 0 && (
+                          <Button
+                            size="xs"
+                            variant="light"
+                            onClick={() => openRow(row.rowKey, row.label ?? null)}
+                            data-testid="pi-bindings-bind-row"
+                          >
+                            {t('piBinding.bindRow')}
+                          </Button>
+                        )}
+                        {yearColumns.map((column) => (
+                          <Button
+                            key={column.id}
+                            size="xs"
+                            variant="light"
+                            onClick={() => openCell(row.rowKey, row.label ?? null, column)}
+                            data-testid="pi-bindings-bind-cell"
+                          >
+                            {t('piBinding.bindCell', { column: column.code })}
+                          </Button>
+                        ))}
                       </Group>
                     )}
                   </Table.Td>

@@ -115,6 +115,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.cs"] = "OriginalOnly: задача на копію мапінгів не має",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] =
             "D-603: OriginalOnly — прив'язки екземпляра задачі й екземпляри документів, у які пише синк, лише оригінали",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.YearCells.cs"] =
+            "pi-binding-year: OriginalOnly - the table of the document in the first month of the year; a copy has no bindings",
         ["src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs"] = "OriginalOnly (екземпляри, стан блокування, сирий SQL)",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.Settled.cs"] =
             "The instance comes from the task (OriginalOnly); a sheet returned to work, a copy too, only leads to one more fold",
