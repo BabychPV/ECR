@@ -53727,8 +53727,22 @@ export interface components {
              * @description How many more sheets there are that the person may not see.
              */
             hiddenSheets: number;
+            /** @description Registries changed since then, by code. */
+            registries: components["schemas"]["OutOfDateRegistry"][];
             /** @description string OutOfDateFacts.Changed or string OutOfDateFacts.NeverCalculated. */
             state: string;
+        };
+        /** @description A registry the calculation uses and which changed after it. */
+        OutOfDateRegistry: {
+            /**
+             * Format: date-time
+             * @description Last change, UTC.
+             */
+            changedAt: string;
+            /** @description Its code. */
+            code: string;
+            /** @description Its name. */
+            name: components["schemas"]["LocalizedText"];
         };
         /** @description A sheet whose results are read and which was not calculated after its own inputs changed. */
         OutOfDateSource: {

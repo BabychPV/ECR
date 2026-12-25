@@ -24330,6 +24330,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "registries": {
+            "description": "Registries changed since then, by code.",
+            "items": {
+              "$ref": "#/components/schemas/OutOfDateRegistry"
+            },
+            "type": "array"
+          },
           "state": {
             "description": "string OutOfDateFacts.Changed or string OutOfDateFacts.NeverCalculated.",
             "type": "string"
@@ -24341,7 +24348,32 @@
           "calculatedAt",
           "changes",
           "behind",
+          "registries",
           "hiddenSheets"
+        ],
+        "type": "object"
+      },
+      "OutOfDateRegistry": {
+        "description": "A registry the calculation uses and which changed after it.",
+        "properties": {
+          "changedAt": {
+            "description": "Last change, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Its name."
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "changedAt"
         ],
         "type": "object"
       },
