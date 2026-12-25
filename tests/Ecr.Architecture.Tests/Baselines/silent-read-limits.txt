@@ -236,6 +236,7 @@ bounded|src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs|TOP(2147483
 bounded|src/Ecr.Infrastructure/Persistence/StaleInputChanges.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
+bounded|src/Ecr.Infrastructure/Persistence/StaleResultsQuery.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the query from being repeated for every document of a list
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99
 bounded|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|beyond it the foreign key refuses the deletion
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
