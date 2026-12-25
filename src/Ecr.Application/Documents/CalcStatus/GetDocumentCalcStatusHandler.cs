@@ -196,9 +196,12 @@ public sealed class GetDocumentCalcStatusHandler(
                 .ConfigureAwait(false);
 
         var floor = clock.UtcNow - FailureWindow;
-        var failure = await store
-            .LastFailureAsync(documentId, calculatedAt is { } at && at > floor ? at : floor, ct)
-            .ConfigureAwait(false);
+        // F46: in a year layout a failure belongs to its month, a newer calculation of another month does not take it away.
+        var failure = year is { } ofYear
+            ? await store.LastFailureOfYearAsync(documentId, projectId, ofYear, floor, ct).ConfigureAwait(false)
+            : await store
+                .LastFailureAsync(documentId, calculatedAt is { } at && at > floor ? at : floor, ct)
+                .ConfigureAwait(false);
 
         var facts = (months, calculatedAt, failure);
         if (cacheKey is not null)

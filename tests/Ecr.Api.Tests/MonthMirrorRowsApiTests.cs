@@ -14,6 +14,7 @@ using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 using Xunit.Abstractions;
@@ -620,7 +621,7 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
     }
 
     private async Task<(EcrApiFactory App, HttpClient Client)> BootAsync(
-        Scenario s, bool flag, bool measured = false, bool databaseQueue = false)
+        Scenario s, bool flag, bool measured = false, bool databaseQueue = false, Action<IServiceCollection>? extra = null)
     {
         Environment.SetEnvironmentVariable(FlagVariable, flag ? "true" : "false");
         try
@@ -630,10 +631,14 @@ public sealed partial class MonthMirrorRowsApiTests(SqlServerFixture sql, ITestO
                 ? new EcrApiFactory(sql)
                 {
                     Settings = new Dictionary<string, string> { ["Jobs:Queue:Mode"] = "Database" },
-                    ExtraServices = services => services.Remove(services.Single(
-                        d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker))),
+                    ExtraServices = services =>
+                    {
+                        services.Remove(services.Single(
+                            d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobWorker)));
+                        extra?.Invoke(services);
+                    },
                 }
-                : new EcrApiFactory(sql);
+                : new EcrApiFactory(sql) { ExtraServices = extra };
             app.Server.PreserveExecutionContext = measured;
             var client = app.CreateClient();
             var login = await client.PostAsJsonAsync(

@@ -62,6 +62,12 @@ public sealed class PublishMethodologyHandler(
     /// <summary>The range-recalculation intent written by the publish transaction of this request (A3).</summary>
     private RecalcIntentRef? _publishIntent;
 
+    /// <summary>What the publish transaction of this request marked as out of date (F46).</summary>
+    private PublicationMarks? _publishMarks;
+
+    /// <summary>Tables with results of the methodology, their calculated months in the range of the version, and the moment before they were listed.</summary>
+    private sealed record PublicationMarks(IReadOnlyList<int> Tables, IReadOnlyList<CalculatedTableMonth> Months, DateTime At);
+
     /// <summary>Ключ попередження: комбінації значень реальних рядків, яких не зачіпає жодне правило (ФВ-13.9).</summary>
     public const string CoverageGapsWarningKey = "publish.warning.ruleCoverageGaps";
 
@@ -2042,6 +2048,7 @@ public sealed class PublishMethodologyHandler(
     private async Task<PublishRecalculationOutcome?> QueueRangeRecalculationAsync(
         Methodology methodology, MethodologyVersion version, CancellationToken ct)
     {
+        await MarkOverlappingRunAsync(methodology, version).ConfigureAwait(false);
         if (recalculation is null)
         {
             return null;
@@ -2059,11 +2066,67 @@ public sealed class PublishMethodologyHandler(
         return await MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
     }
 
-    /// <summary>A3: the range-recalculation intent, the last statement of the publish transaction.</summary>
+    /// <summary>A3: the range-recalculation intent and the marks of its months, the last statements of the publish transaction.</summary>
+    /// <remarks>
+    /// ⛔ F46: the numbers of these months are old from the publication on, whatever becomes of the jobs. The marks come last: a calculation
+    /// that began before them does not take them away.
+    /// </remarks>
     private async Task AddPublishIntentAsync(Methodology methodology, MethodologyVersion version, CancellationToken ct)
-        => _publishIntent = await recalcOutbox
+    {
+        _publishMarks = null;
+        _publishIntent = await recalcOutbox
             .TryAddAsync(recalculation is null ? null : RecalcIntents.ForMethodologyPublish(methodology.Id, version.Id), ct)
             .ConfigureAwait(false);
+        if (bindingMonths is null)
+        {
+            return;
+        }
+
+        var at = clock.UtcNow;
+        var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
+        var months = await MonthsInForceAsync(tables, methodology, version, ct).ConfigureAwait(false);
+        if (months.Count > 0)
+        {
+            await bindingMonths.MarkPublishedAsync(tables, months, ct).ConfigureAwait(false);
+        }
+
+        _publishMarks = new PublicationMarks(tables, months, at);
+    }
+
+    /// <summary>Calculated months of the tables in which the version is in force (the rule of the engine).</summary>
+    private async Task<IReadOnlyList<CalculatedTableMonth>> MonthsInForceAsync(
+        IReadOnlyList<int> tables, Methodology methodology, MethodologyVersion version, CancellationToken ct)
+        => bindingMonths is null || tables.Count == 0
+            ? []
+            : [.. (await bindingMonths.ListCalculatedAsync(tables, ct).ConfigureAwait(false))
+                .Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version))];
+
+    /// <summary>
+    /// After the commit: a calculation that ran during the publication may have read the old version, its months are marked again. Never
+    /// throws: the version is published.
+    /// </summary>
+    private async Task MarkOverlappingRunAsync(Methodology methodology, MethodologyVersion version)
+    {
+        var marks = _publishMarks;
+        _publishMarks = null;
+        if (marks is null || marks.Tables.Count == 0 || bindingMonths is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await OverlappingRunMark
+                .WriteAsync(
+                    bindingMonths, marks.Tables, marks.At, marks.Months,
+                    token => MonthsInForceAsync(marks.Tables, methodology, version, token), published: true)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            MethodologyPublishRecalculation.NotMarked(logger, ex, methodology.Id, version.Id);
+        }
+    }
 
     private static MethodologyDescriptor Descriptor(Methodology methodology, MethodologyVersion version)
         => new(

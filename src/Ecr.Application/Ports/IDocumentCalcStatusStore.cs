@@ -44,6 +44,18 @@ public interface IDocumentCalcStatusStore
     /// <param name="sinceUtc">Нижня межа (не включно), UTC.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<RecalculationFailureFact?> LastFailureAsync(long documentId, DateTime sinceUtc, CancellationToken ct);
+
+    /// <summary>
+    /// The same for a year layout: the last failure whose month has no successful calculation after it. A calculation of another month of the
+    /// year does not count; only for a failure of an unknown month any month of the year does.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="projectId">Its project.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="sinceUtc">Lower bound (exclusive), UTC.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<RecalculationFailureFact?> LastFailureOfYearAsync(
+        long documentId, int projectId, int year, DateTime sinceUtc, CancellationToken ct);
 }
 
 /// <summary>Застарілий місяць.</summary>

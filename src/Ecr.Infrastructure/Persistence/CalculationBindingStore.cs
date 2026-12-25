@@ -621,23 +621,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long>? documentIds, CancellationToken ct)
     {
-        var methodologyIds = new HashSet<int> { methodologyId };
-        var frontier = new List<int> { methodologyId };
-        while (frontier.Count > 0)   // ends by itself: only methodologies not seen yet go on
-        {
-            var importers = await IdPortions.ReadAsync(
-                    frontier,
-                    portion => (
-                            from import in db.MethodologyImports.AsNoTracking()
-                            where portion.Contains(import.ImportedMethodologyId)
-                            join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
-                            select version.MethodologyId)
-                        .Distinct(),
-                    ct)
-                .ConfigureAwait(false);
-            frontier = [.. importers.Where(methodologyIds.Add)];
-        }
-
+        var methodologyIds = await WithImportersAsync(methodologyId, ct).ConfigureAwait(false);
         if (documentIds is not null)
         {
             return await ListBoundPeriodsOfAsync(methodologyIds, endFrom, endBefore, documentIds, ct).ConfigureAwait(false);
@@ -674,6 +658,42 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
         return [.. rows
             .OrderBy(r => r.DocumentId).ThenBy(r => r.PeriodKeyValue)
             .Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKeyValue, r.PeriodEnd))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> ListReachedTablesAsync(int methodologyId, CancellationToken ct)
+    {
+        var ids = (await WithImportersAsync(methodologyId, ct).ConfigureAwait(false)).ToList();
+        return await db.CalculationBindings.AsNoTracking()
+            .Where(b => b.IsActive && ids.Contains(b.MethodologyId))
+            .Select(b => b.TableDefId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The methodology and every one whose version imports it, transitively: one query per import hop.</summary>
+    private async Task<HashSet<int>> WithImportersAsync(int methodologyId, CancellationToken ct)
+    {
+        var methodologyIds = new HashSet<int> { methodologyId };
+        var frontier = new List<int> { methodologyId };
+        while (frontier.Count > 0)   // ends by itself: only methodologies not seen yet go on
+        {
+            var importers = await IdPortions.ReadAsync(
+                    frontier,
+                    portion => (
+                            from import in db.MethodologyImports.AsNoTracking()
+                            where portion.Contains(import.ImportedMethodologyId)
+                            join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                            select version.MethodologyId)
+                        .Distinct(),
+                    ct)
+                .ConfigureAwait(false);
+            frontier = [.. importers.Where(methodologyIds.Add)];
+        }
+
+        return methodologyIds;
     }
 
     // From the documents to the months of their project, and every other table by its key: the query of the full list begins with the
