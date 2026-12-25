@@ -47,13 +47,13 @@ internal static class NightlyChangeDependence
             return null;
         }
 
-        var scope = await memory.ScopeAsync(Key([.. probe.TemplateVersionIds, 0, .. probe.SourceDocumentIds]), () => ScopeAsync(db, probe, ct))
+        var scope = await memory.ScopeAsync(Key([.. probe.TemplateVersionIds, 0, .. probe.SourceDocumentIds]), token => ScopeAsync(db, probe, token), ct)
             .ConfigureAwait(false);
         var starts = scope.Bound.Union(await CalculatedByAsync(db, probe, ct).ConfigureAwait(false)).Order().ToList();
         var key = Key([.. scope.Tables.Order(), 0, .. starts]);
-        var methodologies = await memory.MethodologiesAsync(key, () => ReachedAsync(db, starts, ct)).ConfigureAwait(false);
+        var methodologies = await memory.MethodologiesAsync(key, token => ReachedAsync(db, starts, token), ct).ConfigureAwait(false);
         var registries = changes.Exists(c => c.Kind != MethodologyChange)
-            ? await memory.RegistriesAsync(key, () => RegistriesAsync(db, scope, methodologies, ct)).ConfigureAwait(false)
+            ? await memory.RegistriesAsync(key, token => RegistriesAsync(db, scope, methodologies, token), ct).ConfigureAwait(false)
             : [];
         bool Concerns(Change change)
             => change.Id is not { } id || (change.Kind == MethodologyChange ? methodologies.Contains(id) : registries?.Contains(id) ?? true);
@@ -304,22 +304,25 @@ internal sealed class NightlyDependenceMemory
     private readonly Dictionary<string, HashSet<int>?> _registries = new(StringComparer.Ordinal);
 
     /// <summary>Tables and bound methodologies of a set of template versions and sources.</summary>
-    public Task<NightlyDependenceScope> ScopeAsync(string key, Func<Task<NightlyDependenceScope>> read) => GetAsync(_scopes, key, read);
+    public Task<NightlyDependenceScope> ScopeAsync(string key, Func<CancellationToken, Task<NightlyDependenceScope>> read, CancellationToken ct)
+        => GetAsync(_scopes, key, read, ct);
 
     /// <summary>Methodologies reached from a set of them.</summary>
-    public Task<HashSet<int>> MethodologiesAsync(string key, Func<Task<HashSet<int>>> read) => GetAsync(_methodologies, key, read);
+    public Task<HashSet<int>> MethodologiesAsync(string key, Func<CancellationToken, Task<HashSet<int>>> read, CancellationToken ct)
+        => GetAsync(_methodologies, key, read, ct);
 
     /// <summary>Registries read by tables and methodologies; <c>null</c> - not known.</summary>
-    public Task<HashSet<int>?> RegistriesAsync(string key, Func<Task<HashSet<int>?>> read) => GetAsync(_registries, key, read);
+    public Task<HashSet<int>?> RegistriesAsync(string key, Func<CancellationToken, Task<HashSet<int>?>> read, CancellationToken ct)
+        => GetAsync(_registries, key, read, ct);
 
-    private static async Task<T> GetAsync<T>(Dictionary<string, T> kept, string key, Func<Task<T>> read)
+    private static async Task<T> GetAsync<T>(Dictionary<string, T> kept, string key, Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
         if (kept.TryGetValue(key, out var known))
         {
             return known;
         }
 
-        var value = await read().ConfigureAwait(false);
+        var value = await read(ct).ConfigureAwait(false);
         if (kept.Count >= MaxEntries)
         {
             kept.Clear();
