@@ -51,7 +51,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
+public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 {
     private const int Year = 2099;
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
@@ -940,9 +940,10 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
     /// компілятор (<c>CompiledScript.ReadTables</c>), як і матеріалізація публікації.
     /// </summary>
     private static async Task<(int MethodologyId, int VersionId)> PublishAsync(
-        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string text, string output, int columnId)
+        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string text, string output, int columnId,
+        Func<string, CompiledScript?>? library = null)
     {
-        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
+        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, library));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
 
         await using var db = builder.CreateContext();
@@ -1027,6 +1028,18 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
                     TriggeredByUserId: 7),
                 new NoOpProgress(),
                 CancellationToken.None);
+        }
+
+        /// <summary>What the job of an edit does for the months that read a month column which was typed.</summary>
+        public async Task MarkReadersOfEditAsync(World world, int month)
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var marks = scope.ServiceProvider.GetRequiredService<ReaderMonthMarks>();
+            using (marks.FollowFormulas([Period(month)]))
+            {
+                await marks.OnMonthInputsAsync(
+                    [(world.Doc.DocumentId, Period(month), world.InputColumns[month])], CancellationToken.None);
+            }
         }
 
         /// <summary>What the calculation status of the document says about a month: (month, can be recalculated, why not).</summary>
