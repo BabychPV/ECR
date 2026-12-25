@@ -224,12 +224,15 @@ public sealed partial class MonthMirrorRowsApiTests
                 }
             });
 
-    /// <summary>Pages all sessions of this database have read.</summary>
+    /// <summary>Pages the sessions of this process have read in this database: the server and other programs may have sessions there too.</summary>
     private static async Task<long> PagesAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         return (await db.Database.SqlQueryRaw<long>("""
-            SELECT ISNULL(SUM(logical_reads), 0) AS Value FROM sys.dm_exec_sessions WHERE database_id = DB_ID() AND session_id <> @@SPID
+            SELECT ISNULL(SUM(s.logical_reads), 0) AS Value
+              FROM sys.dm_exec_sessions AS me
+              JOIN sys.dm_exec_sessions AS s ON s.host_process_id = me.host_process_id AND s.host_name = me.host_name
+             WHERE me.session_id = @@SPID AND s.database_id = DB_ID() AND s.session_id <> @@SPID
             """).ToListAsync().ConfigureAwait(false)).Single();
     }
 

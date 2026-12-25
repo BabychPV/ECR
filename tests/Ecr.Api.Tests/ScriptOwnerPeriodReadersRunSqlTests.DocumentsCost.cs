@@ -277,7 +277,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             CultureInfo.InvariantCulture, $"{commands,8} | {statements.Sum(s => s.Pages),10} | {cpu,9:F1} | {milliseconds,9} | {name}"));
     }
 
-    /// <summary>Commands from the client, pages and processor time from an event session of the server.</summary>
+    /// <summary>
+    /// Commands from the client, pages and processor time from an event session of the server: only of statements this process sent
+    /// (<see cref="StartWatchingAsync"/>).
+    /// </summary>
     private async Task<Cost> CostOfAsync(string name, int pagesPerDocument, Func<Task> action)
     {
         var session = "ecr_cost_" + Guid.NewGuid().ToString("N");
@@ -307,13 +310,20 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return new Cost(name, pagesPerDocument, [.. seen], await StopWatchingAsync(session), clock.ElapsedMilliseconds);
     }
 
+    /// <remarks>
+    /// The process is named the way the server sees it: by the computer and the process id of this very connection. All pools and hosts of the test
+    /// share them; the application name differs between the hosts. A child process of a worker would not be counted; no measured step starts one.
+    /// </remarks>
     private async Task StartWatchingAsync(string session)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            DECLARE @where nvarchar(100) = CONCAT(N' (WHERE sqlserver.database_id = ', DB_ID(), N')');
+            DECLARE @where nvarchar(1000) = (
+                SELECT CONCAT(N' (WHERE sqlserver.database_id = ', DB_ID(), N' AND sqlserver.client_pid = ', me.host_process_id,
+                              N' AND sqlserver.client_hostname = N', QUOTENAME(me.host_name, N''''), N')')
+                  FROM sys.dm_exec_sessions AS me WHERE me.session_id = @@SPID);
             DECLARE @create nvarchar(max) = N'CREATE EVENT SESSION [{session}] ON SERVER ADD EVENT sqlserver.rpc_completed' + @where
                 + N', ADD EVENT sqlserver.sql_batch_completed' + @where
                 + N' ADD TARGET package0.event_file (SET filename = N''{session}.xel'', max_file_size = 64)'
