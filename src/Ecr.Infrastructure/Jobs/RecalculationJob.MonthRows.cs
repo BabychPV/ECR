@@ -46,7 +46,7 @@ public sealed partial class RecalculationJob
                 .SelectMany(s => s.Tables)
                 .Where(monthRouter.AppliesToTable)
                 .ToList();
-            if (!tables.Any(RowMonths.Has) && !NumbersOfYear.AnyIn(tables))
+            if (!tables.Any(RowMonths.Has) && !NumbersOfYear.AnyIn(snapshot, tables))
             {
                 continue;
             }

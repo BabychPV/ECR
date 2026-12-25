@@ -424,6 +424,12 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
             expected,
             (await ListAsync(await ArrangeAsync(new Options { Layout = layout, Volume = (decimal)volume, VolumeInJanuary = true }))).Count);
 
+    /// <summary>The composition is read by a formula of the row: the empty month of the source is told as with a formula of the column.</summary>
+    [Fact]
+    [Trait("Requirement", "row-formula-readers")]
+    public async Task An_empty_month_is_told_when_a_formula_of_the_row_reads_the_source()
+        => Assert.Single(await ListAsync(await ArrangeAsync(new Options { DocValueBridge = true, BridgeOfRow = true })));
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     /// <summary>Як версія методології читає склад.</summary>
@@ -490,6 +496,9 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
         public Reader Reader { get; init; } = Reader.BridgeField;
 
         public bool DocValueBridge { get; init; }
+
+        /// <summary>The bridge is written by a formula of the row, without a column.</summary>
+        public bool BridgeOfRow { get; init; }
 
         /// <summary>Makes the bridge a March column with this code; the script then reads the name <c>Bridge</c>.</summary>
         public string? MonthBridgeCode { get; init; }
@@ -608,8 +617,17 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
             }
 
             var bridge = new FormulaDef(
-                consumer.TableDefId, FormulaScope.Column, "DOCVALUE('HSE400', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
-            bridge.AssignColumn(consumer.ColumnDefIds[1]);
+                consumer.TableDefId, o.BridgeOfRow ? FormulaScope.Row : FormulaScope.Column,
+                "DOCVALUE('HSE400', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
+            if (o.BridgeOfRow)
+            {
+                bridge.AssignRow(consumer.RowDefIds[0]);
+            }
+            else
+            {
+                bridge.AssignColumn(consumer.ColumnDefIds[1]);
+            }
+
             c.FormulaDefs.Add(bridge);
             await c.SaveChangesAsync();
         });
