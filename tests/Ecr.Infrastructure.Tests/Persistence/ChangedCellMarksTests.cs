@@ -324,6 +324,82 @@ public sealed class ChangedCellMarksTests(SqlServerFixture sql)
         Assert.Equal(1, counter.Tally.Snapshot().Total);
     }
 
+    /// <summary>
+    /// Ten submitted months of a sheet with thousands of columns and hundreds of bindings: which bindings have changed is found without reading
+    /// the columns again for each binding, whichever sheet the kept plan was made for.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-source-changed-cells-in-grid")]
+    public async Task The_columns_are_not_read_again_for_each_binding(bool planOfASheetWithoutBindings)
+    {
+        const int bindings = 400;
+        var (doc, db) = await ArrangeAsync(1);
+        await using var _ = db;
+        var (plain, other) = await ArrangeAsync(1);
+        await using var __ = other;
+        var column = await ArrangeBindingsAsync(db, doc, bindings);
+        await db.Database.ExecuteSqlRawAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
+        if (planOfASheetWithoutBindings)
+        {
+            await Store(db).ReadChangedCellsAsync(plain.DocumentId, null, Months(plain.ColumnDefIds), 2000, CancellationToken.None);
+        }
+
+        var before = await PagesOfTheBindingsAsync(db);
+        var read = await Store(db).ReadChangedCellsAsync(doc.DocumentId, null, Months([.. doc.ColumnDefIds, column]), 2000, CancellationToken.None);
+        var after = await PagesOfTheBindingsAsync(db);
+
+        Assert.Equal((0, 0, 0), (read.Stored.Count, read.Results.Count, read.ResultsNotCompared));
+        Assert.Equal(1, after.Runs - before.Runs);
+
+        // One pass over the months and columns is about a hundred pages, and a few for each binding are fair; a pass for each is tens of thousands.
+        Assert.InRange(after.Pages - before.Pages, 0, 10 * bindings);
+
+        // The numbers beyond the columns of the sheet are nobody's.
+        static IReadOnlyList<SubmittedMonthColumns> Months(IReadOnlyList<int> columns) =>
+        [
+            .. Enumerable.Range(0, 10).Select(m => new SubmittedMonthColumns(
+                202601 + m, Submitted.AddDays(m), [.. columns, .. Enumerable.Range(1, 3_000).Select(i => int.MaxValue - i)])),
+        ];
+    }
+
+    /// <summary>Bindings of one calculated column, none of them ever changed.</summary>
+    private static async Task<int> ArrangeBindingsAsync(EcrDbContext db, TestDocument doc, int count)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Many bindings" });
+        var methodology = new Methodology(EcrCode.Create($"CMB{tag}"), name);
+        var column = new ColumnDef(doc.TableDefId, EcrCode.Create($"CB_{doc.TableDefId}"), name, 100, CellDataType.Calculated);
+        db.Methodologies.Add(methodology);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync();
+        db.CalculationBindings.AddRange(Enumerable.Range(1, count).Select(i => new CalculationBinding(
+            doc.TableDefId, column.Id, methodology.Id, $"OUT_{i.ToString(CultureInfo.InvariantCulture)}", "{}")));
+        await db.SaveChangesAsync();
+        return column.Id;
+    }
+
+    /// <summary>Pages read by the two statements that compare the bindings with those of the submission, and how often the first one ran.</summary>
+    private static async Task<BindingPages> PagesOfTheBindingsAsync(EcrDbContext db)
+        => await db.Database.SqlQueryRaw<BindingPages>(
+            """
+            SELECT ISNULL(SUM(q.total_logical_reads), 0) AS Pages,
+                   ISNULL(SUM(CASE WHEN CHARINDEX(N'INSERT INTO @changed ', q.Statement) > 0 THEN q.execution_count ELSE 0 END), 0) AS Runs
+              FROM (SELECT qs.total_logical_reads, qs.execution_count,
+                           SUBSTRING(st.text, qs.statement_start_offset / 2 + 1, (qs.statement_end_offset - qs.statement_start_offset) / 2 + 1) AS Statement
+                      FROM sys.dm_exec_query_stats AS qs
+                     CROSS APPLY sys.dm_exec_plan_attributes(qs.plan_handle) AS a
+                     CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS st
+                     WHERE a.attribute = N'dbid' AND CONVERT(int, a.value) = DB_ID() AND qs.statement_end_offset > 0) AS q
+             WHERE CHARINDEX(N'dm_exec_query_stats', q.Statement) = 0
+               AND (CHARINDEX(N'INSERT INTO @changed ', q.Statement) > 0 OR CHARINDEX(N'INSERT INTO @off ', q.Statement) > 0)
+            """).SingleAsync();
+
+    private sealed record BindingPages(long Pages, long Runs);
+
     private static readonly AsyncLocal<bool> Measuring = new();
 
     /// <summary>In every table a calculated column with a rule, submitted as 1 and calculated again as 2.</summary>
