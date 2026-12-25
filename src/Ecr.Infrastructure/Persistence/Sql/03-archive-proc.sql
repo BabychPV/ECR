@@ -778,10 +778,49 @@ BEGIN
     --    Sch-M: читачі, включно з SSRS, чекають. Вартість заміряти на DEV;
     --    за порогом 30 хв — двофазний варіант із `D-117`.
     ------------------------------------------------------------------------
-    BEGIN TRAN;
+    -- The locks first, and this procedure is the one that gives way. People go on working in the other years: a save has its row and then
+    -- wants its cell, the first opening of a month has the instance and then writes rows, so no order of whole tables fits both. Whoever
+    -- asks for a table meanwhile queues behind this wait. So a wait ends after 2 seconds, and after it or a deadlock everything is given
+    -- back, the others go on, and it is tried again after 5 seconds. Nothing is changed or read before the last lock is there, and the
+    -- copy of step 1 stays, so a repetition costs nothing. The end is 30 minutes: then the run is `Failed` as after any other error.
+    DECLARE @locksUntil datetime2(3) = DATEADD(MINUTE, 30, SYSUTCDATETIME()), @locked bit = 0, @lockProbe int;
 
-        ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;
-        ALTER TABLE doc.TableRow  DROP CONSTRAINT FK_TableRow_Instance;
+    WHILE @locked = 0
+    BEGIN
+        BEGIN TRY
+            SET DEADLOCK_PRIORITY LOW;
+            SET LOCK_TIMEOUT 2000;
+
+            BEGIN TRAN;
+
+            ALTER TABLE doc.CellValue DROP CONSTRAINT FK_CellValue_Row;
+            ALTER TABLE doc.TableRow  DROP CONSTRAINT FK_TableRow_Instance;
+            SELECT @lockProbe = MIN(PeriodKey) FROM doc.TableInstance       WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
+            SELECT @lockProbe = MIN(PeriodKey) FROM doc.CellPermitPart      WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
+            SELECT @lockProbe = MIN(PeriodKey) FROM doc.CellStyle           WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
+            SELECT @lockProbe = MIN(PeriodKey) FROM doc.CellFormulaOverride WITH (TABLOCKX, HOLDLOCK) WHERE PeriodKey >= @FromPeriodKey;
+            SET @locked = 1;
+        END TRY
+        BEGIN CATCH
+            IF @@TRANCOUNT > 0 ROLLBACK;
+
+            -- The limit is not for what follows, nor for the record of a failure: that one must not end with a lock timeout itself.
+            SET LOCK_TIMEOUT -1;
+            SET DEADLOCK_PRIORITY NORMAL;
+
+            -- 3727: ALTER TABLE says "see previous errors" when it waited too long; only its last number is seen here.
+            IF ERROR_NUMBER() NOT IN (1205, 1222, 3727)
+                THROW;
+
+            IF SYSUTCDATETIME() > @locksUntil
+                THROW 50022, N'The tables of the documents were in use for 30 minutes, so the year was not taken out of them. Nothing is lost: the copy in the archive is complete, the year is still read from the documents. Start the transfer again when less is going on (reports, imports, calculations).', 1;
+
+            WAITFOR DELAY '00:00:05';
+        END CATCH;
+    END;
+
+    SET LOCK_TIMEOUT -1;
+    SET DEADLOCK_PRIORITY NORMAL;
 
         --------------------------------------------------------------------
         -- ЗАПОБІЖНИК 3. Повторна звірка В МОМЕНТ знищення.

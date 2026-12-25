@@ -12,7 +12,10 @@ public sealed partial class RestoreYearTests
     /// The last step of the transfer of a year takes whole tables, the cells before the rows, while people go on working in the other years. An edit
     /// there has its row and then writes its cell, as every writer does. The edit is saved and the year is moved.
     /// </summary>
-    /// <remarks>Mutation: remove the repetition of step 2 in <c>arc.usp_ArchiveYear</c> - red, one of the two is the victim of a deadlock.</remarks>
+    /// <remarks>
+    /// Mutation: in step 2 of <c>arc.usp_ArchiveYear</c> remove <c>SET DEADLOCK_PRIORITY LOW</c> and <c>SET LOCK_TIMEOUT 2000</c> - red, the edit can be
+    /// the victim of a deadlock; let the CATCH of the loop throw at once - red, the transfer fails.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
