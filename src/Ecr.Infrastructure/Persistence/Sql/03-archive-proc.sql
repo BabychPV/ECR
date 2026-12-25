@@ -1622,13 +1622,19 @@ BEGIN
         --    правка лише регістру інакше вважалася б «тотожною».
         --------------------------------------------------------------------
         BEGIN TRY
-            DECLARE @undo TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+            -- H10: RowCnt and MaxVersion - the rows as they were when they were found identical to the archive (every edit of a cell gives
+            -- its row a new version).
+            DECLARE @undo TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, RowCnt bigint NOT NULL, MaxVersion bigint NOT NULL,
+                                 PRIMARY KEY (PeriodKey, Id));
             DECLARE @undoInst bigint = 0, @undoRows bigint = 0, @undoCells bigint = 0, @undoKept bigint = 0;
             DECLARE @uPk int, @uId bigint;
 
-            INSERT INTO @undo (PeriodKey, Id)
-            SELECT d.PeriodKey, d.Id
+            INSERT INTO @undo (PeriodKey, Id, RowCnt, MaxVersion)
+            SELECT d.PeriodKey, d.Id, seen.RowCnt, seen.MaxVersion
             FROM doc.TableInstance AS d
+            CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
+                           FROM doc.TableRow AS r
+                          WHERE r.PeriodKey = d.PeriodKey AND r.TableInstanceId = d.Id) AS seen
             WHERE d.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
               AND EXISTS (SELECT 1 FROM arc.TableInstance AS a
                            WHERE a.PeriodKey = d.PeriodKey AND a.Id = d.Id
@@ -1676,6 +1682,22 @@ BEGIN
                 IF @uId IS NULL BREAK;
 
                 BEGIN TRAN;
+                    -- H10: the rows first, in the order of every edit (NormalizedCellStore.ApplyAsync: the row, then its cells). Cells before
+                    -- rows was a deadlock with an edit that holds a row and goes on to its cells. What such an edit has saved stays.
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM @undo AS u
+                        CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
+                                       FROM doc.TableRow AS r WITH (UPDLOCK, HOLDLOCK)
+                                      WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId) AS seen
+                        WHERE u.PeriodKey = @uPk AND u.Id = @uId AND u.RowCnt = seen.RowCnt AND u.MaxVersion = seen.MaxVersion)
+                    BEGIN
+                        COMMIT;
+                        SET @undoKept = @undoKept + 1;
+                        DELETE FROM @undo WHERE PeriodKey = @uPk AND Id = @uId;
+                        CONTINUE;
+                    END;
+
                     -- Debt «ar»: the instance's restored styles/overrides go too — only those with an identical
                     -- twin in arc.* (the archive is whole here), so nothing is lost.
                     DELETE s
