@@ -1593,7 +1593,9 @@ public sealed partial class RecalculationJob(
                                     // поки є з чим порівнювати.
                                     var attemptChanges = new SubmittedSheetChanges();
                                     var changedNumbers = new ChangedNumbers();
-                                    await ResultChangesAsync(run.Id, period, guards, attemptChanges, changedNumbers, submittedChanges, token)
+                                    var goneResults = new Dictionary<long, List<GoneResult>>();
+                                    await ResultChangesAsync(
+                                            run.Id, period, guards, attemptChanges, changedNumbers, submittedChanges, goneResults, token)
                                         .ConfigureAwait(false);
                                     if (yearHolds.TryGetValue(period, out var ofYear))
                                     {
@@ -1612,7 +1614,11 @@ public sealed partial class RecalculationJob(
                                     // After the carry-over, asked for at most once per attempt.
                                     IReadOnlyList<ChangedResultScope>? stepResults = null;
                                     async Task<IReadOnlyList<ChangedResultScope>> StepResultsAsync()
-                                        => stepResults ??= await StepResultChangesAsync(run.Id, guards, token).ConfigureAwait(false);
+                                        => stepResults ??= await StepResultChangesAsync(run.Id, period, guards, goneResults, token).ConfigureAwait(false);
+
+                                    IReadOnlyList<MonthNumbers.ResultColumn>? switchedColumns = null;
+                                    async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsOnceAsync()
+                                        => switchedColumns ??= await SwitchedColumnsAsync(request.DocumentId, period, guards, token).ConfigureAwait(false);
 
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
@@ -1625,16 +1631,23 @@ public sealed partial class RecalculationJob(
                                             || (MarksSinglePeriod(request, chain) && request.PeriodKey == period)))
                                     {
                                         stepNumbersChanged = stepFormulasChanged
-                                            || (await StepResultsAsync().ConfigureAwait(false)).Count > 0;
+                                            || (await StepResultsAsync().ConfigureAwait(false)).Count > 0
+                                            || (await SwitchedColumnsOnceAsync().ConfigureAwait(false)).Count > 0;
                                         periodUnchanged = stepNumbersChanged == false
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
 
-                                    await MarkReaderMonthsAsync(
+                                    var recorded = await MarkReaderMonthsAsync(
                                             request, period, run.Id, guards, formulaOutputs?.ChangedColumns ?? [], StepResultsAsync,
-                                            YearInMemoryOf(chainScope, request, period), token)
+                                            SwitchedColumnsOnceAsync, YearInMemoryOf(chainScope, request, period), token)
                                         .ConfigureAwait(false);
+                                    if (carryOvers.ContainsKey(period))
+                                    {
+                                        await RecordForApprovedSheetsAsync(
+                                                request, period, run.Id, guards, StepResultsAsync, goneResults, recorded, token)
+                                            .ConfigureAwait(false);
+                                    }
 
                                     // perf-chain-only-months-that-read-changes: what this run changes, while the previous one is current.
                                     if (monthSetups.TryGetValue(period, out var setup))
@@ -4401,6 +4414,13 @@ public sealed partial class RecalculationJob(
                || (CarryOverHeld.TryGetValue(period, out var held)
                    && held.Any(h => h.MethodologyIds.Contains(methodologyId) && h.TableInstanceIds.Contains(tableInstanceId)));
 
+        /// <summary>The results of approved sheets that the run takes over from the present one, although it may calculate their methodology.</summary>
+        /// <param name="period">Month.</param>
+        public IEnumerable<(long Instance, int MethodologyId)> TakenOver(int period)
+            => (CarryOverInstances.GetValueOrDefault(period) ?? [])
+                .SelectMany(m => (CarryOverInstanceIds.GetValueOrDefault(period) ?? []).Select(i => (i, m)))
+                .Concat((CarryOverHeld.GetValueOrDefault(period) ?? []).SelectMany(h => h.MethodologyIds.SelectMany(m => h.TableInstanceIds.Select(i => (i, m)))));
+
         /// <summary>
         /// By month: every sheet with methodologies, and whether the run calculates all of them (the sheet asked for and those that only
         /// read it; never an approved one).
@@ -4841,18 +4861,29 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// ✎ S1: the methodology numbers the step's new run changed (any document of the step) — the same symmetric difference as
-    /// <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
+    /// <see cref="ResultChangesAsync"/>, before the run switch — and the numbers that go because nothing works them out any more.
     /// </summary>
     private async Task<IReadOnlyList<ChangedResultScope>> StepResultChangesAsync(
-        long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+        long runId, int period, IReadOnlyList<SheetGuard> guards, Dictionary<long, List<GoneResult>> gone, CancellationToken ct)
     {
         var changed = new List<ChangedResultScope>();
         foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
         {
             var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
-            changed.AddRange(await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false));
+
+            // The numbers of an approved sheet that shares a methodology are taken over after this: missing in the new run now, but not changed.
+            var plans = byDocument.Select(g => g.Plan).ToList();
+            changed.AddRange((await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false))
+                .Where(c => c.TableInstanceId is not { } instance || !plans.Exists(p => p.CarriesOver(period, instance, c.MethodologyId))));
         }
 
+        await ReadGoneAsync(runId, period, guards, gone, ct).ConfigureAwait(false);
+        changed.AddRange(guards
+            .Select(g => g.DocumentId)
+            .Distinct()
+            .SelectMany(d => gone.GetValueOrDefault(d) ?? [])
+            .GroupBy(r => (r.MethodologyId, r.Instance, r.OutputCode))
+            .Select(g => new ChangedResultScope(g.Key.MethodologyId, g.Key.Instance, g.Count(), g.Key.OutputCode)));
         return changed;
     }
 
@@ -4866,6 +4897,7 @@ public sealed partial class RecalculationJob(
     /// <param name="changes">Куди скласти змінені подані аркуші.</param>
     /// <param name="numbers">Where the count of the changed numbers goes.</param>
     /// <param name="inputClosedFacts">✎ recalc-window: набір прогону з місяцями, закритими для вводу (<see cref="RefusedPeriodsAsync"/>).</param>
+    /// <param name="gone">The results that go with the switch, by document, as far as they are read.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// <para>
@@ -4888,7 +4920,7 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task ResultChangesAsync(
         long runId, int period, IReadOnlyList<SheetGuard> guards, SubmittedSheetChanges changes, ChangedNumbers numbers,
-        SubmittedSheetChanges inputClosedFacts, CancellationToken ct)
+        SubmittedSheetChanges inputClosedFacts, Dictionary<long, List<GoneResult>> gone, CancellationToken ct)
     {
         var recalculated = guards.Where(g => g.Bindings.Count > 0).ToList();
 
@@ -4923,7 +4955,7 @@ public sealed partial class RecalculationJob(
                         .Where(a => a.Status == Domain.Enums.DocumentStatus.Submitted)
                         .Select(a => new SubmittedMonth(a.DocumentId, a.SheetDefId, a.PeriodKey, a.SheetCopyId ?? 0L)),
                 ],
-                changes, numbers, ct)
+                changes, numbers, gone, ct)
             .ConfigureAwait(false);
         var submitted = states
             .Where(a => a.PeriodKey == period && a.Status == Domain.Enums.DocumentStatus.Submitted)

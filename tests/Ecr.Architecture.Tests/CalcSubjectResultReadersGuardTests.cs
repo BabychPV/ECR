@@ -49,6 +49,9 @@ public sealed partial class CalcSubjectResultReadersGuardTests
         ["src/Ecr.Application/Calculations/Subjects/CalcSubjectViewRefresh.cs"] = (1, "Log text about the generated views."),
         ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (2, "Entity name of a finding; «a current run without results» — existence only."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "Counts leftovers of superseded runs."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] = (1,
+            "ReplacedCellsAsync: which cells of a submitted month the new run fills, by run, month and table instance; a calc subject's result has no "
+            + "table instance, and no number is shown."),
         ["src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs"] = (3,
             "ReadResultsAsync: rows of one month for the calc-subject panel, which shows the reason of the month above them (…/periods, checked "
             + "below); the search for superseded versions: periods only; ReadExportAsync: reads OutdatedReason of the view."),

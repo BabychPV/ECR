@@ -64,6 +64,8 @@ describe('nodeLifecycle', () => {
   it('referenceKindLabel: нові види мають свій ключ; невідомий - «other», не сирий код', () => {
     expect(referenceKindLabel('snapshots')).toBe('registries.referenceKind.snapshots');
     expect(referenceKindLabel('matchRules')).toBe('registries.referenceKind.matchRules');
+    expect(referenceKindLabel('approvedMatchRules')).toBe('registries.referenceKind.approvedMatchRules');
+    expect(referenceKindLabel('archivedMatchRules')).toBe('registries.referenceKind.archivedMatchRules');
     expect(referenceKindLabel('cells')).toBe('registries.referenceKind.cells');
     expect(referenceKindLabel('somethingNew')).toBe('registries.referenceKind.other');
   });
