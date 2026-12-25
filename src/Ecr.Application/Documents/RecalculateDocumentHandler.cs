@@ -513,6 +513,7 @@ public sealed class RecalculateDocumentHandler(
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month on the screen.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="year">The caller asks several months in one request; <c>null</c> - only this one.</param>
     internal static async Task<bool> MayRecalculateWholeAsync(
         Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, PeriodKey periodKey, CancellationToken ct,
         Issues.SheetsOfYear? year = null)
