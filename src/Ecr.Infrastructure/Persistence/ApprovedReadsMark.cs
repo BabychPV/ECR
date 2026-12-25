@@ -171,17 +171,20 @@ internal static partial class ApprovedReadsMark
     /// </summary>
     private const string WindowSql =
         """
-        DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL);
-        INSERT INTO @t (N, PeriodKey, Since)
-        SELECT N, PeriodKey, Since FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7));
+        -- Month, RunFrom, RunTo: which marks of a calculation (CalculationMark) are of the one the approval stands for; a mark is compared, not taken apart.
+        DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL, Month nchar(1) COLLATE Latin1_General_BIN2 NOT NULL,
+                          RunFrom nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunTo nchar(8) COLLATE Latin1_General_BIN2 NOT NULL);
+        INSERT INTO @t (N, PeriodKey, Since, Month, RunFrom, RunTo)
+        SELECT N, PeriodKey, Since, Month, RunFrom, RunTo
+          FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7), Month nchar(1), RunFrom nchar(8), RunTo nchar(8));
 
         DECLARE @w TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
                           Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
-                          RunMonth int NULL, RunStart datetime2(3) NULL,   -- of the calculation that wrote the record
+                          RunMonth nchar(1) COLLATE Latin1_General_BIN2 NULL, RunStart nchar(8) COLLATE Latin1_General_BIN2 NULL,   -- of the calculation that wrote the record
                           PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
         INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow, RunMonth, RunStart)
         SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue,
-               TRY_CONVERT(int, SUBSTRING(q.Mark, 1, 6)), TRY_CONVERT(datetime2(3), SUBSTRING(q.Mark, 8, 23), 126)
+               SUBSTRING(q.Mark, 2, 1), SUBSTRING(q.Mark, 3, 8)
           FROM (SELECT y.Y * 100 + v.V AS PeriodKey
                   FROM (SELECT PeriodKey / 100 AS Y, MAX(PeriodKey % 100) AS Last FROM @t GROUP BY PeriodKey / 100) AS y
                   JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V <= y.Last OR @later = 1) AS m
@@ -192,8 +195,7 @@ internal static partial class ApprovedReadsMark
           JOIN aud.CellChange AS x ON x.ChangedAt = c.ChangedAt AND x.Id = c.Id
          CROSS APPLY (SELECT CASE WHEN x.Origin = N'
         """
-        + CellChangeOrigins.Recalculation + "' AND x.CorrelationId LIKE N'" + CalculationMark.Head
-        + "%' THEN SUBSTRING(x.CorrelationId, LEN(N'" + CalculationMark.Head + "') + 1, 30) END AS Mark) AS q\n"
+        + CellChangeOrigins.Recalculation + "' AND x.CorrelationId LIKE N'" + CalculationMark.Pattern + "' THEN x.CorrelationId END AS Mark) AS q\n"
         + "OPTION (RECOMPILE, LOOP JOIN);\n";
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
@@ -244,9 +246,8 @@ internal static partial class ApprovedReadsMark
                 CROSS APPLY (SELECT TOP (1) CASE WHEN o.Own = 1 THEN c.IsNow ELSE c.Was END AS OldValue,
                                     CASE WHEN o.Own = 1 THEN v.ChangedAt ELSE c.ChangedAt END AS ChangedAt
                                FROM @w AS c
-                              -- As ApprovedNumbersMoment.IsStart; both ends are moved forward, since the moment may be the first one there is.
-                              CROSS APPLY (SELECT CASE WHEN c.RunMonth <= t.PeriodKey AND c.RunStart <= DATEADD(millisecond, 1, t.Since)
-                                                            AND DATEADD(millisecond, 1, c.RunStart) >= t.Since THEN 1 ELSE 0 END AS Own) AS o
+                              -- As ApprovedNumbersMoment.IsStart: a millisecond on either side.
+                              CROSS APPLY (SELECT CASE WHEN c.RunMonth <= t.Month AND c.RunStart BETWEEN t.RunFrom AND t.RunTo THEN 1 ELSE 0 END AS Own) AS o
                               WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
                                 AND c.ChangedAt > t.Since AND c.Origin NOT IN
         """
@@ -474,7 +475,11 @@ internal static partial class ApprovedReadsMark
         object[] Window() =>
         [
             new SqlParameter("@document", documentId),
-            new SqlParameter("@targets", JsonSerializer.Serialize(targets.Select((t, n) => new { N = n, t.PeriodKey, t.Since }))),
+            new SqlParameter("@targets", JsonSerializer.Serialize(targets.Select((t, n) => new
+            {
+                N = n, t.PeriodKey, t.Since, Month = CalculationMark.MonthOf(t.PeriodKey),
+                RunFrom = CalculationMark.StartOf(t.Since, -1), RunTo = CalculationMark.StartOf(t.Since, 1),
+            }))),
             new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) },
             new SqlParameter("@rows", WindowRows),
             new SqlParameter("@later", targets.Exists(t => t.OtherMonths)),
