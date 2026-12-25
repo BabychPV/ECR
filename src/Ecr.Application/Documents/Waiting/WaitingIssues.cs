@@ -19,10 +19,16 @@ namespace Ecr.Application.Documents.Waiting;
 /// <param name="Stamp">What the reader sees; sent back with the decision.</param>
 /// <param name="LeftAt">When it was decided (UTC).</param>
 /// <param name="LeftBy">Who decided.</param>
-/// <param name="Values">The first of them, a hundred at most.</param>
+/// <param name="Values">The first of them, a hundred at most; the next ones are asked for in pages.</param>
+/// <param name="HiddenCount">Left as approved, in tables and columns the reader may not see: how many, nothing else.</param>
 public sealed record WaitingIssueDto(
     IReadOnlyList<WaitingBlockingPeriodDto> Blocking, bool OtherSheet, string State, bool Left, int Count, DateTime Since,
-    string Stamp, DateTime? LeftAt, string? LeftBy, IReadOnlyList<WaitingIssueValueDto> Values);
+    string Stamp, DateTime? LeftAt, string? LeftBy, IReadOnlyList<WaitingIssueValueDto> Values, int HiddenCount);
+
+/// <summary>Some of the values of one issue.</summary>
+/// <param name="Total">How many values the issue has.</param>
+/// <param name="Items">A hundred of them at most, in the order of the issue.</param>
+public sealed record WaitingValuesPageDto(int Total, IReadOnlyList<WaitingIssueValueDto> Items);
 
 /// <summary>An approved period that holds values back.</summary>
 /// <param name="SheetCode">Sheet to reopen.</param>
@@ -47,9 +53,11 @@ public sealed record WaitingBlockingPeriodDto(string? SheetCode, int SheetDefId,
 /// <param name="Source">What the source has; <c>null</c> — it clears the cell.</param>
 /// <param name="SourceName">Name of the source.</param>
 /// <param name="Reason">Why the last run did not write it.</param>
+/// <param name="LeftAt">When the approved value was left (UTC); <c>null</c> — the question is open.</param>
+/// <param name="LeftBy">Who left it.</param>
 public sealed record WaitingIssueValueDto(
     string? SheetCode, string TableCode, long? SheetCopyId, int PeriodKey, bool Shared, string RowKey, string ColumnCode, string DataType,
-    int? Scale, bool RowExists, string? Approved, string? Source, string? SourceName, string Reason);
+    int? Scale, bool RowExists, string? Approved, string? Source, string? SourceName, string Reason, DateTime? LeftAt, string? LeftBy);
 
 /// <summary>What the person has seen against what there is now.</summary>
 public enum WaitingMatch
@@ -123,14 +131,29 @@ public sealed class WaitingIssues(
                     i.Stamp,
                     last?.LeftAt,
                     last is null ? null : found.Rows[last].LeftBy,
-                    [
-                        .. i.Values.Take(ShownValues).Select(v => found.Rows[v]).Select(r => new WaitingIssueValueDto(
-                            found.ScopeOf(r.Value.PeriodKey).SheetCodeOf(r.SheetDefId), r.TableCode, r.SheetCopyId, r.Value.PeriodKey,
-                            r.Shared, r.Value.RowKey, r.ColumnCode, r.DataType.ToString(), r.Scale, r.RowExists, r.Approved, r.Source, r.SourceName,
-                            r.Value.Reason.ToString())),
-                    ]);
+                    found.Shown(i, 0),
+                    i.Left ? i.Hidden : 0);
             }),
         ];
+    }
+
+    /// <summary>The next values of an issue the reader has on the screen.</summary>
+    /// <param name="profile">Reader.</param>
+    /// <param name="documentId">Document; the reader may see it.</param>
+    /// <param name="periodKey">Period on the screen; of a yearly document any of its year.</param>
+    /// <param name="stamp">The issue.</param>
+    /// <param name="left">It is left as approved, or still open.</param>
+    /// <param name="skip">How many values the reader has already.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> — there is no such issue any more.</returns>
+    public async Task<WaitingValuesPageDto?> PageAsync(
+        AccessProfile profile, long documentId, int periodKey, string stamp, bool left, int skip, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var found = await FindAsync(profile, documentId, [periodKey], ct).ConfigureAwait(false);
+        return found.Issues.FirstOrDefault(i => i.Left == left && string.Equals(i.Stamp, stamp, StringComparison.Ordinal)) is { } issue
+            ? new WaitingValuesPageDto(issue.Values.Count, found.Shown(issue, skip))
+            : null;
     }
 
     /// <summary>The issue a person decides about, as it is now.</summary>
@@ -205,7 +228,8 @@ public sealed class WaitingIssues(
                 (sheet, period) => visible.Contains(period) && found.ScopeOf(period).CanReadSheet(sheet),
                 value => rows[value].Shared,
                 period => years.GetValueOrDefault(new PeriodKey(period).Year) ?? [period],
-                value => rows[value].ApprovedText),
+                value => rows[value].ApprovedText,
+                visible.Contains),
             clock.UtcNow);
         return found with { Issues = issues };
     }
@@ -264,6 +288,15 @@ public sealed class WaitingIssues(
 
         public WaitingSheetState? StateOf(int sheetDefId, long? copyId, int periodKey)
             => Facts.States.GetValueOrDefault((sheetDefId, copyId, periodKey));
+
+        public IReadOnlyList<WaitingIssueValueDto> Shown(WaitingValueIssue issue, int skip)
+            =>
+            [
+                .. issue.Values.Skip(skip).Take(ShownValues).Select(v => Rows[v]).Select(r => new WaitingIssueValueDto(
+                    ScopeOf(r.Value.PeriodKey).SheetCodeOf(r.SheetDefId), r.TableCode, r.SheetCopyId, r.Value.PeriodKey,
+                    r.Shared, r.Value.RowKey, r.ColumnCode, r.DataType.ToString(), r.Scale, r.RowExists, r.Approved, r.Source, r.SourceName,
+                    r.Value.Reason.ToString(), issue.Left ? r.Value.LeftAt : null, issue.Left ? r.LeftBy : null)),
+            ];
 
         public DocumentReadScope ScopeOf(int periodKey)
         {

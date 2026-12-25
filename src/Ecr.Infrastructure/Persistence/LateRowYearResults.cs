@@ -37,7 +37,7 @@ internal static class LateRowYearResults
     /// row and the number of rows without a current result, those the methodology leaves out included (<see cref="FindAsync"/> takes them out).
     /// </summary>
     /// <remarks>The order is fixed: the approvals of a document are few, and only the approved sheets of the first month ask for rows.</remarks>
-    public const string ColumnsSql = $"""
+    private const string ColumnsSql = $"""
         INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
           ON a.DocumentId = x.d AND a.PeriodKey >= @lateFrom AND a.PeriodKey <= @lateTo AND a.SheetCopyId IS NULL
              AND a.Status = 2 AND a.ApprovedRowMark IS NOT NULL                                                    -- 2: Approved
@@ -51,6 +51,24 @@ internal static class LateRowYearResults
                      FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                      WHERE {LateRow}) late
         WHERE late.n > 0
+          AND NOT EXISTS (SELECT 1 FROM doc.Period p WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey / 100 * 100 AND p.PeriodKey < a.PeriodKey)
+        """;
+
+    /// <summary>
+    /// After a source <c>x</c> as for <see cref="ColumnsSql"/>: the documents (<c>a.DocumentId</c>) with a row added after the approval of
+    /// the first month, whether its results are missing or not. Cheap: the list of documents asks it for every document.
+    /// </summary>
+    public const string DocumentsSql = """
+        INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
+          ON a.DocumentId = x.d AND a.PeriodKey >= @lateFrom AND a.PeriodKey <= @lateTo AND a.SheetCopyId IS NULL
+             AND a.Status = 2 AND a.ApprovedRowMark IS NOT NULL                                                    -- 2: Approved
+        INNER LOOP JOIN cfg.SheetDef s ON s.Id = a.SheetDefId
+        INNER LOOP JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId AND v.Layout = 1 AND v.WorkflowMode <> 1   -- 1: YearWithMonthColumns, 1: None
+        INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = s.Id AND t.IsDeleted = 0
+        INNER LOOP JOIN doc.TableInstance i ON i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = t.Id AND i.SheetCopyId IS NULL
+        WHERE EXISTS (SELECT 1 FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                      WHERE r.PeriodKey = a.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0 AND r.RowDefId IS NULL
+                        AND r.Id > a.ApprovedRowMark)
           AND NOT EXISTS (SELECT 1 FROM doc.Period p WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey / 100 * 100 AND p.PeriodKey < a.PeriodKey)
         """;
 
@@ -130,23 +148,21 @@ internal static class LateRowYearResults
     }
 
     /// <summary>
-    /// How many entries of each document <see cref="ColumnsSql"/> gives although the methodology leaves all their rows out: a count made by
-    /// that text alone is too high by this number. Sheets that are excluded from their document are not counted, as in the counts.
+    /// How many columns of each document miss a result of the year; a document without any is not in the answer. Sheets that are excluded
+    /// from their document are not counted, as in the counts.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="exclusion">Which rows a methodology leaves out; <c>null</c> - worked out over the same context.</param>
-    /// <param name="documentIds">Documents that have such entries.</param>
+    /// <param name="documentIds">Documents <see cref="DocumentsSql"/> gave.</param>
     /// <param name="from">First month.</param>
     /// <param name="to">Last month.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<IReadOnlyDictionary<long, int>> LeftOutAsync(
+    public static async Task<IReadOnlyDictionary<long, int>> CountAsync(
         EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, CancellationToken ct)
         => (await FindAsync(db, exclusion, documentIds, from, to, ct).ConfigureAwait(false))
-            .Where(f => !f.Excluded)
-            .GroupBy(f => (f.DocumentId, f.PeriodKey, f.TableDefId, f.ColumnCode))
-            .Where(g => g.All(f => f.Rows == 0))
-            .GroupBy(g => g.Key.DocumentId)
-            .ToDictionary(g => g.Key, g => g.Count());
+            .Where(f => !f.Excluded && f.Rows > 0)
+            .GroupBy(f => f.DocumentId)
+            .ToDictionary(g => g.Key, g => g.Select(f => (f.PeriodKey, f.TableDefId, f.ColumnCode)).Distinct().Count());
 
     /// <summary>The entries with the rows the methodology counts; an entry without any is kept with no rows.</summary>
     /// <remarks>

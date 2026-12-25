@@ -155,6 +155,20 @@ public sealed class WaitingValueStepsTests
         Assert.False(Assert.Single(Issues([value], approved: null)).Left);
     }
 
+    /// <summary>Values of a hidden column are counted beside those of the same months and the same answer, and a period out of sight says nothing.</summary>
+    [Fact]
+    public void Hidden_values_are_only_counted_with_the_issue_they_belong_to()
+    {
+        var blocker = new WaitingBlocker(Own, null, [January], false);
+        WaitingCellValue[] values = [Value(OfMonth, blocker), Value(OfMonth + 5, blocker), Value(OfMonth + 6, new WaitingBlocker(Own, null, [March], false))];
+        WaitingValueIssue Of(bool period) => Assert.Single(WaitingValueIssue.Of(
+            values, (_, _, _) => new WaitingSheetState(DocumentStatus.Approved, null, null),
+            Sight((_, column, _) => column == OfMonth) with { CanSeePeriod = _ => period }, T0));
+
+        Assert.Equal((1, 1), (Of(true).Values.Count, Of(true).Hidden));
+        Assert.Equal((1, 0), (Of(false).Values.Count, Of(false).Hidden));
+    }
+
     [Fact]
     public void After_the_return_the_value_is_being_written_and_later_it_is_said_that_it_was_not()
     {
@@ -198,7 +212,7 @@ public sealed class WaitingValueStepsTests
         Func<int, int, int, bool>? canSeeCell = null, Func<int, int, bool>? canSeeSheet = null, string? approved = null)
         => new(
             canSeeCell ?? ((_, _, _) => true), canSeeSheet ?? ((_, _) => true), value => value.ColumnDefId != OfMonth, _ => [January, March],
-            _ => approved);
+            _ => approved, _ => true);
 
     private static WaitingCellOutcome Held(string row, params WaitingBlocker[] blockers)
         => new(new(row, Shared), WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, "1", blockers, 2, 5);

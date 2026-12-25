@@ -404,8 +404,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         }
 
         await db.SaveChangesAsync();
-        await db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
-            .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedRowMark, 0L));
+        await SetApprovedAsync(long.MaxValue);
+        var without = await MeasureAsync(200);
+        await SetApprovedAsync(0L);
 
         // The rule of a methodology is that of its version in force at the end of the month.
         (await db.MethodologyVersions.SingleAsync(v => v.MethodologyId == f.MethodologyId))
@@ -415,28 +416,44 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         var few = await MeasureAsync(10);
         var many = await MeasureAsync(200);
 
-        var report = $"10 documents: {few}; 200 documents: {many}";
+        var withoutRule = await MeasureAsync(200, new NoRule());
+        var report = $"10 documents: {few}; 200 documents: {many}, approved without late rows {without}, with late rows and no rule {withoutRule}";
         output.WriteLine(report);
         Assert.True(few.Commands == many.Commands && many.Pages / 200.0 <= few.Pages / 10.0, report);
 
-        async Task<(int Commands, long Pages)> MeasureAsync(int count)
+        // Everybody opens the list. Measured with 3 columns and 5 late rows in every document: 58,896 pages; when the counting read the late
+        // rows a second time, 79,711. Approved documents without late rows cost one command.
+        Assert.True(many.Pages <= 70_000 && withoutRule.Pages <= 42_000 && without is { Commands: 1, Pages: <= 12_000 }, report);
+
+        Task SetApprovedAsync(long mark)
+            => db.ApprovalStates.Where(a => a.PeriodKey == f.Period && a.SheetDefId == f.Document.SheetDefId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedRowMark, mark));
+
+        async Task<(int Commands, long Pages)> MeasureAsync(int count, IRowExclusion? other = null)
         {
             var counter = new CommandCounter();
             await using var read = sql.CreateContext(counter);
             await read.Database.OpenConnectionAsync();
             var ids = documents.Take(count).Select(d => d.Id).ToList();
             var months = IssueMonths.Year(f.Period / 100);
-            _ = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
+            _ = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
             var before = await PagesAsync(read);
             counter.Count = 0;
-            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
+            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
             var commands = counter.Count;
-            Assert.All(ids, id => Assert.Equal(0, counts[id].Warnings));
+            Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
             return (commands, await PagesAsync(read) - before);
         }
 
         static Task<long> PagesAsync(EcrDbContext read)
             => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
+    private sealed class NoRule : IRowExclusion
+    {
+        public Task<IReadOnlyDictionary<int, RowExclusionRule>> ForVersionsAsync(
+            int templateVersionId, int tableDefId, IReadOnlyCollection<RowExclusionVersion> versions, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<int, RowExclusionRule>>(versions.ToDictionary(v => v.MethodologyVersionId, _ => RowExclusionRule.None));
     }
 
     /// <summary>A methodology that leaves out every row, whatever the column says.</summary>

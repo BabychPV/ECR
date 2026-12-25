@@ -84,6 +84,65 @@ public sealed class SetRowActivityFilterMarksTests
         Assert.Equal([Closed, 202609, 202610], Assert.Single(_jobs).Periods);
     }
 
+    /// <summary>
+    /// A filter that reaches 1,000 documents, each with four months in two tables: one job for a document with all its months that are not
+    /// approved, one question for the months and one mark for all. The save asks
+    /// the stores as often for 10 documents; what the statements behind them cost is in <c>BindingMonthStoreCostTests</c>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    [Trait("AC", "AC-P")]
+    public async Task A_thousand_documents_get_one_job_each()
+    {
+        const int documents = 1000;
+        // As the queue in the database does: the jobs are asked for in portions.
+        _trigger.RequestsCascadesInBatch.Returns(true);
+        _trigger.RequestSourceCascadesAsync(
+                Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var asked = call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0).GroupBy(t => t.DocumentId)
+                    .Select(g => (g.Key, Periods: g.Select(t => t.PeriodKey.Value).Order().ToArray())).ToList();
+                _jobs.AddRange(asked);
+                return (IReadOnlyList<SourceCascadeEnqueued>)[.. asked.Select(a => new SourceCascadeEnqueued("job", a.Periods))];
+            });
+        var ofTen = await SaveForAsync(10);
+        _jobs.Clear();
+        _marks = 0;
+        _trigger.ClearReceivedCalls();
+        var ofAll = await SaveForAsync(documents);
+
+        Assert.True(ofTen > 0, "The questions to the stores are not counted.");
+        Assert.Equal(ofTen, ofAll);
+        Assert.Equal(Enumerable.Range(1, documents).Select(d => (long)d), _jobs.Select(j => j.DocumentId).Order());
+        Assert.All(_jobs, job => Assert.Equal([Closed, 202609, 202610], job.Periods));
+        Assert.Equal(1, _marks);
+        await _months.Received(1).ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+        await _trigger.Received(documents / SourceCascadeRequests.PortionSize).RequestSourceCascadesAsync(
+            Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>());
+        await _trigger.DidNotReceive().RequestSourceCascadeAsync(
+            Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(), Arg.Any<CancellationToken>());
+
+        async Task<int> SaveForAsync(int count)
+        {
+            _months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                .Returns((IReadOnlyList<CalculatedTableMonth>)
+                    [.. Enumerable.Range(1, count).SelectMany(d => new[]
+                    {
+                        Month(d, Closed), Month(d, 202608, approved: true), Month(d, 202609), Month(d, 202610),
+                    })]);
+            object[] stores = [_drafts, _uses, _uow, _access, _audit, _bindings, _months];
+            foreach (var store in stores)
+            {
+                store.ClearReceivedCalls();
+            }
+
+            await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
+            return stores.Sum(s => s.ReceivedCalls().Count());
+        }
+    }
+
     /// <summary>The same value, also with spaces around it or as an empty text: no save, no record, no job.</summary>
     [Theory]
     [InlineData("STATUS:Running", " STATUS:Running ")]

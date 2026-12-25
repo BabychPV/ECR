@@ -31,17 +31,16 @@ namespace Ecr.Infrastructure.Jobs;
 /// <see cref="AuditWriter"/> calls it in the transaction of the write: a common column written by a person or an import, and what the
 /// formulas of the edit write (<see cref="FollowFormulas"/>). A mark that cannot be written takes the value back with it. Month columns that
 /// a script reads for another month are looked for by the job of the edit (<see cref="OnMonthInputsAsync"/>), not in every edit of a month;
-/// there a failure fails the job, and its next attempt has the same columns.
+/// there a failure fails the job, and its next attempt has the same columns. A job that ends without its result leaves the marks of what it
+/// did not work out (<see cref="FailedFormulaJobMarks"/>).
 /// </para>
 /// </remarks>
-public sealed class ReaderMonthMarks(
+public sealed partial class ReaderMonthMarks(
     EcrDbContext db, IClock clock, ITemplateLayoutRegistry? layouts = null, IScriptRuntimeStore? scripts = null,
     // Remembers the columns that no other month reads: an edit of a month then asks nothing. Without it every edit asks.
     IMemoryCache? memory = null, CacheLifetimes? lifetimes = null,
     // The names under which scripts read a column; without it only common columns written by people are marked.
-    IMetadataCache? metadata = null,
-    // The gate of the automatic recalculation: the formulas of a document without methodologies then ask the database nothing.
-    BoundTablesCache? boundTables = null)
+    IMetadataCache? metadata = null)
 {
     private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool Frozen);
 
@@ -178,12 +177,13 @@ public sealed class ReaderMonthMarks(
     private async Task MarkReadersAsync(
         EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
     {
-        if (metadata is null || await HasNoMethodologyAsync(pass, ct).ConfigureAwait(false))
+        var asked = cells.Distinct().ToList();
+        if (metadata is null || StaysInItsMonths(pass, asked))
         {
             return;
         }
 
-        foreach (var ofYear in cells.Distinct().GroupBy(c => (c.DocumentId, Year: c.PeriodKey / 100)).ToList())
+        foreach (var ofYear in asked.GroupBy(c => (c.DocumentId, Year: c.PeriodKey / 100)).ToList())
         {
             var (documentId, year) = ofYear.Key;
             var readers = await ReadersAsync(documentId, year, ct).ConfigureAwait(false);
@@ -246,28 +246,14 @@ public sealed class ReaderMonthMarks(
     }
 
     /// <summary>
-    /// No table of the document has a methodology. Bindings are remembered for <see cref="BoundTablesCache.Lifetime"/>, as for the automatic
-    /// recalculation; anything not known is asked.
+    /// Written in the edited months only, and with a page per month: the edited months have it in their own journal, there is nothing to mark
+    /// and nothing to ask the database. "The document has no methodology" is not used to save the reads: that answer is remembered for a
+    /// minute (<see cref="BoundTablesCache"/>), and nothing repairs the mark missed for a methodology bound meanwhile.
     /// </summary>
-    private async Task<bool> HasNoMethodologyAsync(EditPass pass, CancellationToken ct)
-    {
-        if (boundTables is null || metadata is null || pass.TemplateVersions?.Invoke() is not { Count: > 0 } versions)
-        {
-            return false;
-        }
-
-        var bound = await boundTables.GetAsync(db, ct).ConfigureAwait(false);
-        foreach (var versionId in versions)
-        {
-            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-            if (snapshot.Sheets.SelectMany(s => s.Tables).Any(t => bound.Contains(t.Id)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private bool StaysInItsMonths(EditPass pass, List<(long DocumentId, int PeriodKey, int ColumnDefId)> cells)
+        => pass.TemplateVersions?.Invoke() is { Count: > 0 } versions
+           && !versions.Any(v => layouts?.IsYearVersion(v) == true)
+           && cells.TrueForAll(c => pass.Months.Contains(c.PeriodKey));
 
     private async Task<Dictionary<int, int>> VersionsOfAsync(EditPass pass, IEnumerable<int> columnIds, CancellationToken ct)
     {
@@ -291,9 +277,13 @@ public sealed class ReaderMonthMarks(
         return pass.Versions;
     }
 
-    /// <summary>Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change.</summary>
+    /// <summary>
+    /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
+    /// <paramref name="marked"/>, and adds them there.
+    /// </summary>
     private async Task MarkAsync(
-        long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct)
+        long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
+        HashSet<(int, int)>? marked = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
@@ -308,6 +298,7 @@ public sealed class ReaderMonthMarks(
         }
 
         var missing = await UnmarkedAsync(documentId, from, to, except, readers.TablesOf(methodologies), ct).ConfigureAwait(false);
+        missing.RemoveAll(m => marked?.Add((m.PeriodKey, m.SheetDefId)) == false);
         if (missing.Count > 0)
         {
             await OutOfDateMarks

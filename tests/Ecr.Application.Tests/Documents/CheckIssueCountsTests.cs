@@ -52,6 +52,26 @@ public sealed class CheckIssueCountsTests
         Assert.StartsWith("[" + CheckIssueCounts.SavedStart, CheckIssueCounts.Of([], SheetOfTable).AddTo("[]"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A check made while a recalculation is awaited does not count what the recalculation will clear. If that recalculation fails, its
+    /// number is too small and nothing would say so: such a check never gives the list an exact number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public void Check_made_while_a_recalculation_is_awaited_belongs_to_no_run()
+    {
+        var note = new CheckSourceNote(2, "AB12", 77);
+        foreach (var gate in SheetMonthState.ShortLivedGateKeys)
+        {
+            var counts = CheckIssueCounts.Of([Finding("ECR-SUB-4221", 0, null) with { MessageKey = gate }], SheetOfTable, note);
+
+            Assert.True(counts.Source == note with { RunId = CheckSourceNote.Awaited }, $"{gate}: {counts.Source}");
+        }
+
+        Assert.Equal(note, CheckIssueCounts.Of([Finding("CAP", 31, "R1")], SheetOfTable, note).Source);
+        Assert.Null(CheckIssueCounts.Of([], SheetOfTable).Source);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(3)]
