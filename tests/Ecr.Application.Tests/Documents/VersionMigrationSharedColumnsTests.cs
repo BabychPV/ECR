@@ -107,6 +107,45 @@ public sealed class VersionMigrationSharedColumnsTests
     }
 
     /// <summary>
+    /// The approved months a changed formula of C makes different, in a year of twelve months: exactly those the recalculation writes over.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 1, 2, 3 }, true)]
+    [InlineData(new[] { 1 }, true)]
+    [InlineData(new[] { 1, 3 }, true)]
+    [InlineData(new[] { 2 }, true)]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, false)]
+    public void Every_approved_month_is_named_while_one_is_open(int[] approved, bool changes)
+        => Assert.Equal(changes ? approved : [], MonthsOf(Plan(sharedFormula: C), [.. approved.Select(m => new VersionMigrationLockedSheet(5, 92, 202600 + m, "Approved"))]));
+
+    /// <summary>A submitted month is written with a mark, and a copy of the sheet has a number of its own under its own approval.</summary>
+    [Theory]
+    [InlineData("Submitted", null)]
+    [InlineData("Approved", 77L)]
+    public void A_submitted_month_and_a_copy_are_not_named(string status, long? copy)
+        => Assert.Empty(MonthsOf(Plan(sharedFormula: C), [new(5, 92, 202601, status, copy), new(5, 92, 202603, status, copy)]));
+
+    /// <summary>With every other month submitted the year is not approved as a whole, so it is still written.</summary>
+    [Fact]
+    public void Submitted_months_beside_an_approved_january_leave_the_year_open()
+        => Assert.Equal([1], MonthsOf(
+            Plan(sharedFormula: C),
+            [.. Enumerable.Range(1, 12).Select(m => new VersionMigrationLockedSheet(5, 92, 202600 + m, m == 1 ? "Approved" : "Submitted"))]));
+
+    /// <summary>A result of a methodology is worked out for the first month: its approval keeps it, that of a later month doesn't.</summary>
+    [Theory]
+    [InlineData(new[] { 1, 2, 3 }, false)]
+    [InlineData(new[] { 2 }, true)]
+    public void A_result_of_a_methodology_follows_the_first_month(int[] approved, bool changes)
+        => Assert.Equal(changes ? approved : [], MonthsOf(Plan(sharedFormula: K), [.. approved.Select(m => new VersionMigrationLockedSheet(5, 91, 202600 + m, "Approved"))]));
+
+    private static int[] MonthsOf(VersionMigrationPlan plan, IReadOnlyList<VersionMigrationLockedSheet> states)
+        => [.. LockedMonthChanges.Find(
+                states, plan, Graph([]), [], yearTarget: true, bindingColumns: [], hidden: [], yearSource: true,
+                [.. Enumerable.Range(202601, 12)])
+            .Months.Select(m => m.PeriodKey - 202600).Order()];
+
+    /// <summary>
     /// A hidden column of a year template: a shared number stands in the first month and every approved month of the original shows it, a
     /// number of the month and one of a copy only where they stand. Another binding reaches the copy too.
     /// </summary>

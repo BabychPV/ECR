@@ -32,6 +32,8 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
     [InlineData(new[] { 1, 2, 3 })]
+    [InlineData(new[] { 1 })]
+    [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
     public async Task A_formula_changed_by_the_new_version_does_not_change_an_approved_month(int[] approved)
     {
@@ -82,6 +84,8 @@ public sealed partial class MonthMirrorRowsApiTests
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
     [InlineData(new[] { 1, 2, 3 })]
+    [InlineData(new[] { 1 })]
+    [InlineData(new[] { 1, 3 })]
     [InlineData(new[] { 2 })]
     public async Task A_total_with_another_formula_is_named_before_the_move(int[] approved)
     {
