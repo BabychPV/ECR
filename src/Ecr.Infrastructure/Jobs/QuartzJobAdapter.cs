@@ -272,12 +272,27 @@ public sealed partial class QuartzJobAdapter(
                 QuartzDocumentFifo.Forget(context.Scheduler.SchedulerName, jobId);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException || jobCancel.IsCancellationRequested)
         {
             // Скасування — не провал: його попросили. Але й не успіх, і стан
             // мусить це розрізняти.
+            // ⛔ An interrupted command of the database ends with a SqlException, not with a cancellation. Repeated, it would run although it
+            // was cancelled; when the service stops, no attempt follows, and a row left open looks like a job lost by a crash.
+            // ⛔ Only an interrupted job: one that ends by itself while the service stops stays open, or it is not stored for the next process.
+            if (ex is not OperationCanceledException)
+            {
+                provider.GetService<EcrDbContext>()?.ChangeTracker.Clear();
+                LogJobInterrupted(logger, jobId, typeName ?? "—", ex);
+            }
+
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
             await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
+            if (context.Get(QuartzJobScheduler.StaysOpenKey) is true)
+            {
+                LogRowStaysOpen(logger, jobId, typeName ?? "—");
+                throw;
+            }
+
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
                 .ConfigureAwait(false);
 
@@ -441,7 +456,8 @@ public sealed partial class QuartzJobAdapter(
 
     /// <summary>
     /// The job ends without its result: the months that read what it had to work out are marked before its row says so, that is while the
-    /// submission still waits for it.
+    /// submission still waits for it. Also when the service stops, though the job is stored for the next process then: the storing may fail,
+    /// and the run that follows takes the mark away.
     /// </summary>
     private async Task MarkReadersOfNotDoneAsync(string jobId, string? typeName, string? payload)
     {
@@ -450,10 +466,19 @@ public sealed partial class QuartzJobAdapter(
             return;
         }
 
-        await using var scope = services.CreateAsyncScope();
-        if (scope.ServiceProvider.GetService<FailedFormulaJobMarks>() is { } marks)
+        try
         {
-            await marks.OnNotDoneAsync(jobId, payload, CancellationToken.None).ConfigureAwait(false);
+            await using var scope = services.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<FailedFormulaJobMarks>() is { } marks)
+            {
+                await marks.OnNotDoneAsync(jobId, payload, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // The job is over with or without the marks: its row must be closed.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogReadersNotMarked(logger, jobId, ex);
         }
     }
 
@@ -902,6 +927,15 @@ public sealed partial class QuartzJobAdapter(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) runs despite the maintenance window pause (year {Year}): it is allow-listed.")]
     private static partial void LogRunsDuringMaintenance(ILogger logger, string jobId, string typeName, int year);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) was interrupted by the stop of the service and is not stored: its row stays open, and the next start queues it again.")]
+    private static partial void LogRowStaysOpen(ILogger logger, string jobId, string typeName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) was interrupted.")]
+    private static partial void LogJobInterrupted(ILogger logger, string jobId, string typeName, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ended without a result, and the months that read the edit could not be marked: their results look valid and are not.")]
+    private static partial void LogReadersNotMarked(ILogger logger, string jobId, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {TypeName} ({JobId}) is not registered.")]
     private static partial void LogUnknownJob(ILogger logger, string typeName, string jobId);

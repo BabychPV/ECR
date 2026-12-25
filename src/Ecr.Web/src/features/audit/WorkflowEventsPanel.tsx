@@ -19,6 +19,7 @@ import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format';
+import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { humanizeIdentifier } from './auditLabels';
 import './auditTable.css';
@@ -56,7 +57,7 @@ export function workflowActionLabel(action: string): string {
 
 /** The comment of a person; for source data after the submission — what came, in words. */
 function commentText(event: WorkflowEventPage['items'][number]): string | null {
-  return countsSourceValues(event.action) ? sourceRefreshText(event.comment) : (event.comment ?? null);
+  return countsSourceValues(event.action) ? sourceRefreshText(event.comment) : event.comment == null ? null : approvalReasonText(event.comment);
 }
 
 /** Comment for a cell: plain text truncated with «…»; the full one is in `title`. */
