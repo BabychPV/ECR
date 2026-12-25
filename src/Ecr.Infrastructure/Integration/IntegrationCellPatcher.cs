@@ -546,9 +546,14 @@ public sealed partial class IntegrationCellPatcher(
         var written = target.Plan!.Rows.SelectMany(r => r.Cells.Select(c => (r.RowKey, c.ColumnCode))).ToHashSet();
         foreach (var cell in target.Cells)
         {
-            if ((cell.Governed ? target.Owners?.Months : target.MonthOf) is { } months
-                && months.TryGetValue(cell.ColumnDefId, out var month)
-                && (month != target.PeriodKey.Value || cell.YearWindow is not null)
+            // Written from the month that keeps it: no other owner was looked up (KeepsOwnMonthAsync), and a later month may still have answered.
+            var month = target.PeriodKey.Value;
+            if ((cell.Governed ? target.Owners?.Months : target.MonthOf) is { } months && !months.TryGetValue(cell.ColumnDefId, out month))
+            {
+                continue;
+            }
+
+            if ((month != target.PeriodKey.Value || cell.YearWindow is not null)
                 && target.ColumnById[cell.ColumnDefId].Code is var code
                 && written.Contains((cell.RowKey, code)))
             {
