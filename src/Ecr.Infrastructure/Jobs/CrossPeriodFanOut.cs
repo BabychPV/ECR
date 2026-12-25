@@ -594,18 +594,18 @@ public sealed class CrossPeriodFanOut(
             return known;
         }
 
-        var from = year * 100;
-        var to = from + 99;
+        var first = year * 100;
+        var last = first + 99;
         var rows = await (
                 from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && i.PeriodKeyValue >= from && i.PeriodKeyValue <= to
+                where i.DocumentId == documentId && i.PeriodKeyValue >= first && i.PeriodKeyValue <= last
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                 select new { i.PeriodKeyValue, s.TemplateVersionId })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKeyValue - from, r.TemplateVersionId))];
+        IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKeyValue - first, r.TemplateVersionId))];
         if (shared is not null)
         {
             shared.MonthVersions[(documentId, year)] = months;
