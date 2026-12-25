@@ -47,6 +47,12 @@ public sealed record RowWindowFetchRequest(long TableInstanceId, int PeriodKey)
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? ConflictsSince { get; init; }
 
+    /// <summary>
+    /// A person asks for the newest values: a row read before this moment is read again, though its window is closed and its number is complete.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? NewestSince { get; init; }
+
     /// <summary>Which repeat after a row that was changed at every attempt this is; 0 - none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int Repeat { get; init; }

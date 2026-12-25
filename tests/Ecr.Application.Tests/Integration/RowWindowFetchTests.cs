@@ -334,6 +334,24 @@ public sealed class RowWindowFetchTests
         Assert.False(RowWindowFetch.NeedsFetch(stored, Span, 0, Now));
     }
 
+    /// <summary>
+    /// A person asks for the newest values: a complete number of a closed window that was read before that is asked for again, once in the pass; a
+    /// number a person has typed is not.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Card", "D43")]
+    public void A_complete_number_of_a_closed_window_is_asked_for_again_when_a_person_wants_the_newest()
+    {
+        var stored = Stored(RowWindowValueStatus.Fetched);
+        var later = stored.RetrievedAt.AddMinutes(1);
+
+        Assert.True(RowWindowFetch.NeedsFetch(stored, Span, 0, Now, newestSince: later));
+        Assert.False(RowWindowFetch.NeedsFetch(stored, Span, 0, Now, newestSince: stored.RetrievedAt));
+        Assert.False(RowWindowFetch.NeedsFetch(stored, Span, 0, Now, triedSince: stored.RetrievedAt, newestSince: later));
+        Assert.False(RowWindowFetch.NeedsFetch(Stored(RowWindowValueStatus.KeptManual), Span, 0, Now, newestSince: later));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Directive", "HSE301-A1")]

@@ -185,9 +185,13 @@ public static class RowWindowFetch
     /// <param name="triedSince">
     /// A pass over the rows began then: what it has read already, with whatever result, is not read again in the same pass.
     /// </param>
+    /// <param name="newestSince">
+    /// A person asks for the newest values: what was read before that is read again, whatever came then. Only a number a person has typed is not
+    /// asked for, it stays anyway.
+    /// </param>
     public static bool NeedsFetch(
         RowWindowValue? current, RowWindowSpan span, int refetchWithinDays, DateTime utcNow, RowWindowProvenance? expected = null,
-        DateTime? triedSince = null)
+        DateTime? triedSince = null, DateTime? newestSince = null)
     {
         ArgumentNullException.ThrowIfNull(span);
 
@@ -217,6 +221,11 @@ public static class RowWindowFetch
         if (triedSince is { } since && current.RetrievedAt >= since)
         {
             return false;
+        }
+
+        if (newestSince is { } newest && current.RetrievedAt < newest && current.Status != RowWindowValueStatus.KeptManual)
+        {
+            return true;
         }
 
         // ⛔ Вікно недочитане: читали, коли воно ще тривало, — значення було неповним.

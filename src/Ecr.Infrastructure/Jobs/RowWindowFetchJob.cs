@@ -57,6 +57,7 @@ public sealed partial class RowWindowFetchJob(
     private long? _mark;
     private bool _conflicts;
     private DateTime? _conflictsSince;
+    private DateTime? _newestSince;
 
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
@@ -183,6 +184,7 @@ public sealed partial class RowWindowFetchJob(
         _mark = project.Waits && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
         _conflicts = false;
         _conflictsSince = request.ConflictsSince;
+        _newestSince = request.NewestSince;
 
         var totals = new Totals();
         var budget = RowsPerRun;
@@ -204,7 +206,8 @@ public sealed partial class RowWindowFetchJob(
         {
             _ = await jobs
                 .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(instance.Id), request with { TriedSince = null, ConflictsSince = null, Repeat = request.Repeat + 1 },
+                    RowWindowFetchTarget.Of(instance.Id),
+                    request with { TriedSince = null, ConflictsSince = null, NewestSince = null, Repeat = request.Repeat + 1 },
                     MaterializeCollectedDataJob.ConflictRetryDelay(request.Repeat), ct,
                     createdByUserId: null)
                 .ConfigureAwait(false);
@@ -481,7 +484,7 @@ public sealed partial class RowWindowFetchJob(
             var expected = new RowWindowProvenance(
                 map.Id, source.SourceEntityId, source.SourceField, map.Summary, map.TargetUnitId);
             var since = current is { Status: RowWindowValueStatus.SourceError, ErrorCode: WriteConflictCode } ? _conflictsSince ?? triedSince : triedSince;
-            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since))
+            if (!RowWindowFetch.NeedsFetch(current, span, map.RefetchWithinDays, now, expected, since, _newestSince))
             {
                 continue;
             }
