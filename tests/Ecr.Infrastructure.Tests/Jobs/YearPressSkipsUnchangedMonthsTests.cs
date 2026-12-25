@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -196,6 +197,115 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         {
             Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
         }
+    }
+
+    /// <summary>
+    /// The present run of February calculated one sheet and carried nothing over, because the others have no results of methodologies. What changed before that
+    /// run is not in the numbers of the others, and nothing after it tells so: neither the moment nor the number of a record. The button of the document must not
+    /// leave the month out, since a refused submission sends the person there.
+    /// </summary>
+    /// <param name="wholeAgo">Hours before that run up to which the open sheets hold every change; <c>null</c> - it has not recorded it.</param>
+    /// <param name="fullAgo">Hours from the last full run to it; <c>null</c> - none is known.</param>
+    /// <param name="rewritten">The change is a formula of February rewritten by an edit of January, not an edit of the data of the year.</param>
+    /// <param name="flagged">Whether February is calculated.</param>
+    [Theory]
+    [InlineData(24, 24, false, true)]
+    [InlineData(24, 24, true, true)]
+    [InlineData(2, 24, true, true)]
+    [InlineData(null, 24, true, true)]
+    [InlineData(null, null, false, true)]
+    [InlineData(0, 24, true, false)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_month_last_calculated_for_one_sheet_is_calculated_by_the_button_of_the_document(
+        int? wholeAgo, int? fullAgo, bool rewritten, bool flagged)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var since = new Dictionary<string, string>();
+        if (wholeAgo is { } whole)
+        {
+            since["whole"] = HoursBefore(whole);
+        }
+
+        await (rewritten
+            ? CellChangeAsync(document, 202602, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddHours(-6))
+            : CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6)));
+        await WasLastOfOneSheetAsync(document, 202602, document.SheetDefId, fullAgo, since);
+
+        var run = await PressAsync(builder, document, screen: 202605, Press);
+
+        Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
+    }
+
+    /// <summary>The same for the button of a sheet, when February was last calculated for another sheet: this one was calculated before that.</summary>
+    /// <param name="sheetAgo">Hours from the last run that calculated the sheet to the present one.</param>
+    /// <param name="rewritten">As in the test before.</param>
+    [Theory]
+    [InlineData(24, false)]
+    [InlineData(24, true)]
+    [InlineData(2, true)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_month_last_calculated_for_another_sheet_is_calculated_by_the_button_of_this_one(int sheetAgo, bool rewritten)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var since = new Dictionary<string, string>
+        {
+            ["whole"] = HoursBefore(24),
+            [document.SheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)] = HoursBefore(sheetAgo),
+        };
+        await (rewritten
+            ? CellChangeAsync(document, 202602, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddHours(-6))
+            : CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6)));
+        await WasLastOfOneSheetAsync(document, 202602, document.SheetDefId + 1, fullAgo: 24, since);
+
+        var run = await PressAsync(builder, document, screen: 202605, Press, sheet: document.SheetDefId);
+
+        Assert.Equal([202602, 202605], run.Steps);
+    }
+
+    /// <summary>
+    /// Every month reads the one before it. A month is calculated only because its present run was of one sheet: no change is known, so it wakes nobody by
+    /// itself. If its numbers do change by it, the month after it follows, and so on.
+    /// </summary>
+    /// <param name="month">The month last calculated for one sheet.</param>
+    /// <param name="newNumbers">Whether a calculation gives other numbers than the present ones.</param>
+    /// <param name="expected">The months calculated; May is on the screen.</param>
+    [Theory]
+    [InlineData(202601, false, new[] { 202601, 202605 })]
+    [InlineData(202602, false, new[] { 202602, 202605 })]
+    [InlineData(202601, true, new[] { 202601, 202602, 202603, 202604, 202605, 202606 })]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_month_last_calculated_for_one_sheet_wakes_the_later_ones_only_with_new_numbers(int month, bool newNumbers, int[] expected)
+    {
+        var (builder, document) = await ArrangeAsync();
+        await CrossReadAsync(document, DependencyExtractor.KindCrossPeriod, offset: -1);
+        await WasLastOfOneSheetAsync(document, month, document.SheetDefId, fullAgo: 24, new Dictionary<string, string> { ["whole"] = HoursBefore(24) });
+        _valueShift = newNumbers ? 1 : 0;
+
+        var run = await PressAsync(builder, document, screen: 202605, Press);
+
+        Assert.Equal(expected, run.Steps);
+    }
+
+    private static string HoursBefore(int hours)
+        => Baseline.AddHours(-hours).ToString("yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The present run of the month becomes one of one sheet that carried nothing over and began after everything the journal holds.</summary>
+    private async Task WasLastOfOneSheetAsync(TestDocument document, int month, int sheetDefId, int? fullAgo, Dictionary<string, string> since)
+    {
+        DateTime? fullAsOf = fullAgo is { } full ? Baseline.AddHours(-full) : null;
+        var profile = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["modules"] = Array.Empty<object>(),
+            ["inputsScope"] = ModuleProfile.SheetInputsScope(sheetDefId),
+            ["numbersSince"] = since,
+        });
+        await using var db = Sql.CreateContext();
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            UPDATE calc.CalculationRun
+               SET InputsAsOfUtc = NULL, FullAsOfUtc = {fullAsOf}, ModulesProfileJson = {profile},
+                   CellChangeWatermark = COALESCE((SELECT MAX(Id) FROM aud.CellChange), 0)
+            WHERE DocumentId = {document.DocumentId} AND PeriodKey = {month} AND Status = N'Current';
+            """));
     }
 
     [Fact]

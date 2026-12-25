@@ -242,6 +242,73 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", StillMissing)]
     public async Task An_input_behind_a_formula_of_another_sheet_makes_a_new_number_or_a_mark(bool approved)
     {
+        var (world, other) = await ArrangeFormulaOfAnotherSheetAsync();
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 10m);
+        await RunMonthAsync(world, 2, minutes: 0);
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 2));
+        if (approved)
+        {
+            await ApproveAsync(world, 2);
+        }
+
+        // Without a record of the input: only the formula's own one can tell.
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 30m);
+        await RunMonthAsync(world, 2, minutes: 10);
+
+        await NewOrOutOfDateAsync(world, "Z", 2);
+    }
+
+    /// <summary>
+    /// The same formula, worked out by the very calculation the approved number comes from: that started before it wrote the formula's record. The
+    /// approval is confirmed with old numbers, so it stands for the start of the calculation, and what the calculation wrote itself is no change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", ConfirmedOldNumbers)]
+    public async Task A_formula_worked_out_by_the_confirmed_calculation_itself_marks_nothing()
+    {
+        var (world, other) = await ArrangeFormulaOfAnotherSheetAsync();
+        await CalculateAsync(10m, minutes: 0);
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 30m);
+        await using (var month = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true))
+        {
+            await month.RefreshRegistryAsync();
+            await month.RunAsync(world, periodKey: Period(2));
+        }
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
+        var started = await StartOfNumbersAsync(world, 2);
+        await using (var db = world.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database
+                .SqlQuery<int>(
+                    $"""
+                     SELECT COUNT(*) AS Value FROM aud.CellChange
+                      WHERE DocumentId = {world.Doc.DocumentId} AND ColumnDefId = {other.Columns[Code("F", 2)]} AND ChangedAt > {started}
+                     """)
+                .SingleAsync());
+        }
+
+        await ApproveWithOldNumbersAsync(world, 2, Now.AddMinutes(20), started);
+        Assert.Empty(await MarkedAsync(world));
+
+        // What a later calculation changes is a change, until it is back.
+        await CalculateAsync(50m, minutes: 30);
+        Assert.Equal([Period(2)], await MarkedAsync(world));
+        await CalculateAsync(30m, minutes: 40);
+        Assert.Empty(await MarkedAsync(world));
+
+        async Task CalculateAsync(decimal input, int minutes)
+        {
+            await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), input);
+            await RunMonthAsync(world, 2, minutes);
+        }
+    }
+
+    /// <summary>The result of the year adds up the column F of another sheet in February, which a formula of that sheet fills: twice the input V.</summary>
+    private async Task<(World World, AddedTable Other)> ArrangeFormulaOfAnotherSheetAsync()
+    {
         var world = await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns);
         var other = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("F", 2));
         await using (var db = world.Builder.CreateContext())
@@ -259,19 +326,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await PublishOnAsync(
             world, world.Doc.TableDefId, await ColumnIdAsync(world, "ZRES"), "Z",
             $"rows from {world.TableCode};\ntable Src = {other.Code};\noutput Z: kg = Sum(Src.F[period.Month]);");
-        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 10m);
-        await RunMonthAsync(world, 2, minutes: 0);
-        Assert.Equal("Z|20", await ReaderValueAsync(world, 2));
-        if (approved)
-        {
-            await ApproveAsync(world, 2);
-        }
-
-        // Without a record of the input: only the formula's own one can tell.
-        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 30m);
-        await RunMonthAsync(world, 2, minutes: 10);
-
-        await NewOrOutOfDateAsync(world, "Z", 2);
+        return (world, other);
     }
 
     /// <summary>

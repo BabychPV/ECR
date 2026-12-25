@@ -20,7 +20,8 @@ namespace Ecr.Application.Workflow;
 /// <para>
 /// A number that nobody can make new does not count, and nothing is looked for behind it: that of an approved sheet, of a sheet the document does not have, of a
 /// month that no recalculation may write. Nor does a cause older than the submission of its sheet: the submission has calculated the formulas anew,
-/// without a run. What read them before that submission is old none the less. In a year layout only the month itself is followed: the columns of the months are in one table there.
+/// without a run. The same goes for a run that is known to have calculated the sheet. What read them before is old none the less, and so on from reader to
+/// reader. In a year layout only the month itself is followed: the columns of the months are in one table there.
 /// </para>
 /// <para>
 /// ⛔ Only numbers of formulas are followed. A result of a methodology that is out of date in the sheet that is read is not a cause here: it is looked for
@@ -63,8 +64,12 @@ public sealed class OldNumbersRead(
     /// <summary>When a registry the formula reads changed, by month.</summary>
     private readonly Dictionary<(int FormulaId, int Month), DateTime> _ofRegistries = [];
 
-    /// <summary>The formulas that a submission has calculated anew after the change, by month, with the months that hold the change.</summary>
-    private readonly Dictionary<(int FormulaId, int Month), long> _renewed = [];
+    /// <summary>
+    /// The formulas that a submission or a run has calculated anew after a change, by month, and since when the number is new. Whoever read it before that
+    /// moment is old. After several changes the latest moment.
+    /// </summary>
+    private readonly Dictionary<(int FormulaId, int Month), DateTime> _renewed = [];
+    private Dictionary<int, CalculationFreshness> _known = [];
     private IReadOnlyDictionary<(int SheetDefId, int Month), SubmissionMoments> _submitted =
         new Dictionary<(int SheetDefId, int Month), SubmissionMoments>();
     private string[] _codes = [];
@@ -134,24 +139,24 @@ public sealed class OldNumbersRead(
             // A renewed number is a cause for its reader only: the reader was calculated before it.
             var isOld = old.ContainsKey(id);
             var sheet = (node.Formula.SheetDefId, node.Month);
-            if (_lost.TryGetValue(sheet, out var foundAt) && !(isOld && SubmittedSince(sheet, foundAt)))
+            if (_lost.TryGetValue(sheet, out var foundAt) && !(isOld && HasSeen(sheet, foundAt)))
             {
                 lost.Add(sheet);
             }
 
-            if (_ofRegistries.TryGetValue(id, out var changedAt) && !(isOld && SubmittedSince(sheet, changedAt)))
+            if (_ofRegistries.TryGetValue(id, out var changedAt) && !(isOld && HasSeen(sheet, changedAt)))
             {
                 formulas.Add(node.Formula.FormulaId);
             }
 
-            // The formulas of the rows read the same columns. What is followed depends on the reader only by the submission of its sheet.
+            // The formulas of the rows read the same columns. What is followed depends on the reader only by since when its sheet is calculated.
             foreach (var read in _reads![node.Formula.FormulaId]
                          .Where(s => followed.Add((s, node.Month, isOld ? (int?)node.Formula.SheetDefId : null)))
                          .SelectMany(s => ReadBy(s, node.Month)))
             {
                 var source = (read.Formula.FormulaId, read.Month);
                 if (old.ContainsKey(source)
-                    || (_renewed.ContainsKey(source) && !(isOld && SubmittedSince(sheet, _submitted[(read.Formula.SheetDefId, read.Month)].SubmittedAt))))
+                    || (_renewed.TryGetValue(source, out var renewedAt) && !(isOld && NewSince(sheet, renewedAt, ofSource: true) is not null)))
                 {
                     next.Enqueue(read);
                 }
@@ -213,7 +218,7 @@ public sealed class OldNumbersRead(
             : await Documents.Issues.SheetMonthState
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
-        var known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
+        var known = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => freshness[m]);
         var suspects = known.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0)
             .Select(m => m.Key).ToHashSet();
         if (suspects.Count == 0)
@@ -273,7 +278,8 @@ public sealed class OldNumbersRead(
         var told = new Dictionary<(int TableDefId, int? ColumnDefId, int Month, DateTime? RenewedAt), long>();
         while (next.TryDequeue(out var read))
         {
-            var months = (read.RenewedAt is null ? old : _renewed)[(read.Formula.FormulaId, read.Month)];
+            // What reads an old number is ended where that number is. A new one is no reason to go there: its reader is old in its own month.
+            var months = read.RenewedAt is null ? old[(read.Formula.FormulaId, read.Month)] : 1L;
             var column = (read.Formula.TableDefId, read.Formula.ColumnDefId, read.Month, read.RenewedAt);
             var toldBefore = told.GetValueOrDefault(column);
             if ((toldBefore | months) == toldBefore)
@@ -286,8 +292,9 @@ public sealed class OldNumbersRead(
             {
                 foreach (var month in _months.Where(m => MonthOf(reader.Read, m) == read.Month))
                 {
-                    // The submission of a sheet calculates all its formulas at once: one that reads another of them is as new as that one.
-                    Add(reader.Formula, month, months, read.RenewedAt, reader.Formula.SheetDefId == read.Formula.SheetDefId && month == read.Month);
+                    // Calculated with the new number, the reader is new itself, and what read it before is old. Of one sheet both are calculated at once.
+                    var ofOwnSheet = reader.Formula.SheetDefId == read.Formula.SheetDefId && month == read.Month;
+                    Add(reader.Formula, month, read.RenewedAt is null ? months : 1L << _months.IndexOf(month), read.RenewedAt, ofSource: true, ofOwnSheet);
                 }
             }
         }
@@ -295,23 +302,40 @@ public sealed class OldNumbersRead(
         return old;
 
         // `since`: when what the formula reads became new; `null` - it is old, so the formula is too, whenever it was calculated.
-        // `ofOwnSheet`: what it reads is a number of the same sheet and month.
-        void Add(Node formula, int month, long months, DateTime? since, bool ofOwnSheet = false)
+        // `ofSource`: what became new is the number of another formula, not a registry or a lost job; `ofOwnSheet`: one of the same sheet and month.
+        void Add(Node formula, int month, long months, DateTime? since, bool ofSource = false, bool ofOwnSheet = false)
         {
-            if (frozen.Contains(month) || LeftOut(known.GetValueOrDefault(month), formula.SheetDefId))
+            if (frozen.Contains(month))
             {
                 return;
             }
 
-            DateTime? renewedAt = since is { } at && (ofOwnSheet || SubmittedSince((formula.SheetDefId, month), at))
-                ? _submitted[(formula.SheetDefId, month)].SubmittedAt
-                : null;
-            var found = renewedAt is null ? old : _renewed;
-            var before = found.GetValueOrDefault((formula.FormulaId, month));
+            var renewedAt = since is not { } at ? null : ofOwnSheet ? at : NewSince((formula.SheetDefId, month), at, ofSource);
+
+            // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
+            if (LeftOut(known.GetValueOrDefault(month), formula.SheetDefId)
+                && (renewedAt is null || !known[month].ApprovedSheets.Contains(formula.SheetDefId)))
+            {
+                return;
+            }
+
+            var id = (formula.FormulaId, month);
+            if (renewedAt is { } moment)
+            {
+                if (!_renewed.TryGetValue(id, out var renewedBefore) || moment > renewedBefore)
+                {
+                    _renewed[id] = moment;
+                    next.Enqueue((formula, month, moment));
+                }
+
+                return;
+            }
+
+            var before = old.GetValueOrDefault(id);
             if ((before | months) != before)
             {
-                found[(formula.FormulaId, month)] = before | months;
-                next.Enqueue((formula, month, renewedAt));
+                old[id] = before | months;
+                next.Enqueue((formula, month, null));
             }
         }
     }
@@ -355,8 +379,28 @@ public sealed class OldNumbersRead(
         => changed.Contains((null, null))
            || changed.Contains((formula.TableDefId, formula.SheetDefId == readerCopy?.SheetDefId ? readerCopy?.SheetCopyId : null));
 
-    /// <summary>The one rule: the submission of the sheet in the month began to calculate its formulas after that moment.</summary>
-    private bool SubmittedSince((int SheetDefId, int Month) sheet, DateTime at) => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at;
+    /// <summary>
+    /// The one rule: since when the formulas of the sheet in the month are calculated with what changed at that moment - its submission that began to
+    /// calculate after it, or a run that did (<see cref="CalculationFreshness.FormulasHoldSince"/>), whichever was first. <c>null</c> - neither.
+    /// </summary>
+    /// <remarks>
+    /// After a registry or a lost job the run counts only if it is recorded of this very sheet: the tables that have not been calculated since are named by
+    /// the month itself. ⛔ Not for the copy that is asked about: the run may have left it out and calculated the original.
+    /// </remarks>
+    /// <param name="sheet">Sheet and month.</param>
+    /// <param name="at">When it became new.</param>
+    /// <param name="ofSource">It is the number of another formula: the month names nobody who has not seen that, so any run that calculated the sheet counts.</param>
+    private DateTime? NewSince((int SheetDefId, int Month) sheet, DateTime at, bool ofSource = false)
+    {
+        DateTime? submitted = _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt >= at ? submission.SubmittedAt : null;
+        var run = !ofSource && sheet.SheetDefId == readerCopy?.SheetDefId
+            ? null
+            : _known.GetValueOrDefault(sheet.Month)?.FormulasHoldSince(sheet.SheetDefId, at, recorded: !ofSource);
+        return run is not null && !(submitted < run) ? run : submitted;
+    }
+
+    /// <summary>The number of the sheet is calculated with what was new at that moment.</summary>
+    private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
     private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)

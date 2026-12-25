@@ -18,14 +18,15 @@ internal static class ApprovedNumbersMoment
     private const int ApproveAction = (int)ApprovalAction.Approve;
 
     /// <summary>
-    /// SQL expression: when the numbers were calculated that the approval was confirmed with; the earliest moment there is if that was not known,
+    /// SQL expression: when the numbers were calculated that the approval was confirmed with; the creation of the document if that was not known,
     /// <c>NULL</c> - the approval was not confirmed with old numbers, or is from before that was recorded.
     /// </summary>
     /// <param name="approval">Alias of <c>wf.ApprovalState</c>, approved, or of a table with its <c>DocumentId</c>, <c>PeriodKey</c>, <c>SheetDefId</c>,
     /// <c>SheetCopyId</c> and <c>ApprovedAt</c>. It goes into the text of the statement: a constant of the code only.</param>
     public static string OfOldNumbers(string approval) => $"""
         (SELECT TOP (1) CASE WHEN k.facts IS NOT NULL
-                             THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127), '00010101') END
+                             THEN ISNULL(TRY_CONVERT(datetime2(3), JSON_VALUE(k.facts, '$.{OutOfDateRecord.CalculatedAtKey}'), 127),
+                                         (SELECT d.CreatedAt FROM doc.Document AS d WHERE d.Id = {approval}.DocumentId)) END
            FROM wf.ApprovalEvent e
            CROSS APPLY (SELECT CASE WHEN e.Reason LIKE N'{OutOfDateRecord.Word}=%' THEN SUBSTRING(e.Reason, LEN(N'{OutOfDateRecord.Word}=') + 1, 4000) END AS txt) q
            CROSS APPLY (SELECT CASE WHEN ISJSON(q.txt) = 1 THEN q.txt END AS facts) k
@@ -34,6 +35,15 @@ internal static class ApprovedNumbersMoment
             AND e.Action = {ApproveAction} AND e.At = {approval}.ApprovedAt   -- one moment for both: only this event is read
           ORDER BY e.Id DESC)
         """;
+
+    /// <summary>
+    /// Whether the numbers of an approval are of the run with this start. The two may be a millisecond apart: what is kept as text is cut
+    /// (<see cref="Application.Calculations.SheetMoments"/>), the database rounds. Nothing else of a document starts that near.
+    /// </summary>
+    /// <param name="moment">Since when the numbers of the approval hold what they read.</param>
+    /// <param name="startedAt">Start of a run; <c>null</c> - not known.</param>
+    public static bool IsStart(DateTime moment, DateTime? startedAt)
+        => startedAt is { } start && Math.Abs(moment.Ticks - start.Ticks) <= TimeSpan.TicksPerMillisecond;
 
     /// <summary>The approvals of a document with that moment, to be joined into a LINQ query: the same text, so the readers cannot differ.</summary>
     /// <param name="db">Context.</param>

@@ -34,12 +34,14 @@ public sealed class FullCalculationSingleSourceGuardTests
             (2, "the writer of the column: a partial run takes the answer of FullCalculation for the previous run, or its older inputs"),
         ["src/Ecr.Application/Calculations/CalculationPlan.cs"] =
             (10, "ModuleProfile: definition of the key, its record in the profile and its parsing; decides nothing"),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (3, "the writer: the run records what it calculated"),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (5, "the writer: the run records what it calculated; "
+                + "and it hands the column of the run before it to FullCalculation.ByItself"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
             (1, "reads the column of a month's current run and hands it to FullCalculation.ByItself; decides nothing itself"),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
-            (3, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
-                + "a question about the request, not about the whole month"),
+            (6, "PlanningInputsAsync: does this run cover what the same request would calculate again (one sheet included) - "
+                + "a question about the request, not about the whole month; after a run of another sheet it hands the column "
+                + "to FullCalculation.HeldSince. The plan asks by the column only whether the profile has to be read"),
     };
 
     private static readonly string[] ScannedDirectories = ["src", "installer", "tools"];

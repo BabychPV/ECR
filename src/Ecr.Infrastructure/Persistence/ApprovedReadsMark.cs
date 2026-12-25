@@ -175,15 +175,20 @@ internal static partial class ApprovedReadsMark
     /// </summary>
     private const string WindowSql =
         """
-        DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL);
-        INSERT INTO @t (N, PeriodKey, Since)
-        SELECT N, PeriodKey, Since FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7));
+        -- Month, RunFrom, RunTo: which marks of a calculation (CalculationMark) are of the one the approval stands for; a mark is compared, not taken apart.
+        DECLARE @t TABLE (N int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Since datetime2(7) NOT NULL, Month nchar(1) COLLATE Latin1_General_BIN2 NOT NULL,
+                          RunFrom nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunTo nchar(8) COLLATE Latin1_General_BIN2 NOT NULL);
+        INSERT INTO @t (N, PeriodKey, Since, Month, RunFrom, RunTo)
+        SELECT N, PeriodKey, Since, Month, RunFrom, RunTo
+          FROM OPENJSON(@targets) WITH (N int, PeriodKey int, Since datetime2(7), Month nchar(1), RunFrom nchar(8), RunTo nchar(8));
 
         DECLARE @w TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
                           Id bigint NOT NULL, Origin nvarchar(32) NOT NULL, Was nvarchar(1000) NULL, IsNow nvarchar(1000) NULL,
+                          RunMonth nchar(1) COLLATE Latin1_General_BIN2 NULL, RunStart nchar(8) COLLATE Latin1_General_BIN2 NULL,   -- of the calculation that wrote the record
                           PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
-        INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow)
-        SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue
+        INSERT INTO @w (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, Origin, Was, IsNow, RunMonth, RunStart)
+        SELECT m.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.Origin, x.OldValue, x.NewValue,
+               SUBSTRING(q.Mark, 2, 1), SUBSTRING(q.Mark, 3, 8)
           FROM (SELECT y.Y * 100 + v.V AS PeriodKey
                   FROM (SELECT PeriodKey / 100 AS Y, MAX(PeriodKey % 100) AS Last FROM @t GROUP BY PeriodKey / 100) AS y
                   JOIN (VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) AS v (V) ON v.V <= y.Last OR @later = 1) AS m
@@ -192,9 +197,10 @@ internal static partial class ApprovedReadsMark
                        WHERE k.DocumentId = @document AND k.PeriodKey = m.PeriodKey AND k.ChangedAt > @since
                        ORDER BY k.ChangedAt DESC, k.Id DESC) AS c
           JOIN aud.CellChange AS x ON x.ChangedAt = c.ChangedAt AND x.Id = c.Id
-        OPTION (RECOMPILE, LOOP JOIN);
-
-        """;
+         CROSS APPLY (SELECT CASE WHEN x.Origin = N'
+        """
+        + CellChangeOrigins.Recalculation + "' AND x.CorrelationId LIKE N'" + CalculationMark.Pattern + "' THEN x.CorrelationId END AS Mark) AS q\n"
+        + "OPTION (RECOMPILE, LOOP JOIN);\n";
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
     private const string ColumnsSql =
@@ -203,7 +209,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// For every approved sheet the first cell of an earlier month, or of another sheet of its own month, among the newest records, whose value is not the one of the first record
-    /// after the approval: the reading stops at the first hit. Then the sheets whose window was too small to say. The journal is read for the
+    /// after the approval: the reading stops at the first hit. If the calculation the approval stands for wrote the cell itself, what it wrote is
+    /// compared, not what was before it (<see cref="CalculationMark"/>). Then the sheets whose window was too small to say. The journal is read for the
     /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
     /// named by the second part anyway.
     /// </summary>
@@ -240,14 +247,17 @@ internal static partial class ApprovedReadsMark
                  FROM @n AS v
                  JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
                  JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
-                CROSS APPLY (SELECT TOP (1) c.Was AS OldValue, c.ChangedAt
+                CROSS APPLY (SELECT TOP (1) CASE WHEN o.Own = 1 THEN c.IsNow ELSE c.Was END AS OldValue,
+                                    CASE WHEN o.Own = 1 THEN v.ChangedAt ELSE c.ChangedAt END AS ChangedAt
                                FROM @w AS c
+                              -- As ApprovedNumbersMoment.IsStart: a millisecond on either side.
+                              CROSS APPLY (SELECT CASE WHEN c.RunMonth <= t.Month AND c.RunStart BETWEEN t.RunFrom AND t.RunTo THEN 1 ELSE 0 END AS Own) AS o
                               WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
                                 AND c.ChangedAt > t.Since AND c.Origin NOT IN
         """
         + " " + CalcOrigins + "\n"
         + """
-                              ORDER BY c.ChangedAt, c.Id) AS f
+                              ORDER BY o.Own DESC, CASE WHEN o.Own = 1 THEN c.Id END DESC, c.ChangedAt, c.Id) AS f
                 WHERE (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
                        OR (v.PeriodKey = t.PeriodKey AND k.OtherRows = 1
                            -- A row that is gone counts: nothing tells its month any more. Not a late one, see below: the month never had it.
@@ -469,7 +479,11 @@ internal static partial class ApprovedReadsMark
         object[] Window() =>
         [
             new SqlParameter("@document", documentId),
-            new SqlParameter("@targets", JsonSerializer.Serialize(targets.Select((t, n) => new { N = n, t.PeriodKey, t.Since }))),
+            new SqlParameter("@targets", JsonSerializer.Serialize(targets.Select((t, n) => new
+            {
+                N = n, t.PeriodKey, t.Since, Month = CalculationMark.MonthOf(t.PeriodKey),
+                RunFrom = CalculationMark.StartOf(t.Since, -1), RunTo = CalculationMark.StartOf(t.Since, 1),
+            }))),
             new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = targets.Min(t => t.Since) },
             new SqlParameter("@rows", WindowRows),
             new SqlParameter("@later", targets.Exists(t => t.OtherMonths)),
@@ -552,7 +566,7 @@ internal static partial class ApprovedReadsMark
             }
 
             readsLast |= lastMonths.Contains(target.PeriodKey) && read.Exists(c => c.Column == 0 && (c.SameMonth || c.OtherRows));
-            var ofNumbers = numbers.Count == 0 ? [] : MonthNumbers.Differ(numbers, target.Since);
+            var ofNumbers = numbers.Count == 0 ? [] : MonthNumbers.Differ(numbers, target.Since, target.PeriodKey);
             foreach (var (column, sameMonth, otherRows) in read)
             {
                 var later = target.OtherMonths

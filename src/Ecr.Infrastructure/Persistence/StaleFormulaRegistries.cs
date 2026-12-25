@@ -102,18 +102,22 @@ internal static class StaleFormulaRegistries
         """;
 
     /// <summary>
-    /// The registries that changed before the last run, one of ONE sheet, and after the month was last calculated in full, as one value in the shape of
-    /// <see cref="Json"/> without the table. What reads that sheet elsewhere was made from its old number, and the table that would tell so is the one just
-    /// calculated. Only while a sheet of the month is open: with every sheet and copy approved no run is allowed, and nobody could end it. The sheets are
-    /// those of the tables the document has in the month, as for the job, so a month of an older template version is judged by its own.
+    /// The registries that changed before the last run and after all open sheets were last calculated together, as one value in the shape of
+    /// <see cref="Json"/> without the table: a run of ONE sheet stands between. What reads that sheet elsewhere was made from its old number, and the table
+    /// that would tell so is the one just calculated. A run of the document ends it, also in a month with an approved sheet
+    /// (<see cref="FullCalculation.OpenSheetsSinceOrAssumed"/>). Only while a sheet of the month is open: with every sheet and copy approved no run is
+    /// allowed, and nobody could end it. The sheets are those of the tables the document has in the month, as for the job, so a month of an older template
+    /// version is judged by its own.
     /// </summary>
     /// <param name="document">Document as it is written in the statement.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string BeforeSheetRunJson(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt
-           FROM {ReadersOfChanged(One(document), period)}
+           FROM {ReadersOfChanged(One(document), period, $"WHERE {FullCalculation.LeavesOpenSheetsBehind("r")}")}
           WHERE rd.DataChangedAt <= x.StartedAt
-            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS sr WHERE sr.Id = x.RunId AND {FullCalculation.IsOfOneSheet("sr")})
+            AND EXISTS (SELECT 1
+                          FROM calc.CalculationRun AS sr
+                         WHERE sr.Id = x.RunId AND rd.DataChangedAt > {FullCalculation.OpenSheetsSinceOrAssumed("sr")})
             AND EXISTS (SELECT 1
                           FROM doc.TableInstance AS oi
                           JOIN cfg.TableDef AS od ON od.Id = oi.TableDefId
@@ -182,8 +186,11 @@ internal static class StaleFormulaRegistries
     /// with <c>TOP</c>, which cuts nothing but is a barrier: usually no registry is newer than the month, and then no formula is read.
     /// The index is named: with a registry that thousands of formulas read the server looked up each of them with its text.
     /// </summary>
-    private static string ReadersOfChanged(string documents, string period) => $"""
-        {Months(NewestRuns(documents, period))} AS x
+    /// <param name="documents">As in <see cref="BranchOfDocuments"/>.</param>
+    /// <param name="period">As in <see cref="BranchOfDocuments"/>.</param>
+    /// <param name="only">Condition on the newest run <c>r</c>: without such a run no registry is looked for.</param>
+    private static string ReadersOfChanged(string documents, string period, string only = "") => $"""
+        {Months(NewestRuns(documents, period), only)} AS x
           JOIN cfg.RegistryDef AS rd ON rd.DataChangedAt > x.Since
          CROSS APPLY (SELECT DISTINCT TOP (2147483647) ti.TableDefId AS TableDefId, ti.SheetCopyId AS SheetCopyId
                         FROM cfg.RegistryUse AS u
@@ -198,11 +205,13 @@ internal static class StaleFormulaRegistries
     /// for the optimizer: the moment of a run is looked up once per document. Without it the run was looked up once per document and
     /// registry (a month of 202 documents: 9,900 pages of runs instead of 500).
     /// </summary>
-    private static string Months(string newestRuns) => $"""
+    /// <param name="newestRuns">Source with <c>DocumentId</c> and <c>RunId</c>.</param>
+    /// <param name="only">Condition on the run <c>r</c>, with its <c>WHERE</c>.</param>
+    private static string Months(string newestRuns, string only = "") => $"""
         (SELECT TOP (2147483647) n.DocumentId AS DocumentId, n.RunId AS RunId, r.StartedAt AS StartedAt,
                        {FullCalculation.SinceOrAssumed("r")} AS Since
                   FROM {newestRuns} AS n
-                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = n.RunId)
+                  JOIN calc.CalculationRun AS r WITH (FORCESEEK) ON r.Id = n.RunId {only})
         """;
 
     /// <summary>
@@ -213,6 +222,10 @@ internal static class StaleFormulaRegistries
     /// A run leaves out the sheets that are approved when it reads them (it is refused if one is approved later), and all but one if it is
     /// a run of one sheet. The approval at that time comes from the journal; the state alone does not know it once the sheet was
     /// returned and approved again, and an old state may have no journal.
+    /// <para>
+    /// What an earlier run has calculated is known only from the record of the last one (<see cref="FullCalculation.RecordedOfFormulas"/>): without it every
+    /// sheet but the one just calculated would be named after a run of the document followed by a run of one sheet.
+    /// </para>
     /// <para>⛔ <c>CASE</c>, not <c>OR</c>: the sheet is looked up only for a change between the moment of the month and the start of its run.</para>
     /// </remarks>
     /// <param name="at">Moment of the change.</param>
@@ -221,6 +234,11 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement.</param>
     private static string NotCalculatedSince(string at, string run, string table, string period) => $"""
         CASE WHEN {at} > {run}.StartedAt THEN 1
+             WHEN {table}.SheetCopyId IS NULL
+                  AND EXISTS (SELECT 1
+                                FROM cfg.TableDef AS kd
+                                JOIN calc.CalculationRun AS kr ON kr.Id = x.RunId
+                               WHERE kd.Id = {table}.TableDefId AND {FullCalculation.RecordedOfFormulas("kr", "kd.SheetDefId")} >= {at}) THEN 0
              WHEN EXISTS (SELECT 1
                             FROM cfg.TableDef AS ld
                             JOIN calc.CalculationRun AS lr ON lr.Id = x.RunId

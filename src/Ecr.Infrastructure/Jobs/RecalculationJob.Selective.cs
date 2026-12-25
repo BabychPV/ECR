@@ -235,7 +235,9 @@ public sealed partial class RecalculationJob
         // its inputs really changed (then it is among the changed months). Numbers changed by the step itself without input
         // changes are handled by the step (ExtendWithLaterReadersAsync only when the step's numbers change). So the detector
         // measures the screen month too.
-        var changed = await ChangedMonthsCoreAsync(request, candidates, yearOpen, [], reads, ct)
+        // The same for a month whose present run left out what the press calculates: no change is known, only that nobody can tell.
+        var leftOut = new HashSet<int>();
+        var changed = await ChangedMonthsCoreAsync(request, candidates, yearOpen, [], reads, ct, leftOut: leftOut)
             .ConfigureAwait(false);
 
         // ✎ Review H1: a changed month (or one already in the plan) changes numbers that LATER months read (formulas with
@@ -256,12 +258,25 @@ public sealed partial class RecalculationJob
         }
 
         changed.UnionWith(candidates.Intersect(forced));
+        changed.UnionWith(leftOut);
         return changed;
     }
 
+    /// <summary>The months that changed after their present run; the rule is in the remarks of the class.</summary>
+    /// <param name="request">The press.</param>
+    /// <param name="candidates">The months asked about.</param>
+    /// <param name="yearOpen">All open months, as owners of what is read.</param>
+    /// <param name="forced">Months that count as changed without a question.</param>
+    /// <param name="reads">Whether the second month reads numbers of the first.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="probe">The question for one month as it was before its new run.</param>
+    /// <param name="leftOut">
+    /// Filled with the months whose present run left out what the press calculates. They have to be calculated too, and are in the result only if a change is
+    /// found all the same. <c>null</c> - they are all in the result.
+    /// </param>
     private async Task<HashSet<int>> ChangedMonthsCoreAsync(
         RecalculationRequest request, IReadOnlyList<int> candidates, IReadOnlyList<int> yearOpen, IEnumerable<int> forced,
-        Func<int, int, bool> reads, CancellationToken ct, MonthProbe? probe = null)
+        Func<int, int, bool> reads, CancellationToken ct, MonthProbe? probe = null, HashSet<int>? leftOut = null)
     {
         // A probe asks what the plan would be with months left out, for one month as it was before its new run.
         var skip = LaterMonths == UnreadChanges.Skip || probe is not null;
@@ -301,6 +316,7 @@ public sealed partial class RecalculationJob
                 r.StartedAt,
                 r.FinishedAt,
                 Inputs = r.InputsAsOfUtc ?? r.StartedAt,
+                Full = r.FullAsOfUtc == r.StartedAt,
                 r.DocumentId,
                 r.CellChangeWatermark,
 
@@ -335,9 +351,18 @@ public sealed partial class RecalculationJob
         }
 
         var planningInputs = await PlanningInputsAsync(
-                request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs))], ct)
+                request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs, current[m].Full))], ct)
             .ConfigureAwait(false);
-        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc);
+
+        // What the press calculates may be from before the present run: neither its start nor its number says what that run left out.
+        (leftOut ?? flagged).UnionWith(open.Where(m => planningInputs[current[m].Id] is null));
+        open = [.. open.Where(m => !flagged.Contains(m))];
+        if (open.Count == 0)
+        {
+            return flagged;
+        }
+
+        DateTime InputsOf(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id] ?? current[month].Inputs, DateTimeKind.Utc);
         DateTime Since(int month) => InputsOf(month) - NightlyInputsSkew;
 
         // (2)+(3) Входи місяця і похідні, переписані після прогону.
@@ -498,7 +523,12 @@ public sealed partial class RecalculationJob
     /// <c>COALESCE(InputsAsOfUtc, StartedAt)</c>: перенесене поза областю те натискання перерахує.
     /// </para>
     /// <para>
-    /// Профіль читається лише для прогонів зі зниженою межею (переносом) — зазвичай жодного.
+    /// ⛔ A run of one sheet that carried nothing over (the other sheets have no results of methodologies) has not lowered the moment, and its start is newer
+    /// than what the others hold; so are the numbers it is told by in the journal and among the runs. If what the press calculates is known only from before
+    /// that run (<see cref="Persistence.FullCalculation.HeldSince"/>), there is nothing to measure from: the month is calculated, and that ends it.
+    /// </para>
+    /// <para>
+    /// The profile is read only of runs that carried something over or did not calculate the whole month: usually none.
     /// </para>
     /// <para>
     /// ⚠ Огляд L #1342: перенесений затверджений аркуш, який ПІСЛЯ старту прогону повернули з «погоджено» (повернення лише
@@ -508,15 +538,15 @@ public sealed partial class RecalculationJob
     /// </para>
     /// </remarks>
     /// <param name="request">Натискання.</param>
-    /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>.</param>
+    /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>, whether it calculated the whole month.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Id прогону → межа входів (UTC без запасу).</returns>
-    internal async Task<Dictionary<long, DateTime>> PlanningInputsAsync(
-        RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs)> runs, CancellationToken ct)
+    /// <returns>Id прогону → межа входів (UTC без запасу); <c>null</c> - none: the month is to be calculated.</returns>
+    internal async Task<Dictionary<long, DateTime?>> PlanningInputsAsync(
+        RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs, bool Full)> runs, CancellationToken ct)
     {
-        var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => r.Inputs);
-        var lowered = runs.Where(r => r.Inputs < r.StartedAt).Select(r => r.Id).Distinct().ToList();
-        if (lowered.Count == 0)
+        var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => (DateTime?)r.Inputs);
+        var partial = runs.Where(r => r.Inputs < r.StartedAt || !r.Full).Select(r => r.Id).Distinct().ToList();
+        if (partial.Count == 0)
         {
             return result;
         }
@@ -524,8 +554,8 @@ public sealed partial class RecalculationJob
         var sameSheet = request.SheetDefId is { } sheet ? ModuleProfile.SheetInputsScope(sheet) : null;
         foreach (var run in await db.CalculationRuns
                      .AsNoTracking()
-                     .Where(r => lowered.Contains(r.Id))
-                     .Select(r => new { r.Id, r.StartedAt, r.ModulesProfileJson })
+                     .Where(r => partial.Contains(r.Id))
+                     .Select(r => new { r.Id, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
                      .ToListAsync(ct)
                      .ConfigureAwait(false))
         {
@@ -533,6 +563,11 @@ public sealed partial class RecalculationJob
             if (scope == ModuleProfile.DocumentInputsScope || (sameSheet is not null && scope == sameSheet))
             {
                 result[run.Id] = run.StartedAt;
+            }
+            else if (scope is not null
+                     && !(Persistence.FullCalculation.HeldSince(run.FullAsOfUtc, run.ModulesProfileJson, request.SheetDefId) >= run.StartedAt))
+            {
+                result[run.Id] = null;
             }
         }
 

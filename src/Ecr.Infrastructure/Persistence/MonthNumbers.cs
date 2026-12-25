@@ -33,8 +33,14 @@ internal static class MonthNumbers
     /// </param>
     internal readonly record struct ResultColumn(int TableDefId, int ColumnDefId, int MethodologyId, string? OutputCode, bool? Shown = null);
 
-    /// <summary>A record: the numbers of a column in a month became other ones.</summary>
-    internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow);
+    /// <summary>
+    /// A record: the numbers of a column in a month became other ones. <paramref name="StartedAt"/>: start of the run that changed them; an older
+    /// record does not say it.
+    /// </summary>
+    internal sealed record Change(int PeriodKey, int ColumnDefId, DateTime At, long Id, string? Was, string? IsNow, DateTime? StartedAt);
+
+    /// <summary><c>ChangeReason</c>; the start of the run follows it.</summary>
+    private const string Reason = "recalc-numbers-read-by-other-month;";
 
     /// <summary>
     /// The results of both runs are read once into a table of lines, then glued per column with FOR XML PATH: the oldest server is 2016 (D-101).
@@ -43,7 +49,7 @@ internal static class MonthNumbers
     /// out on both sides: at this moment the new run doesn't have it yet, and it doesn't change.
     /// The braces of the JSON are NCHAR(123) and NCHAR(125): EF reads a brace in a raw statement as a place for a parameter.
     /// </summary>
-    private const string WriteSql = """
+    private const string WriteSql = $"""
         DECLARE @cols TABLE (C int NOT NULL, T int NOT NULL, M int NOT NULL, O nvarchar(200) NULL, S bit NULL);
         INSERT INTO @cols (C, T, M, O, S) SELECT DISTINCT C, T, M, O, S FROM OPENJSON(@columns) WITH (C int, T int, M int, O nvarchar(200), S bit);
 
@@ -70,7 +76,8 @@ internal static class MonthNumbers
         SELECT @now, @version, @entityType, k.C, @safe, @operation,
                NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.Was, 2) + N'"' + NCHAR(125),
                NCHAR(123) + N'"numbers":"' + CONVERT(nvarchar(64), f.IsNow, 2) + N'"' + NCHAR(125),
-               N'recalc-numbers-read-by-other-month', @user, CONCAT(@head, @periodKey, N':', k.C)
+               CONCAT(N'{Reason}', (SELECT CONVERT(nvarchar(23), r.StartedAt, 126) FROM calc.CalculationRun AS r WHERE r.Id = @run)),
+               @user, CONCAT(@head, @periodKey, N':', k.C)
           FROM (SELECT DISTINCT C FROM @lines) AS k
          CROSS APPLY (
                SELECT HASHBYTES('SHA2_256', (SELECT l.Line AS [text()] FROM @lines AS l WHERE l.C = k.C AND l.IsNew = 0
@@ -135,14 +142,14 @@ internal static class MonthNumbers
     }
 
     /// <summary>A row of the journal.</summary>
-    internal sealed record Row(string CorrelationId, DateTime At, long Id, string? Was, string? IsNow);
+    internal sealed record Row(string CorrelationId, DateTime At, long Id, string? Was, string? IsNow, DateTime? StartedAt);
 
     /// <summary>
     /// Of every month and column the first record after each moment, and the last one. All records are read, but from the index only; the numbers are
     /// looked up for the chosen ones.
     /// </summary>
     /// <remarks>⛔ No limit: a record that is cut off is a mark that is lost.</remarks>
-    private const string ReadSql = """
+    private const string ReadSql = $"""
         DECLARE @from TABLE (At datetime2(7) NOT NULL PRIMARY KEY);
         INSERT INTO @from (At) SELECT DISTINCT CAST(j.[value] AS datetime2(7)) FROM OPENJSON(@moments) AS j;
 
@@ -158,7 +165,9 @@ internal static class MonthNumbers
             OR (SELECT TOP (1) f.At FROM @from AS f WHERE f.At >= ISNULL(c.PreviousAt, CAST('0001-01-01' AS datetime2(3))) ORDER BY f.At) < c.ChangedAt
         OPTION (RECOMPILE);
 
-        SELECT c.CorrelationId, c.ChangedAt AS At, c.Id, c.OldJson AS Was, c.NewJson AS IsNow
+        SELECT c.CorrelationId, c.ChangedAt AS At, c.Id, c.OldJson AS Was, c.NewJson AS IsNow,
+               CASE WHEN c.ChangeReason LIKE N'{Reason}%'
+                    THEN TRY_CONVERT(datetime2(3), SUBSTRING(c.ChangeReason, LEN(N'{Reason}') + 1, 23), 126) END AS StartedAt
           FROM @k AS k
           JOIN aud.StructureChange AS c ON c.ChangedAt = k.ChangedAt AND c.Id = k.Id
         OPTION (RECOMPILE, LOOP JOIN);
@@ -189,22 +198,30 @@ internal static class MonthNumbers
                 .Select(r => (Record: r, Key: r.CorrelationId[head..].Split(':')))
                 .Select(r => new Change(
                     int.Parse(r.Key[0], CultureInfo.InvariantCulture), int.Parse(r.Key[1], CultureInfo.InvariantCulture),
-                    r.Record.At, r.Record.Id, r.Record.Was, r.Record.IsNow))
+                    r.Record.At, r.Record.Id, r.Record.Was, r.Record.IsNow, r.Record.StartedAt))
                 .OrderBy(c => c.At)
                 .ThenBy(c => c.Id),
         ];
     }
 
-    /// <summary>The columns whose numbers are not the ones they were at a moment, each with its first change since.</summary>
+    /// <summary>The columns whose numbers are not the ones a sheet of a month was calculated with, each with a change since.</summary>
     /// <param name="changes">Records in the order they were written.</param>
-    /// <param name="since">The moment.</param>
-    public static List<Change> Differ(List<Change> changes, DateTime since)
+    /// <param name="since">Since when the numbers of the sheet hold what they read.</param>
+    /// <param name="periodKey">The month of the sheet.</param>
+    /// <remarks>
+    /// If the moment is the start of a run, the first record since may be of that run itself: the sheet was calculated with the number the run wrote,
+    /// not with the one before it. Not so for a later month of a year calculated in one go: that came after the sheet. The runs of a document
+    /// follow each other, so no record of another one stands before it.
+    /// </remarks>
+    public static List<Change> Differ(List<Change> changes, DateTime since, int periodKey)
         =>
         [
             .. changes
                 .Where(c => c.At > since)
                 .GroupBy(c => (c.PeriodKey, c.ColumnDefId))
-                .Where(g => !string.Equals(g.First().Was, g.Last().IsNow, StringComparison.Ordinal))
-                .Select(g => g.First()),
+                .Select(g => (First: g.First(), Last: g.Last()))
+                .Select(g => (g.First, g.Last, Own: g.First.PeriodKey <= periodKey && ApprovedNumbersMoment.IsStart(since, g.First.StartedAt)))
+                .Where(g => !string.Equals(g.Own ? g.First.IsNow : g.First.Was, g.Last.IsNow, StringComparison.Ordinal))
+                .Select(g => g.Own ? g.Last : g.First),
         ];
 }
