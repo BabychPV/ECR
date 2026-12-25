@@ -2200,13 +2200,13 @@ public sealed class RecalculationService(
                 writable.Add(sheet);
 
                 // The number of the year goes with the sheet, as the snapshot shows both. The other months show it too: they are locked, so
-                // none is submitted meanwhile with the old number, and never waited for - this transaction holds a sheet alone.
+                // none is submitted meanwhile with the old number.
                 if (openAnchor is { } year && copyId is null && year.Sheets.Contains(sheet))
                 {
                     year.Writable.Add(sheet);
-                    foreach (var (month, monthStatus) in await EnterMonthsAsync(
-                                     documentId, sheetDefId, year.Months.Where(m => m != periodKey.Value), holdsAny: true, ct)
-                                 .ConfigureAwait(false))
+                    var others = MonthsOf(sheetDefId, year.Months.Where(m => m != periodKey.Value));
+                    foreach (var (month, monthStatus) in WithStates(
+                                 others, await sheetGate.EnterOtherMonthsAsync(documentId, others, ct).ConfigureAwait(false)))
                     {
                         NoteSubmittedMonth(sheet, month, monthStatus);
                     }
@@ -2226,9 +2226,9 @@ public sealed class RecalculationService(
                 // All months in one command: the price does not grow with them.
                 var statuses = new List<Domain.Enums.DocumentStatus>(anchorYear.Months.Count);
                 status = Domain.Enums.DocumentStatus.Draft;
-                foreach (var (month, monthStatus) in await EnterMonthsAsync(
-                                 documentId, sheetDefId, anchorYear.Months.Append(periodKey.Value), holdsAny, ct)
-                             .ConfigureAwait(false))
+                var months = MonthsOf(sheetDefId, anchorYear.Months.Append(periodKey.Value));
+                foreach (var (month, monthStatus) in WithStates(
+                             months, await sheetGate.EnterSheetsWaitingForFirstAsync(documentId, months, holdsAny, ct).ConfigureAwait(false)))
                 {
                     statuses.Add(monthStatus);
                     if (monthStates is not null)
@@ -2294,14 +2294,13 @@ public sealed class RecalculationService(
         return writable;
     }
 
-    /// <summary>Locks the original of a sheet for several months in ascending order and returns their states; only the first is waited for.</summary>
-    private async Task<IEnumerable<(int Month, Domain.Enums.DocumentStatus Status)>> EnterMonthsAsync(
-        long documentId, int sheetDefId, IEnumerable<int> months, bool holdsAny, CancellationToken ct)
-    {
-        List<SheetPeriod> sheets = [.. months.Distinct().Order().Select(m => new SheetPeriod(sheetDefId, null, m))];
-        var states = await sheetGate.EnterSheetsWaitingForFirstAsync(documentId, sheets, holdsAny, ct).ConfigureAwait(false);
-        return sheets.Zip(states, (sheet, state) => (sheet.PeriodKey, state));
-    }
+    /// <summary>The original of a sheet in several months, in the order of locking.</summary>
+    private static List<SheetPeriod> MonthsOf(int sheetDefId, IEnumerable<int> months)
+        => [.. months.Distinct().Order().Select(m => new SheetPeriod(sheetDefId, null, m))];
+
+    private static IEnumerable<(int Month, Domain.Enums.DocumentStatus Status)> WithStates(
+        List<SheetPeriod> sheets, IReadOnlyList<Domain.Enums.DocumentStatus> states)
+        => sheets.Zip(states, (sheet, state) => (sheet.PeriodKey, state));
 
     /// <summary>Whether a pass writes a sheet in this state: an approved one only if an administrator asked for it.</summary>
     private static bool Writable(

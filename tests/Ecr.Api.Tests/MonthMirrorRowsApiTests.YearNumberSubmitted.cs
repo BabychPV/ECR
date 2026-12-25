@@ -2,11 +2,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Recalculation;
 using Ecr.Application.Workflow;
-using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +87,74 @@ public sealed partial class MonthMirrorRowsApiTests
             databaseQueue: true,
             beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula, source: "M1"));
 
+    /// <summary>Two people submit two months of one sheet at the same moment. January waits for October, and nobody is refused.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    public Task January_and_october_are_submitted_at_the_same_moment()
+        => OnYearlyPageAsync(
+            [],
+            async (s, app, client, page) =>
+            {
+                await OldNumberOfTheYearAsync(s).ConfigureAwait(true);
+
+                await Task.WhenAll(new[] { Jan, Oct }.Select(period => ExpectAsync(
+                    app, HttpStatusCode.NoContent,
+                    WorkflowStepAsync(client, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = period, acknowledgeWarnings = true }))))
+                    .ConfigureAwait(true);
+
+                Assert.Equal((5m, 10m), await FrozenAsync(s).ConfigureAwait(true));
+                Assert.Equal([Jan, Oct], await SubmittedMonthsAsync(s).ConfigureAwait(true));
+            },
+            databaseQueue: true,
+            beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M1"));
+
+    /// <summary>
+    /// October is held by a step of somebody else while January is submitted. A short step is waited for; a long one is refused with the busy
+    /// month, and nothing has changed.
+    /// </summary>
+    /// <param name="ends">The step of October ends while January waits.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-late-row-year-number-missing")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task The_submission_of_january_waits_for_a_step_of_october(bool ends)
+        => OnYearlyPageAsync(
+            [],
+            async (s, app, client, page) =>
+            {
+                await OldNumberOfTheYearAsync(s).ConfigureAwait(true);
+                await using var other = s.Builder.CreateContext();
+                await using var step = await other.Database.BeginTransactionAsync().ConfigureAwait(true);
+                await new SheetEditGate(other)
+                    .EnterSubmitAsync(s.Doc.DocumentId, s.Doc.SheetDefId, new PeriodKey(Oct), CancellationToken.None).ConfigureAwait(true);
+
+                var submission = ExpectAsync(
+                    app, ends ? HttpStatusCode.NoContent : HttpStatusCode.Conflict,
+                    WorkflowStepAsync(client, s, "submit", new { sheetDefId = s.Doc.SheetDefId, periodKey = Jan, acknowledgeWarnings = true }));
+                if (ends)
+                {
+                    await UntilAsync(() => SheetIsWaitedForAsync(s)).ConfigureAwait(true);
+                    Assert.True(await SheetIsWaitedForAsync(s).ConfigureAwait(true), "January does not wait for October");
+                    await step.RollbackAsync().ConfigureAwait(true);
+                }
+
+                var answer = await submission.ConfigureAwait(true);
+                if (!ends)
+                {
+                    Assert.Contains("err.ECR-DOC-4091.otherMonthBusy", answer, StringComparison.Ordinal);
+                    Assert.Contains("10.2026", JsonDocument.Parse(answer).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+                }
+
+                Assert.Equal((Jan, s.RowKey, ends ? 10m : 8m), Assert.Single(await CalculatedAsync(s, "YF").ConfigureAwait(true)));
+                Assert.Equal(ends ? [Jan] : [], await SubmittedMonthsAsync(s).ConfigureAwait(true));
+            },
+            databaseQueue: true,
+            beforeStart: s => AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false, source: "M1"));
+
     /// <summary>A pass that writes a number of the year locks the sheet for all months: in one command, not in one for each month.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -149,6 +220,25 @@ public sealed partial class MonthMirrorRowsApiTests
         state.Submit(userId: 1, Now);
         db.ApprovalStates.Add(state);
         await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<List<int>> SubmittedMonthsAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        return await db.ApprovalStates.AsNoTracking()
+            .Where(a => a.DocumentId == s.Doc.DocumentId && a.Status == DocumentStatus.Submitted)
+            .Select(a => a.PeriodKey).Order().ToListAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Whether somebody waits for a sheet of the document.</summary>
+    private static async Task<bool> SheetIsWaitedForAsync(Scenario s)
+    {
+        var resource = $"%ecr:sheet-edit:{s.Doc.DocumentId}:%";
+        await using var db = s.Builder.CreateContext();
+        return (await db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS [Value] FROM sys.dm_tran_locks
+             WHERE resource_type = 'APPLICATION' AND resource_database_id = DB_ID() AND request_status = 'WAIT' AND resource_description LIKE {resource}
+            """).ToListAsync().ConfigureAwait(false)).Single() > 0;
     }
 
     private static Task<HttpResponseMessage> WorkflowStepAsync(HttpClient client, Scenario s, string step, object body)

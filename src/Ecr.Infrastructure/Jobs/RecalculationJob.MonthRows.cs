@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 public sealed partial class RecalculationJob
 {
-    /// <summary>Those of the fully approved months that keep rows of a month that is not approved.</summary>
+    /// <summary>Those of the fully approved months that keep rows of a month that is not approved, or numbers of a year that is not.</summary>
     /// <param name="request">Request of the run.</param>
     /// <param name="approved">Months with every sheet approved.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -44,7 +44,7 @@ public sealed partial class RecalculationJob
             if (!snapshot.Sheets
                     .Where(s => request.SheetDefId is null || s.Id == request.SheetDefId)
                     .SelectMany(s => s.Tables)
-                    .Any(t => RowMonths.Has(t) && monthRouter.AppliesToTable(t)))
+                    .Any(t => (RowMonths.Has(t) || RowMonthAnchors.HasNumberOfYear(t)) && monthRouter.AppliesToTable(t)))
             {
                 continue;
             }

@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/RowMonthAnchors.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) : IRowMonthAnchors
 {
+    /// <summary>Whether a formula of the table writes a column that all months share: the same rule as in <see cref="WithOpenRowsAsync"/>.</summary>
+    /// <param name="table">Table with its columns and formulas.</param>
+    internal static bool HasNumberOfYear(TableDef table)
+        => table.Formulas.Any(f => !f.IsDeleted && table.Columns.Any(c => c.Id == f.ColumnDefId && !c.IsDeleted && !c.IsMonthColumn));
+
     /// <inheritdoc />
     public async Task<IReadOnlySet<CalculationTarget>> WithOpenRowsAsync(
         IReadOnlyCollection<CalculationTarget> approved, int? sheetDefId, CancellationToken ct)
@@ -31,7 +37,7 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
                     from i in db.TableInstances.AsNoTracking()
                     where keys.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && i.SheetCopyId == null
                     join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                    where !t.IsDeleted && t.LayoutKind == TableLayoutKind.PerPeriodInstance
+                    where !t.IsDeleted && (t.LayoutKind == TableLayoutKind.PerPeriodInstance || t.LayoutKind == TableLayoutKind.MonthsInColumns)
                           && (sheetDefId == null || t.SheetDefId == sheetDefId)
                     join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                     join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
@@ -39,8 +45,11 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
                     join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
                     where !db.Periods.Any(p => p.ProjectId == d.ProjectId && p.PeriodKeyValue < i.PeriodKeyValue
                                                && p.PeriodKeyValue > i.PeriodKeyValue / 100 * 100)
-                          && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null)
-                    select new { i.DocumentId, i.PeriodKeyValue, i.TableDefId, t.SheetDefId, d.ProjectId })
+                    let ofYear = db.FormulaDefs.Any(f => f.TableDefId == t.Id && !f.IsDeleted && db.ColumnDefs.Any(
+                        c => c.Id == f.ColumnDefId && !c.IsDeleted && !c.IsMonthColumn))
+                    where ofYear || (t.LayoutKind == TableLayoutKind.PerPeriodInstance
+                                     && db.RowDefs.Any(r => r.TableDefId == t.Id && !r.IsDeleted && r.MonthNumber != null))
+                    select new { i.DocumentId, i.PeriodKeyValue, i.TableDefId, t.SheetDefId, d.ProjectId, OfYear = ofYear })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .FindAll(k => asked.Contains(new CalculationTarget(k.DocumentId, new PeriodKey(k.PeriodKeyValue))));
@@ -81,7 +90,7 @@ public sealed class RowMonthAnchors(EcrDbContext db, IMonthColumnRouter router) 
             .ToHashSet();
 
         open.UnionWith(kept
-            .Where(k => months[k.TableDefId]
+            .Where(k => (k.OfYear ? Enumerable.Range(1, PeriodCalendar.MonthsInYear) : months[k.TableDefId])
                 .Select(month => (k.PeriodKeyValue / 100 * 100) + month)
                 .Any(period => calendar.Contains((k.ProjectId, period)) && !closed.Contains((k.DocumentId, k.SheetDefId, period))))
             .Select(k => new CalculationTarget(k.DocumentId, new PeriodKey(k.PeriodKeyValue))));
