@@ -12,12 +12,11 @@ namespace Ecr.Application.Tests.Documents;
 
 /// <summary>
 /// ✎ F5-R (D-570, рішення людини P-1122-4): рядок переліку документів несе затверджені періоди, чиє джерело змінилося після
-/// затвердження (<c>sourceChangedPeriods</c>). Кандидати — без запитів: з періодом — усі аркуші затверджені; з роком —
-/// клітинки смуги «Approved»; частково затверджений документ і незатверджені місяці читачеві не передаються.
+/// затвердження (<c>sourceChangedPeriods</c>). The candidates cost no query: with a period - a document with an approved sheet; with a
+/// year - every cell of the strip that can have one. The reader decides per approved sheet, as the panel does.
 /// </summary>
 /// <remarks>
-/// ⛔ ДОКАЗ (локально): прибрати виклик <c>MarkSourceChangedAsync</c> з обробника — червоний перший тест; прибрати умову «усі
-/// аркуші затверджені» — червоний другий.
+/// Without the call of <c>MarkSourceChangedAsync</c> the first test is red; with "all sheets approved" as the condition - the second.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait("Decision", "D-570")]
@@ -55,14 +54,19 @@ public sealed class ListDocumentsSourceChangedTests
     }
 
     [Fact]
-    public async Task Кандидати_лише_затверджені_періоди()
+    public async Task Candidates_are_the_periods_that_can_have_an_approved_sheet()
     {
         var year = Doc(3, "Draft") with
         {
             Sheets = [],
-            PeriodStates = [new DocumentPeriodState(202601, "Approved"), new DocumentPeriodState(202602, "Submitted")],
+            PeriodStates =
+            [
+                new DocumentPeriodState(202601, "Approved"), new DocumentPeriodState(202602, "Submitted"),
+                new DocumentPeriodState(202603, "PartlySubmitted"), new DocumentPeriodState(202604, "Draft"),
+                new DocumentPeriodState(202605, "NoApproval"),
+            ],
         };
-        Page(Doc(1, "Approved"), Doc(2, "Approved", "Submitted"), year);
+        Page(Doc(1, "Approved"), Doc(2, "Approved", "Submitted"), year, Doc(4, "Submitted", "Draft"));
         _reader.ListSourceChangedPeriodsAsync(Arg.Any<IReadOnlyDictionary<long, IReadOnlyList<int>>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<long, IReadOnlyList<int>>());
 
@@ -70,7 +74,8 @@ public sealed class ListDocumentsSourceChangedTests
 
         await _reader.Received(1).ListSourceChangedPeriodsAsync(
             Arg.Is<IReadOnlyDictionary<long, IReadOnlyList<int>>>(a =>
-                a.Count == 2 && a[1].Count == 1 && a[1][0] == Period && a[3].Count == 1 && a[3][0] == 202601),
+                a.Count == 3 && a[1].Count == 1 && a[1][0] == Period && a[2].Count == 1 && a[2][0] == Period
+                && a[3].SequenceEqual(new[] { 202601, 202602, 202603 })),
             Arg.Any<CancellationToken>());
     }
 
