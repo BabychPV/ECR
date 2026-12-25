@@ -189,6 +189,98 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal(3, kept.Count);
     }
 
+    /// <summary>
+    /// Another run of March became current while this one was calculated: with which of the two the results were compared is not known, so
+    /// April to June follow although nothing seems to have changed.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_run_that_became_current_meanwhile_makes_the_change_unknown()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
+        var id = document.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await ExecAsync(
+            """
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, ModulesProfileJson)
+            SELECT r.ProjectId, r.PeriodKey, r.DocumentId, 'Running', r.StartedAt, r.ModulesProfileJson
+              FROM calc.CalculationRun AS r
+             WHERE r.DocumentId = CAST(@id AS bigint) AND r.PeriodKey = 202603 AND r.Status = 'Current';
+            """,
+            id);
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            period => period != 202603
+                ? Task.CompletedTask
+                : ExecAsync(
+                    """
+                    DECLARE @before bigint = (SELECT r.Id FROM calc.CalculationRun AS r
+                                               WHERE r.DocumentId = CAST(@id AS bigint) AND r.PeriodKey = 202603 AND r.Status = 'Current');
+                    DECLARE @meanwhile bigint = (SELECT MIN(r.Id) FROM calc.CalculationRun AS r
+                                                  WHERE r.DocumentId = CAST(@id AS bigint) AND r.PeriodKey = 202603 AND r.Status = 'Running');
+                    UPDATE calc.CalculationRun SET Status = 'Superseded' WHERE Id = @before;
+                    UPDATE m SET Status = 'Current', FinishedAt = b.FinishedAt, CellChangeWatermark = b.CellChangeWatermark,
+                                 InputsCellChangeWatermark = b.InputsCellChangeWatermark, FullAsOfUtc = b.FullAsOfUtc
+                      FROM calc.CalculationRun AS m JOIN calc.CalculationRun AS b ON b.Id = @before
+                     WHERE m.Id = @meanwhile;
+                    UPDATE calc.CalculationResult SET CalculationRunId = @meanwhile WHERE CalculationRunId = @before AND PeriodKey = 202603;
+                    """,
+                    id));
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>
+    /// A sheet approved earlier keeps the binding it was approved with, which is no longer active: a changed output counts for that column too.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_changed_result_counts_for_the_column_of_an_inactive_binding()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        await MakeComputedAsync(document.ColumnDefIds[1]);
+        var kept = await ComputedColumnAsync(document);
+        await ReadsAsync(document, kept, kind: 5, offset: 3);
+        await using (var db = Sql.CreateContext())
+        {
+            var binding = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
+                db.CalculationBindings.Where(b => b.TableDefId == document.TableDefId));
+            db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+                document.TableDefId, kept, binding.MethodologyId, binding.OutputCode, "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        await ExecAsync(
+            "UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE ColumnDefId = CAST(@id AS int);",
+            kept.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await CascadeAsync(builder, document, Press, Months);
+        Assert.Equal([202603], await CascadeAsync(builder, document, Press.AddMinutes(10), 202603));
+
+        _valueShift = 1;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press.AddMinutes(20), 202603));
+    }
+
+    /// <summary>The run of April took a part of the month over from an older one: it does not prove that April has seen everything.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_run_that_took_older_results_over_does_not_cover_the_month()
+    {
+        _laterMonths = RecalculationJob.UnreadChanges.Skip;
+        var (builder, document) = await ArrangeAsync();
+        await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
+        await ExecAsync(
+            """
+            UPDATE calc.CalculationRun SET FullAsOfUtc = DATEADD(DAY, -1, StartedAt)
+             WHERE DocumentId = CAST(@id AS bigint) AND PeriodKey = 202604 AND Status = 'Current';
+            """,
+            document.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal([202603, 202604], await CascadeAsync(builder, document, Press, 202603));
+    }
+
     /// <summary>What watching has kept in the row of the last cascade.</summary>
     private async Task<List<string>> VerdictsAsync()
     {
