@@ -437,6 +437,9 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         => EnterSheetsAsync(documentId, sheets, System.Collections.Frozen.FrozenSet<SheetPeriod>.Empty,
             _otherMonthsTimeout, _otherMonthsTimeout, ct, together: true);
 
+    /// <summary>The state of a sheet in a month; without a sheet - a month with row locks that are not released.</summary>
+    private sealed record SheetStateOrRowLock(int? SheetDefId, long? SheetCopyId, int PeriodKey, byte? Status);
+
     /// <param name="documentId">Document.</param>
     /// <param name="sheets">Sheets in the order of locking.</param>
     /// <param name="exclusive">Those to lock exclusively.</param>
@@ -525,28 +528,43 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 ? OtherMonthBusy(documentId, sheet, code)
                 : Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), mode, code));
 
-        // The states are read by statements that begin after the last lock (see EnterSharedAsync).
+        // Read by a statement that begins after the last lock (see EnterSharedAsync); the months with row locks come with it. A state of a
+        // version without approval means nothing (WorkflowNoneQueries).
         var periods = sheets.Select(s => s.PeriodKey).Distinct().ToList();
-        var states = (await db.ApprovalStates
-                .AsNoTracking()
-                .ExceptWorkflowNone(db)
-                .Where(a => a.DocumentId == documentId && periods.Contains(a.PeriodKey))
-                .Select(a => new { a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status })
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .GroupBy(a => new SheetPeriod(a.SheetDefId, a.SheetCopyId, a.PeriodKey))
-            .ToDictionary(g => g.Key, g => g.First().Status);
-        var withRowLocks = (await db.RowLocks
-                .AsNoTracking()
-                .Where(x => x.DocumentId == documentId && periods.Contains(x.PeriodKeyValue) && x.ReleasedAt == null)
-                .Select(x => x.PeriodKeyValue)
-                .Distinct()
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToHashSet();
+        var asked = System.Text.Json.JsonSerializer.Serialize(periods);
+        var found = await db.Database
+            .SqlQuery<SheetStateOrRowLock>(
+                $"""
+                SELECT a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status
+                  FROM wf.ApprovalState AS a
+                 WHERE a.DocumentId = {documentId}
+                   AND a.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({asked}) AS j)
+                   AND NOT EXISTS (SELECT 1
+                                     FROM doc.Document AS d
+                                     JOIN cfg.TemplateVersion AS v
+                                       ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, a.PeriodKey)
+                                                      ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, a.PeriodKey) END
+                                    WHERE d.Id = a.DocumentId AND v.WorkflowMode = {(byte)WorkflowMode.None})
+                UNION ALL
+                SELECT DISTINCT CAST(NULL AS int), CAST(NULL AS bigint), x.PeriodKey, CAST(NULL AS tinyint)
+                  FROM doc.RowLock AS x
+                 WHERE x.DocumentId = {documentId} AND x.ReleasedAt IS NULL
+                   AND x.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({asked}) AS j)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var states = new Dictionary<SheetPeriod, DocumentStatus>();
+        foreach (var state in found)
+        {
+            if (state is { SheetDefId: { } sheetDefId, Status: { } status })
+            {
+                states.TryAdd(new SheetPeriod(sheetDefId, state.SheetCopyId, state.PeriodKey), (DocumentStatus)status);
+            }
+        }
+
         foreach (var period in periods)
         {
-            _rowLocksSeen[(documentId, period)] = withRowLocks.Contains(period);
+            _rowLocksSeen[(documentId, period)] = found.Exists(f => f.SheetDefId is null && f.PeriodKey == period);
         }
 
         return [.. sheets.Select(s => states.GetValueOrDefault(s, DocumentStatus.Draft))];

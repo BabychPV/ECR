@@ -66,19 +66,23 @@ public sealed partial class ReaderMonthMarks(
             return;
         }
 
-        foreach (var page in edited.Distinct().ToLookup(e => (e.DocumentId, e.PeriodKey), e => e.ColumnDefId))
+        // Asked once for all documents: a batch of an integration writes many of them.
+        var written = edited.Distinct().ToList();
+        var columns = (await CommonColumnsAsync(written.Select(e => e.ColumnDefId).Distinct(), ct).ConfigureAwait(false)).ToDictionary(c => c.Id);
+        var pages = written.Where(e => columns.ContainsKey(e.ColumnDefId)).ToLookup(e => (e.DocumentId, e.PeriodKey), e => columns[e.ColumnDefId]);
+        if (pages.Count == 0)
         {
-            var common = await CommonColumnsAsync(page, ct).ConfigureAwait(false);
-            if (common.Count == 0)
-            {
-                continue;
-            }
+            return;
+        }
 
+        var readersOf = await ReadersAsync([.. pages.Select(p => (p.Key.DocumentId, p.Key.PeriodKey / 100)).Distinct()], ct).ConfigureAwait(false);
+        foreach (var page in pages)
+        {
             var changed = new ChangedNames();
-            changed.Codes.UnionWith(common.Select(c => c.Code));
-            changed.Tables.UnionWith(common.Select(c => c.TableCode));
+            changed.Codes.UnionWith(page.Select(c => c.Code));
+            changed.Tables.UnionWith(page.Select(c => c.TableCode));
             var year = page.Key.PeriodKey / 100;
-            var readers = await ReadersAsync(page.Key.DocumentId, year, ct).ConfigureAwait(false);
+            var readers = readersOf[(page.Key.DocumentId, year)];
             await MarkAsync(
                     page.Key.DocumentId, (year * 100) + 1, (year * 100) + 99, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct)
                 .ConfigureAwait(false);
@@ -173,6 +177,28 @@ public sealed partial class ReaderMonthMarks(
         }
 
         return readers;
+    }
+
+    /// <summary>The same for several documents: the number of commands does not grow with them.</summary>
+    private async Task<Dictionary<(long DocumentId, int Year), MethodologyReaders>> ReadersAsync(
+        List<(long DocumentId, int Year)> asked, CancellationToken ct)
+    {
+        if (asked.Count == 1)
+        {
+            return new() { [asked[0]] = await ReadersAsync(asked[0].DocumentId, asked[0].Year, ct).ConfigureAwait(false) };
+        }
+
+        var known = _pass?.Readers ?? [];
+        var missing = asked.FindAll(a => !known.ContainsKey(a));
+        if (missing.Count > 0)
+        {
+            foreach (var (key, readers) in await MethodologyReaders.LoadManyAsync(db, missing, ct).ConfigureAwait(false))
+            {
+                known[key] = readers;
+            }
+        }
+
+        return known;
     }
 
     /// <returns>For the numbers of a run: the changed columns that a script reads for another month or by the name of their table.</returns>

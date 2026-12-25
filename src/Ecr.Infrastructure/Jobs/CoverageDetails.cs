@@ -31,6 +31,7 @@ public static class CoverageDetails
     public const string PeriodMissingKey = "coverageEvents.periodMissing";
     public const string PointCeilingKey = "coverageEvents.pointCeiling";
     public const string KeptManualKey = "coverageEvents.keptManual";
+    public const string KeptManualCellsKey = "coverageEvents.keptManualCells";
     public const string WriteConflictKey = "coverageEvents.writeConflict";
     public const string NeedsConfirmationKey = "coverageEvents.needsConfirmation";
     public const string DocumentsNotWrittenKey = "coverageEvents.documentsNotWritten";
@@ -65,6 +66,9 @@ public static class CoverageDetails
 
     /// <summary>F105: the same for many events of one month: one line with their number.</summary>
     public const string EventsNoTemplateTakesKey = "coverageEvents.eventsNoTemplateTakes";
+
+    /// <summary>Cells named in a line about many.</summary>
+    private const int CellsNamed = 3;
 
     /// <summary>Rows named in a line about many.</summary>
     private const int RowsNamed = 3;
@@ -205,6 +209,20 @@ public static class CoverageDetails
 
     /// <summary>Комірка має правку людини.</summary>
     public static string KeptManual(object cell) => Encode(KeptManualKey, ("cell", Text(cell)));
+
+    /// <summary>F109: cells a person holds, one line for a table: how many, and the first of them. One cell keeps the text that names it.</summary>
+    /// <param name="cells">Row and column of each.</param>
+    public static string KeptManual(IReadOnlyList<string> cells)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+
+        return cells.Count == 1
+            ? KeptManual((object)cells[0])
+            : Encode(
+                KeptManualCellsKey,
+                ("count", Text(cells.Count)),
+                ("cells", JobProgressMessageCodec.Shorten(string.Join(", ", cells.Take(CellsNamed)), MaxReasonLength)));
+    }
 
     /// <summary>Рядок змінювали під час запису, повтори вичерпано.</summary>
     public static string WriteConflict(object cell) => Encode(WriteConflictKey, ("cell", Text(cell)));

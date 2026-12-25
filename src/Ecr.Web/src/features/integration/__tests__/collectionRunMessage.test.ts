@@ -128,6 +128,7 @@ describe('collectionRunErrorText', () => {
     ['coverageEvents.periodMissing', undefined, ''],
     ['coverageEvents.pointCeiling', { field: 'F1', limit: '5000' }, 'field=F1, limit=5000'],
     ['coverageEvents.keptManual', { cell: 'r1:c2' }, 'cell=r1:c2'],
+    ['coverageEvents.keptManualCells', { count: '2', cells: 'r1:c1, r1:c2' }, 'count=2, cells=r1:c1, r1:c2'],
     ['coverageEvents.writeConflict', { cell: 'r1:c2' }, 'cell=r1:c2'],
     ['coverageEvents.needsConfirmation', { cell: 'r1:c2' }, 'cell=r1:c2'],
     [

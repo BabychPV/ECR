@@ -131,11 +131,12 @@ public sealed partial class MaterializeCellBindingTests
 
     /// <summary>A project by months with the columns M1..M12, a table instance per month and one row.</summary>
     private async Task<Stand> YearLayoutStandAsync(
-        bool yearLayout, int documents, int months, TableLayoutKind layout = TableLayoutKind.MonthsInColumns)
+        bool yearLayout, int documents, int months, TableLayoutKind layout = TableLayoutKind.MonthsInColumns,
+        int columns = 2, TableRowMode rowMode = TableRowMode.Fixed)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var chain = await builder.BuildAsync(
-            202601, columnCount: 2, rowCount: 1, layoutKind: layout, monthColumns: 12);
+            202601, columnCount: columns, rowCount: 1, rowMode, layoutKind: layout, monthColumns: 12);
         for (var month = 2; month <= months; month++)
         {
             await builder.AddPeriodInstanceAsync(chain, new PeriodKey(202600 + month));

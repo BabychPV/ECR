@@ -152,4 +152,25 @@ public sealed class RawDataQueryTests
             "NotComparable",
             CellSourceHandler.Compare(new CellFold(CellFoldState.TooManyPoints, null, null), new CellLastWrite("UserEdit", "1", at), 2).Comparison);
     }
+
+    /// <summary>F145: what the page of a cell says about a number of a row window that is not there.</summary>
+    [Theory]
+    [InlineData("UserEdit", null, 1, false, "ComesBack")]
+    [InlineData("Import", "", 1, false, "ComesBack")]
+    [InlineData("UserEdit", null, 1, true, "StillAsked")]
+    [InlineData("UserEdit", null, -1, true, "StillAsked")]
+    [InlineData("UserEdit", null, -1, false, null)] // Answered since: there were no data.
+    [InlineData("UserEdit", "42", 1, false, null)]
+    [InlineData("Integration", null, 1, true, null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Card", "F145")]
+    public void An_emptied_cell_of_a_row_window_says_what_it_waits_for(
+        string origin, string? value, int hoursAfterReading, bool failed, string? expected)
+    {
+        var read = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(
+            expected,
+            CellSourceHandler.EmptyWindowOf(new CellWindowRead(read, failed), new CellLastWrite(origin, value, read.AddHours(hoursAfterReading))));
+        Assert.Null(CellSourceHandler.EmptyWindowOf(new CellWindowRead(read, failed), null));
+    }
 }

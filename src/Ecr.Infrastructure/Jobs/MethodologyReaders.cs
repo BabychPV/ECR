@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -120,6 +121,16 @@ internal sealed class MethodologyReaders
 
     private readonly record struct Binding(int MethodologyId, int TableDefId, int ColumnDefId, bool HasCopy);
 
+    /// <summary>A table of a document in a year, and whether the document has a copy of its sheet (<see cref="MonthColumnReads.CopiedSheets"/>).</summary>
+    private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy);
+
+    private const string HasCopySql =
+        """
+        CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet AS cs JOIN cfg.TableDef AS ct ON ct.SheetDefId = cs.SheetDefId
+                                WHERE cs.DocumentId = i.DocumentId AND cs.CopyOfId IS NOT NULL AND ct.Id = i.TableDefId)
+                  THEN 1 ELSE 0 END AS bit) AS HasCopy
+        """;
+
     private readonly record struct Field(int VersionId, string Code, bool OtherMonths);
 
     private readonly List<Binding> _bindings;
@@ -186,27 +197,78 @@ internal sealed class MethodologyReaders
         var yearKeys = string.Join(',', Enumerable.Range(1, 99).Select(sequence =>
             ((year * 100) + sequence).ToString(CultureInfo.InvariantCulture)));
         var sql = $$"""
-            SELECT DISTINCT i.TableDefId AS Value
+            SELECT DISTINCT i.DocumentId, {{year}} AS [Year], i.TableDefId, {{HasCopySql}}
               FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
              WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
             """;
-        var tableDefIds = await db.Database.SqlQueryRaw<int>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
-        var copied = MonthColumnReads.CopiedSheets(db, documentId);
-        var bindings = tableDefIds.Count == 0
+        var tables = await db.Database.SqlQueryRaw<TableOfDocument>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
+        var bindings = await BindingsOfAsync(db, [.. tables.Select(t => t.TableDefId)], ct).ConfigureAwait(false);
+        return await OfBindingsAsync(db, OfDocument(bindings, tables), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same as <see cref="LoadAsync"/> for several documents: one command for their tables and one for the bindings. What the methodologies
+    /// read is asked once for documents with the same tables and copies, so the commands grow with the versions of the templates, not with the documents.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="asked">Documents with their years, without repetition.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<Dictionary<(long DocumentId, int Year), MethodologyReaders>> LoadManyAsync(
+        EcrDbContext db, List<(long DocumentId, int Year)> asked, CancellationToken ct)
+    {
+        // 1..99 and the forced seek as in LoadAsync.
+        var pairs = JsonSerializer.Serialize(asked.Select(a => new { d = a.DocumentId, y = a.Year }));
+        var sequences = JsonSerializer.Serialize(Enumerable.Range(1, 99));
+        var sql = $$"""
+            SELECT DISTINCT i.DocumentId, a.Y AS [Year], i.TableDefId, {{HasCopySql}}
+              FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y') AS a
+             CROSS JOIN OPENJSON({1}) AS n
+             INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                ON i.PeriodKey = a.Y * 100 + CAST(n.[value] AS int) AND i.DocumentId = a.D
+            """;
+        var tables = (await db.Database.SqlQueryRaw<TableOfDocument>(sql, pairs, sequences).ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(t => (t.DocumentId, t.Year));
+        var tableDefIds = tables.SelectMany(t => t).Select(t => t.TableDefId).Distinct().ToList();
+        var bindings = await BindingsOfAsync(db, tableDefIds, ct).ConfigureAwait(false);
+
+        var result = new Dictionary<(long DocumentId, int Year), MethodologyReaders>();
+        var ofTables = new Dictionary<string, MethodologyReaders>(StringComparer.Ordinal);
+        foreach (var key in asked)
+        {
+            // ⛔ Not the tables alone: in a document with a copy of the sheet a month column counts in every month (MonthColumnReads.OnlyMonthOf).
+            var own = OfDocument(bindings, tables[key]);
+            var same = string.Join(',', own.Select(b => (b.TableDefId, b.HasCopy)).Distinct().Order());
+            if (!ofTables.TryGetValue(same, out var readers))
+            {
+                ofTables[same] = readers = await OfBindingsAsync(db, own, ct).ConfigureAwait(false);
+            }
+
+            result[key] = readers;
+        }
+
+        return result;
+    }
+
+    /// <summary>The bindings of the tables of a document, each with what the document has of its sheet.</summary>
+    private static List<Binding> OfDocument(List<Binding> bindings, IEnumerable<TableOfDocument> tables)
+    {
+        var copies = tables.ToDictionary(t => t.TableDefId, t => t.HasCopy);
+        return [.. bindings.Where(b => copies.ContainsKey(b.TableDefId)).Select(b => b with { HasCopy = copies[b.TableDefId] })];
+    }
+
+    private static async Task<List<Binding>> BindingsOfAsync(EcrDbContext db, List<int> tableDefIds, CancellationToken ct)
+        => tableDefIds.Count == 0
             ? []
             : (await db.CalculationBindings
                 .AsNoTracking()
                 .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
-                .Select(b => new
-                {
-                    b.MethodologyId,
-                    b.TableDefId,
-                    b.ColumnDefId,
-                    HasCopy = db.TableDefs.Any(t => t.Id == b.TableDefId && copied.Contains(t.SheetDefId)),
-                })
+                .Select(b => new { b.MethodologyId, b.TableDefId, b.ColumnDefId })
                 .Distinct()
                 .ToListAsync(ct)
-                .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId, b.ColumnDefId, b.HasCopy));
+                .ConfigureAwait(false)).ConvertAll(b => new Binding(b.MethodologyId, b.TableDefId, b.ColumnDefId, HasCopy: false));
+
+    private static async Task<MethodologyReaders> OfBindingsAsync(EcrDbContext db, List<Binding> bindings, CancellationToken ct)
+    {
         if (bindings.Count == 0)
         {
             return new MethodologyReaders([], [], [], [], []);

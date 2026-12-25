@@ -296,6 +296,15 @@ public sealed partial class IntegrationCellPatcher(
         /// <summary>Numbers of the whole year for which a later month has stored its number: <c>rowKey</c> and column.</summary>
         public HashSet<(string RowKey, int ColumnDefId)> Superseded { get; } = [];
 
+        /// <summary>Column of a mapped cell → the month that keeps it, for the CURRENT attempt.</summary>
+        public Dictionary<int, int> MonthOf { get; } = [];
+
+        /// <summary>The newest entry of a person the plan has seen, by <c>rowKey:columnCode</c>.</summary>
+        public Dictionary<string, long> LastHumanEntry { get; set; } = [];
+
+        /// <summary>Rows a person has deleted: they are not made again.</summary>
+        public HashSet<string> Deleted { get; } = new(StringComparer.Ordinal);
+
         /// <summary>Sheets and months that hold a cell back, by <c>rowKey:columnCode</c>, for the CURRENT attempt.</summary>
         public Dictionary<string, List<WaitingBlocker>> Blockers { get; } = new(StringComparer.Ordinal);
 
@@ -432,6 +441,54 @@ public sealed partial class IntegrationCellPatcher(
     }
 
     /// <summary>
+    /// F109b: rows of the plan that the table has not and that a person has deleted. They stay deleted: a new row would meet the key of the old
+    /// one. In a year table a new row goes into every month, so a row deleted in any of them counts. One command for the whole batch, and none
+    /// when no row is missing.
+    /// </summary>
+    private async Task FindDeletedAsync(IEnumerable<Target> targets, CancellationToken ct)
+    {
+        const int monthsOfYear = 12;
+        var asked = targets
+            .Where(t => t.RowsOf is null)
+            .Select(t => (Target: t, Keys: t.Cells.Select(c => c.RowKey).Where(k => !t.Existing.ContainsKey(k)).ToHashSet(StringComparer.Ordinal)))
+            .Where(a => a.Keys.Count > 0)
+            .ToList();
+        if (asked.Count == 0)
+        {
+            return;
+        }
+
+        var months = asked
+            .SelectMany(a => a.Target.Routing is null
+                ? [a.Target.PeriodKey.Value]
+                : Enumerable.Range(1, monthsOfYear).Select(m => (a.Target.PeriodKey.Year * 100) + m))
+            .Distinct()
+            .ToList();
+        var documents = asked.Select(a => a.Target.DocumentId).Distinct().ToList();
+        var tables = asked.Select(a => a.Target.TableDefId).Distinct().ToList();
+        var keys = asked.SelectMany(a => a.Keys).Distinct(StringComparer.Ordinal).ToList();
+        var deleted = (await db.TableInstances
+                .AsNoTracking()
+                .Where(i => months.Contains(i.PeriodKeyValue) && documents.Contains(i.DocumentId) && tables.Contains(i.TableDefId)
+                            && i.SheetCopyId == null)
+                .Join(
+                    db.TableRows.Where(r => months.Contains(r.PeriodKeyValue) && r.IsDeleted && keys.Contains(r.RowKeyValue)),
+                    i => new { i.PeriodKeyValue, i.Id },
+                    r => new { r.PeriodKeyValue, Id = r.TableInstanceId },
+                    (i, r) => new { i.DocumentId, i.TableDefId, i.PeriodKeyValue, r.RowKeyValue })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(r => (r.DocumentId, r.TableDefId));
+
+        foreach (var (target, missing) in asked)
+        {
+            target.Deleted.UnionWith(deleted[(target.DocumentId, target.TableDefId)]
+                .Where(r => (target.Routing is not null || r.PeriodKeyValue == target.PeriodKey.Value) && missing.Contains(r.RowKeyValue))
+                .Select(r => r.RowKeyValue));
+        }
+    }
+
+    /// <summary>
     /// Hands the plans to the write path. Tables whose cells were taken in the month that keeps them are left out together, and the rest is
     /// written at once: one transaction more, whatever the number of these tables.
     /// </summary>
@@ -482,25 +539,28 @@ public sealed partial class IntegrationCellPatcher(
 
     /// <summary>
     /// The cells of the plan that somebody may change without touching the row the write is checked by: those kept in another month, and the
-    /// numbers of the whole year, which the jobs of all months write.
+    /// numbers of the whole year, which the jobs of all months write. A bound cell is judged by its mark, a mapped one by the journal.
     /// </summary>
     private static IEnumerable<OwnerCellsAtCommit.Cell> CellsOfOwners(Target target)
     {
-        if (target.Owners is not { } owners)
-        {
-            yield break;
-        }
-
         var written = target.Plan!.Rows.SelectMany(r => r.Cells.Select(c => (r.RowKey, c.ColumnCode))).ToHashSet();
         foreach (var cell in target.Cells)
         {
-            if (owners.Months.TryGetValue(cell.ColumnDefId, out var month)
-                && (month != target.PeriodKey.Value || cell.YearWindow is not null)
-                && written.Contains((cell.RowKey, target.ColumnById[cell.ColumnDefId].Code)))
+            // Written from the month that keeps it: no other owner was looked up (KeepsOwnMonthAsync), and a later month may still have answered.
+            var month = target.PeriodKey.Value;
+            if ((cell.Governed ? target.Owners?.Months : target.MonthOf) is { } months && !months.TryGetValue(cell.ColumnDefId, out month))
+            {
+                continue;
+            }
+
+            if ((month != target.PeriodKey.Value || cell.YearWindow is not null)
+                && target.ColumnById[cell.ColumnDefId].Code is var code
+                && written.Contains((cell.RowKey, code)))
             {
                 yield return new OwnerCellsAtCommit.Cell(
                     target.TableInstanceId, target.DocumentId, target.TableDefId, month, cell.RowKey, cell.ColumnDefId,
-                    cell.YearWindow?.BindingId, cell.YearWindow?.WindowStartUtc);
+                    cell.YearWindow?.BindingId, cell.YearWindow?.WindowStartUtc,
+                    cell.Governed ? null : target.LastHumanEntry.GetValueOrDefault($"{cell.RowKey}:{code}"));
             }
         }
     }
@@ -837,6 +897,7 @@ public sealed partial class IntegrationCellPatcher(
         foreach (var target in targets)
         {
             target.Blockers.Clear();
+            target.MonthOf.Clear();
             target.PlanAgain = false;
         }
 
@@ -862,14 +923,16 @@ public sealed partial class IntegrationCellPatcher(
             }
         }
 
+        await FindDeletedAsync(targets.Where(t => t.Pending), ct).ConfigureAwait(false);
+
         // 2. Human edits (log) — only for instances that have cells not under a PI binding.
         // ✎ D-603: a batch of only PI-bound cells does not read the edit log at all — it is not their judge.
-        var manual = new Dictionary<Target, HashSet<string>>();
+        var manual = new Dictionary<Target, HumanEntries>();
         foreach (var target in targets)
         {
             await PlanStepAsync(target, async () =>
                 manual[target] = target.Cells.All(c => c.Governed)
-                    ? new HashSet<string>(StringComparer.Ordinal)
+                    ? HumanEntries.None()
                     : target.Routing is not null
                         ? await ManualCellsRoutedAsync(target.DocumentId, target.Routing.Table.Id, target.PeriodKey, ct).ConfigureAwait(false)
                         : await ManualCellsAsync(target.DocumentId, target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false))
@@ -877,8 +940,8 @@ public sealed partial class IntegrationCellPatcher(
         }
 
         // 3. Manual value marks (D-603) — one query per batch period. Where the year table keeps bound cells in another month, the marks and
-        // the values are there.
-        await ReadOwnersAsync([.. targets.Where(t => t.Pending && t.Routing is not null && t.Cells.All(c => c.Governed))], ct).ConfigureAwait(false);
+        // the values are there; also when mapped cells come in the same write.
+        await ReadOwnersAsync([.. targets.Where(t => t.Pending && t.Routing is not null && t.Cells.Any(c => c.Governed))], ct).ConfigureAwait(false);
         var overridden = await OverriddenCellsAsync([.. targets.Where(t => t.Pending && t.Owners is null)], ct).ConfigureAwait(false);
 
         var candidates = new Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>>();
@@ -887,7 +950,7 @@ public sealed partial class IntegrationCellPatcher(
         {
             var keptOfTarget = new List<string>();
             candidates[target] = KeepManual(
-                target.Cells, target.ColumnById, manual[target], keptOfTarget,
+                target.Cells, target.ColumnById, manual[target].Held, keptOfTarget,
                 target.Owners?.Marks ?? overridden.GetValueOrDefault(target) ?? []);
             kept[target] = keptOfTarget;
         }
@@ -912,6 +975,7 @@ public sealed partial class IntegrationCellPatcher(
                 // emptiness. A year table may hold the number in another month all the same: then it is cleared there.
                 var changed = candidates[target]
                     .Where(c => !target.Superseded.Contains((c.Cell.RowKey, c.Cell.ColumnDefId))
+                        && !target.Deleted.Contains(c.Cell.RowKey)
                         && (target.Existing.TryGetValue(c.Cell.RowKey, out var row)
                             ? !Unchanged(c.Cell, c.Column, row.Id, target.PeriodKey, values)
                             : c.Cell.Value is not null
@@ -947,6 +1011,17 @@ public sealed partial class IntegrationCellPatcher(
                 if (rejected.Count > 0)
                 {
                     changed = [.. changed.Where(c => !rejected.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+                }
+
+                if (target.Routing is { } routing)
+                {
+                    target.LastHumanEntry = manual[target].Last;
+                    foreach (var column in changed.Where(c => !c.Cell.Governed).Select(c => c.Column).DistinctBy(c => c.Id))
+                    {
+                        target.MonthOf[column.Id] = (await monthRouter!
+                            .OwnerPeriodAsync(routing.Document, routing.Table, column, target.PeriodKey, ct)
+                            .ConfigureAwait(false)).Value;
+                    }
                 }
 
                 changedOf[target] = changed;
@@ -1617,23 +1692,28 @@ public sealed partial class IntegrationCellPatcher(
     /// and every cell of the one-at-a-time fallback. The semantics are the same: the log of an instance row always
     /// belongs to the instance's document, and the join with <c>r.Id</c> already discarded the audit of
     /// deleted/recreated rows.
+    /// <para>
+    /// F145: a cell a person emptied (<c>NewValue</c> NULL or an empty text) is not held: the next load writes the number of the source again.
+    /// F109: the last entry is the one with the highest <c>Id</c>. Entries of one cell get their numbers one after another, because their writers
+    /// wait for the row; the clocks of two servers may differ. The column is known by its CODE: a new version of the template gives it another id.
+    /// </para>
     /// </remarks>
     public const string ManualCellsSql = $"""
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, c.Origin,
-                   ROW_NUMBER() OVER (PARTITION BY c.RowKey, c.ColumnDefId
-                                          ORDER BY c.ChangedAt DESC, c.Id DESC) AS rn
+            SELECT c.RowKey, cd.Code, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+                   MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableRow AS r
               JOIN aud.CellChange AS c
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
+              JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
              WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance
+             GROUP BY c.RowKey, cd.Code
         )
-        SELECT lc.RowKey, cd.Code
+        SELECT lc.RowKey, lc.Code, CAST(CASE WHEN lc.TypedId = lc.LastId THEN 1 ELSE 0 END AS bit) AS Held, lc.HumanId
           FROM last_change AS lc
-          JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
-         WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql});
+         WHERE lc.HumanId IS NOT NULL;
         """;
 
     /// <summary>
@@ -1646,9 +1726,8 @@ public sealed partial class IntegrationCellPatcher(
     /// </remarks>
     public const string ManualCellsRoutedSql = $"""
         WITH last_change AS (
-            SELECT c.RowKey, c.ColumnDefId, c.Origin,
-                   ROW_NUMBER() OVER (PARTITION BY c.RowKey, c.ColumnDefId
-                                          ORDER BY c.ChangedAt DESC, c.Id DESC) AS rn
+            SELECT c.RowKey, cd.Code, MAX(c.Id) AS LastId, MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) THEN c.Id END) AS HumanId,
+                   MAX(CASE WHEN c.Origin IN ({CellChangeOrigins.HumanOriginsSql}) AND DATALENGTH(c.NewValue) > 0 THEN c.Id END) AS TypedId
               FROM doc.TableInstance AS i
               JOIN doc.TableRow AS r
                 ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
@@ -1656,17 +1735,18 @@ public sealed partial class IntegrationCellPatcher(
                 ON c.DocumentId = @document
                AND c.TableRowId = r.Id
                AND c.PeriodKey = r.PeriodKey
+              JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
              WHERE i.DocumentId = @document AND i.TableDefId = @table
                AND i.PeriodKey BETWEEN @yearFrom AND @yearTo
+             GROUP BY c.RowKey, cd.Code
         )
-        SELECT lc.RowKey, cd.Code
+        SELECT lc.RowKey, lc.Code, CAST(CASE WHEN lc.TypedId = lc.LastId THEN 1 ELSE 0 END AS bit) AS Held, lc.HumanId
           FROM last_change AS lc
-          JOIN cfg.ColumnDef AS cd ON cd.Id = lc.ColumnDefId
-         WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql});
+         WHERE lc.HumanId IS NOT NULL;
         """;
 
     /// <summary>Cells of a table with Q-17 routing whose last change was made by a human (D-462).</summary>
-    private Task<HashSet<string>> ManualCellsRoutedAsync(
+    private Task<HumanEntries> ManualCellsRoutedAsync(
         long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
         => ReadManualAsync(
             ManualCellsRoutedSql,
@@ -1693,7 +1773,7 @@ public sealed partial class IntegrationCellPatcher(
     /// ⚠ The LAST change of each cell is taken, not any: a cell could
     /// first be filled by hand and then deliberately handed over to the integration.
     /// </remarks>
-    private Task<HashSet<string>> ManualCellsAsync(
+    private Task<HumanEntries> ManualCellsAsync(
         long documentId, long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
         => ReadManualAsync(
             ManualCellsSql,
@@ -1705,12 +1785,20 @@ public sealed partial class IntegrationCellPatcher(
             },
             ct);
 
+    /// <summary>What the journal says about people, by <c>rowKey:columnCode</c>.</summary>
+    /// <param name="Held">Cells whose last entry is a value of a person.</param>
+    /// <param name="Last">The newest entry of a person, also where a machine has written since.</param>
+    private sealed record HumanEntries(HashSet<string> Held, Dictionary<string, long> Last)
+    {
+        public static HumanEntries None() => new(new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, long>(StringComparer.Ordinal));
+    }
+
     /// <summary>Executes the "human edits" query on its own connection: <c>rowKey:columnCode</c>.</summary>
     /// <remarks>⚠ One place for opening the connection for both queries (guard <c>OutboundConnectionPolicyTests</c>).</remarks>
-    private async Task<HashSet<string>> ReadManualAsync(
+    private async Task<HumanEntries> ReadManualAsync(
         string sql, Action<Microsoft.Data.SqlClient.SqlParameterCollection> bind, CancellationToken ct)
     {
-        var manual = new HashSet<string>(StringComparer.Ordinal);
+        var manual = HumanEntries.None();
 
         await using var connection = new Microsoft.Data.SqlClient.SqlConnection(
             db.Database.GetConnectionString());
@@ -1725,7 +1813,12 @@ public sealed partial class IntegrationCellPatcher(
 
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            manual.Add($"{reader.GetString(0)}:{reader.GetString(1)}");
+            var address = $"{reader.GetString(0)}:{reader.GetString(1)}";
+            manual.Last[address] = reader.GetInt64(3);
+            if (reader.GetBoolean(2))
+            {
+                manual.Held.Add(address);
+            }
         }
 
         return manual;

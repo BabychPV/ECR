@@ -45777,6 +45777,8 @@ export interface components {
         /** @description Звідки комірка отримує значення з PI. */
         CellSourceView: {
             binding?: null | components["schemas"]["CellBindingView"];
+            /** @description A cell of a row window that a person emptied: `ComesBack` - the next load writes its number, `StillAsked` - the source has not answered; else `null`. */
+            emptyWindow?: null | string;
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
             eventSourcesPart?: null | components["schemas"]["ListPart"];
@@ -47254,6 +47256,12 @@ export interface components {
             dryRun: boolean;
             /** @description Мапінг-якір збору. */
             fieldMap: components["schemas"]["CellBindingFieldMapDto"];
+            /**
+             * Format: int32
+             * @description Cells of these columns in all documents that hold a number a person entered, approved and closed months too. The numbers stay and are marked
+             *     as manual; a trial run counts them, a write marks them.
+             */
+            manualCells: number;
             /** @description Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту). */
             windowPreview: components["schemas"]["CellWindowPreviewDto"];
         };

@@ -223,9 +223,45 @@ public sealed partial class MaterializeCellBindingTests
         Assert.All(await NumbersAsync(stand), n => Assert.Null(n.Value));
     }
 
-    /// <summary>What the page of January leaves behind: the number, its mark, the journal and a new version of January's row.</summary>
+    /// <summary>
+    /// The same race for a field mapping, not a binding: the table keeps the column in January, the job of March has read the journal, and a
+    /// person types over the cell in January before the job writes. The number of the person stays, and the next job sees it in the journal.
+    /// </summary>
+    /// <remarks>
+    /// Known red, no repair yet: the write carries the version of the row of March, and nothing looks at January again. The number of the
+    /// person is replaced, and the last entry of the journal is that of the integration, so the later jobs do not keep it either.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "field-mapping-owner-race")]
+    public async Task A_number_typed_over_a_mapped_field_while_the_job_of_another_month_writes_stays()
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var field = await stand.LegacyMapAsync(column);
+        var march = Local2026.AddMonths(2);
+        await stand.PointsAsync(march, 31 * 24, _ => 1m, field);
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.LimitLockWaitAsync), meanwhile));
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+
+        await stand.PointsAsync(march.AddDays(6).AddMinutes(30), 10, _ => 1m, field);
+        meanwhile.Next = () => TypeOverAsync(stand, stand.Chain.TableInstanceId, column, bindingId: null, 5m);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal(1, meanwhile.Ran);
+        Assert.Equal([(202601, column, 5m)], await NumbersAsync(stand));
+        Assert.Equal("UserEdit", await stand.LastOriginAsync(column));
+    }
+
+    /// <summary>
+    /// What the page of January leaves behind: the number, the journal, a new version of January's row, and the mark where the cell is bound.
+    /// </summary>
     private static async Task TypeOverAsync(
-        Stand stand, long instance, int column, int bindingId, decimal typed, int openMonth = 1)
+        Stand stand, long instance, int column, int? bindingId, decimal typed, int openMonth = 1)
     {
         await using var db = new TestDocumentBuilder(stand.Db.Database.GetConnectionString()!).CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -233,10 +269,14 @@ public sealed partial class MaterializeCellBindingTests
         var document = await db.TableInstances.Where(i => i.PeriodKeyValue == period && i.Id == instance).Select(i => i.DocumentId).SingleAsync();
         var row = await db.TableRows.Where(r => r.PeriodKeyValue == period && r.TableInstanceId == instance).Select(r => r.Id).SingleAsync();
         var opened = 202600 + openMonth;
-        db.CellFormulaOverrides.Add(CellFormulaOverride.ReplacingPi(
-            new CellAddress(stand.Chain.PeriodKey, row, column), instance, bindingId,
-            "manual instead of PI (test)", await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll));
-        await db.SaveChangesAsync();
+        if (bindingId is { } binding)
+        {
+            db.CellFormulaOverrides.Add(CellFormulaOverride.ReplacingPi(
+                new CellAddress(stand.Chain.PeriodKey, row, column), instance, binding,
+                "manual instead of PI (test)", await CellSourceBindingTestKit.AnyUserIdAsync(db), AfterAll));
+            await db.SaveChangesAsync();
+        }
+
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {period} AND Id = {row};
             UPDATE r SET ModifiedAt = SYSUTCDATETIME()

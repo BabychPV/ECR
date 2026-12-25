@@ -28,12 +28,14 @@ public sealed class FieldMapConversionStore(EcrDbContext db) : IFieldMapConversi
     /// останній запис <c>aud.CellChange</c> комірки з походженням із <see cref="CellChangeOrigins.HumanOriginsSql"/>), тож
     /// після переводу людське значення лишається там само, де його лишав legacy. Порожня комірка, яку людина стерла, —
     /// не значення: прив'язка її заповнить (дефект legacy, через який стерте не поверталося ніколи, <c>D-603</c>).
-    /// Останній запис — <c>TOP (1)</c> за <c>IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt DESC)</c>
-    /// на комірку; кожне з'єднання несе <c>PeriodKey</c> (WR-05).
+    /// The column is compared by its CODE, as the patcher does: after a move to another template version the cell stands under the new column and
+    /// its history under the old one. The newest entry is the one with the highest number: clocks of two servers differ. One range of
+    /// <c>IX_CellChange_Cell (DocumentId, TableRowId)</c> for a row; every join carries <c>PeriodKey</c> (WR-05).
     /// </remarks>
     internal const string HumanCellsSql = $"""
         SELECT s.b AS BindingId, s.c AS ColumnDefId, s.r AS RowKey, r.PeriodKey, r.Id AS TableRowId, i.Id AS TableInstanceId
           FROM OPENJSON(@cells) WITH (b int '$.b', t int '$.t', c int '$.c', r nvarchar(100) '$.r') AS s
+          JOIN cfg.ColumnDef AS cd ON cd.Id = s.c
           JOIN doc.TableInstance AS i
             ON i.TableDefId = s.t AND i.SheetCopyId IS NULL
           JOIN doc.TableRow AS r
@@ -41,11 +43,13 @@ public sealed class FieldMapConversionStore(EcrDbContext db) : IFieldMapConversi
           JOIN doc.CellValue AS v
             ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.c
            AND v.IsEmpty = 0 AND v.IsCalculated = 0
-         CROSS APPLY (SELECT TOP (1) ch.Origin
+         CROSS APPLY (SELECT TOP (1) ch.ChangedAt, ch.Id
                         FROM aud.CellChange AS ch
-                       WHERE ch.DocumentId = i.DocumentId AND ch.TableRowId = r.Id AND ch.ColumnDefId = s.c
-                         AND ch.PeriodKey = r.PeriodKey
-                       ORDER BY ch.ChangedAt DESC, ch.Id DESC) AS lc
+                        JOIN cfg.ColumnDef AS known ON known.Id = ch.ColumnDefId AND known.Code = cd.Code
+                       WHERE ch.DocumentId = i.DocumentId AND ch.TableRowId = r.Id
+                       ORDER BY ch.Id DESC) AS newest
+          JOIN aud.CellChange AS lc
+            ON lc.ChangedAt = newest.ChangedAt AND lc.Id = newest.Id AND lc.PeriodKey = r.PeriodKey
          WHERE lc.Origin IN ({CellChangeOrigins.HumanOriginsSql})
            AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o
                             WHERE o.PeriodKey = r.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.c)

@@ -44,9 +44,9 @@ public sealed class ConvertLegacyMapsHandlerTests
 
     private static readonly int[] OnlySecond = [2];
 
-    private static readonly string[] ExpectedRefusals =
+    private static readonly string?[] ExpectedRefusals =
     [
-        "err.ECR-INT-0409.legacyMapVersionSplit", "err.ECR-INT-0409.bindingRoutedTable", "err.ECR-INT-0409.legacyMapTargetDeleted",
+        "err.ECR-INT-0409.legacyMapVersionSplit", null, null, "err.ECR-INT-0409.legacyMapTargetDeleted",
     ];
 
     private readonly IFieldMapConversionStore _store = Substitute.For<IFieldMapConversionStore>();
@@ -270,7 +270,7 @@ public sealed class ConvertLegacyMapsHandlerTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
-    public async Task B2_таблиця_Q17_й_видалена_колонка_відмовляються()
+    public async Task A_table_with_months_of_an_older_version_and_a_deleted_column_are_refused_a_year_table_is_not()
     {
         var routed = Table(OtherTableId, TableRowMode.Dynamic);
         _router.Enabled.Returns(true);
@@ -280,6 +280,7 @@ public sealed class ConvertLegacyMapsHandlerTests
 
         Candidate(1, Column(101, "M1", CellDataType.Decimal, 1), "FLARE_01", AggregationKind.Sum);
         Candidate(2, Column(201, "M2", CellDataType.Decimal, 2, OtherTableId), "R2", AggregationKind.Sum, table: routed);
+        Candidate(4, Column(202, "TOTAL", CellDataType.Decimal, null, OtherTableId), "R2", AggregationKind.Sum, table: routed);
         var gone = Column(102, "M2", CellDataType.Decimal, 2);
         gone.SoftDelete(UserId, Now);
         Candidate(3, gone, "FLARE_01", AggregationKind.Sum);
@@ -289,7 +290,7 @@ public sealed class ConvertLegacyMapsHandlerTests
         Assert.Equal(
             ExpectedRefusals,
             result.Rows.Select(r => r.MessageKey));
-        Assert.Equal(0, result.Convertible);
+        Assert.Equal(2, result.Convertible);
     }
 
     [Fact]

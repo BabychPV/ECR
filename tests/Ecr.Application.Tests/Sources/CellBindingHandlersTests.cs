@@ -44,6 +44,7 @@ public sealed class CellBindingHandlersTests
     private static readonly string[] PassingMonths = ["M1", "M3", "M5", "M7", "M10", "M11", "M12"];
 
     private readonly ICellSourceBindingStore _store = Substitute.For<ICellSourceBindingStore>();
+    private readonly IFieldMapConversionStore _humanCells = Substitute.For<IFieldMapConversionStore>();
     private readonly ICollectionStore _sources = Substitute.For<ICollectionStore>();
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
@@ -93,6 +94,15 @@ public sealed class CellBindingHandlersTests
                 _added.AddRange(list);
                 return Task.CompletedTask;
             });
+
+        _humanCells.CountHumanCellsAsync(Arg.Any<IReadOnlyCollection<ConvertedCellTarget>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyDictionary<(int ColumnDefId, string RowKey), int>>(
+                call.Arg<IReadOnlyCollection<ConvertedCellTarget>>().ToDictionary(c => (c.ColumnDefId, c.RowKey), _ => 2)));
+        _humanCells.KeepHumanCellsAsManualAsync(
+                Arg.Any<IReadOnlyCollection<ConvertedCellTarget>>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<DateTime>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyDictionary<int, int>>(
+                call.Arg<IReadOnlyCollection<ConvertedCellTarget>>().ToDictionary(c => c.BindingId, _ => 3)));
 
         _sources.FindProjectIdsUsingColumnAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<int>());
         _sources.FindSourceEntityAsync(EntityId, Arg.Any<CancellationToken>())
@@ -507,10 +517,36 @@ public sealed class CellBindingHandlersTests
         Assert.Equal("err.ECR-INT-0405.table", missing.Details!["messageKey"]);
     }
 
+    /// <summary>
+    /// The numbers people entered before: a trial run counts them for the columns that pass and marks nothing; the write marks them for the bindings
+    /// it has just made.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "remove-mapping-and-bind")]
+    public async Task Numbers_of_people_are_counted_by_a_trial_run_and_marked_by_the_write()
+    {
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([102]);
+        var trial = await Create().HandleAsync(Command([101, 102, 103]) with { DryRun = true }, CancellationToken.None);
+
+        Assert.Equal(4, trial.ManualCells);
+        await _humanCells.DidNotReceiveWithAnyArgs().KeepHumanCellsAsManualAsync(default!, default!, default, default, default);
+
+        _humanCells.ClearReceivedCalls();
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([]);
+        var written = await Create().HandleAsync(Command([101, 103]), CancellationToken.None);
+
+        Assert.Equal(6, written.ManualCells);
+        await _humanCells.Received(1).KeepHumanCellsAsManualAsync(
+            Arg.Is<IReadOnlyCollection<ConvertedCellTarget>>(c => c.SequenceEqual(
+                new[] { new ConvertedCellTarget(1000, TableId, 101, Row), new ConvertedCellTarget(1001, TableId, 103, Row) })),
+            CreateCellBindingsHandler.ManualReason, UserId, Now, Arg.Any<CancellationToken>());
+    }
+
     // ── допоміжне ────────────────────────────────────────────────────────────
 
     private CreateCellBindingsHandler Create()
-        => new(_store, _sources, _access, _user, _uow, _audit, _clock);
+        => new(_store, _humanCells, _sources, _access, _user, _uow, _audit, _clock);
 
     private UpdateCellBindingHandler Update()
         => new(_store, _sources, _access, _user, _uow, _audit, _clock);

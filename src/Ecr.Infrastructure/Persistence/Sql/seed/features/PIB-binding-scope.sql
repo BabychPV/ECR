@@ -23,17 +23,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- PIB:binding-scope ── кінець секції ──
--- PIB:binding-year ── changed texts: cells of a year layout are bound to PI, only its old mappings are not converted ──
-INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
-SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+-- PIB:binding-year ── removed: a mapping of a table kept once a year is converted to a binding like any other ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
   FROM (VALUES
-    (N'err.ECR-INT-0409.bindingRoutedTable', N'en', N'The table "{table}" routes months to their own periods: binding cells to PI is not supported there yet.', N'The mapping was not converted: the table "{table}" keeps the months of the year in their own periods, and such mappings are not converted. Remove the mapping and bind the cell to PI in the template.'),
-    (N'err.ECR-INT-0409.bindingRoutedTable', N'ru', N'Таблица «{table}» распределяет месяцы по своим периодам: привязка ячеек к PI здесь пока не поддерживается.', N'Сопоставление не переведено: таблица «{table}» хранит месяцы года в своих периодах, такие сопоставления не переводятся. Удалите сопоставление и привяжите ячейку к PI в шаблоне.'),
-    (N'err.ECR-INT-0409.bindingRoutedTable', N'kz', N'«{table}» кестесі айларды өз кезеңдеріне бөледі: мұнда ұяшықтарды PI-ге байланыстыру әзірге қолдау көрсетілмейді.', N'Сәйкестендіру ауыстырылмады: «{table}» кестесі жылдың айларын өз кезеңдерінде сақтайды, мұндай сәйкестендірулер ауыстырылмайды. Сәйкестендіруді жойып, ұяшықты үлгіде PI-ге байланыстырыңыз.'),
-    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'en', N'Binding to PI is not available for this table', N'The mapping of this table is not converted'),
-    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'ru', N'Привязка к PI недоступна для этой таблицы', N'Сопоставление этой таблицы не переводится'),
-    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'kz', N'Бұл кесте үшін PI-ге байланыстыру қолжетімсіз', N'Бұл кестенің сәйкестендіруі ауыстырылмайды')
-       ) AS v ([Key], Lang, OldVal, NewVal)
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'en', N'The table "{table}" routes months to their own periods: binding cells to PI is not supported there yet.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'ru', N'Таблица «{table}» распределяет месяцы по своим периодам: привязка ячеек к PI здесь пока не поддерживается.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable', N'kz', N'«{table}» кестесі айларды өз кезеңдеріне бөледі: мұнда ұяшықтарды PI-ге байланыстыру әзірге қолдау көрсетілмейді.'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'en', N'Binding to PI is not available for this table'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'ru', N'Привязка к PI недоступна для этой таблицы'),
+    (N'err.ECR-INT-0409.bindingRoutedTable.title', N'kz', N'Бұл кесте үшін PI-ге байланыстыру қолжетімсіз')
+       ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO
 -- PIB:binding-year ── кінець секції ──
@@ -79,3 +79,34 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
 OPTION (RECOMPILE);
 GO
 -- PIB:binding-not-month ── кінець секції ──
+-- PIB:binding-manual-stay ── ru/kz: numbers entered before the cell was bound ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'piBinding.manualCellsStay', N'ru', N'Ячеек, где число уже ввёл человек: {count}. Эти числа останутся и будут отмечены как ручные. Чтобы ячейка брала число из источника, очистите её.'),
+    (N'piBinding.manualCellsStay', N'kz', N'Санды адам енгізіп қойған ұяшықтар: {count}. Бұл сандар қалады және қолмен енгізілген деп белгіленеді. Ұяшық санды дереккөзден алуы үшін оны тазалаңыз.'),
+    (N'cellSource.reasonBeforeBinding', N'ru', N'Введено до привязки ячейки к PI'),
+    (N'cellSource.reasonBeforeBinding', N'kz', N'Ұяшық PI-ге байланыстырылғанға дейін енгізілген'),
+    (N'cellSource.reasonKeptOnConversion', N'ru', N'Сохранено при замене сопоставления поля привязкой к PI'),
+    (N'cellSource.reasonKeptOnConversion', N'kz', N'Өріс сәйкестігі PI байланысымен ауыстырылғанда сақталған'),
+    (N'cellSource.emptyComesBack', N'ru', N'Ячейка пуста, а у её источника есть число. Следующая загрузка запишет его сюда, если месяц не утверждён и не закрыт. Чтобы здесь осталось другое число, введите его.'),
+    (N'cellSource.emptyComesBack', N'kz', N'Ұяшық бос, ал оның дереккөзінде сан бар. Ай бекітілмеген және жабылмаған болса, келесі жүктеу оны осында жазады. Мұнда басқа сан қалуы үшін оны енгізіңіз.'),
+    (N'cellSource.emptyStillAsked', N'ru', N'Ячейка пуста: её источник ещё не дал числа. Система спрашивает его снова и запишет число сюда, когда оно придёт, если месяц не утверждён и не закрыт. Чтобы не ждать, введите число.'),
+    (N'cellSource.emptyStillAsked', N'kz', N'Ұяшық бос: оның дереккөзі әлі сан берген жоқ. Жүйе одан қайта сұрайды және ай бекітілмеген әрі жабылмаған болса, сан келгенде оны осында жазады. Күтпеу үшін санды енгізіңіз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-manual-stay ── кінець секції ──
+-- PIB:binding-manual-stay ── en ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'piBinding.manualCellsStay', N'en', N'Cells that already hold a number a person entered: {count}. These numbers stay and are marked as manual. Clear such a cell to take the number from the source.', 1),
+    (N'cellSource.reasonBeforeBinding', N'en', N'Entered before the cell was bound to PI', 1),
+    (N'cellSource.reasonKeptOnConversion', N'en', N'Kept when the field mapping was replaced by a PI binding', 1),
+    (N'cellSource.emptyComesBack', N'en', N'The cell is empty, and its source has a number. The next load writes it here, unless the month is approved or closed. To keep another number here, type it.', 1),
+    (N'cellSource.emptyStillAsked', N'en', N'The cell is empty: its source has not given a number yet. The system asks it again and writes the number here when it comes, unless the month is approved or closed. If you do not want to wait, type a number.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- PIB:binding-manual-stay ── кінець секції ──

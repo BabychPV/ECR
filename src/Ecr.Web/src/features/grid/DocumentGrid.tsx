@@ -93,6 +93,7 @@ import { calcErrorHint, calcErrorOf } from './calcError';
 import { useEmptyYearCells, useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
+import { overrideReasonText } from '@/features/piData/overrideReason';
 import {
   publishTableAttention,
   requestAttentionFocus,
@@ -2800,7 +2801,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         const confirmHint = confirmationOf(data, rowKey, column);
         setOverrideRequest({
           count: 1,
-          initialReason: manualCellOf(data, rowKey, columnCode)?.reason ?? '',
+          initialReason: overrideReasonText(manualCellOf(data, rowKey, columnCode)?.reason ?? ''),
           kind: overrideKindOf(data, [{ rowKey, columnCode }]),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, [{ rowKey, columnCode }], reason);

@@ -95,6 +95,7 @@ public sealed class ListCellBindingsHandler(
 /// </remarks>
 public sealed class CreateCellBindingsHandler(
     ICellSourceBindingStore store,
+    IFieldMapConversionStore humanCells,
     ICollectionStore sources,
     IAccessDecisionService access,
     ICurrentUser currentUser,
@@ -109,6 +110,9 @@ public sealed class CreateCellBindingsHandler(
 
     /// <summary>Операція журналу для «сирого» мапінгу, заведеного разом із прив'язками.</summary>
     public const string FieldMapAuditOperation = "CreateEntityFieldMap";
+
+    /// <summary>The reason in the mark of a number that was there before the binding (shown in the hint of the cell).</summary>
+    public const string ManualReason = "Entered before the cell was bound to PI";
 
     /// <summary>Прив'язує колонки рядка (або лише показує, що вийшло б, — <c>dryRun</c>).</summary>
     /// <param name="command">Рядок, колонки, тег, згортка, вікно.</param>
@@ -251,8 +255,12 @@ public sealed class CreateCellBindingsHandler(
         List<CellSourceBinding> Build(int mapId) => [.. passing.Select(c => CellSourceBinding.Create(
             mapId, tableDefId, c.Id, rowKey, command.Aggregation, command.IsStep, window, allowManual, userId, now))];
 
+        IReadOnlyList<ConvertedCellTarget> Targets(List<CellSourceBinding>? made) =>
+            [.. passing.Select((c, i) => new ConvertedCellTarget(made is null ? 0 : made[i].Id, tableDefId, c.Id, rowKey))];
+
         if (command.DryRun)
         {
+            var entered = await humanCells.CountHumanCellsAsync(Targets(null), ct).ConfigureAwait(false);
             return Result(
                 dryRun: true,
                 new CellBindingFieldMapDto(existingMap?.Id, command.SourceEntityId, sourceField, existingMap is null, existingMap?.IsActive ?? true),
@@ -261,11 +269,13 @@ public sealed class CreateCellBindingsHandler(
                 command.SourceEntityId,
                 sourceField,
                 preview,
-                checks);
+                checks,
+                entered.Values.Sum());
         }
 
         List<CellSourceBinding> created = [];
         var map = existingMap;
+        var kept = 0;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             if (newMap is not null)
@@ -280,6 +290,10 @@ public sealed class CreateCellBindingsHandler(
 
             created = Build(map!.Id);
             await store.AddRangeAsync(created, innerCt).ConfigureAwait(false);
+
+            // What a person entered before the binding stays: without the mark the first run would write over it.
+            var marked = await humanCells.KeepHumanCellsAsManualAsync(Targets(created), ManualReason, userId, now, innerCt).ConfigureAwait(false);
+            kept = marked.Values.Sum();
 
             for (var i = 0; i < created.Count; i++)
             {
@@ -304,7 +318,8 @@ public sealed class CreateCellBindingsHandler(
             command.SourceEntityId,
             sourceField,
             preview,
-            checks);
+            checks,
+            kept);
     }
 
     /// <summary>Відмова «комірку вже займає чинна прив'язка» — <c>409 ECR-INT-0409 bindingCellTaken</c>.</summary>
@@ -345,13 +360,15 @@ public sealed class CreateCellBindingsHandler(
         int sourceEntityId,
         string sourceField,
         CellWindowPreviewDto preview,
-        List<CellBindingColumnCheckDto> checks)
+        List<CellBindingColumnCheckDto> checks,
+        int manualCells)
         => new(
             dryRun,
             fieldMap,
             [.. bindings.Select((b, i) => CellBindingSupport.ToDto(b, columns[i].Code, columns[i].MonthNumber, sourceEntityId, sourceField))],
             preview,
-            checks);
+            checks,
+            manualCells);
 
     /// <summary>Підсумок колонки: пройшла або відмова з кодом, ключем і рядковими параметрами тексту.</summary>
     private static CellBindingColumnCheckDto ColumnCheck(ColumnDef column, BusinessRuleException? refusal)

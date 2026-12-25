@@ -901,8 +901,12 @@ public sealed partial class MaterializeCollectedDataJob
                     continue;
                 }
 
-                events.AddRange(written.KeptManual.Select(cell => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(cell))));
+                if (written.KeptManual.Count > 0)
+                {
+                    events.Add(new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(written.KeptManual)));
+                }
+
                 events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
                     task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
                 events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(

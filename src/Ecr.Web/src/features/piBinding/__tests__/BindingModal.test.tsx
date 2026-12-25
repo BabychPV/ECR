@@ -45,13 +45,13 @@ const target: BindingTarget = {
   initialSource: { sourceEntityId: 7, sourceField: 'Flare_01.Volume' },
 };
 
-function routedTable() {
+function refusedRow() {
   return new EcrApiError({
-    title: 'Conflict',
-    status: 409,
-    errorCode: 'ECR-INT-0409',
+    title: 'Unprocessable',
+    status: 422,
+    errorCode: 'ECR-INT-0422',
     correlationId: 'c-1',
-    extensions2: { messageKey: 'err.ECR-INT-0409.bindingRoutedTable', table: 'EMISSIONS' },
+    extensions2: { messageKey: 'err.ECR-INT-0422.bindingDocumentRow', rowKey: 'FLARE_01' },
   });
 }
 
@@ -61,6 +61,7 @@ const dryRunOk = {
   fieldMap: { created: true, id: null, isActive: true, sourceEntityId: 7, sourceField: 'Flare_01.Volume' },
   windowPreview: { year: 2026, timeZoneId: 'UTC', months: [] },
   columns: [],
+  manualCells: 0,
 };
 
 /** `dryRun` response with a per-column summary: `legacy` — columns already populated by a field mapping. */
@@ -144,8 +145,8 @@ describe('features/piBinding/BindingModal', () => {
     expect(screen.getByTestId('binding-confirm').textContent).toContain('8');
   });
 
-  it('dryRun: відмова не про колонку (Q-17) — помилкою, без повторів і без підтвердження', async () => {
-    createCellBindings.mockRejectedValueOnce(routedTable());
+  it('dryRun: відмова не про колонку — помилкою, без повторів і без підтвердження', async () => {
+    createCellBindings.mockRejectedValueOnce(refusedRow());
     mount();
 
     fireEvent.click(await screen.findByTestId('binding-check'));
@@ -153,6 +154,17 @@ describe('features/piBinding/BindingModal', () => {
 
     expect(createCellBindings).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('binding-confirm').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('says before the write how many numbers of people stay, and nothing when there are none', async () => {
+    createCellBindings.mockResolvedValueOnce({ ...dryRunOk, manualCells: 3 }).mockResolvedValueOnce(dryRunOk);
+    mount();
+
+    fireEvent.click(await screen.findByTestId('binding-check'));
+    expect((await screen.findByTestId('binding-manual-cells')).textContent).toBe('⟦piBinding.manualCellsStay (count=3)⟧');
+
+    fireEvent.click(screen.getByTestId('binding-check'));
+    await waitFor(() => expect(screen.queryByTestId('binding-manual-cells')).toBeNull());
   });
 
   it('підтвердження: один POST рядка M1..M12 без відмовлених місяців, dryRun=false', async () => {
