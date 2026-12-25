@@ -152,8 +152,8 @@ public sealed partial class MethodologyScriptEndToEndTests
     }
 
     /// <summary>
-    /// Under the exclusive lock of the sheet the approval reads one thing, however many sheets this one reads, also when something was
-    /// calculated or written after the facts were found.
+    /// However many sheets this one reads, the facts cost the same number of commands, and the approval reads one thing under the exclusive
+    /// lock of the sheet, also when something was calculated or written after the facts were found.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -165,6 +165,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         var one = await PriceAsync(app, 1).ConfigureAwait(true);
         var many = await PriceAsync(app, ManySources).ConfigureAwait(true);
         var report = $"1 source: {one}; {ManySources} sources: {many}";
+        Assert.True(one.Ahead.Commands == many.Ahead.Commands, report);
         Assert.True(one.Locked.Commands == 1 && many.Locked.Commands == 1 && many.Moved.Commands == 1, report);
         // Measured with 1 and with 50 sources: 24 pages under the lock; 140 and 6,587 pages before it, where nobody waits.
         Assert.True(many.Locked.Pages <= 200 && many.Moved.Pages <= 200, report);
