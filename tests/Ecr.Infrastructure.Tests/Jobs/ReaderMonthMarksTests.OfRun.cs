@@ -1,0 +1,81 @@
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>fx-missed-month-looks-current: the marks a run writes in its switch.</summary>
+public sealed partial class ReaderMonthMarksTests
+{
+    /// <summary>
+    /// AC-P: the transaction that makes a run current holds the locks of the month, so what it adds must not grow with the methodologies that
+    /// read the changed column: the same commands for 10 and for 200, and the next month of the same job asks less.
+    /// </summary>
+    [Fact]
+    public async Task The_price_of_the_marks_of_a_run_does_not_grow_with_the_readers()
+    {
+        var ten = await RunCostAsync(readers: 10);
+        var many = await RunCostAsync(readers: 200);
+        var numbers = $"Commands, pages in the switch. 10 readers: {ten.First}, next month {ten.Next}; 200 readers: {many.First}, next month {many.Next}.";
+        output.WriteLine(numbers);
+
+        Assert.True(ten.First.Commands == many.First.Commands && ten.Next.Commands == many.Next.Commands, numbers);
+        Assert.True(many.Next.Commands < many.First.Commands, numbers);
+        Assert.True(many.First.Commands <= 10, numbers);
+        // 190 more methodologies: a few pages each, not a scan each.
+        Assert.True(many.First.Pages - ten.First.Pages <= 190 * 20, numbers);
+    }
+
+    private async Task<((int Commands, long Pages) First, (int Commands, long Pages) Next)> RunCostAsync(int readers)
+    {
+        var s = await ArrangeAsync();
+        await AddReadersAsync(s, readers - 1);
+        var metadata = await MetadataAsync(s);
+        var counter = new Counter();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var marks = Marks(db, s, metadata: metadata);
+        var first = await CostOfAsync(Jan);
+        var next = await CostOfAsync(Feb);
+        await transaction.CommitAsync();
+        Assert.Equal([Feb, Mar], (await MarkedAsync(s)).Distinct());
+        return (first, next);
+
+        async Task<(int Commands, long Pages)> CostOfAsync(int period)
+        {
+            var pages = await PagesAsync(db);
+            counter.Count = 0;
+            await marks.OnRunChangedAsync(s.Doc.DocumentId, period, [s.Common], jobId: null, new HashSet<int>(), CancellationToken.None);
+            var commands = counter.Count;
+            return (commands, await PagesAsync(db) - pages);
+        }
+    }
+
+    /// <summary>More methodologies of the table that read the common column, each with a column of its own.</summary>
+    private static async Task AddReadersAsync(Scenario s, int count)
+    {
+        await using var db = s.Builder.CreateContext();
+        var code = await db.ColumnDefs.Where(c => c.Id == s.Common).Select(c => c.Code).SingleAsync();
+        var columns = Enumerable.Range(0, count)
+            .Select(i => new ColumnDef(
+                s.Doc.TableDefId, EcrCode.Create($"RD{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "r" }), 100 + i,
+                CellDataType.Decimal))
+            .ToList();
+        db.ColumnDefs.AddRange(columns);
+        await db.SaveChangesAsync();
+        foreach (var column in columns)
+        {
+            var version = await AddMethodologyAsync(db);
+            db.CalculationBindings.Add(new CalculationBinding(s.Doc.TableDefId, column.Id, version.MethodologyId, "OUT", "{}"));
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, code, otherMonths: false));
+        }
+
+        await db.SaveChangesAsync();
+    }
+}
