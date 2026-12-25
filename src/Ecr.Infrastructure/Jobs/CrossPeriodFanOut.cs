@@ -72,6 +72,7 @@ public sealed class CrossPeriodFanOut(
     /// можуть бути стовпцями з чужим власником (прапор <c>Collection:MonthColumnRouting</c>); <c>null</c> — правило
     /// власності не застосовується.
     /// </param>
+    /// <param name="readerPasses">The passes of reader months that led here (<see cref="ReaderPassHistory"/>).</param>
     /// <returns>Скільки періодів-читачів поставлено.</returns>
     public async Task<int> EnqueueReadersAsync(
         long documentId,
@@ -80,7 +81,8 @@ public sealed class CrossPeriodFanOut(
         bool onlyEarlierReaders,
         int hops,
         CancellationToken ct,
-        IReadOnlyCollection<ValueTuple<int, int>>? inputChanged = null)
+        IReadOnlyCollection<ValueTuple<int, int>>? inputChanged = null,
+        int[]? readerPasses = null)
     {
         var found = await FindReadersAsync(
                 documentId, source, changed, onlyEarlierReaders, hops, ct, inputChanged, shared: null)
@@ -95,7 +97,7 @@ public sealed class CrossPeriodFanOut(
             var cells = sources
                 .Select(s => new DirtyCell(
                     0, s.ColumnDefId, s.TableDefId, s.SourceSequence, hops,
-                    OwnerInput: s.OwnerInput ? true : null, PeriodKey: readerKey.Value))
+                    OwnerInput: s.OwnerInput ? true : null, PeriodKey: readerKey.Value, ReaderPasses: readerPasses))
                 .ToList();
 
             await jobs.EnqueueCoalescedAsync<IFormulaRecalculationJob>(
@@ -120,8 +122,10 @@ public sealed class CrossPeriodFanOut(
     /// <param name="hops">Номер ланки ланцюжка.</param>
     /// <param name="ofEdit">The sources come from an edit (<see cref="DirtyCell.OfEdit"/>).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="readerPasses">The passes of reader months that led here (<see cref="ReaderPassHistory"/>).</param>
     public async Task EnqueueSourcesAsync(
-        long documentId, PeriodKey reader, IReadOnlyCollection<CrossPeriodSource> sources, int hops, bool ofEdit, CancellationToken ct)
+        long documentId, PeriodKey reader, IReadOnlyCollection<CrossPeriodSource> sources, int hops, bool ofEdit, CancellationToken ct,
+        int[]? readerPasses = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Count == 0)
@@ -132,7 +136,8 @@ public sealed class CrossPeriodFanOut(
         var cells = sources
             .Select(s => new DirtyCell(
                 0, s.ColumnDefId, s.TableDefId, s.SourceSequence, hops,
-                OwnerInput: s.OwnerInput ? true : null, PeriodKey: reader.Value, OfEdit: ofEdit ? true : null))
+                OwnerInput: s.OwnerInput ? true : null, PeriodKey: reader.Value, OfEdit: ofEdit ? true : null,
+                ReaderPasses: readerPasses))
             .ToList();
 
         await jobs.EnqueueCoalescedAsync<IFormulaRecalculationJob>(
@@ -140,6 +145,53 @@ public sealed class CrossPeriodFanOut(
                 new { DocumentId = documentId, TableInstanceId = 0L, PeriodKey = reader.Value, Cells = cells },
                 ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// fx-year-needs-no-second-press: the formulas of a recalculation changed numbers that the methodologies of <paramref name="readers"/> have
+    /// read before: each of these months gets the pass that reads them again. Nothing else would, only the job of an edit asks for one.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="changed">Month the formulas wrote.</param>
+    /// <param name="readers">Months that were marked, with an open sheet, and the passes that led to each (<see cref="ReaderPassHistory"/>).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The months that stay out of date, because they read each other in a circle.</returns>
+    internal async Task<IReadOnlyList<int>> EnqueueReaderPassesAsync(
+        long documentId, int changed, IReadOnlyDictionary<int, int[]?> readers, CancellationToken ct)
+    {
+        if (readers.Count == 0)
+        {
+            return [];
+        }
+
+        var inCircle = new List<int>();
+        var states = await periods.FindPeriodStatesAsync(documentId, [.. readers.Keys], ct).ConfigureAwait(false);
+        var window = await periods.FindRecalculationWindowAsync(documentId, ct).ConfigureAwait(false);
+        foreach (var reader in ReaderPassHistory.InOrder(readers.Keys, changed))
+        {
+            if (states.GetValueOrDefault(reader) is not { } state
+                || Ecr.Application.Calculations.RecalculationWritePolicy.Check(window, state, hasSubmittedSheets: false)
+                != Ecr.Application.Calculations.RecalculationWriteDenial.None)
+            {
+                continue; // The pass would only be refused; the mark stands.
+            }
+
+            if (!ReaderPassHistory.Allows(readers[reader], reader))
+            {
+                inCircle.Add(reader);
+                continue;
+            }
+
+            await jobs.EnqueueCoalescedAsync<IRecalculationJob>(
+                    Ecr.Application.Documents.RecalculateDocumentHandler.TargetOf(documentId, new PeriodKey(reader)),
+                    new RecalculationRequest(
+                        ProjectId: 0, documentId, reader, TriggeredByUserId: null, ForeignOwnerPass: true,
+                        ReaderPasses: ReaderPassHistory.With(readers[reader], reader)),
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        return inCircle;
     }
 
     /// <summary>

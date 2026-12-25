@@ -532,6 +532,28 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
         return version.Id;
     }
 
+    /// <summary>The passes that led to a waiting job survive a merge: months in a circle could go on for ever otherwise.</summary>
+    [Fact]
+    [Trait("Requirement", "fx-year-needs-no-second-press")]
+    public async Task The_history_of_passes_is_merged_in_the_queue()
+    {
+        await using var host = NewHost();
+        var scheduler = new DbBackgroundJobScheduler(
+            host.Queue, new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()), new JobQueueSignal());
+
+        async Task<string> EnqueueAsync(int[]? passes)
+            => await scheduler.EnqueueCoalescedAsync<IRecalculationJob>(
+                Ecr.Application.Documents.RecalculateDocumentHandler.TargetOf(Document, Period),
+                new RecalculationRequest(1, Document, Period.Value, null, ForeignOwnerPass: true, ReaderPasses: passes),
+                CancellationToken.None);
+
+        var jobId = await EnqueueAsync(null);
+        Assert.Equal(jobId, await EnqueueAsync([2026041, 2026042]));
+        Assert.Equal(jobId, await EnqueueAsync([2026041, 2026051]));
+        Assert.Equal(jobId, await EnqueueAsync(null));
+        Assert.Contains("\"readerPasses\":[2026041,2026042,2026051]", await PayloadAsync(jobId), StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<string> PayloadAsync(string jobId)
     {
         await using var db = Sql.CreateContext();
