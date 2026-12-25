@@ -272,7 +272,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
             "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
-            "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down",
+            "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down; "
+            + "the instance of a result only says its table, the original or a copy alike",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =

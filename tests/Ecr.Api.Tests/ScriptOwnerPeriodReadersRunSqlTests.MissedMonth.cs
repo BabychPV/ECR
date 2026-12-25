@@ -238,8 +238,13 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// <summary>Version 2.0 of the source, valid from February: three times the number.</summary>
     private static async Task PublishNewSourceAsync(World world)
     {
-        var text = "rows from " + world.TableCode + ";\noutput M02: kg = row.IN[2] * 6;";
-        var methodologyId = await MethodologyOfAsync(world, "M02");
+        await PublishVersionAsync(
+            world, await MethodologyOfAsync(world, "M02"), "M02", "rows from " + world.TableCode + ";\noutput M02: kg = row.IN[2] * 6;");
+    }
+
+    /// <summary>Version 2.0 of a methodology, valid from February.</summary>
+    private static async Task PublishVersionAsync(World world, int methodologyId, string outputCode, string text)
+    {
         await using var db = world.Builder.CreateContext();
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
         var version = new MethodologyVersion(methodologyId, "2.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
@@ -249,7 +254,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync();
 
-        var output = new MethodologyOutput(version.Id, EcrCode.Create("M02"), unitId, 1);
+        var output = new MethodologyOutput(version.Id, EcrCode.Create(outputCode), unitId, 1);
         output.SetPerSubstance(false);
         db.MethodologyOutputs.Add(output);
         await db.SaveChangesAsync();
