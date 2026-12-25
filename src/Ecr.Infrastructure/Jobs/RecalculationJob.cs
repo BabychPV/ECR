@@ -4028,6 +4028,7 @@ public sealed partial class RecalculationJob(
     /// <c>RowStore.TableInstancesByIdQuery</c> — дає по seek'у на період. Замір на
     /// <c>EcrPerfI2</c> (док 326, фактичний план): скоуп періодів 1 984 читання / 70 мс ЦП →
     /// 66 / 0 мс (24 партиції з seek'ом замість скану 25).
+    /// Only the months of the document's own project: those of the others hold nothing of it, and each costs a seek (F150).
     /// <para>⚠ Екземпляр, чийого періоду немає в <c>doc.Period</c>, цей запит не знайде
     /// (FK на <c>doc.Period</c> немає) — тому викликачі мають запасний шлях без ключа.</para>
     /// </remarks>
@@ -4038,7 +4039,10 @@ public sealed partial class RecalculationJob(
 
         return db.TableInstances
             .AsNoTracking()
-            .Where(i => db.Periods.Select(p => p.PeriodKeyValue).Contains(i.PeriodKeyValue)
+            .Where(i => db.Periods
+                            .Where(p => p.ProjectId == db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstOrDefault())
+                            .Select(p => p.PeriodKeyValue)
+                            .Contains(i.PeriodKeyValue)
                         && i.DocumentId == documentId);
     }
 
@@ -4052,13 +4056,26 @@ public sealed partial class RecalculationJob(
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The order is fixed: the document, the months of its project, its tables there, and only then their versions. A plan the server makes while the
+    /// database is nearly empty begins with the versions and asks every month of the installation for every table: 145 thousand pages with forty
+    /// projects, and it is kept when the database fills up.
+    /// </remarks>
     internal static Task<List<DocumentTable>> DocumentTablesAsync(EcrDbContext db, long documentId, CancellationToken ct)
-        => (from i in DocumentInstancesQuery(db, documentId)
-            join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-            join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-            select new DocumentTable(i.TableDefId, s.TemplateVersionId, v.TemplateId))
-            .Distinct()
+        => db.Database
+            .SqlQuery<DocumentTable>($"""
+                SELECT i.TableDefId, s.TemplateVersionId, v.TemplateId
+                  FROM (SELECT DISTINCT x.TableDefId
+                          FROM doc.Document AS d
+                          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId
+                          JOIN doc.TableInstance AS x WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                            ON x.PeriodKey = p.PeriodKey AND x.DocumentId = d.Id
+                         WHERE d.Id = {documentId}) AS i
+                  JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                OPTION (FORCE ORDER, LOOP JOIN)
+                """)
             .ToListAsync(ct);
 
     /// <summary>Прив'язки методологій до таблиць документа, РОЗКЛАДЕНІ ЗА ПЕРІОДАМИ.</summary>
